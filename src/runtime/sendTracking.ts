@@ -10,9 +10,12 @@ type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Respo
 
 const sentRequests = new WeakSet<object>();
 const sentErrors = new WeakSet<object>();
-// Abort signals of calls whose request reached the request-interceptor stage. Marked
-// before fetch (fail closed): a cancel after this point may have been sent.
+// Abort signals of calls whose request was handed to the tracked fetch. A cancel before
+// that point (e.g. while the async auth interceptor is still fetching a token) was not sent.
 const sentSignals = new WeakSet<object>();
+// Final request object -> the caller's abort signal, recorded by the last request
+// interceptor so the tracked fetch can mark the signal sent when it is actually invoked.
+const requestSignals = new WeakMap<object, object>();
 
 /** True when a request carrying this caller signal reached the send stage. */
 export function wasSignalSent(signal: unknown): boolean {
@@ -22,22 +25,51 @@ export function wasSignalSent(signal: unknown): boolean {
 /** Wrap fetch so every request object it is called with is recorded as sent. */
 export function trackSend(fetchImpl: FetchLike): FetchLike {
   return (input, init) => {
-    if (input && typeof input === 'object') sentRequests.add(input);
+    if (input && typeof input === 'object') {
+      sentRequests.add(input);
+      const signal = requestSignals.get(input);
+      if (signal) sentSignals.add(signal);
+    }
     return fetchImpl(input, init);
   };
 }
 
 /**
  * Install an error interceptor that tags an error as "send attempted" when the request
- * that failed was handed to the tracked fetch (see {@link trackSend}).
+ * that failed was handed to the tracked fetch (see {@link trackSend}), and a request
+ * interceptor that associates the final request with the caller's abort signal.
+ *
+ * Install it AFTER every interceptor that may replace the request (e.g. the auth
+ * interceptor, which returns a new Request), so the association is made on the request
+ * object fetch actually receives.
  */
 export function installSendTracking(client: any): void {
   client?.interceptors?.request?.use?.((request: unknown, opts: any) => {
     const signal = opts?.signal;
-    if (signal && typeof signal === 'object') sentSignals.add(signal);
+    if (signal && typeof signal === 'object' && request && typeof request === 'object') {
+      requestSignals.set(request, signal);
+    }
     return request;
   });
-  client?.interceptors?.error?.use?.((error: any, _response: unknown, request: unknown) => {
+  client?.interceptors?.error?.use?.((error: any, response: any, request: unknown) => {
+    // An error response whose body could not be read (response.text() rejected) surfaces
+    // as the read error itself; keep the HTTP status so 429/503 are still retried and a
+    // 404 is still classified as not-found, rather than an unknown transport failure.
+    if (
+      error instanceof Error &&
+      error.name !== 'AbortError' &&
+      (error as any).status === undefined &&
+      response &&
+      typeof response === 'object' &&
+      typeof response.status === 'number' &&
+      response.ok === false
+    ) {
+      try {
+        (error as any).status = response.status;
+      } catch {
+        /* non-extensible error */
+      }
+    }
     if (
       error &&
       typeof error === 'object' &&

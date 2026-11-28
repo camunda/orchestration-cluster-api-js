@@ -284,12 +284,13 @@ export class CamundaCore {
         'HTTP request and response bodies will be logged; this may leak sensitive information. Use only for local debugging.'
       );
     }
-    installSendTracking(this._client);
     installAuthInterceptor(
       this._client,
       () => this._config.auth.strategy,
       () => this._auth.getAuthHeaders()
     );
+    // After the auth interceptor: it replaces the request (see installSendTracking).
+    installSendTracking(this._client);
     this._auth = createAuthFacade(this._config, {
       fetch: this._fetch,
       logger: this._log,
@@ -425,12 +426,12 @@ export class CamundaCore {
       // See createClient() above: carry exact-address mode to the sdk.gen.ts resolver.
       restAddressExact: this._config.restAddressExact,
     } as Config & { restAddressExact?: boolean });
-    installSendTracking(this._client);
     installAuthInterceptor(
       this._client,
       () => this._config.auth.strategy,
       () => this._auth.getAuthHeaders()
     );
+    installSendTracking(this._client);
     // Update logger level / transport if provided, else apply config log level
     if (next.log?.level) this._log.setLevel(next.log.level);
     else this._log.setLevel(this._config.logLevel);

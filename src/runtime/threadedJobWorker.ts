@@ -474,6 +474,14 @@ export class ThreadedJobWorker {
         settleComplete();
       },
       onError: (err) => {
+        // A job command the handler awaited through the client proxy failed with an
+        // unknown outcome or a 404: do not follow it up with failJob (same rule as JobWorker).
+        const cmd = classifyJobCommandFailure(err);
+        if (cmd) {
+          logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+          settleComplete();
+          return;
+        }
         this._log.error('job.thread.error', { jobKey: raw.jobKey, err });
         settleFailure(err?.message || 'Thread handler error');
       },

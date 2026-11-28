@@ -44,7 +44,10 @@ const job = {
   tags: [],
 };
 
-type Reply = { status: number } | { throw: () => Error } | { hang: true };
+type Reply = { status: number; unreadable?: boolean } | { throw: () => Error } | { hang: true };
+
+/** Resolved by a `hang` reply once its abort listener is registered (the command is in flight). */
+let markInFlight: () => void = () => {};
 
 function makeServer(command: Command, replies: Reply[]) {
   const counts = { command: 0, failJob: 0 };
@@ -72,7 +75,17 @@ function makeServer(command: Command, replies: Reply[]) {
           signal?.addEventListener('abort', () =>
             reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
           );
+          markInFlight();
         });
+      }
+      if (r.unreadable) {
+        // Headers arrived, but reading the error body fails.
+        const body = new ReadableStream({
+          start(c) {
+            c.error(new TypeError('terminated'));
+          },
+        });
+        return new Response(body, { status: r.status });
       }
       return r.status === 204 ? json(204, null) : json(r.status, { title: 'X', status: r.status });
     }
@@ -205,6 +218,9 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       }
     });
     it(`${command}: cancelling an in-flight command sends no follow-up failJob`, async () => {
+      const inFlight = new Promise<void>((resolve) => {
+        markInFlight = resolve;
+      });
       const counts = await runWorker(command, [{ hang: true }], async (j, client) => {
         const jobKey = j.jobKey;
         const p =
@@ -213,7 +229,7 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
             : command === 'fail'
               ? client.failJob({ jobKey, errorMessage: 'x' })
               : client.throwJobError({ jobKey, errorCode: 'E' });
-        await new Promise((r) => setTimeout(r, 20));
+        await inFlight;
         p.cancel();
         const e: any = await p.catch((x: any) => x);
         expect(e?.name).toBe('CancelSdkError');
@@ -238,6 +254,78 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       expect(e?.name).toBe('CancelSdkError');
       expect(e?.outcomeUnknown).toBeUndefined();
       expect(classifyJobCommandFailure(e)).not.toBe('unknown');
+    });
+    for (const status of [429, 503]) {
+      it(`${command}: ${status} with an unreadable body is still retried`, async () => {
+        const counts = await runWorker(command, [{ status, unreadable: true }, { status: 204 }]);
+        expect(counts.command).toBe(2);
+        if (command !== 'fail') expect(counts.failJob).toBe(0);
+      });
+    }
+    it(`${command}: 404 with an unreadable body is not-found, no failJob`, async () => {
+      const counts = await runWorker(command, [{ status: 404, unreadable: true }], async (j) => {
+        const e: any = await defaultHandler(command)(j, undefined).catch((x: any) => x);
+        expect(e?.status).toBe(404);
+        expect(classifyJobCommandFailure(e)).toBe('not-found');
+        throw e;
+      });
+      expect(counts.command).toBe(1);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
+    });
+    it(`${command}: cancelling while auth headers are pending is not outcome-unknown`, async () => {
+      let releaseToken: () => void = () => {};
+      let sent = 0;
+      let tokenRequested: () => void = () => {};
+      const tokenAsked = new Promise<void>((r) => {
+        tokenRequested = r;
+      });
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (/token/.test(url)) {
+          tokenRequested();
+          await new Promise<void>((r) => {
+            releaseToken = r;
+          });
+          return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        // Real fetch rejects an already-aborted request without sending it.
+        if (input instanceof Request && input.signal.aborted) {
+          throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        }
+        sent++;
+        return new Response(null, { status: 204 });
+      });
+      const client: any = createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+          CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+          CAMUNDA_OAUTH_URL: 'http://localhost:18080/token',
+          CAMUNDA_CLIENT_ID: 'id',
+          CAMUNDA_CLIENT_SECRET: 'secret',
+        } as any,
+        fetch: fetchMock as unknown as typeof fetch,
+      });
+      const jobKey = job.jobKey as any;
+      const p: any =
+        command === 'complete'
+          ? client.completeJob({ jobKey })
+          : command === 'fail'
+            ? client.failJob({ jobKey, errorMessage: 'x' })
+            : client.throwJobError({ jobKey, errorCode: 'E' });
+      await tokenAsked;
+      p.cancel();
+      const e: any = await p.catch((x: any) => x);
+      releaseToken();
+      expect(e?.name).toBe('CancelSdkError');
+      expect(e?.outcomeUnknown).toBeUndefined();
+      expect(classifyJobCommandFailure(e)).not.toBe('unknown');
+      // Let the (now aborted) request finish its pipeline; it must not count as sent.
+      await new Promise((r) => setTimeout(r, 20));
+      expect(sent).toBe(0);
     });
     it(`${command}: connection refused (not sent) is retried`, async () => {
       const counts = await runWorker(command, [
