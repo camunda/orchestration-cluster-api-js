@@ -15825,7 +15825,7 @@ const SCHEMA: {
     readonly CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
         readonly type: "int";
         readonly default: 16;
-        readonly doc: "Initial bootstrap concurrency cap once first backpressure signal occurs.";
+        readonly doc: "Initial concurrency cap. 16 (default) pre-caps at t=0. 0 means unlimited until the first 429/503, then bootstrap 16 and soft-scale.";
     };
     readonly CAMUNDA_SDK_BACKPRESSURE_SOFT_FACTOR: {
         readonly type: "int";
