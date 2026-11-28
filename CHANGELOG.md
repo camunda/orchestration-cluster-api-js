@@ -1,3 +1,10 @@
+# [11.0.0-alpha.13](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.12...v11.0.0-alpha.13) (2026-11-28)
+
+
+### Bug Fixes
+
+* **backpressure:** generation-tagged permits; ceil(16×0.7)=12 ([#726](https://github.com/camunda/orchestration-cluster-api-js/issues/726)) ([ab51f72](https://github.com/camunda/orchestration-cluster-api-js/commit/ab51f7207cd24667b2db9833d155f6b218a86e7d))
+
 # [11.0.0-alpha.12](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.11...v11.0.0-alpha.12) (2026-11-25)
 
 
