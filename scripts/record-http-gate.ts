@@ -22,8 +22,8 @@
  */
 import { writeFileSync } from 'node:fs';
 import {
-  BackpressureManager,
   type BackpressureConfig,
+  BackpressureManager,
   type HttpPermit,
 } from '../src/runtime/backpressure';
 
@@ -128,9 +128,7 @@ function makeManager(
       ...BALANCED,
       observeOnly,
       initialMaxConcurrency: observeOnly ? null : initialMaxConcurrency,
-      ...(healthyRecoveryMultiplier !== undefined
-        ? { healthyRecoveryMultiplier }
-        : {}),
+      ...(healthyRecoveryMultiplier !== undefined ? { healthyRecoveryMultiplier } : {}),
     },
   });
 }
@@ -366,10 +364,13 @@ const SCENARIOS: Scenario[] = [
     events: [
       { type: 'observe' },
       { type: 'backpressure', nowMs: 0 },
-      ...Array.from({ length: 31 }, (_, i): Event => ({
-        type: 'healthy',
-        nowMs: 3000 + i * 1000,
-      })),
+      ...Array.from(
+        { length: 31 },
+        (_, i): Event => ({
+          type: 'healthy',
+          nowMs: 3000 + i * 1000,
+        })
+      ),
       { type: 'observe' },
     ],
   },
@@ -390,20 +391,12 @@ const SCENARIOS: Scenario[] = [
   },
 ];
 
-async function recordCorpus(
-  initialMaxConcurrency: number | null,
-  note: string
-): Promise<Corpus> {
+async function recordCorpus(initialMaxConcurrency: number | null, note: string): Promise<Corpus> {
   const cases: Case[] = [];
   for (const sc of SCENARIOS) {
     const clock = { now: 0 };
     const observeOnly = !!sc.observeOnly;
-    const bp = makeManager(
-      clock,
-      initialMaxConcurrency,
-      observeOnly,
-      sc.healthyRecoveryMultiplier
-    );
+    const bp = makeManager(clock, initialMaxConcurrency, observeOnly, sc.healthyRecoveryMultiplier);
     const steps: Step[] = [];
     const permits: HttpPermit[] = [];
     for (const event of sc.events) {

@@ -241,3 +241,6 @@ Use a profile. Only tune individual knobs if you've run the multi-client perform
 
 **Q: Why is the first soft cap 12, not 11?**
 Scale uses `ceil`. `ceil(16 × 0.7) = 12`, not the truncated `11`. Same for every later step (`12 → 9 → 5 → 3 → 2 → 1`). The integer form is `ceil(permits × 7 / 10)`.
+
+**Q: What does `CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX=0` do?**
+`0` is unlimited start. `CamundaCore` passes `initialMax || null`, so a zero (or omitted) value leaves `permitsMax` null until the first 429/503. That first signal bootstraps at 16 and then soft-scales (`ceil(16 × 0.7) = 12`). Production `BALANCED` still starts pre-capped at 16 because the profile default is 16, not 0. `LEGACY` is observe-only and never caps, regardless of this knob.

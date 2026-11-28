@@ -104,6 +104,28 @@ describe('Generation-tagged permits', () => {
     expect(bp.getState().permitsCurrent).toBe(0);
   });
 
+  it('INITIAL_MAX=0 (CamundaCore initialMax || null) is unlimited until first 429, then bootstraps 16 and soft-scales to 12', async () => {
+    // Mirrors camundaCore.ts: initialMax || null. 0 is the documented
+    // unlimited-start sentinel; BALANCED's profile default of 16 stays pre-capped.
+    // recordBackpressure() sets permitsMax=16 then scalePermits(0.7) → ceil(16×0.7)=12
+    // in the same call (severity goes healthy → soft).
+    const fromEnv = 0;
+    const bp = new BackpressureManager({
+      now: () => 0,
+      sleep: async () => {},
+      config: { initialMaxConcurrency: fromEnv || null },
+    });
+    expect(bp.getState().permitsMax).toBeNull();
+
+    const first = await bp.acquire();
+    expect(first.counted).toBe(false);
+    expect(bp.getState().permitsCurrent).toBe(0);
+
+    bp.recordBackpressure();
+    expect(bp.getState().permitsMax).toBe(12);
+    expect(bp.getState().severity).toBe('soft');
+  });
+
   it('legacy release() without a token still decrements (recovery / waiter drain)', async () => {
     const bp = makeCapped();
     bp.recordBackpressure();
