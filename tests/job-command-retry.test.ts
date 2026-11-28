@@ -137,6 +137,15 @@ const connErr = (code: string) => () => {
   return e;
 };
 
+const aggErr = (codes: string[]) => () => {
+  const e = new TypeError('fetch failed') as any;
+  e.cause = new AggregateError(
+    codes.map((code) => Object.assign(new Error(code), { code })),
+    'multiple'
+  );
+  return e;
+};
+
 describe('job commands: retry only when not applied; no failJob after unknown outcome', () => {
   const commands: Command[] = ['complete', 'fail', 'error'];
   for (const command of commands) {
@@ -224,6 +233,26 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
     it(`${command}: connection refused (not sent) is retried`, async () => {
       const counts = await runWorker(command, [
         { throw: connErr('ECONNREFUSED') },
+        { status: 204 },
+      ]);
+      expect(counts.command).toBe(2);
+    });
+    it(`${command}: aggregate mixing pre-send and post-send errors is not retried`, async () => {
+      const counts = await runWorker(command, [
+        { throw: aggErr(['ECONNREFUSED', 'ECONNRESET']) },
+        { status: 204 },
+      ]);
+      expect(counts.command).toBe(1);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
+    });
+    it(`${command}: empty aggregate is not retried`, async () => {
+      const counts = await runWorker(command, [{ throw: aggErr([]) }, { status: 204 }]);
+      expect(counts.command).toBe(1);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
+    });
+    it(`${command}: aggregate of only pre-send errors is retried`, async () => {
+      const counts = await runWorker(command, [
+        { throw: aggErr(['ECONNREFUSED', 'EHOSTUNREACH']) },
         { status: 204 },
       ]);
       expect(counts.command).toBe(2);

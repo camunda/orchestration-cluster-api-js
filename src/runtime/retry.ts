@@ -193,7 +193,7 @@ const PRE_SEND_SYSCALLS = new Set(['connect', 'getaddrinfo']);
 
 /**
  * True when a transport error proves the request never left the client (connection was
- * never established). Walks the `cause` chain and AggregateError members. Unknown
+ * never established). Walks the `cause` chain; an AggregateError qualifies only when all its members do. Unknown
  * transport errors (e.g. a browser's opaque `TypeError: Failed to fetch`) are NOT treated
  * as pre-send: we cannot prove the request was not sent.
  */
@@ -208,7 +208,11 @@ export function isRequestNotSentError(err: any): boolean {
       if (PRE_SEND_CODES.has(e.code)) return true;
     }
     if (typeof e.syscall === 'string' && PRE_SEND_SYSCALLS.has(e.syscall)) return true;
-    if (Array.isArray(e.errors) && e.errors.some((x: any) => visit(x, depth + 1))) return true;
+    // An aggregate proves "not sent" only if EVERY member does: one post-send member means
+    // a request may have been applied. Empty, unknown or cyclic members fail closed.
+    if (Array.isArray(e.errors)) {
+      return e.errors.length > 0 && e.errors.every((x: any) => visit(x, depth + 1));
+    }
     return visit(e.cause, depth + 1);
   };
   return visit(err, 0);
