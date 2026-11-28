@@ -256,6 +256,51 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       expect(classifyJobCommandFailure(e)).not.toBe('unknown');
     });
     for (const status of [429, 503]) {
+      it(`${command}: cancelling during retry backoff after ${status} is not outcome-unknown`, async () => {
+        let first: () => void = () => {};
+        const answered = new Promise<void>((r) => {
+          first = r;
+        });
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (PATHS[command].test(url)) {
+            setTimeout(first, 0);
+            return new Response(JSON.stringify({ title: 'X', status }), {
+              status,
+              headers: { 'Content-Type': 'application/problem+json' },
+            });
+          }
+          return new Response(null, { status: 204 });
+        });
+        const client: any = createCamundaClient({
+          config: {
+            CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+            CAMUNDA_AUTH_STRATEGY: 'NONE',
+            CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 4,
+            // Long backoff: the cancel lands while waiting, with nothing in flight.
+            CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 5000,
+            CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 5000,
+          } as any,
+          fetch: fetchMock as unknown as typeof fetch,
+        });
+        const jobKey = job.jobKey as any;
+        const p: any =
+          command === 'complete'
+            ? client.completeJob({ jobKey })
+            : command === 'fail'
+              ? client.failJob({ jobKey, errorMessage: 'x' })
+              : client.throwJobError({ jobKey, errorCode: 'E' });
+        await answered;
+        p.cancel();
+        const e: any = await p.catch((x: any) => x);
+        expect(e?.name).toBe('CancelSdkError');
+        expect(e?.outcomeUnknown).toBeUndefined();
+        expect(classifyJobCommandFailure(e)).toBeUndefined();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+    }
+    for (const status of [429, 503]) {
       it(`${command}: ${status} with an unreadable body is still retried`, async () => {
         const counts = await runWorker(command, [{ status, unreadable: true }, { status: 204 }]);
         expect(counts.command).toBe(2);

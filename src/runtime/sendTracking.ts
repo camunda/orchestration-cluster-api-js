@@ -6,6 +6,8 @@
 // reset while reading the response) may have been applied by the broker; see
 // isJobCommandOutcomeUnknown in ./retry.
 
+import { isRequestNotSentError } from './retry';
+
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 const sentRequests = new WeakSet<object>();
@@ -17,7 +19,11 @@ const sentSignals = new WeakSet<object>();
 // interceptor so the tracked fetch can mark the signal sent when it is actually invoked.
 const requestSignals = new WeakMap<object, object>();
 
-/** True when a request carrying this caller signal reached the send stage. */
+/**
+ * True when a request carrying this caller signal is in flight, or its last attempt may
+ * have been applied. False before the first send and during a retry backoff that follows
+ * an attempt proven not applied (429, 503, connection failure before send).
+ */
 export function wasSignalSent(signal: unknown): boolean {
   return !!signal && typeof signal === 'object' && sentSignals.has(signal);
 }
@@ -25,12 +31,28 @@ export function wasSignalSent(signal: unknown): boolean {
 /** Wrap fetch so every request object it is called with is recorded as sent. */
 export function trackSend(fetchImpl: FetchLike): FetchLike {
   return (input, init) => {
+    let signal: object | undefined;
     if (input && typeof input === 'object') {
       sentRequests.add(input);
-      const signal = requestSignals.get(input);
+      signal = requestSignals.get(input);
       if (signal) sentSignals.add(signal);
     }
-    return fetchImpl(input, init);
+    if (!signal) return fetchImpl(input, init);
+    // The signal stays "sent" only while an attempt is in flight or after an attempt whose
+    // outcome is unknown. An attempt proven NOT applied (429/503 response, or a transport
+    // error before the request left the client) clears it, so a cancel during the retry
+    // backoff that follows is a plain not-applied cancellation, not outcome-unknown.
+    const s = signal;
+    return fetchImpl(input, init).then(
+      (res) => {
+        if (res && (res.status === 429 || res.status === 503)) sentSignals.delete(s);
+        return res;
+      },
+      (err) => {
+        if (isRequestNotSentError(err)) sentSignals.delete(s);
+        throw err;
+      }
+    );
   };
 }
 
