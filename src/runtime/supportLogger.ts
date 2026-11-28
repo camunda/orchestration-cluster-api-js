@@ -4,6 +4,7 @@
 
 import { packageVersion } from '../runtime/version';
 import { type EnvVarKey, isSecret, SCHEMA } from './configSchema';
+import { isSecretLike, type Secret } from './secret';
 import type { CamundaConfig } from './unifiedConfiguration';
 import { node } from '#platform';
 
@@ -56,13 +57,14 @@ function isSecretKey(key: string): boolean {
   return isSecret(key as EnvVarKey);
 }
 
-function obscureSensitiveInfo(raw: Record<string, string | undefined>) {
+function obscureSensitiveInfo(raw: Record<string, string | Secret | undefined>) {
   const redacted: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(raw)) {
-    // Disclose only the length: the support log is written to disk to be sent to Camunda
-    // Technical Support, so no fragment of a credential belongs in it.
-    if (v && isSecretKey(k)) redacted[k] = `[redacted ${v.length} chars]`;
-    else redacted[k] = v;
+    // The support log is written to disk to be sent to Camunda Technical Support, so no
+    // fragment of a credential belongs in it. Secret keys hold a `Secret` (never revealed
+    // here); a plain string under a secret key is masked defensively.
+    if (v && (isSecretKey(k) || isSecretLike(v))) redacted[k] = '[REDACTED]';
+    else redacted[k] = typeof v === 'string' ? v : undefined;
   }
   return redacted;
 }

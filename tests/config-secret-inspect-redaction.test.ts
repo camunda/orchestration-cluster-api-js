@@ -1,6 +1,6 @@
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { createCamundaClient } from '../src';
+import { createCamundaClient, Secret } from '../src';
 import { allKeys, isSecret } from '../src/runtime/configSchema';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
@@ -181,22 +181,28 @@ describe('hydrated config secret redaction on stringify and inspect', () => {
     // Not an own property and not an accessor, so no inspection mode can reach it.
     expect(Object.getOwnPropertyNames(client)).not.toContain('_overrides');
     // Still readable by SDK internals, and still merged on reconfigure.
-    expect(client._getOverrides().CAMUNDA_CLIENT_SECRET).toBe(sentinelFor('CAMUNDA_CLIENT_SECRET'));
+    // Held as a `Secret`, not a plain string, for the client's lifetime (#730).
+    expect(client._getOverrides().CAMUNDA_CLIENT_SECRET).toBeInstanceOf(Secret);
+    expect(client._getOverrides().CAMUNDA_CLIENT_SECRET.reveal()).toBe(
+      sentinelFor('CAMUNDA_CLIENT_SECRET')
+    );
     client.configure({ config: { CAMUNDA_DEFAULT_TENANT_ID: 'tenant-b' } as any });
     expect(client.config.defaultTenantId).toBe('tenant-b');
-    expect(client._getOverrides().CAMUNDA_CLIENT_SECRET).toBe(sentinelFor('CAMUNDA_CLIENT_SECRET'));
-    expect(client.config.oauth.clientSecret).toBe(sentinelFor('CAMUNDA_CLIENT_SECRET'));
+    expect(client._getOverrides().CAMUNDA_CLIENT_SECRET.reveal()).toBe(
+      sentinelFor('CAMUNDA_CLIENT_SECRET')
+    );
+    expect(client.config.oauth.clientSecret.reveal()).toBe(sentinelFor('CAMUNDA_CLIENT_SECRET'));
   });
 
   it('redacts secrets wherever they sit in the config, including __raw', () => {
     const { config } = hydrateConfig({ env: envWithAllSecrets() });
     const json = JSON.parse(JSON.stringify(config));
 
-    // The nested credential fields are present but masked, with no character of them kept.
-    expect(json.oauth.clientSecret).toMatch(/^\*+$/);
-    expect(json.auth.basic.password).toMatch(/^\*+$/);
-    expect(json.mtls.key).toMatch(/^\*+$/);
-    expect(json.mtls.keyPassphrase).toMatch(/^\*+$/);
+    // The nested credential fields are present but redacted, with no character of them kept.
+    expect(json.oauth.clientSecret).toBe('[REDACTED]');
+    expect(json.auth.basic.password).toBe('[REDACTED]');
+    expect(json.mtls.key).toBe('[REDACTED]');
+    expect(json.mtls.keyPassphrase).toBe('[REDACTED]');
 
     // `__raw` is the schema-keyed map, so every secret key in it is masked too.
     for (const key of secretKeys()) {
@@ -222,16 +228,21 @@ describe('hydrated config secret redaction on stringify and inspect', () => {
     expect(json.backpressure.enabled).toBe(config.backpressure.enabled);
   });
 
-  it('keeps the redaction hooks non-enumerable so the config shape is unchanged', () => {
+  it('holds every credential field as a Secret that reveals the real value', () => {
     const { config } = hydrateConfig({ env: envWithAllSecrets() });
 
-    expect(Object.keys(config)).not.toContain('toJSON');
-    expect(Object.prototype.propertyIsEnumerable.call(config, 'toJSON')).toBe(false);
-    expect(
-      Object.prototype.propertyIsEnumerable.call(config, Symbol.for('nodejs.util.inspect.custom'))
-    ).toBe(false);
-    // Direct property reads still return the real values for SDK internals.
-    expect(config.oauth.clientSecret).toBe(sentinelFor('CAMUNDA_CLIENT_SECRET'));
-    expect(config.mtls?.key).toBe(sentinelFor('CAMUNDA_MTLS_KEY'));
+    const fields = [
+      [config.oauth.clientSecret, 'CAMUNDA_CLIENT_SECRET'],
+      [config.auth.basic?.password, 'CAMUNDA_BASIC_AUTH_PASSWORD'],
+      [config.mtls?.key, 'CAMUNDA_MTLS_KEY'],
+      [config.mtls?.keyPassphrase, 'CAMUNDA_MTLS_KEY_PASSPHRASE'],
+    ] as const;
+    for (const [value, key] of fields) {
+      expect(value, key).toBeInstanceOf(Secret);
+      expect(value?.reveal(), key).toBe(sentinelFor(key));
+    }
+    for (const key of secretKeys()) {
+      expect(config.__raw[key], `__raw.${key}`).toBeInstanceOf(Secret);
+    }
   });
 });
