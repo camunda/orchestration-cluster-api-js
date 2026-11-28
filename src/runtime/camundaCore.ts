@@ -552,7 +552,7 @@ export class CamundaCore {
         this._log.scope(opId),
         (err) => {
           const decision = baseClassify(err) as any;
-          if (decision && decision.retryable && /backpressure|http-429/.test(decision.reason)) {
+          if (decision?.retryable && /backpressure|http-429/.test(decision.reason)) {
             this._bp.recordBackpressure();
           }
           return decision;
