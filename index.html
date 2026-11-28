@@ -26,7 +26,7 @@
 <li>Eventual consistency helper for polling endpoints</li>
 <li>Immutable, deep‑frozen configuration accessible through a factory‑created client instance</li>
 <li>Automatic body-level tenantId defaulting: if a request body supports an optional tenantId and you omit it, the SDK fills it from CAMUNDA_DEFAULT_TENANT_ID (path params are never auto-filled)</li>
-<li>Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY*). Non-retryable 500s fail fast.</li>
+<li>Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY*). Non-retryable 500s fail fast. Job commands are retried only when not applied (see <a href="#job-command-retries-complete--fail--error">Job Command Retries</a>).</li>
 <li>Per-method retry override: disable or customize retry policy on any individual API call without changing global settings</li>
 </ul>
 <h2 id="install" class="tsd-anchor-link">Install<a href="#install" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
@@ -265,6 +265,15 @@
 </tr>
 </tbody>
 </table>
+<h2 id="job-command-retries-complete-fail--error" class="tsd-anchor-link">Job Command Retries (complete / fail / error)<a href="#job-command-retries-complete-fail--error" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
+<p>Job commands (<code>completeJob</code>, <code>failJob</code>, <code>throwJobError</code>, and the <code>job.complete()</code> / <code>job.fail()</code> / <code>job.error()</code> helpers) are <strong>not idempotent</strong>: if a command was applied but its response was lost, a retry gets <code>404 Job not found</code>. The SDK therefore applies a stricter rule to job commands than to other operations:</p>
+<ul>
+<li><strong>Retried</strong> only when the command was not applied: HTTP <code>429</code>, HTTP <code>503</code>, or a connection failure <em>before</em> the request was sent (connection refused, DNS failure, TLS handshake failure).</li>
+<li><strong>Never retried</strong> on <code>504</code>, <code>502</code>, <code>500</code>, a read timeout, or a connection reset after the request was sent — the outcome is unknown and the command may have been applied.</li>
+<li>When a job command's outcome is unknown, the job worker <strong>does not send a follow-up <code>failJob</code></strong>. It logs a warning (<code>outcome unknown; the job may have completed, otherwise it will time out and be re-activated</code>) and frees the slot. If the command was not applied, the job timeout makes the job available again.</li>
+<li>A <code>404</code> on a job command is logged at warn level as <code>job not found (already completed, failed or timed out)</code>, without a stack trace, and no <code>failJob</code> follows.</li>
+</ul>
+<p>An error thrown by your handler itself still fails the job (<code>failJob</code> with <code>retries - 1</code>). All other operations keep the retry policy described above.</p>
 <h2 id="advanced-http-retry-cockatiel-adapter-optional" class="tsd-anchor-link">Advanced HTTP Retry: Cockatiel Adapter (Optional)<a href="#advanced-http-retry-cockatiel-adapter-optional" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>For advanced resilience patterns beyond per-method overrides — circuit breakers, timeouts, custom classification, combining policies — you can integrate <a href="https://github.com/connor4312/cockatiel">cockatiel</a>.</p>
 <blockquote>
@@ -1466,6 +1475,7 @@ from the package entry point.</p>
 <li><a href="#disable-retry-for-a-single-call"><span>Disable <wbr/>Retry for a <wbr/>Single <wbr/>Call</span></a></li>
 <li><a href="#override-specific-retry-settings"><span>Override <wbr/>Specific <wbr/>Retry <wbr/>Settings</span></a></li>
 <li><a href="#how-it-works"><span>How <wbr/>It <wbr/>Works</span></a></li></ul></li>
+<li><a href="#job-command-retries-complete-fail--error"><span>Job <wbr/>Command <wbr/>Retries (complete / fail / error)</span></a></li>
 <li><a href="#advanced-http-retry-cockatiel-adapter-optional"><span>Advanced <wbr/>HTTP <wbr/>Retry: <wbr/>Cockatiel <wbr/>Adapter (<wbr/>Optional)</span></a></li>
 <li>
 <ul>
