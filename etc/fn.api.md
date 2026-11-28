@@ -2648,8 +2648,10 @@ interface BackpressureConfig {
 class BackpressureManager {
     // Warning: (ae-forgotten-export) The symbol "BackpressureManagerOptions" needs to be exported by the entry point index.d.ts
     constructor(opts?: BackpressureManagerOptions);
+    // Warning: (ae-forgotten-export) The symbol "HttpPermit" needs to be exported by the entry point index.d.ts
+    //
     // (undocumented)
-    acquire(signal?: AbortSignal): Promise<void>;
+    acquire(signal?: AbortSignal): Promise<HttpPermit>;
     // (undocumented)
     getState(): {
         severity: BackpressureSeverity;
@@ -2665,8 +2667,7 @@ class BackpressureManager {
     recordBackpressure(): void;
     // (undocumented)
     recordHealthyHint(): void;
-    // (undocumented)
-    release(): void;
+    release(permit?: HttpPermit): void;
 }
 
 // @public (undocumented)
@@ -11838,6 +11839,17 @@ const HistoryItemId: {
 
 // @public (undocumented)
 type HttpMethod = 'connect' | 'delete' | 'get' | 'head' | 'options' | 'patch' | 'post' | 'put' | 'trace';
+
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "BackpressureManager"
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "BackpressureManager"
+//
+// @public
+interface HttpPermit {
+    // (undocumented)
+    counted: boolean;
+    // (undocumented)
+    generation: number;
+}
 
 // @public (undocumented)
 interface HttpRetryPolicy {

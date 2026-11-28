@@ -26,6 +26,21 @@ export interface BackpressureConfig {
 
 export type BackpressureSeverity = 'healthy' | 'soft' | 'severe';
 
+/**
+ * Token returned by {@link BackpressureManager.acquire}. Hand it back to
+ * {@link BackpressureManager.release}. Only a counted permit from the current
+ * generation decrements occupancy: an Unlimited-era acquire, a refused
+ * acquire, or a token from before a return to Unlimited is a no-op. Release
+ * consumes the token (`counted` is cleared), so releasing the same object
+ * twice is also a no-op.
+ *
+ * Matches SPARK `Http_Permit` (camunda/orchestration-cluster-api-ada#7).
+ */
+export interface HttpPermit {
+  counted: boolean;
+  generation: number;
+}
+
 export interface BackpressureManagerOptions {
   logger?: Logger;
   config?: BackpressureConfig;
@@ -49,6 +64,8 @@ export class BackpressureManager {
   private lastEventAt = 0;
   private permitsCurrent = 0;
   private permitsMax: number | null; // null => unlimited
+  /** Bumped when leaving Unlimited so pre-cap tokens cannot release a later epoch. */
+  private generation = 0;
   private waiters: Waiter[] = [];
   private lastRecoverCheck = 0;
   private observeOnly = false;
@@ -118,20 +135,20 @@ export class BackpressureManager {
     }
   }
 
-  async acquire(signal?: AbortSignal) {
-    if (this.observeOnly) return; // never gate in observe-only mode
-    if (!this.isEnabled()) return;
-    if (this.permitsMax === null) return; // unlimited fast path
+  async acquire(signal?: AbortSignal): Promise<HttpPermit> {
+    if (this.observeOnly) return this.uncountedPermit(); // never gate in observe-only mode
+    if (!this.isEnabled()) return this.uncountedPermit();
+    if (this.permitsMax === null) return this.uncountedPermit(); // unlimited fast path
     // Backoff-at-floor: delay before acquiring to rate-limit at floor
     if (this.backoffMs > 0) {
       await this.sleep(this.backoffMs);
       // Re-check after sleep — may have gone unlimited
-      if (this.permitsMax === null) return;
+      if (this.permitsMax === null) return this.uncountedPermit();
     }
     // Attempt immediate acquire
     if (this.permitsCurrent < (this.permitsMax || 0)) {
       this.permitsCurrent++;
-      return;
+      return this.countedPermit();
     }
     // Fail-fast if waiter queue is at capacity
     if (this.waiters.length >= this.cfg.maxWaiters) {
@@ -142,8 +159,12 @@ export class BackpressureManager {
       throw err;
     }
     // Queue
-    return new Promise<void>((resolve, reject) => {
-      const waiter: Waiter = { resolve: () => resolve(), reject, signal };
+    return new Promise<HttpPermit>((resolve, reject) => {
+      const waiter: Waiter = {
+        resolve: () => resolve(this.countedPermit()),
+        reject,
+        signal,
+      };
       if (signal) {
         if (signal.aborted) {
           reject(signal.reason || new Error('aborted'));
@@ -159,12 +180,27 @@ export class BackpressureManager {
     });
   }
 
-  release() {
+  /**
+   * Release a permit. Without a token this is the legacy single-counter
+   * decrement (used by recovery to wake a waiter after the cap grows). With
+   * a token, only a counted permit from the current generation decrements.
+   */
+  release(permit?: HttpPermit) {
     if (!this.isEnabled()) return; // disabled or observeOnly (we don't track permits in observeOnly)
     if (this.permitsMax === null) return;
+    if (permit !== undefined) {
+      const counted = permit.counted && permit.generation === this.generation;
+      permit.counted = false;
+      if (!counted) return;
+    }
     if (this.permitsCurrent > 0) this.permitsCurrent--;
-    // Drain a waiter if capacity
-    while (this.waiters.length && this.permitsCurrent < (this.permitsMax || 0)) {
+    this.wakeWaiters();
+  }
+
+  /** Admit queued waiters up to the current cap without decrementing occupancy. */
+  private wakeWaiters() {
+    if (this.permitsMax === null) return;
+    while (this.waiters.length && this.permitsCurrent < this.permitsMax) {
       const next = this.waiters.shift();
       if (!next) break;
       this.permitsCurrent++;
@@ -176,6 +212,14 @@ export class BackpressureManager {
     }
   }
 
+  private uncountedPermit(): HttpPermit {
+    return { counted: false, generation: this.generation };
+  }
+
+  private countedPermit(): HttpPermit {
+    return { counted: true, generation: this.generation };
+  }
+
   recordBackpressure() {
     if (!this.cfg.enabled && !this.observeOnly) return;
     const now = this.now();
@@ -185,7 +229,12 @@ export class BackpressureManager {
     if (!this.observeOnly) {
       if (this.permitsMax === null) {
         this.permitsMax = 16;
-        this.permitsCurrent = Math.min(this.permitsCurrent, this.permitsMax);
+        // New epoch: Unlimited-era (and earlier-capped) tokens must not
+        // decrement this generation's occupancy. SPARK On_Http_Backpressure
+        // increments Generation and leaves In_Flight at 0 because Unlimited
+        // acquires never counted.
+        this.generation = (this.generation + 1) >>> 0;
+        this.permitsCurrent = 0;
       }
     }
     const prevSeverity = this.severity;
@@ -276,13 +325,16 @@ export class BackpressureManager {
             this.log('backoff.clear', { reason: 'left-floor' });
           }
           this.log('permits.recover', { max: this.permitsMax, phase: 'additive' }, this.severity);
-          this.release();
+          this.wakeWaiters();
         }
       } else {
         // Phase 3: sustained healthy → return to unlimited
         if (this.healthySince > 0 && now - this.healthySince >= this.cfg.unlimitedAfterHealthyMs) {
           this.permitsMax = null;
           this.permitsCurrent = 0;
+          // New epoch so a later Capped acquire is a different generation;
+          // releasing a pre-Unlimited token is then a no-op.
+          this.generation = (this.generation + 1) >>> 0;
           this.backoffMs = 0;
           // Drain all waiters since we're now unlimited
           while (this.waiters.length) {
@@ -305,7 +357,7 @@ export class BackpressureManager {
             { max: this.permitsMax, phase: 'multiplicative' },
             this.severity
           );
-          this.release();
+          this.wakeWaiters();
         }
       }
     }

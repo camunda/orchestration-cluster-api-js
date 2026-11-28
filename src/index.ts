@@ -13,7 +13,7 @@ export {
   isOk,
   type Result,
 } from './resultClient';
-export type { BackpressureSeverity } from './runtime/backpressure';
+export type { BackpressureSeverity, HttpPermit } from './runtime/backpressure';
 export {
   type Clock,
   createEngineClock,

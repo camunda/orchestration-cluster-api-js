@@ -21,12 +21,16 @@
  * Parent: https://github.com/camunda/orchestration-cluster-api-ada/issues/10
  */
 import { writeFileSync } from 'node:fs';
-import { BackpressureManager, type BackpressureConfig } from '../src/runtime/backpressure';
+import {
+  BackpressureManager,
+  type BackpressureConfig,
+  type HttpPermit,
+} from '../src/runtime/backpressure';
 
 type Event =
   | { type: 'observe' }
   | { type: 'acquire' }
-  | { type: 'release' }
+  | { type: 'release'; acquire?: number }
   | { type: 'backpressure'; nowMs: number }
   | { type: 'healthy'; nowMs: number };
 
@@ -134,7 +138,8 @@ function makeManager(
 async function apply(
   bp: BackpressureManager,
   clock: { now: number },
-  event: Event
+  event: Event,
+  permits: HttpPermit[]
 ): Promise<{ output: Record<string, unknown> }> {
   switch (event.type) {
     case 'observe':
@@ -149,14 +154,20 @@ async function apply(
       const unlimited = s.permitsMax === null;
       const room = unlimited || s.permitsCurrent < (s.permitsMax ?? 0);
       if (!room) {
+        const refused: HttpPermit = { counted: false, generation: 0 };
+        permits.push(refused);
         return { output: { acquired: false } };
       }
-      await bp.acquire();
+      const permit = await bp.acquire();
+      permits.push(permit);
       return { output: { acquired: true } };
     }
-    case 'release':
-      bp.release();
+    case 'release': {
+      const idx = event.acquire ?? permits.length - 1;
+      const permit = permits[idx];
+      if (permit) bp.release(permit);
       return { output: {} };
+    }
     case 'backpressure':
       clock.now = event.nowMs;
       bp.recordBackpressure();
@@ -168,10 +179,9 @@ async function apply(
   }
 }
 
-// Event sequences from Ada spec/traces/http_gate.json (17 cases on main
-// after PR #7). Generation-tagged release is a SPARK-only refinement;
-// JS release() has no generation, so those cases still run but will
-// diverge on occupancy after a stale release.
+// Event sequences from Ada spec/traces/http_gate.json (17 cases).
+// `release.acquire` is the 0-based index of the matching acquire, matching
+// SPARK Http_Release (Acquire_Index). Omitted = last acquire.
 const SCENARIOS: Scenario[] = [
   {
     name: 'unlimited-acquire-is-free',
@@ -180,8 +190,8 @@ const SCENARIOS: Scenario[] = [
       { type: 'acquire' },
       { type: 'acquire' },
       { type: 'acquire' },
-      { type: 'release' },
-      { type: 'release' },
+      { type: 'release', acquire: 0 },
+      { type: 'release', acquire: 1 },
       { type: 'observe' },
     ],
   },
@@ -223,7 +233,7 @@ const SCENARIOS: Scenario[] = [
       { type: 'backpressure', nowMs: 0 },
       ...Array.from({ length: 12 }, (): Event => ({ type: 'acquire' })),
       { type: 'acquire' },
-      { type: 'release' },
+      { type: 'release', acquire: 0 },
       { type: 'acquire' },
       { type: 'acquire' },
       { type: 'observe' },
@@ -238,7 +248,7 @@ const SCENARIOS: Scenario[] = [
       { type: 'backpressure', nowMs: 200 },
       { type: 'backpressure', nowMs: 300 },
       { type: 'acquire' },
-      { type: 'release' },
+      { type: 'release', acquire: 0 },
       { type: 'observe' },
     ],
   },
@@ -283,8 +293,8 @@ const SCENARIOS: Scenario[] = [
       { type: 'observe' },
       { type: 'backpressure', nowMs: 0 },
       { type: 'acquire' },
-      { type: 'release' },
-      { type: 'release' },
+      { type: 'release', acquire: 0 },
+      { type: 'release', acquire: 0 },
       { type: 'observe' },
     ],
   },
@@ -295,7 +305,7 @@ const SCENARIOS: Scenario[] = [
       { type: 'acquire' },
       { type: 'backpressure', nowMs: 0 },
       { type: 'acquire' },
-      { type: 'release' },
+      { type: 'release', acquire: 0 },
       { type: 'observe' },
     ],
   },
@@ -309,9 +319,9 @@ const SCENARIOS: Scenario[] = [
       { type: 'healthy', nowMs: 33000 },
       { type: 'backpressure', nowMs: 34000 },
       { type: 'acquire' },
-      { type: 'release' },
+      { type: 'release', acquire: 0 },
       { type: 'observe' },
-      { type: 'release' },
+      { type: 'release', acquire: 1 },
       { type: 'observe' },
     ],
   },
@@ -322,7 +332,7 @@ const SCENARIOS: Scenario[] = [
       { type: 'backpressure', nowMs: 0 },
       ...Array.from({ length: 12 }, (): Event => ({ type: 'acquire' })),
       { type: 'backpressure', nowMs: 100 },
-      { type: 'release' },
+      { type: 'release', acquire: 0 },
       { type: 'acquire' },
       { type: 'observe' },
     ],
@@ -344,10 +354,10 @@ const SCENARIOS: Scenario[] = [
       { type: 'backpressure', nowMs: 0 },
       { type: 'acquire' },
       { type: 'acquire' },
-      { type: 'release' },
-      { type: 'release' },
+      { type: 'release', acquire: 0 },
+      { type: 'release', acquire: 0 },
       { type: 'observe' },
-      { type: 'release' },
+      { type: 'release', acquire: 1 },
       { type: 'observe' },
     ],
   },
@@ -395,8 +405,9 @@ async function recordCorpus(
       sc.healthyRecoveryMultiplier
     );
     const steps: Step[] = [];
+    const permits: HttpPermit[] = [];
     for (const event of sc.events) {
-      const { output } = await apply(bp, clock, event);
+      const { output } = await apply(bp, clock, event, permits);
       steps.push({ event, output, state: snapshot(bp) });
     }
     cases.push({
