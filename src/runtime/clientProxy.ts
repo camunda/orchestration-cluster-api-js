@@ -8,6 +8,11 @@
 
 import type { MessagePort } from 'node:worker_threads';
 import type { CamundaClient } from '../gen/CamundaClient';
+import {
+  errorWithJobCommandMeta,
+  type JobCommandErrorMeta,
+  jobCommandErrorMeta,
+} from './jobCommandMeta';
 
 // Wire protocol
 export interface ClientCallMessage {
@@ -22,6 +27,8 @@ export interface ClientCallResult {
   callId: string;
   result?: unknown;
   error?: string;
+  /** Job-command classification metadata of the failed call (see jobCommandErrorMeta). */
+  errorMeta?: JobCommandErrorMeta;
 }
 
 /** Fallback UUID generator for runtimes where globalThis.crypto.randomUUID is unavailable. */
@@ -54,7 +61,7 @@ export function createClientProxy(port: MessagePort): CamundaClient {
             if (reply.type !== 'client-call-result' || reply.callId !== callId) return;
             port.off('message', handler);
             if (reply.error !== undefined) {
-              reject(new Error(reply.error));
+              reject(errorWithJobCommandMeta(reply.error, reply.errorMeta));
             } else {
               resolve(reply.result);
             }
@@ -87,6 +94,7 @@ export function installClientCallHandler(port: MessagePort, client: CamundaClien
         type: 'client-call-result',
         callId: msg.callId,
         error: err?.message || String(err),
+        errorMeta: jobCommandErrorMeta(err),
       };
       port.postMessage(reply);
     }
