@@ -532,9 +532,7 @@ export class CamundaCore {
           ? { ...this._config.httpRetry, ...retryOverride }
           : this._config.httpRetry;
     const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
-    if (!exempt) {
-      await this._bp.acquire(signal);
-    }
+    const permit = exempt ? undefined : await this._bp.acquire(signal);
     try {
       const result = await executeWithHttpRetry(
         async () => op(),
@@ -558,7 +556,7 @@ export class CamundaCore {
       if (e && (e as any).status && (e as any).status === 429) this._bp.recordBackpressure();
       throw normalizeError(e, { opId });
     } finally {
-      if (!exempt) this._bp.release();
+      if (!exempt) this._bp.release(permit);
     }
   }
   /** Shared evaluation for raw transport responses (throwOnError:false) */

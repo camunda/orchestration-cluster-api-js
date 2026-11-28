@@ -2599,8 +2599,10 @@ interface BackpressureConfig {
 class BackpressureManager {
     // Warning: (ae-forgotten-export) The symbol "BackpressureManagerOptions" needs to be exported by the entry point index.d.cts
     constructor(opts?: BackpressureManagerOptions);
+    // Warning: (ae-forgotten-export) The symbol "HttpPermit" needs to be exported by the entry point index.d.cts
+    //
     // (undocumented)
-    acquire(signal?: AbortSignal): Promise<void>;
+    acquire(signal?: AbortSignal): Promise<HttpPermit>;
     // (undocumented)
     getState(): {
         severity: BackpressureSeverity;
@@ -2616,8 +2618,7 @@ class BackpressureManager {
     recordBackpressure(): void;
     // (undocumented)
     recordHealthyHint(): void;
-    // (undocumented)
-    release(): void;
+    release(permit?: HttpPermit): void;
 }
 
 // @public (undocumented)
@@ -11875,6 +11876,17 @@ const HttpError_base: new <A extends Record<string, any> = {}>(args: effect_Type
 // @public (undocumented)
 type HttpMethod = 'connect' | 'delete' | 'get' | 'head' | 'options' | 'patch' | 'post' | 'put' | 'trace';
 
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "BackpressureManager"
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "BackpressureManager"
+//
+// @public
+interface HttpPermit {
+    // (undocumented)
+    counted: boolean;
+    // (undocumented)
+    generation: number;
+}
+
 // @public (undocumented)
 interface HttpRetryPolicy {
     // (undocumented)
@@ -15771,7 +15783,7 @@ const SCHEMA: {
     readonly CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
         readonly type: "int";
         readonly default: 16;
-        readonly doc: "Initial bootstrap concurrency cap once first backpressure signal occurs.";
+        readonly doc: "Initial concurrency cap. 16 (default) pre-caps at t=0. 0 means unlimited until the first 429/503, then bootstrap 16 and soft-scale.";
     };
     readonly CAMUNDA_SDK_BACKPRESSURE_SOFT_FACTOR: {
         readonly type: "int";
