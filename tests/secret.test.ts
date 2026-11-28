@@ -113,6 +113,15 @@ describe.each([
   { label: 'plain string', wrap: (v: string) => v },
   { label: 'Secret', wrap: (v: string) => new Secret(v) },
   { label: 'foreign Secret (@camunda8/sdk hand-off)', wrap: (v: string) => new ForeignSecret(v) },
+  {
+    label: 'enumerable-value holder',
+    wrap: (v: string) => ({
+      value: v,
+      reveal() {
+        return this.value;
+      },
+    }),
+  },
 ])('canary: credentials supplied as $label', ({ wrap }) => {
   it('no view of the hydrated configuration shows a credential', () => {
     const hydrated = hydrateConfig({ env: {}, overrides: configWith(wrap, 'BASIC') as any });
@@ -154,7 +163,7 @@ describe.each([
       config: configWith(wrap, 'OAUTH') as any,
       fetch: (async (input: any, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : (input.url ?? String(input));
-        if (url.startsWith('https://auth.mock.local')) {
+        if (new URL(url).host === 'auth.mock.local') {
           bodies.push(String(init?.body));
           return new Response(JSON.stringify({ access_token: 'tok', expires_in: 3600 }), {
             status: 200,
@@ -171,6 +180,36 @@ describe.each([
       sentinelFor('CAMUNDA_CLIENT_SECRET')
     );
     expectNoSentinel(client, 'client after token fetch');
+  });
+
+  it('mtls: the private key and passphrase reach the https.Agent', () => {
+    const g = globalThis as any;
+    g.__CAMUNDA_MTLS_AGENT = undefined;
+    const client = createCamundaClient({ config: configWith(wrap, 'BASIC') as any });
+    expectNoSentinel(client, 'client');
+    const agent = g.__CAMUNDA_MTLS_AGENT;
+    // An agent-setup failure leaves no agent, which fails here.
+    expect(agent, 'mTLS agent was not created').toBeTruthy();
+    expect(agent.options.key).toBe(sentinelFor('CAMUNDA_MTLS_KEY'));
+    expect(agent.options.passphrase).toBe(sentinelFor('CAMUNDA_MTLS_KEY_PASSPHRASE'));
+    g.__CAMUNDA_MTLS_AGENT = undefined;
+  });
+
+  it('a retained holder cannot change the credential after construction', () => {
+    const holder = {
+      value: sentinelFor('CAMUNDA_BASIC_AUTH_PASSWORD'),
+      reveal() {
+        return this.value;
+      },
+    };
+    const client = createCamundaClient({
+      config: { ...configWith(wrap, 'BASIC'), CAMUNDA_BASIC_AUTH_PASSWORD: holder } as any,
+    });
+    holder.value = 'MUTATED';
+    client.configure({ config: {} as any });
+    expect((client.config.__raw.CAMUNDA_BASIC_AUTH_PASSWORD as Secret).reveal()).toBe(
+      sentinelFor('CAMUNDA_BASIC_AUTH_PASSWORD')
+    );
   });
 });
 
@@ -190,11 +229,29 @@ describe('reveal() allowlist', () => {
     return out;
   }
 
-  it('no file outside the allowlist calls .reveal()', () => {
+  // Any member access to `reveal` — plain, optional (`?.reveal`, `.reveal?.()`) or computed
+  // (`['reveal']`) — counts, whether or not it is called on the spot.
+  const REVEAL_ACCESS = /(?:\?\.|\.)\s*reveal\b|\[\s*['"`]reveal['"`]\s*\]/;
+
+  it('the reveal() detector catches optional and computed access', () => {
+    for (const src of [
+      'c.reveal()',
+      'c.reveal?.()',
+      'c?.reveal()',
+      "c['reveal']()",
+      'c["reveal"]?.()',
+      'const f = c . reveal;',
+    ]) {
+      expect(REVEAL_ACCESS.test(src), src).toBe(true);
+    }
+    expect(REVEAL_ACCESS.test('// a later page could reveal a scope')).toBe(false);
+  });
+
+  it('no file outside the allowlist accesses .reveal', () => {
     const offenders = walk(join(root, 'src'))
       .map((p) => relative(root, p).split('\\').join('/'))
       .filter((rel) => !ALLOWED.has(rel))
-      .filter((rel) => /\.reveal\s*\(/.test(readFileSync(join(root, rel), 'utf8')));
+      .filter((rel) => REVEAL_ACCESS.test(readFileSync(join(root, rel), 'utf8')));
     expect(offenders).toEqual([]);
   });
 

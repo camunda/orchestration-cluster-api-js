@@ -197,16 +197,18 @@ function wrapSecretKeys(
 }
 
 /**
- * Copy an override map with every plain-string value under a secret key wrapped in a
- * `Secret`, for callers (the client) that keep the overrides beyond hydration.
+ * Copy an override map with every value under a secret key normalised to a local, frozen
+ * `Secret`, for callers (the client) that keep the overrides beyond hydration. Plain strings
+ * and foreign secret holders (which may expose or later mutate their value) are both copied
+ * into a fresh `Secret`; an existing local `Secret` is kept as-is.
  * @internal
  */
 export function wrapSecretOverrides(overrides: EnvOverrides): EnvOverrides {
   const out: Record<string, unknown> = { ...overrides };
   for (const [k, v] of Object.entries(out)) {
-    if (typeof v === 'string' && Object.hasOwn(SCHEMA, k) && isSecret(k as EnvVarKey)) {
-      out[k] = new Secret(v);
-    }
+    if (v instanceof Secret || !Object.hasOwn(SCHEMA, k) || !isSecret(k as EnvVarKey)) continue;
+    if (typeof v === 'string') out[k] = new Secret(v);
+    else if (isSecretLike(v)) out[k] = new Secret(secretInputToString(v) ?? '');
   }
   return out as EnvOverrides;
 }
