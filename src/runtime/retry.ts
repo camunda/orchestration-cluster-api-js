@@ -202,17 +202,19 @@ export function isRequestNotSentError(err: any): boolean {
   const visit = (e: any, depth: number): boolean => {
     if (!e || typeof e !== 'object' || seen.has(e) || depth > 8) return false;
     seen.add(e);
+    // An aggregate proves "not sent" only if EVERY member does: one post-send member means
+    // a request may have been applied. Empty, unknown or cyclic members fail closed. This
+    // runs BEFORE (and instead of) the code/syscall checks: Node's NodeAggregateError copies
+    // errors[0].code/syscall onto the aggregate itself, which must not short-circuit the rule.
+    if (Array.isArray(e.errors)) {
+      return e.errors.length > 0 && e.errors.every((x: any) => visit(x, depth + 1));
+    }
     if (typeof e.code === 'string') {
       // Explicit allowlist only: generic ERR_TLS_* / ERR_SSL_* codes also cover failures on
       // an established connection (e.g. a bad record MAC) after the request was sent.
       if (PRE_SEND_CODES.has(e.code)) return true;
     }
     if (typeof e.syscall === 'string' && PRE_SEND_SYSCALLS.has(e.syscall)) return true;
-    // An aggregate proves "not sent" only if EVERY member does: one post-send member means
-    // a request may have been applied. Empty, unknown or cyclic members fail closed.
-    if (Array.isArray(e.errors)) {
-      return e.errors.length > 0 && e.errors.every((x: any) => visit(x, depth + 1));
-    }
     return visit(e.cause, depth + 1);
   };
   return visit(err, 0);

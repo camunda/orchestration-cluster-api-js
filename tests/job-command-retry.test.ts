@@ -137,14 +137,23 @@ const connErr = (code: string) => () => {
   return e;
 };
 
-const aggErr = (codes: string[]) => () => {
-  const e = new TypeError('fetch failed') as any;
-  e.cause = new AggregateError(
-    codes.map((code) => Object.assign(new Error(code), { code })),
-    'multiple'
-  );
-  return e;
-};
+// Node's NodeAggregateError copies errors[0].code onto the aggregate itself; `ownCode`
+// reproduces that shape so the every-member rule cannot be bypassed via the aggregate's code.
+const aggErr =
+  (codes: string[], ownCode = false) =>
+  () => {
+    const e = new TypeError('fetch failed') as any;
+    const agg = new AggregateError(
+      codes.map((code) => Object.assign(new Error(code), { code })),
+      'multiple'
+    ) as any;
+    if (ownCode && codes.length > 0) {
+      agg.code = codes[0];
+      agg.syscall = 'connect';
+    }
+    e.cause = agg;
+    return e;
+  };
 
 describe('job commands: retry only when not applied; no failJob after unknown outcome', () => {
   const commands: Command[] = ['complete', 'fail', 'error'];
@@ -244,6 +253,21 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       ]);
       expect(counts.command).toBe(1);
       if (command !== 'fail') expect(counts.failJob).toBe(0);
+    });
+    it(`${command}: mixed aggregate carrying its own pre-send code (Node shape) is not retried`, async () => {
+      const counts = await runWorker(command, [
+        { throw: aggErr(['ECONNREFUSED', 'ECONNRESET'], true) },
+        { status: 204 },
+      ]);
+      expect(counts.command).toBe(1);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
+    });
+    it(`${command}: Node-shaped aggregate of only pre-send errors is retried`, async () => {
+      const counts = await runWorker(command, [
+        { throw: aggErr(['ECONNREFUSED', 'EHOSTUNREACH'], true) },
+        { status: 204 },
+      ]);
+      expect(counts.command).toBe(2);
     });
     it(`${command}: empty aggregate is not retried`, async () => {
       const counts = await runWorker(command, [{ throw: aggErr([]) }, { status: 204 }]);
