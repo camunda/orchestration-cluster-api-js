@@ -3176,7 +3176,7 @@ export function completeJob(core: CamundaCore, arg: any, options?: OperationOpti
       }
     };
     return rt._invokeWithRetry(() => call(), { opId: 'completeJob', exempt: true, retryOverride: options?.retry });
-  });
+  }, { jobCommand: 'completeJob' });
 }
 
 /**
@@ -6268,7 +6268,7 @@ export function failJob(core: CamundaCore, arg: any, options?: OperationOptions)
       }
     };
     return rt._invokeWithRetry(() => call(), { opId: 'failJob', exempt: true, retryOverride: options?.retry });
-  });
+  }, { jobCommand: 'failJob' });
 }
 
 /**
@@ -16865,7 +16865,7 @@ export function throwJobError(core: CamundaCore, arg: any, options?: OperationOp
       }
     };
     return rt._invokeWithRetry(() => call(), { opId: 'throwJobError', exempt: true, retryOverride: options?.retry });
-  });
+  }, { jobCommand: 'throwJobError' });
 }
 
 /**
