@@ -16758,7 +16758,7 @@ export type searchElementInstanceIncidentsConsistency = {
 
 // @public (undocumented)
 export type SearchElementInstanceIncidentsData = {
-    body: IncidentSearchQuery;
+    body?: IncidentSearchQuery;
     path: {
         elementInstanceKey: ElementInstanceKeyWritable;
     };
@@ -18867,7 +18867,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:aaebe938a1573864cae21403b7323b369e4e6e643df8fae8f241dc787718f6a7";
+export const SPEC_HASH: "sha256:a6633f08edb59cae9ee42085e0dd5d933876850f6a4a87f3bdfa66f7dbaf4f1c";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //

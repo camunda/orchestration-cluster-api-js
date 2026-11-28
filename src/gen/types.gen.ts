@@ -2426,7 +2426,11 @@ export type BatchOperationResponse = {
     startDate: string | null;
     /**
      * The end date of the batch operation.
-     * This is `null` if the batch operation is still running.
+     * This is `null` while the batch operation is running or suspended. Once the `state` is
+     * `COMPLETED`, `PARTIALLY_COMPLETED` or `FAILED`, it is set only after all items have
+     * been processed (completed or failed). Until then it stays `null`, so a finished
+     * `state` does not guarantee an `endDate`.
+     * A canceled batch operation gets its end date when it is canceled.
      *
      */
     endDate: string | null;
@@ -17392,7 +17396,7 @@ export type GetElementInstanceResponses = {
 export type GetElementInstanceResponse = GetElementInstanceResponses[keyof GetElementInstanceResponses];
 
 export type SearchElementInstanceIncidentsData = {
-    body: IncidentSearchQuery;
+    body?: IncidentSearchQuery;
     path: {
         /**
          * The unique key of the element instance to search incidents for.
@@ -25540,7 +25544,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.0.0
-// specHash=sha256:aaebe938a1573864cae21403b7323b369e4e6e643df8fae8f241dc787718f6a7
+// specHash=sha256:a6633f08edb59cae9ee42085e0dd5d933876850f6a4a87f3bdfa66f7dbaf4f1c
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

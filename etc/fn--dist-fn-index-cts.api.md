@@ -16740,7 +16740,7 @@ export type searchElementInstanceIncidentsConsistency = {
 
 // @public (undocumented)
 type SearchElementInstanceIncidentsData = {
-    body: IncidentSearchQuery;
+    body?: IncidentSearchQuery;
     path: {
         elementInstanceKey: ElementInstanceKeyWritable;
     };
