@@ -1,3 +1,10 @@
+# [11.0.0-alpha.14](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.13...v11.0.0-alpha.14) (2026-11-28)
+
+
+### Bug Fixes
+
+* **worker:** retry job commands only when not applied; no failJob after unknown outcome ([#728](https://github.com/camunda/orchestration-cluster-api-js/issues/728)) ([6b001f7](https://github.com/camunda/orchestration-cluster-api-js/commit/6b001f72201f19349ffe5d1ae87d7895fc78b987)), closes [#727](https://github.com/camunda/orchestration-cluster-api-js/issues/727)
+
 # [11.0.0-alpha.13](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.12...v11.0.0-alpha.13) (2026-11-28)
 
 
