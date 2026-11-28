@@ -205,6 +205,22 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       expect(counts.command).toBe(1);
       expect(counts.failJob).toBe(0);
     });
+    it(`${command}: cancelling before the request is sent is not outcome-unknown`, async () => {
+      const { client } = makeServer(command, [{ status: 204 }]);
+      const jobKey = job.jobKey as any;
+      const p: any =
+        command === 'complete'
+          ? client.completeJob({ jobKey })
+          : command === 'fail'
+            ? client.failJob({ jobKey, errorMessage: 'x' })
+            : client.throwJobError({ jobKey, errorCode: 'E' });
+      // Cancel synchronously: request validation / backpressure are still pending.
+      p.cancel();
+      const e: any = await p.catch((x: any) => x);
+      expect(e?.name).toBe('CancelSdkError');
+      expect(e?.outcomeUnknown).toBeUndefined();
+      expect(classifyJobCommandFailure(e)).not.toBe('unknown');
+    });
     it(`${command}: connection refused (not sent) is retried`, async () => {
       const counts = await runWorker(command, [
         { throw: connErr('ECONNREFUSED') },

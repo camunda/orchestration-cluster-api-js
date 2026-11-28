@@ -3,6 +3,8 @@
 // runtime (not the generated class module) so a per-operation import does not pull
 // in the client class.
 
+import { wasSignalSent } from './sendTracking';
+
 export interface CancelablePromise<T> extends Promise<T> {
   cancel(): void;
 }
@@ -13,14 +15,15 @@ export function toCancelable<T>(
   meta?: { jobCommand?: string }
 ): CancelablePromise<T> {
   // A cancelled job command (completeJob / failJob / throwJobError) may already have been
-  // sent and applied, so its CancelSdkError carries the operation and outcomeUnknown; the
-  // worker then sends no follow-up failJob (see classifyJobCommandFailure).
+  // sent and applied, so its CancelSdkError carries the operation and, when the request
+  // reached the send stage, outcomeUnknown; the worker then sends no follow-up failJob
+  // (see classifyJobCommandFailure). A cancel before send keeps the normal path.
   const cancelError = () => {
     const c = new Error('Cancelled') as any;
     c.name = 'CancelSdkError';
     if (meta?.jobCommand) {
       c.operationId = meta.jobCommand;
-      c.outcomeUnknown = true;
+      if (wasSignalSent(ac.signal)) c.outcomeUnknown = true;
     }
     return c;
   };

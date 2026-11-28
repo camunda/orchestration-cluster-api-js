@@ -10,6 +10,14 @@ type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Respo
 
 const sentRequests = new WeakSet<object>();
 const sentErrors = new WeakSet<object>();
+// Abort signals of calls whose request reached the request-interceptor stage. Marked
+// before fetch (fail closed): a cancel after this point may have been sent.
+const sentSignals = new WeakSet<object>();
+
+/** True when a request carrying this caller signal reached the send stage. */
+export function wasSignalSent(signal: unknown): boolean {
+  return !!signal && typeof signal === 'object' && sentSignals.has(signal);
+}
 
 /** Wrap fetch so every request object it is called with is recorded as sent. */
 export function trackSend(fetchImpl: FetchLike): FetchLike {
@@ -24,6 +32,11 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
  * that failed was handed to the tracked fetch (see {@link trackSend}).
  */
 export function installSendTracking(client: any): void {
+  client?.interceptors?.request?.use?.((request: unknown, opts: any) => {
+    const signal = opts?.signal;
+    if (signal && typeof signal === 'object') sentSignals.add(signal);
+    return request;
+  });
   client?.interceptors?.error?.use?.((error: any, _response: unknown, request: unknown) => {
     if (
       error &&
