@@ -6,7 +6,7 @@
  * the object into text — `String()`, template literals, `JSON.stringify`, `util.inspect`
  * / `console.log` — yields `[REDACTED]`. The only way to read the value is `reveal()`,
  * and the SDK calls it only where the credential is actually sent (token request, Basic
- * header, TLS agent setup). `tests/secret-reveal-allowlist.test.ts` enforces that.
+ * header, TLS agent setup). The "reveal() allowlist" test in `tests/secret.test.ts` enforces that.
  *
  * Same design as `Secret` in `@camunda8/sdk` (camunda/camunda-8-js-sdk#917).
  */

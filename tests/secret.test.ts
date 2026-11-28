@@ -197,4 +197,16 @@ describe('reveal() allowlist', () => {
       .filter((rel) => /\.reveal\s*\(/.test(readFileSync(join(root, rel), 'utf8')));
     expect(offenders).toEqual([]);
   });
+
+  // secretInputToString unwraps a Secret inside secret.ts, so it is a second way to read a
+  // credential that the .reveal() scan cannot see. Only config hydration may call it.
+  const UNWRAP_ALLOWED = new Set(['src/runtime/secret.ts', 'src/runtime/unifiedConfiguration.ts']);
+
+  it('no file outside the allowlist calls secretInputToString()', () => {
+    const offenders = walk(join(root, 'src'))
+      .map((p) => relative(root, p).split('\\').join('/'))
+      .filter((rel) => !UNWRAP_ALLOWED.has(rel))
+      .filter((rel) => /\bsecretInputToString\b/.test(readFileSync(join(root, rel), 'utf8')));
+    expect(offenders).toEqual([]);
+  });
 });
