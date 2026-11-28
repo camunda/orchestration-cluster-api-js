@@ -30,6 +30,7 @@ import {
   isJobCommandOutcomeUnknown,
   jobCommandHttpClassifier,
 } from './retry';
+import { installSendTracking, trackSend } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
@@ -269,7 +270,7 @@ export class CamundaCore {
     }
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: this._fetch,
+      fetch: trackSend(this._fetch),
       throwOnError: opts.throwOnError !== false,
       // Carry exact-address mode through to the path-level-servers resolver injected into
       // sdk.gen.ts (issue #573), so it never strips a user-supplied /v2 suffix. Not part of
@@ -283,6 +284,7 @@ export class CamundaCore {
         'HTTP request and response bodies will be logged; this may leak sensitive information. Use only for local debugging.'
       );
     }
+    installSendTracking(this._client);
     installAuthInterceptor(
       this._client,
       () => this._config.auth.strategy,
@@ -418,11 +420,12 @@ export class CamundaCore {
     }
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: this._fetch,
+      fetch: trackSend(this._fetch),
       throwOnError: next.throwOnError !== false,
       // See createClient() above: carry exact-address mode to the sdk.gen.ts resolver.
       restAddressExact: this._config.restAddressExact,
     } as Config & { restAddressExact?: boolean });
+    installSendTracking(this._client);
     installAuthInterceptor(
       this._client,
       () => this._config.auth.strategy,

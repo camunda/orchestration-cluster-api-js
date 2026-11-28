@@ -44,7 +44,7 @@ const job = {
   tags: [],
 };
 
-type Reply = { status: number } | { throw: () => Error };
+type Reply = { status: number } | { throw: () => Error } | { hang: true };
 
 function makeServer(command: Command, replies: Reply[]) {
   const counts = { command: 0, failJob: 0 };
@@ -54,7 +54,7 @@ function makeServer(command: Command, replies: Reply[]) {
       status,
       headers: { 'Content-Type': 'application/problem+json' },
     });
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (/\/jobs\/activation\b/.test(url)) {
@@ -66,6 +66,14 @@ function makeServer(command: Command, replies: Reply[]) {
       const r = replies[Math.min(counts.command, replies.length - 1)];
       counts.command++;
       if ('throw' in r) throw r.throw();
+      if ('hang' in r) {
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        return new Promise<Response>((_, reject) => {
+          signal?.addEventListener('abort', () =>
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+          );
+        });
+      }
       return r.status === 204 ? json(204, null) : json(r.status, { title: 'X', status: r.status });
     }
     if (PATHS.fail.test(url)) {
@@ -87,18 +95,27 @@ function makeServer(command: Command, replies: Reply[]) {
   return { client, counts };
 }
 
-async function runWorker(command: Command, replies: Reply[]) {
+type Handler = (j: any, client: any) => Promise<any>;
+
+const defaultHandler =
+  (command: Command): Handler =>
+  async (j) => {
+    if (command === 'complete') return await j.complete();
+    if (command === 'fail') return await j.fail({ errorMessage: 'x' });
+    return await j.error({ errorCode: 'E' });
+  };
+
+async function runWorker(command: Command, replies: Reply[], handler?: Handler) {
   const { client, counts } = makeServer(command, replies);
   let settled = false;
+  const run = handler ?? defaultHandler(command);
   const worker = client.createJobWorker({
     jobType: 'test-task',
     maxParallelJobs: 1,
     pollIntervalMs: 5,
     jobHandler: async (j) => {
       try {
-        if (command === 'complete') return await j.complete();
-        if (command === 'fail') return await j.fail({ errorMessage: 'x' });
-        return await j.error({ errorCode: 'E' });
+        return await run(j, client);
       } finally {
         settled = true;
       }
@@ -106,9 +123,11 @@ async function runWorker(command: Command, replies: Reply[]) {
   });
   const deadline = Date.now() + 5000;
   while (!settled && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
-  // Let the worker's catch/failJob path run to completion.
-  await new Promise((r) => setTimeout(r, 50));
-  worker.stop();
+  expect(settled).toBe(true);
+  // Drain the worker: stopGracefully resolves once active handlers (including the
+  // worker's catch/failJob follow-up) have finished, so the counts below are final.
+  const { timedOut } = await worker.stopGracefully({ waitUpToMs: 5000 });
+  expect(timedOut).toBe(false);
   return counts;
 }
 
@@ -145,6 +164,47 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
         if (command !== 'fail') expect(counts.failJob).toBe(0);
       });
     }
+    it(`${command}: post-handshake TLS error is not retried and no failJob follows`, async () => {
+      const counts = await runWorker(command, [
+        { throw: connErr('ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC') },
+      ]);
+      expect(counts.command).toBe(1);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
+    });
+    it(`${command}: request serialization failure keeps the normal failJob path`, async () => {
+      const circular: any = {};
+      circular.self = circular;
+      const counts = await runWorker(command, [{ status: 204 }], async (j) => {
+        if (command === 'complete') return await j.complete(circular);
+        if (command === 'fail') return await j.fail({ errorMessage: 'x', variables: circular });
+        return await j.error({ errorCode: 'E', variables: circular });
+      });
+      // The command never reached fetch; the worker reports the failure with failJob.
+      if (command === 'fail') expect(counts.command).toBe(1);
+      else {
+        expect(counts.command).toBe(0);
+        expect(counts.failJob).toBe(1);
+      }
+    });
+    it(`${command}: cancelling an in-flight command sends no follow-up failJob`, async () => {
+      const counts = await runWorker(command, [{ hang: true }], async (j, client) => {
+        const jobKey = j.jobKey;
+        const p =
+          command === 'complete'
+            ? client.completeJob({ jobKey })
+            : command === 'fail'
+              ? client.failJob({ jobKey, errorMessage: 'x' })
+              : client.throwJobError({ jobKey, errorCode: 'E' });
+        await new Promise((r) => setTimeout(r, 20));
+        p.cancel();
+        const e: any = await p.catch((x: any) => x);
+        expect(e?.name).toBe('CancelSdkError');
+        expect(classifyJobCommandFailure(e)).toBe('unknown');
+        throw e;
+      });
+      expect(counts.command).toBe(1);
+      expect(counts.failJob).toBe(0);
+    });
     it(`${command}: connection refused (not sent) is retried`, async () => {
       const counts = await runWorker(command, [
         { throw: connErr('ECONNREFUSED') },

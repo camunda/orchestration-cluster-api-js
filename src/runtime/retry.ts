@@ -3,6 +3,7 @@
 import { type Clock, liveClock } from './clock';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
+import { wasSendAttempted } from './sendTracking';
 
 export interface RetryContext {
   attempt: number; // 1-based
@@ -179,8 +180,14 @@ const PRE_SEND_CODES = new Set([
   'SELF_SIGNED_CERT_IN_CHAIN',
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
   'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'CERT_NOT_YET_VALID',
+  'UNABLE_TO_GET_ISSUER_CERT',
   'ERR_TLS_CERT_ALTNAME_INVALID',
+  'ERR_TLS_HANDSHAKE_TIMEOUT',
   'ERR_SSL_WRONG_VERSION_NUMBER',
+  'ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE',
+  'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION',
+  'ERR_SSL_TLSV1_ALERT_UNKNOWN_CA',
 ]);
 const PRE_SEND_SYSCALLS = new Set(['connect', 'getaddrinfo']);
 
@@ -196,8 +203,9 @@ export function isRequestNotSentError(err: any): boolean {
     if (!e || typeof e !== 'object' || seen.has(e) || depth > 8) return false;
     seen.add(e);
     if (typeof e.code === 'string') {
+      // Explicit allowlist only: generic ERR_TLS_* / ERR_SSL_* codes also cover failures on
+      // an established connection (e.g. a bad record MAC) after the request was sent.
       if (PRE_SEND_CODES.has(e.code)) return true;
-      if (/^ERR_TLS_|^ERR_SSL_/.test(e.code)) return true;
     }
     if (typeof e.syscall === 'string' && PRE_SEND_SYSCALLS.has(e.syscall)) return true;
     if (Array.isArray(e.errors) && e.errors.some((x: any) => visit(x, depth + 1))) return true;
@@ -238,5 +246,8 @@ export function isJobCommandOutcomeUnknown(err: any): boolean {
   ) {
     return false;
   }
+  // A failure before the request reached fetch (body serialization, request interceptors)
+  // was certainly not applied; only failures after send may have been.
+  if (!wasSendAttempted(err)) return false;
   return !isRequestNotSentError(err);
 }
