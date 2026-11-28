@@ -12,6 +12,7 @@
  */
 import { parentPort } from 'node:worker_threads';
 import { createClientProxy } from './clientProxy.ts';
+import { type JobCommandErrorMeta, jobCommandErrorMeta } from './jobCommandMeta.ts';
 import { toModuleSpecifier } from './moduleSpecifier.ts';
 import { createJobProxy } from './threadJobProxy.ts';
 
@@ -34,6 +35,8 @@ interface JobResult {
   taskId: string;
   ok: boolean;
   error?: string;
+  /** Job-command classification metadata of the handler's error, if any. */
+  errorMeta?: JobCommandErrorMeta;
   /** When the handler acknowledged the job via complete/fail/error,
    *  the action is captured here for the main thread to execute. */
   completionAction?: {
@@ -108,6 +111,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       taskId,
       ok: false,
       error: err?.message || String(err),
+      errorMeta: jobCommandErrorMeta(err),
     };
     parentPort!.postMessage(result);
   } finally {

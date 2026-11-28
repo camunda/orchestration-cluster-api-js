@@ -22,7 +22,15 @@ import { installAuthInterceptor } from './installAuthInterceptor';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
 import { liveRandom, type RandomSource } from './random';
 import { evaluateSdkResponse } from './responseEvaluation';
-import { defaultHttpClassifier, executeWithHttpRetry, type HttpRetryPolicy } from './retry';
+import {
+  defaultHttpClassifier,
+  executeWithHttpRetry,
+  type HttpRetryPolicy,
+  isJobCommandOperation,
+  isJobCommandOutcomeUnknown,
+  jobCommandHttpClassifier,
+} from './retry';
+import { installSendTracking, trackSend } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
@@ -243,7 +251,7 @@ export class CamundaCore {
     }
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: this._fetch,
+      fetch: trackSend(this._fetch),
       throwOnError: opts.throwOnError !== false,
       // Carry exact-address mode through to the path-level-servers resolver injected into
       // sdk.gen.ts (issue #573), so it never strips a user-supplied /v2 suffix. Not part of
@@ -262,6 +270,8 @@ export class CamundaCore {
       () => this._config.auth.strategy,
       () => this._auth.getAuthHeaders()
     );
+    // After the auth interceptor: it replaces the request (see installSendTracking).
+    installSendTracking(this._client);
     this._auth = createAuthFacade(this._config, {
       fetch: this._fetch,
       logger: this._log,
@@ -392,7 +402,7 @@ export class CamundaCore {
     }
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: this._fetch,
+      fetch: trackSend(this._fetch),
       throwOnError: next.throwOnError !== false,
       // See createClient() above: carry exact-address mode to the sdk.gen.ts resolver.
       restAddressExact: this._config.restAddressExact,
@@ -402,6 +412,7 @@ export class CamundaCore {
       () => this._config.auth.strategy,
       () => this._auth.getAuthHeaders()
     );
+    installSendTracking(this._client);
     // Update logger level / transport if provided, else apply config log level
     if (next.log?.level) this._log.setLevel(next.log.level);
     else this._log.setLevel(this._config.logLevel);
@@ -512,6 +523,9 @@ export class CamundaCore {
         : retryOverride
           ? { ...this._config.httpRetry, ...retryOverride }
           : this._config.httpRetry;
+    const jobCommand = isJobCommandOperation(opId);
+    const baseClassify =
+      classify ?? (jobCommand ? jobCommandHttpClassifier : defaultHttpClassifier);
     const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
     if (!exempt) {
       await this._bp.acquire(signal);
@@ -522,8 +536,8 @@ export class CamundaCore {
         policy,
         this._log.scope(opId),
         (err) => {
-          const decision = (classify ? classify(err) : defaultHttpClassifier(err)) as any;
-          if (decision && decision.retryable && /backpressure|http-429/.test(decision.reason)) {
+          const decision = baseClassify(err) as any;
+          if (decision?.retryable && /backpressure|http-429/.test(decision.reason)) {
             this._bp.recordBackpressure();
           }
           return decision;
@@ -537,7 +551,16 @@ export class CamundaCore {
     } catch (e: any) {
       // Non-retryable or exhausted
       if (e && (e as any).status && (e as any).status === 429) this._bp.recordBackpressure();
-      throw normalizeError(e, { opId });
+      const normalized = normalizeError(e, { opId });
+      if (jobCommand && normalized && typeof normalized === 'object') {
+        try {
+          (normalized as any).operationId ??= opId;
+          if (isJobCommandOutcomeUnknown(e)) (normalized as any).outcomeUnknown = true;
+        } catch {
+          /* frozen error object */
+        }
+      }
+      throw normalized;
     } finally {
       if (!exempt) this._bp.release();
     }

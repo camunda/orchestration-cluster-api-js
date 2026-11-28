@@ -97,6 +97,9 @@ const MARK_TYPES_END = '// === AUTO-GENERATED CAMUNDA SUPPORT TYPES END ===';
 const MARK_METHODS_START = '// === AUTO-GENERATED CAMUNDA METHODS START ===';
 const MARK_METHODS_END = '// === AUTO-GENERATED CAMUNDA METHODS END ===';
 
+// Mirrors JOB_COMMAND_OPERATIONS in src/runtime/retry.ts.
+const JOB_COMMAND_OPS = new Set(['completeJob', 'failJob', 'throwJobError']);
+
 function isExempt(opId: string): boolean {
   // Exempt operations: job completion / failure / throwing BPMN error (names sanitized already)
   return ['completeJob', 'failJob', 'throwJobError', 'completeUserTask'].includes(opId);
@@ -604,7 +607,12 @@ export type ${o.opId}Consistency = {
         );
       }
     }
-    methods.push('    });');
+    // Job commands are not idempotent: tag their cancellation as outcome-unknown.
+    methods.push(
+      JOB_COMMAND_OPS.has(o.originalOpId)
+        ? `    }, { jobCommand: '${o.originalOpId}' });`
+        : '    });'
+    );
     const body = methods.splice(bodyStart);
     methods.push(`    return Ops.${o.opId}(this, ${forwardArgs});`);
     methods.push('  }');

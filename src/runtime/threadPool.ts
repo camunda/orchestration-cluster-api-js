@@ -11,6 +11,7 @@
 
 import type { CamundaClient } from '../gen/CamundaClient';
 import { installClientCallHandler } from './clientProxy';
+import { errorWithJobCommandMeta } from './jobCommandMeta';
 import type { NodeBuiltins } from './platform/types';
 import { node } from '#platform';
 
@@ -260,7 +261,7 @@ export class ThreadPool {
           if (msg.ok) {
             pending.resolve(true, msg.completionAction);
           } else {
-            pending.reject(new Error(msg.error || 'Handler failed'));
+            pending.reject(errorWithJobCommandMeta(msg.error || 'Handler failed', msg.errorMeta));
           }
         } else {
           this._log.warn('thread.job-result.noPending', { taskId: msg.taskId });
