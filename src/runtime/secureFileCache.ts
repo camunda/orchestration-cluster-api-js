@@ -25,6 +25,37 @@ const currentUid = () =>
 
 export type CacheDirCheck = { safe: true; dir: string } | { safe: false; reason: string };
 
+const STICKY = 0o1000;
+
+/**
+ * Check every ancestor of the resolved cache dir, from the root down. Another
+ * user who can write to a non-sticky ancestor could rename the checked cache
+ * dir away and put their own directory or a symlink in its place. Each
+ * ancestor must be owned by root or the current user, and must not be
+ * group/other writable unless it is sticky (like /tmp).
+ */
+function checkAncestors(node: NodeBuiltins, resolved: string, uid: number | undefined) {
+  const { fs, path } = node;
+  let current = path.dirname(resolved);
+  const chain: string[] = [];
+  while (true) {
+    chain.unshift(current);
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  for (const ancestor of chain) {
+    const st = fs.lstatSync(ancestor);
+    if (uid !== undefined && st.uid !== 0 && st.uid !== uid) {
+      return `its parent directory ${ancestor} is owned by uid ${st.uid}, not root or the current user (uid ${uid})`;
+    }
+    if (st.mode & 0o022 && !(st.mode & STICKY)) {
+      return `its parent directory ${ancestor} is writable by group/other and not sticky`;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Create the cache directory (mode 0700) if it is missing, then check that only
  * the current user can reach it. Returns the resolved directory to use.
@@ -41,6 +72,8 @@ export function prepareCacheDir(node: NodeBuiltins, dir: string): CacheDirCheck 
   if (!stat.isDirectory()) return { safe: false, reason: 'it is not a directory' };
   if (!isPosix()) return { safe: true, dir: resolved };
   const uid = currentUid();
+  const ancestorProblem = checkAncestors(node, resolved, uid);
+  if (ancestorProblem) return { safe: false, reason: ancestorProblem };
   if (uid !== undefined && stat.uid !== uid) {
     return {
       safe: false,
@@ -81,11 +114,11 @@ export function writeSecureFile(node: NodeBuiltins, dir: string, name: string, d
     0o600
   );
   try {
-    fs.writeFileSync(fd, data);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
+    try {
+      fs.writeFileSync(fd, data);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tmp, target);
   } catch (e) {
     try {
@@ -109,9 +142,12 @@ export type SecureRead =
 export function readSecureFile(node: NodeBuiltins, file: string): SecureRead {
   const { fs } = node;
   const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+  // O_NONBLOCK: opening a planted FIFO must not block the event loop; the
+  // fstat check below then rejects it as not a regular file.
+  const O_NONBLOCK = fs.constants.O_NONBLOCK ?? 0;
   let fd: number;
   try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | O_NOFOLLOW);
+    fd = fs.openSync(file, fs.constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return { ok: false, missing: true, reason: 'it does not exist' };

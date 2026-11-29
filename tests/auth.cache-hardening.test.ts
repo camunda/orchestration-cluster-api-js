@@ -204,3 +204,50 @@ describe.runIf(posix)('OAuth disk cache hardening (#732)', () => {
     expect(fetch2).toHaveBeenCalledTimes(0);
   });
 });
+
+describe.runIf(posix)('secureFileCache primitives (#732)', () => {
+  const nodeFs = async () =>
+    ({
+      fs: await import('node:fs'),
+      path: await import('node:path'),
+      crypto: await import('node:crypto'),
+    }) as unknown as import('../src/runtime/platform/types').NodeBuiltins;
+
+  it('refuses a FIFO planted at the cache file name without blocking', async () => {
+    const { readSecureFile } = await import('../src/runtime/secureFileCache');
+    const { execFileSync } = await import('node:child_process');
+    const dir = tempDir();
+    chmodSync(dir, 0o700);
+    const fifo = join(dir, 'fifo');
+    execFileSync('mkfifo', [fifo]);
+    const r = readSecureFile(await nodeFs(), fifo);
+    expect(r.ok).toBe(false);
+  });
+
+  it('removes the temp file when writing it fails', async () => {
+    const { writeSecureFile } = await import('../src/runtime/secureFileCache');
+    const dir = tempDir();
+    chmodSync(dir, 0o700);
+    const node = await nodeFs();
+    const fs = {
+      ...node.fs,
+      writeFileSync: () => {
+        throw new Error('ENOSPC');
+      },
+    };
+    expect(() => writeSecureFile({ ...node, fs } as typeof node, dir, 'f', 'secret')).toThrow(
+      'ENOSPC'
+    );
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('refuses a cache dir under a group/other-writable, non-sticky ancestor', async () => {
+    const { prepareCacheDir } = await import('../src/runtime/secureFileCache');
+    const parent = tempDir();
+    chmodSync(parent, 0o777);
+    const r = prepareCacheDir(await nodeFs(), join(parent, 'cache'));
+    expect(r.safe).toBe(false);
+    chmodSync(parent, 0o1777);
+    expect(prepareCacheDir(await nodeFs(), join(parent, 'cache')).safe).toBe(true);
+  });
+});
