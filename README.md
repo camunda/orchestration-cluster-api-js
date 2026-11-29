@@ -361,7 +361,7 @@ Retries use the HTTP retry policy (`CAMUNDA_SDK_HTTP_RETRY_*`, or the per-call `
 **Switch for unfenced `failJob` / `throwJobError`.** A repeated unfenced failure can decrement the job's retries twice or act on a newer activation, so an unknown outcome is not retried by default:
 
 - `off` (default) — never retry them on an unknown outcome.
-- `within-lease` — retry until the job deadline minus a margin (`leaseMarginMs`, default `2000`). If the job deadline is unknown, no retry.
+- `within-lease` — retry until the job deadline minus a margin (`leaseMarginMs`, default `2000`). If the job deadline is unknown, no retry. The cutoff is checked again right before each retry is sent. A negative or non-finite margin disables these retries. After `job.modifyJobTimeout()` the activation deadline is stale, so that job's commands are no longer retried within the lease.
 
 Precedence: per-worker option > client config > environment > default.
 
@@ -388,7 +388,7 @@ await client.failJob({ jobKey, errorMessage: 'x' }, { jobCommandRetry: { deadlin
 
 When a job command's outcome stays unknown, or its retries are exhausted, the job worker **does not send a follow-up `failJob`**. It logs one warning (`job <key>: <command> outcome unknown after <n> attempts; the job will time out and be re-activated`) and frees the slot. A `404` on the first attempt is logged at warn level as `job not found (already completed, failed or timed out)`, and no `failJob` follows.
 
-An error thrown by your handler itself still fails the job (`failJob` with `retries - 1`). All other operations keep the retry policy described above.
+Any other error from the job's own command (for example a `400`, or a `409` on the first attempt) is not turned into a `failJob` either: it is logged at warn level (`job.command.failed`) and the job times out and is re-activated. Handlers must therefore be idempotent. An error thrown by your handler itself, including a failed command for a _different_ job, still fails the job (`failJob` with `retries - 1`). All other operations keep the retry policy described above.
 
 ## Advanced HTTP Retry: Cockatiel Adapter (Optional)
 

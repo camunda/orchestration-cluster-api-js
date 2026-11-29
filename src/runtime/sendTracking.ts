@@ -23,6 +23,22 @@ const attemptedSignals = new WeakSet<object>();
 // Caller signals for which some earlier attempt had an unknown outcome (5xx other than 503,
 // or a transport error after send). A later attempt proven not applied does not clear it.
 const uncertainSignals = new WeakSet<object>();
+// Caller signal -> a check run immediately before a retry reaches the transport (after every
+// request interceptor, including authentication). A non-undefined result is thrown instead
+// of sending, so a job-command retry cannot cross its lease cutoff while interceptors wait.
+const sendGuards = new WeakMap<object, () => Error | undefined>();
+
+/**
+ * Register (or clear, with `undefined`) a check run immediately before each request carrying
+ * this caller signal reaches the transport. When it returns an error, that error is thrown
+ * instead of sending; the request is not marked sent.
+ * @internal
+ */
+export function setSendGuard(signal: unknown, guard: (() => Error | undefined) | undefined): void {
+  if (!signal || typeof signal !== 'object') return;
+  if (guard) sendGuards.set(signal, guard);
+  else sendGuards.delete(signal);
+}
 
 /**
  * True when a request carrying this caller signal is in flight, or its last attempt may
@@ -51,6 +67,8 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
       abortErr.name = 'AbortError';
       return Promise.reject(abortErr);
     }
+    const guardErr = callerSignal ? sendGuards.get(callerSignal)?.() : undefined;
+    if (guardErr) return Promise.reject(guardErr);
     if (callerSignal) attemptedSignals.add(callerSignal);
     let signal: object | undefined;
     if (input && typeof input === 'object') {

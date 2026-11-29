@@ -1,0 +1,316 @@
+import { MessageChannel } from 'node:worker_threads';
+import { describe, expect, it } from 'vitest';
+import { createCamundaClient } from '../src';
+import { installClientCallHandler } from '../src/runtime/clientProxy';
+import { JOB_DEADLINE_STALE, jobCommandCallOptions } from '../src/runtime/jobActions';
+import { classifyJobCommandFailure } from '../src/runtime/jobWorker';
+import { executeJobCommandWithRetry } from '../src/runtime/retry';
+import { installSendTracking, trackSend } from '../src/runtime/sendTracking';
+
+/**
+ * Issue #744 — lease-cutoff and handler-failure guards for job commands:
+ * - an invalid lease margin (negative or non-finite) disables within-lease retries;
+ * - a job whose timeout was changed no longer passes its stale activation deadline;
+ * - every job-command error for the current job (also terminal ones: 400, first-attempt 409)
+ *   suppresses the handler-failure failJob;
+ * - the lease cutoff is re-checked right before a retry reaches the transport;
+ * - a threaded handler's awaited job commands get the worker's retry context.
+ */
+
+const JOB_KEY = '2251799813685249';
+type Command = 'complete' | 'fail' | 'error';
+const ALL: Command[] = ['complete', 'fail', 'error'];
+const OP: Record<Command, string> = {
+  complete: 'completeJob',
+  fail: 'failJob',
+  error: 'throwJobError',
+};
+const PATHS: Record<Command, RegExp> = {
+  complete: /\/jobs\/\d+\/completion$/,
+  fail: /\/jobs\/\d+\/failure$/,
+  error: /\/jobs\/\d+\/error$/,
+};
+
+const baseJob = (overrides: Record<string, unknown> = {}) => ({
+  jobKey: JOB_KEY,
+  type: 'test-task',
+  processInstanceKey: '2251799813685250',
+  processDefinitionKey: '2251799813685251',
+  bpmnProcessId: 'p',
+  processDefinitionVersion: 1,
+  elementId: 'task-1',
+  elementInstanceKey: '2251799813685252',
+  retries: 3,
+  deadline: Date.now() + 3_600_000,
+  variables: {},
+  customHeaders: {},
+  worker: 'w',
+  tenantId: '<default>',
+  jobLeaseToken: null,
+  kind: 'BPMN_ELEMENT',
+  listenerEventType: 'UNSPECIFIED',
+  rootProcessInstanceKey: null,
+  userTask: null,
+  tags: [],
+  ...overrides,
+});
+
+const reply = (status: number) =>
+  new Response(status === 204 ? null : JSON.stringify({ title: 'X', status }), {
+    status,
+    headers: { 'Content-Type': 'application/problem+json' },
+  });
+
+function makeServer(command: Command, statuses: number[]) {
+  const s = { sent: 0, failJob: 0, fetch: undefined as unknown as typeof fetch };
+  let activated = false;
+  s.fetch = (async (input: RequestInfo | URL) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (/\/jobs\/activation\b/.test(url)) {
+      const jobs = activated ? [] : [baseJob()];
+      activated = true;
+      return new Response(JSON.stringify({ jobs }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (PATHS[command].test(url)) {
+      s.sent++;
+      return reply(statuses[Math.min(s.sent - 1, statuses.length - 1)]);
+    }
+    if (PATHS.fail.test(url)) {
+      s.failJob++;
+      return reply(204);
+    }
+    return reply(204);
+  }) as typeof fetch;
+  return s;
+}
+
+const CONFIG = {
+  CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+  CAMUNDA_AUTH_STRATEGY: 'NONE',
+  CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 4,
+  CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
+  CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
+};
+
+function newClient(server: { fetch: typeof fetch }, extra: Record<string, unknown> = {}) {
+  const logs: any[] = [];
+  const client = createCamundaClient({
+    config: CONFIG as any,
+    env: {},
+    fetch: server.fetch,
+    log: { level: 'debug', transport: (e: any) => logs.push(e) },
+    ...extra,
+  } as any);
+  return { client, logs };
+}
+
+async function runWorker(
+  client: any,
+  handler: (j: any) => Promise<any>,
+  workerCfg: Record<string, unknown> = {}
+) {
+  let settled = false;
+  const worker = client.createJobWorker({
+    jobType: 'test-task',
+    maxParallelJobs: 1,
+    pollIntervalMs: 5,
+    ...workerCfg,
+    jobHandler: async (j: any) => {
+      try {
+        return await handler(j);
+      } finally {
+        settled = true;
+      }
+    },
+  });
+  const until = Date.now() + 5000;
+  while (!settled && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
+  expect(settled).toBe(true);
+  const { timedOut } = await worker.stopGracefully({ waitUpToMs: 5000 });
+  expect(timedOut).toBe(false);
+}
+
+const issue = (j: any, command: Command) =>
+  command === 'complete'
+    ? j.complete()
+    : command === 'fail'
+      ? j.fail({ errorMessage: 'x' })
+      : j.error({ errorCode: 'E' });
+
+describe('job-command lease cutoff and handler-failure guards (#744)', () => {
+  for (const command of ['fail', 'error'] as Command[]) {
+    for (const margin of [-2000, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      it(`${command}: leaseMarginMs ${margin} disables within-lease retries`, async () => {
+        const server = makeServer(command, [504, 204]);
+        const { client } = newClient(server, {
+          jobCommandRetry: { unfencedFailAndError: 'within-lease' },
+        });
+        const send = command === 'fail' ? client.failJob : client.throwJobError;
+        const err: any = await send
+          .call(client, { jobKey: JOB_KEY, errorMessage: 'x', errorCode: 'E' } as any, {
+            jobCommandRetry: { deadline: Date.now() + 3_600_000, leaseMarginMs: margin },
+          })
+          .catch((e: any) => e);
+        expect(err.outcomeUnknown).toBe(true);
+        expect(server.sent).toBe(1);
+      });
+    }
+
+    it(`${command}: after modifyJobTimeout, an unknown outcome is not retried within-lease`, async () => {
+      const server = makeServer(command, [504, 204]);
+      const { client } = newClient(server);
+      await runWorker(
+        client,
+        async (j) => {
+          await j.modifyJobTimeout({ newTimeoutMs: 1000 });
+          return issue(j, command);
+        },
+        { jobCommandRetry: { unfencedFailAndError: 'within-lease' } }
+      );
+      expect(server.sent).toBe(1);
+    });
+  }
+
+  it('jobCommandCallOptions omits a stale deadline', () => {
+    const job: any = { deadline: 123 };
+    expect(jobCommandCallOptions(job).jobCommandRetry?.deadline).toBe(123);
+    job[JOB_DEADLINE_STALE] = true;
+    expect(jobCommandCallOptions(job).jobCommandRetry?.deadline).toBeUndefined();
+  });
+
+  for (const command of ALL) {
+    for (const status of [400, 409]) {
+      it(`${command}: a terminal ${status} from the job's own command gives no failJob`, async () => {
+        const server = makeServer(command, [status]);
+        const { client, logs } = newClient(server);
+        await runWorker(client, (j) => issue(j, command));
+        expect(server.sent).toBe(1);
+        if (command !== 'fail') expect(server.failJob).toBe(0);
+        const warns = logs.filter((l) => l.level === 'warn');
+        expect(warns).toHaveLength(1);
+        expect(String(warns[0].args[0])).toContain(`job.command.failed: job ${JOB_KEY}`);
+      });
+    }
+
+    it(`${OP[command]}: an error for another job keeps the handler-failure path`, () => {
+      const e = Object.assign(new Error('bad'), {
+        operationId: OP[command],
+        status: 400,
+        jobKey: '1',
+      });
+      expect(classifyJobCommandFailure(e, JOB_KEY)).toBeUndefined();
+      expect(classifyJobCommandFailure(e, '1')).toBe('rejected');
+    });
+  }
+
+  for (const opId of ['failJob', 'throwJobError']) {
+    it(`${opId}: the lease cutoff is re-checked right before the retry reaches the transport`, async () => {
+      let t = 0;
+      let reqInterceptor!: (r: Request, o: any) => Request;
+      installSendTracking({
+        interceptors: {
+          request: { use: (fn: any) => (reqInterceptor = fn) },
+          error: { use: () => {} },
+        },
+      });
+      let transportCalls = 0;
+      const tracked = trackSend(async () => {
+        transportCalls++;
+        return reply(504);
+      });
+      const ac = new AbortController();
+      let attempts = 0;
+      const op = async () => {
+        attempts++;
+        // A slow request interceptor (e.g. token fetch) on the retry crosses the cutoff.
+        if (attempts === 2) t = 9_000;
+        const req = reqInterceptor(new Request('http://localhost/v2/jobs/1/failure'), {
+          signal: ac.signal,
+        });
+        const res = await tracked(req);
+        throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+      };
+      const err: any = await executeJobCommandWithRetry(
+        op,
+        {
+          opId,
+          body: { jobKey: '1' },
+          signal: ac.signal,
+          settings: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
+          deadline: 10_000,
+        },
+        { maxAttempts: 5, baseDelayMs: 1, maxDelayMs: 1 },
+        {
+          clock: { now: () => t, sleep: async () => {} } as any,
+          random: { next: () => 0 },
+        }
+      ).catch((e: any) => e);
+      expect(attempts).toBe(2);
+      expect(transportCalls).toBe(1);
+      expect(err.status).toBe(504);
+      expect(err.outcomeUnknown).toBe(true);
+      expect(err.attempts).toBe(1);
+    });
+  }
+});
+
+describe('threaded handler: awaited job commands get the worker retry context (#744)', () => {
+  function call(port: any, method: string, args: unknown[]) {
+    const callId = `c-${Math.random()}`;
+    return new Promise<any>((resolve) => {
+      const h = (m: any) => {
+        if (m?.type === 'client-call-result' && m.callId === callId) {
+          port.off('message', h);
+          resolve(m);
+        }
+      };
+      port.on('message', h);
+      port.postMessage({ type: 'client-call', callId, method, args });
+    });
+  }
+
+  for (const op of ['completeJob', 'failJob', 'throwJobError']) {
+    it(`${op}: the job's own command gets the context; explicit options win`, async () => {
+      const { port1, port2 } = new MessageChannel();
+      const seen: any[] = [];
+      installClientCallHandler(port1 as any, { [op]: async (...a: any[]) => seen.push(a) } as any, {
+        jobKey: '7',
+        callOptions: () => ({
+          jobCommandRetry: { deadline: 1000, unfencedFailAndError: 'within-lease' },
+        }),
+      });
+      await call(port2, op, [{ jobKey: '7' }]);
+      await call(port2, op, [
+        { jobKey: '7' },
+        { jobCommandRetry: { unfencedFailAndError: 'off' } },
+      ]);
+      await call(port2, op, [{ jobKey: '8' }]);
+      port1.close();
+      expect(seen[0][1].jobCommandRetry).toEqual({
+        deadline: 1000,
+        unfencedFailAndError: 'within-lease',
+      });
+      expect(seen[1][1].jobCommandRetry).toEqual({ deadline: 1000, unfencedFailAndError: 'off' });
+      expect(seen[2]).toHaveLength(1);
+    });
+  }
+
+  it('updateJob changing the timeout marks the deadline stale', async () => {
+    const { port1, port2 } = new MessageChannel();
+    let changed = 0;
+    installClientCallHandler(port1 as any, { updateJob: async () => undefined } as any, {
+      jobKey: '7',
+      onTimeoutChanged: () => changed++,
+    });
+    await call(port2, 'updateJob', [{ jobKey: '7', changeset: { retries: 1 } }]);
+    await call(port2, 'updateJob', [{ jobKey: '8', changeset: { timeout: 1 } }]);
+    expect(changed).toBe(0);
+    await call(port2, 'updateJob', [{ jobKey: '7', changeset: { timeout: 1 } }]);
+    port1.close();
+    expect(changed).toBe(1);
+  });
+});

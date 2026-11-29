@@ -234,7 +234,7 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       expect(counts.command).toBe(unknownSends(command));
       if (command !== 'fail') expect(counts.failJob).toBe(0);
     });
-    it(`${command}: request serialization failure keeps the normal failJob path`, async () => {
+    it(`${command}: request serialization failure sends no follow-up failJob`, async () => {
       const circular: any = {};
       circular.self = circular;
       const counts = await runWorker(command, [{ status: 204 }], async (j) => {
@@ -242,12 +242,10 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
         if (command === 'fail') return await j.fail({ errorMessage: 'x', variables: circular });
         return await j.error({ errorCode: 'E', variables: circular });
       });
-      // The command never reached fetch; the worker reports the failure with failJob.
-      if (command === 'fail') expect(counts.command).toBe(1);
-      else {
-        expect(counts.command).toBe(0);
-        expect(counts.failJob).toBe(1);
-      }
+      // The command never reached fetch, but a job-command error is never turned into a
+      // failJob for that job (issue #744): the job times out and is re-activated.
+      expect(counts.command).toBe(0);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
     });
     it(`${command}: cancelling an in-flight command sends no follow-up failJob`, async () => {
       const inFlight = new Promise<void>((resolve) => {
@@ -366,7 +364,8 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
         const e: any = await p.catch((x: any) => x);
         expect(e?.name).toBe('CancelSdkError');
         expect(e?.outcomeUnknown).toBeUndefined();
-        expect(classifyJobCommandFailure(e)).toBeUndefined();
+        // Not outcome-unknown, but still a job-command error: no follow-up failJob.
+        expect(classifyJobCommandFailure(e)).toBe('rejected');
         expect(fetchMock).toHaveBeenCalledTimes(1);
       });
     }

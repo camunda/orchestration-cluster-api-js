@@ -2,7 +2,11 @@ import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
-import { type EnrichedActivatedJob, jobCommandCallOptions } from './jobActions';
+import {
+  type EnrichedActivatedJob,
+  jobCommandCallOptions,
+  markJobDeadlineStale,
+} from './jobActions';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
 import {
@@ -439,6 +443,10 @@ export class ThreadedJobWorker {
     ]);
 
     const dispatched = this._pool.dispatch(pw, jobData, this._cfg.handlerModule, {
+      jobContext: {
+        callOptions: () => jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
+        onTimeoutChanged: () => markJobDeadlineStale(raw),
+      },
       onComplete: (completionAction) => {
         this._log.trace(() => [
           'dispatch.onComplete',

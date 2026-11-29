@@ -3,7 +3,7 @@
 import { type Clock, liveClock } from './clock';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
-import { wasSendAttempted } from './sendTracking';
+import { setSendGuard, wasSendAttempted } from './sendTracking';
 
 export interface RetryContext {
   attempt: number; // 1-based
@@ -365,78 +365,121 @@ export async function executeJobCommandWithRetry<T>(
   const fenced = exec.body?.jobLeaseToken != null && exec.body.jobLeaseToken !== '';
   const jobKey = exec.body?.jobKey;
   const deadline = deadlineMs(exec.deadline);
+  const margin = exec.settings.leaseMarginMs;
+  // A negative or non-finite margin would move the cutoff past the deadline: fail closed.
+  const marginValid = typeof margin === 'number' && Number.isFinite(margin) && margin >= 0;
+  if (!marginValid && exec.settings.unfencedFailAndError === 'within-lease') {
+    opts.logger?.warn('job.command.retry.invalidLeaseMargin', {
+      leaseMarginMs: margin,
+      detail: 'within-lease retries disabled for this command',
+    });
+  }
   const unknownRetryAllowed = (): boolean => {
     if (exec.opId === 'completeJob' || fenced) return true;
-    if (exec.settings.unfencedFailAndError !== 'within-lease' || deadline === undefined) {
+    if (
+      exec.settings.unfencedFailAndError !== 'within-lease' ||
+      deadline === undefined ||
+      !marginValid
+    ) {
       return false;
     }
-    return clock.now() < deadline - exec.settings.leaseMarginMs;
+    return clock.now() < deadline - margin;
   };
   let attempt = 0;
   let anyUnknown = false;
-  for (;;) {
-    attempt++;
-    try {
-      return await op();
-    } catch (e: any) {
-      const cls = classifyJobCommandError(e);
-      if (attempt > 1 && !exec.signal?.aborted) {
-        if (cls === 'not-found') {
-          opts.logger?.debug(() => [
-            'job.command.retry.notFound',
-            { jobKey, operation: exec.opId, attempt, detail: 'first attempt landed or job gone' },
-          ]);
-          return undefined;
+  let lastError: any;
+  // Re-check the lease cutoff right before each unfenced retry reaches the transport: request
+  // interceptors (e.g. authentication) may wait after the check below the backoff sleep.
+  const cutoffMarker = Symbol('lease-cutoff');
+  const unfencedUnknownGate = () => anyUnknown && !fenced && exec.opId !== 'completeJob';
+  if (exec.signal) {
+    setSendGuard(exec.signal, () => {
+      if (attempt > 1 && unfencedUnknownGate() && !unknownRetryAllowed()) {
+        const err: any = new Error('Job-command retry stopped at the lease cutoff');
+        err[cutoffMarker] = true;
+        return err;
+      }
+      return undefined;
+    });
+  }
+  const hitCutoff = (e: any): boolean => {
+    for (let c = e, i = 0; c && typeof c === 'object' && i < 8; c = c.cause, i++) {
+      if (c[cutoffMarker]) return true;
+    }
+    return false;
+  };
+  try {
+    for (;;) {
+      attempt++;
+      try {
+        return await op();
+      } catch (e: any) {
+        if (lastError !== undefined && hitCutoff(e)) {
+          throw tagJobCommandError(lastError, {
+            operationId: exec.opId,
+            attempts: attempt - 1,
+            outcomeUnknown: true,
+          });
         }
-        if (fenced && statusOf(e) === 409) {
-          opts.logger?.info(() => [
-            'job.command.retry.superseded',
-            { jobKey, operation: exec.opId, attempt, detail: 'job was re-activated' },
-          ]);
-          return undefined;
+        lastError = e;
+        const cls = classifyJobCommandError(e);
+        if (attempt > 1 && !exec.signal?.aborted) {
+          if (cls === 'not-found') {
+            opts.logger?.debug(() => [
+              'job.command.retry.notFound',
+              { jobKey, operation: exec.opId, attempt, detail: 'first attempt landed or job gone' },
+            ]);
+            return undefined;
+          }
+          if (fenced && statusOf(e) === 409) {
+            opts.logger?.info(() => [
+              'job.command.retry.superseded',
+              { jobKey, operation: exec.opId, attempt, detail: 'job was re-activated' },
+            ]);
+            return undefined;
+          }
         }
-      }
-      if (cls === 'unknown') anyUnknown = true;
-      // Once any attempt had an unknown outcome, an unfenced fail/error may only be retried
-      // within the lease, even when the latest attempt was proven not applied (429/503).
-      const unfencedUncertain = anyUnknown && !fenced && exec.opId !== 'completeJob';
-      const retryable =
-        !exec.signal?.aborted &&
-        (cls === 'not-applied' || cls === 'unknown') &&
-        (!unfencedUncertain || unknownRetryAllowed());
-      const exhausted = retryable && attempt >= policy.maxAttempts;
-      if (!retryable || exhausted) {
-        throw tagJobCommandError(e, {
-          operationId: exec.opId,
-          attempts: attempt,
-          outcomeUnknown: anyUnknown ? true : undefined,
-          retriesExhausted: exhausted ? true : undefined,
-        });
-      }
-      opts.onRetryable?.(jobCommandHttpClassifier(e).reason);
-      const exp = policy.baseDelayMs * 2 ** (attempt - 1);
-      let delay = Math.floor(rand() * Math.min(exp, policy.maxDelayMs));
-      // A within-lease retry must start before deadline - margin.
-      if (unfencedUncertain && deadline !== undefined) {
-        delay = Math.max(
-          0,
-          Math.min(delay, deadline - exec.settings.leaseMarginMs - clock.now() - 1)
-        );
-      }
-      opts.logger?.trace(() => [
-        'http.retry.scheduled',
-        { attempt: attempt + 1, max: policy.maxAttempts, delayMs: delay, reason: cls },
-      ]);
-      await clock.sleep(delay);
-      // A delayed timer must not send an unfenced fail/error after the lease cutoff.
-      if (unfencedUncertain && !unknownRetryAllowed()) {
-        throw tagJobCommandError(e, {
-          operationId: exec.opId,
-          attempts: attempt,
-          outcomeUnknown: true,
-        });
+        if (cls === 'unknown') anyUnknown = true;
+        // Once any attempt had an unknown outcome, an unfenced fail/error may only be retried
+        // within the lease, even when the latest attempt was proven not applied (429/503).
+        const unfencedUncertain = unfencedUnknownGate();
+        const retryable =
+          !exec.signal?.aborted &&
+          (cls === 'not-applied' || cls === 'unknown') &&
+          (!unfencedUncertain || unknownRetryAllowed());
+        const exhausted = retryable && attempt >= policy.maxAttempts;
+        if (!retryable || exhausted) {
+          throw tagJobCommandError(e, {
+            operationId: exec.opId,
+            attempts: attempt,
+            outcomeUnknown: anyUnknown ? true : undefined,
+            retriesExhausted: exhausted ? true : undefined,
+          });
+        }
+        opts.onRetryable?.(jobCommandHttpClassifier(e).reason);
+        const exp = policy.baseDelayMs * 2 ** (attempt - 1);
+        let delay = Math.floor(rand() * Math.min(exp, policy.maxDelayMs));
+        // A within-lease retry must start before deadline - margin.
+        if (unfencedUncertain && deadline !== undefined && marginValid) {
+          delay = Math.max(0, Math.min(delay, deadline - margin - clock.now() - 1));
+        }
+        opts.logger?.trace(() => [
+          'http.retry.scheduled',
+          { attempt: attempt + 1, max: policy.maxAttempts, delayMs: delay, reason: cls },
+        ]);
+        await clock.sleep(delay);
+        // A delayed timer must not send an unfenced fail/error after the lease cutoff.
+        if (unfencedUncertain && !unknownRetryAllowed()) {
+          throw tagJobCommandError(e, {
+            operationId: exec.opId,
+            attempts: attempt,
+            outcomeUnknown: true,
+          });
+        }
       }
     }
+  } finally {
+    if (exec.signal) setSendGuard(exec.signal, undefined);
   }
 }
 

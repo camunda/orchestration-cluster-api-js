@@ -4210,6 +4210,13 @@ type Client = Client$1<RequestFn, Config, MethodFn, BuildUrlFn, SseFn> & {
 };
 
 // @public
+interface ClientCallJobContext {
+    callOptions?: () => OperationOptions;
+    jobKey?: string;
+    onTimeoutChanged?: () => void;
+}
+
+// @public
 export type ClientId = CamundaKey<'ClientId'>;
 
 // @public (undocumented)
@@ -19925,6 +19932,7 @@ export class ThreadPool {
             args: unknown[];
         }) => void;
         onError: (err: Error) => void;
+        jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;
     // Warning: (ae-forgotten-export) The symbol "PoolWorker" needs to be exported by the entry point index.d.cts
     getIdleWorker(): PoolWorker | undefined;
@@ -22398,6 +22406,7 @@ interface WorkerHandle {
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "ClientCallJobContext" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "VariableConsistencyOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "CollectClock" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "activateAdHocSubProcessActivitiesPathParam_adHocSubProcessInstanceKey" needs to be exported by the entry point index.d.cts

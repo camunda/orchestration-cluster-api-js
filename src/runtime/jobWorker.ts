@@ -513,14 +513,16 @@ export class JobWorker {
 
 /**
  * Classify an error thrown out of a job handler that originated from a job command
- * (completeJob / failJob / throwJobError):
+ * (completeJob / failJob / throwJobError) for the job being handled. A job-command error is
+ * never turned into a follow-up failJob for that job (issue #744):
  * - `'unknown'` — the command may have been applied (504, 502, 500, read timeout,
- *   reset after send). The worker must not send a follow-up failJob; if the command was
- *   not applied the job times out and is re-activated.
- *   Also returned when the command's retries were exhausted (issue #744).
+ *   reset after send), or its retries were exhausted. If the command was not applied the
+ *   job times out and is re-activated.
  * - `'not-found'` — 404: the job was already completed, failed or timed out.
- * Returns undefined for any other error (handler errors, known-not-applied failures),
- * which keep the existing failJob behaviour.
+ * - `'rejected'` — any other job-command error (e.g. 400, a first-attempt 409, a cancel or
+ *   request failure before send). The job times out and is re-activated.
+ * Returns undefined for errors that did not come from a job command (handler errors), which
+ * keep the existing failJob behaviour.
  *
  * When `currentJobKey` is given and the error records the job its command targeted, a
  * command for a different job (a handler for job A awaiting a command for job B) is not
@@ -529,7 +531,7 @@ export class JobWorker {
 export function classifyJobCommandFailure(
   e: any,
   currentJobKey?: unknown
-): 'unknown' | 'not-found' | undefined {
+): 'unknown' | 'not-found' | 'rejected' | undefined {
   if (!e || typeof e !== 'object' || !isJobCommandOperation(e.operationId)) return undefined;
   if (
     currentJobKey != null &&
@@ -543,13 +545,13 @@ export function classifyJobCommandFailure(
   // Retries exhausted (even on not-applied errors): the engine is unreachable, so a
   // follow-up failJob would fail the same way. The job times out and is re-activated.
   if (e.outcomeUnknown === true || e.retriesExhausted === true) return 'unknown';
-  return undefined;
+  return 'rejected';
 }
 
 export function logJobCommandFailure(
   log: { warn: (...args: any[]) => void },
   jobKey: unknown,
-  kind: 'unknown' | 'not-found',
+  kind: 'unknown' | 'not-found' | 'rejected',
   e: any
 ): void {
   const info = {
@@ -558,7 +560,12 @@ export function logJobCommandFailure(
     status: e?.status,
     error: e?.message,
   };
-  if (kind === 'not-found') {
+  if (kind === 'rejected') {
+    log.warn(
+      `job.command.failed: job ${String(jobKey)}: ${String(e?.operationId)} failed; no failJob follows, the job will time out and be re-activated`,
+      info
+    );
+  } else if (kind === 'not-found') {
     log.warn('job.command.notFound: job not found (already completed, failed or timed out)', info);
   } else {
     const attempts = typeof e?.attempts === 'number' ? e.attempts : 1;

@@ -13,7 +13,7 @@ import {
   type JobCommandErrorMeta,
   jobCommandErrorMeta,
 } from './jobCommandMeta';
-import { isJobCommandOperation } from './retry';
+import { isJobCommandOperation, type OperationOptions } from './retry';
 
 // Wire protocol
 export interface ClientCallMessage {
@@ -92,9 +92,20 @@ export interface ClientCallTracker {
  * receives client-call messages from a worker thread and executes them
  * on the real CamundaClient instance.
  */
+/** The job a threaded handler is processing, so its awaited client calls get its context. */
+export interface ClientCallJobContext {
+  /** Key of the job being handled. */
+  jobKey?: string;
+  /** Retry options (lease deadline, worker override) for job commands targeting this job. */
+  callOptions?: () => OperationOptions;
+  /** Called when the handler changes this job's timeout (its activation deadline is stale). */
+  onTimeoutChanged?: () => void;
+}
+
 export function installClientCallHandler(
   port: MessagePort,
-  client: CamundaClient
+  client: CamundaClient,
+  jobContext?: ClientCallJobContext
 ): ClientCallTracker {
   const inFlight = new Map<string, JobCommandErrorMeta>();
   // Settled outcomes retained per target job ('' = command without a job key).
@@ -112,18 +123,39 @@ export function installClientCallHandler(
       if (typeof fn !== 'function') {
         throw new Error(`CamundaClient has no method '${msg.method}'`);
       }
-      const result = await fn.apply(client, msg.args);
+      const forThisJob = jobKey !== undefined && jobKey === jobContext?.jobKey;
+      let args = msg.args;
+      if (forThisJob && cmdMeta && jobContext?.callOptions) {
+        // Same retry context as the worker's own completion actions; explicit per-call
+        // options from the handler win.
+        const ctx = jobContext.callOptions() ?? {};
+        const given: any = args?.[1] && typeof args[1] === 'object' ? args[1] : {};
+        args = [
+          args?.[0],
+          {
+            ...ctx,
+            ...given,
+            jobCommandRetry: { ...(ctx.jobCommandRetry ?? {}), ...(given.jobCommandRetry ?? {}) },
+          },
+          ...(args?.slice(2) ?? []),
+        ];
+      }
+      if (
+        forThisJob &&
+        msg.method === 'updateJob' &&
+        (msg.args?.[0] as any)?.changeset?.timeout !== undefined
+      ) {
+        jobContext?.onTimeoutChanged?.();
+      }
+      const result = await fn.apply(client, args);
       // Applied: a later failJob for the same job must not follow if the thread is lost.
       if (cmdMeta) settled.set(jobKey ?? '', cmdMeta);
       const reply: ClientCallResult = { type: 'client-call-result', callId: msg.callId, result };
       port.postMessage(reply);
     } catch (err: any) {
       const errorMeta = jobCommandErrorMeta(err);
-      if (
-        cmdMeta &&
-        errorMeta &&
-        (errorMeta.status === 404 || errorMeta.outcomeUnknown || errorMeta.retriesExhausted)
-      ) {
+      if (cmdMeta && errorMeta) {
+        // Any job-command error is settled: a lost thread must not turn it into a failJob.
         settled.set(jobKey ?? '', { ...(jobKey ? { jobKey } : {}), ...errorMeta });
       }
       const reply: ClientCallResult = {

@@ -14,15 +14,40 @@ export const JOB_COMMAND_RETRY_OVERRIDE: unique symbol = Symbol.for(
 );
 
 /**
+ * Marker set on an activated job once its timeout was changed (`modifyJobTimeout`): the
+ * `deadline` from activation is then stale, so it is no longer passed to job commands and
+ * an unfenced fail/error is not retried after an unknown outcome.
+ * @internal
+ */
+export const JOB_DEADLINE_STALE: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobDeadlineStale'
+);
+
+/** Mark a job's activation deadline as stale (its timeout was changed). @internal */
+export function markJobDeadlineStale(job: unknown): void {
+  if (job && typeof job === 'object') {
+    try {
+      (job as any)[JOB_DEADLINE_STALE] = true;
+    } catch {
+      /* frozen job object */
+    }
+  }
+}
+
+/**
  * Per-call options for a job command on an activated job: the job's lease `deadline`
  * (for `within-lease` retries) and the worker's `jobCommandRetry` override, if any.
  * @internal
  */
 export function jobCommandCallOptions(
-  job: { deadline?: unknown; [JOB_COMMAND_RETRY_OVERRIDE]?: Partial<JobCommandRetryConfig> },
+  job: {
+    deadline?: unknown;
+    [JOB_COMMAND_RETRY_OVERRIDE]?: Partial<JobCommandRetryConfig>;
+    [JOB_DEADLINE_STALE]?: boolean;
+  },
   override?: Partial<JobCommandRetryConfig>
 ): OperationOptions {
-  const d = job?.deadline;
+  const d = job?.[JOB_DEADLINE_STALE] ? undefined : job?.deadline;
   return {
     jobCommandRetry: {
       ...(job?.[JOB_COMMAND_RETRY_OVERRIDE] ?? {}),
@@ -198,12 +223,17 @@ export function enrichActivatedJob(
     ack();
     return JobActionReceipt;
   };
-  job.modifyJobTimeout = ({ newTimeoutMs }: { newTimeoutMs: number }) =>
-    client.updateJob({
+  job.modifyJobTimeout = ({ newTimeoutMs }: { newTimeoutMs: number }) => {
+    // The activation deadline no longer bounds the lease (even if this call's outcome is
+    // unknown), so within-lease retries stop using it.
+    markJobDeadlineStale(job);
+    markJobDeadlineStale(raw);
+    return client.updateJob({
       changeset: { timeout: newTimeoutMs },
       jobKey: raw.jobKey,
       ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
     });
+  };
   job.modifyRetries = ({ retries }: { retries: number }) =>
     client.updateJob({
       changeset: { retries },
