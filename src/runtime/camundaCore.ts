@@ -26,7 +26,7 @@ import { defaultHttpClassifier, executeWithHttpRetry, type HttpRetryPolicy } fro
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
-import { hydrateConfig, wrapSecretOverrides } from './unifiedConfiguration';
+import { guardedSecretOverrides, hydrateConfig, wrapSecretOverrides } from './unifiedConfiguration';
 import { withUserAgent } from './userAgent';
 import { ValidationManager } from './validationManager';
 
@@ -174,8 +174,9 @@ export class CamundaCore {
     return CamundaCore.#overridesByInstance.get(this) ?? {};
   }
   protected _setOverrides(value: EnvOverrides): void {
-    // Credentials are kept as `Secret`, never as plain strings, for the client's lifetime.
-    CamundaCore.#overridesByInstance.set(this, wrapSecretOverrides(value));
+    // Credentials are kept as `Secret`, never as plain strings, for the client's lifetime —
+    // including values written in place through the deprecated `_overrides` accessor.
+    CamundaCore.#overridesByInstance.set(this, guardedSecretOverrides(value));
   }
 
   /**

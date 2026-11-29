@@ -127,6 +127,20 @@ describe('hydrated config secret redaction on stringify and inspect', () => {
     client._overrides = { ...client._overrides, CAMUNDA_DEFAULT_TENANT_ID: 'tenant-d' };
     expect(client._getOverrides().CAMUNDA_DEFAULT_TENANT_ID).toBe('tenant-d');
 
+    // In-place writes of plain strings to secret keys must be normalized to `Secret` too.
+    for (const key of secretKeys()) {
+      client._overrides[key] = sentinelFor(key);
+      expect(client._getOverrides()[key]).toBeInstanceOf(Secret);
+      expect(client._getOverrides()[key].reveal()).toBe(sentinelFor(key));
+    }
+    Object.defineProperty(client._overrides, 'CAMUNDA_CLIENT_SECRET', {
+      value: sentinelFor('CAMUNDA_CLIENT_SECRET'),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    expect(client._getOverrides().CAMUNDA_CLIENT_SECRET).toBeInstanceOf(Secret);
+
     for (const text of [
       inspect(client._overrides, { depth: null, showHidden: true, getters: true }),
       inspect(client, { depth: null, showHidden: true, getters: true }),

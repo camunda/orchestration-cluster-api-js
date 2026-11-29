@@ -213,6 +213,27 @@ export function wrapSecretOverrides(overrides: EnvOverrides): EnvOverrides {
   return out as EnvOverrides;
 }
 
+/**
+ * Like {@link wrapSecretOverrides}, but the returned map keeps normalizing: any later
+ * in-place write (assignment or `defineProperty`) of a plain string or secret holder to a
+ * secret key is stored as a `Secret`, so a mutated map never holds a raw credential.
+ */
+export function guardedSecretOverrides(overrides: EnvOverrides): EnvOverrides {
+  const target = wrapSecretOverrides(overrides) as Record<string, unknown>;
+  const normalize = (k: string | symbol, v: unknown): unknown =>
+    typeof k === 'string' ? (wrapSecretOverrides({ [k]: v } as EnvOverrides) as any)[k] : v;
+  return new Proxy(target, {
+    set(t, k, v) {
+      t[k as string] = normalize(k, v);
+      return true;
+    },
+    defineProperty(t, k, desc) {
+      const d = 'value' in desc ? { ...desc, value: normalize(k, desc.value) } : desc;
+      return Reflect.defineProperty(t, k, d);
+    },
+  }) as EnvOverrides;
+}
+
 /** Copy an input map, turning any secret holder into its string for hydration-local use. */
 function unwrapSecretInputs(input: Record<string, unknown>): Record<string, unknown> {
   let out: Record<string, unknown> | undefined;
