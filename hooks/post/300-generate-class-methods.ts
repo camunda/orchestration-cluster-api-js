@@ -610,7 +610,7 @@ export type ${o.opId}Consistency = {
     // Job commands are not idempotent: tag their cancellation as outcome-unknown.
     methods.push(
       JOB_COMMAND_OPS.has(o.originalOpId)
-        ? `    }, { jobCommand: '${o.originalOpId}' });`
+        ? `    }, { jobCommand: '${o.originalOpId}', jobKey: arg?.jobKey });`
         : '    });'
     );
     const body = methods.splice(bodyStart);
