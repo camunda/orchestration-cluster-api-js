@@ -46,13 +46,13 @@ function tempDir() {
 function oauthConfig(cacheDir: string, extra: Record<string, string> = {}) {
   return hydrateConfig({
     env: {
-      ...extra,
       CAMUNDA_AUTH_STRATEGY: 'OAUTH',
       CAMUNDA_CLIENT_ID: 'id',
       CAMUNDA_CLIENT_SECRET: 'shhh',
       CAMUNDA_OAUTH_RETRY_MAX: '1',
       CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
       CAMUNDA_OAUTH_CACHE_DIR: cacheDir,
+      ...extra,
     },
   }).config;
 }
