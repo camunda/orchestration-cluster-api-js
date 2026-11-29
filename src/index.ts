@@ -27,6 +27,7 @@ export type { Job, JobActionReceipt, JobWorker, JobWorkerConfig } from './runtim
 export { JobActionReceipt as JobActionReceiptSymbol } from './runtime/jobWorker';
 export type { CreateLoggerOptions } from './runtime/logger';
 export type { HttpRetryPolicy, OperationOptions } from './runtime/retry';
+export { Secret, type SecretLike } from './runtime/secret';
 export type { SupportLogger } from './runtime/supportLogger';
 export type { TelemetryHooks } from './runtime/telemetry';
 export type {

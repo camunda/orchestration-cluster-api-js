@@ -1,3 +1,4 @@
+import type { SecretLike } from './secret';
 // Canonical configuration schema (single source of truth)
 // Each entry describes one environment variable exposed to users.
 // Types are inferred via 'as const' and mapped to runtime & compile-time types.
@@ -251,8 +252,17 @@ type PrimitiveType<T> = T extends { type: 'string' }
 
 export type EnvVarValue<K extends EnvVarKey> = PrimitiveType<(typeof SCHEMA)[K]>;
 
-// Flat overrides (strongly typed values)
-export type EnvOverrides = Partial<{ [K in EnvVarKey]: EnvVarValue<K> }>;
+/** Keys declared `secret: true` in the schema. */
+export type SecretEnvVarKey = {
+  [K in EnvVarKey]: (typeof SCHEMA)[K] extends { secret: true } ? K : never;
+}[EnvVarKey];
+
+// Flat overrides (strongly typed values). Secret keys also accept a `Secret` (or any
+// structurally compatible holder, e.g. one from `@camunda8/sdk`), so a credential can be
+// handed over without ever becoming a plain string.
+export type EnvOverrides = Partial<{
+  [K in EnvVarKey]: K extends SecretEnvVarKey ? EnvVarValue<K> | SecretLike : EnvVarValue<K>;
+}>;
 
 // Secret metadata accessor
 export function isSecret(key: EnvVarKey): boolean {
