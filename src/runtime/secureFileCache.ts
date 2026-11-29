@@ -17,6 +17,7 @@ import type { NodeBuiltins } from './platform/types';
  */
 
 const GROUP_OTHER = 0o077;
+const GROUP_OTHER_WRITE = 0o022;
 
 const isPosix = () => typeof process !== 'undefined' && process.platform !== 'win32';
 
@@ -80,6 +81,13 @@ export function prepareCacheDir(node: NodeBuiltins, dir: string): CacheDirCheck 
       reason: `it is owned by uid ${stat.uid}, not the current user (uid ${uid})`,
     };
   }
+  if (stat.mode & GROUP_OTHER_WRITE) {
+    // Another user may already have planted or swapped entries; refuse it.
+    return {
+      safe: false,
+      reason: `its mode ${(stat.mode & 0o777).toString(8)} lets group/other write to it`,
+    };
+  }
   if (stat.mode & GROUP_OTHER) {
     // Strip group/other bits only; never widen the user's own bits.
     try {
@@ -137,7 +145,7 @@ export type SecureRead =
 /**
  * Read a cache file only if it is a regular file owned by the current user.
  * A symlink is refused (O_NOFOLLOW). An own file with group/other bits is
- * tightened and then read.
+ * tightened and then read; one writable by group/other is refused.
  */
 export function readSecureFile(node: NodeBuiltins, file: string): SecureRead {
   const { fs } = node;
@@ -169,6 +177,10 @@ export function readSecureFile(node: NodeBuiltins, file: string): SecureRead {
           ok: false,
           reason: `it is owned by uid ${stat.uid}, not the current user (uid ${uid})`,
         };
+      }
+      if (stat.mode & GROUP_OTHER_WRITE) {
+        // Another user could have written this content; never trust it.
+        return { ok: false, reason: 'it is writable by group/other' };
       }
       if (stat.mode & GROUP_OTHER) {
         fs.fchmodSync(fd, stat.mode & 0o777 & ~GROUP_OTHER);

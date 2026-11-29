@@ -250,4 +250,66 @@ describe.runIf(posix)('secureFileCache primitives (#732)', () => {
     chmodSync(parent, 0o1777);
     expect(prepareCacheDir(await nodeFs(), join(parent, 'cache')).safe).toBe(true);
   });
+
+  // Each fixture lives in a private mkdtemp (0700) dir, so these pass under umask 002.
+  const tokenJson = JSON.stringify({
+    access_token: 'planted-token',
+    expires_at_epoch_ms: START + 3_600_000,
+    obtained_at_epoch_ms: START,
+    oauth_url: 'x',
+  });
+
+  it('discards a cache file owned by another uid without reading it', async () => {
+    const { readSecureFile } = await import('../src/runtime/secureFileCache');
+    const dir = tempDir();
+    chmodSync(dir, 0o700);
+    const f = join(dir, 'f');
+    writeFileSync(f, tokenJson, { mode: 0o600 });
+    vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 4242);
+    const r = readSecureFile(await nodeFs(), f);
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).not.toContain('planted-token');
+  });
+
+  it.each([0o620, 0o602, 0o666].map((m) => [m.toString(8), m] as const))(
+    'discards a group/other-writable cache file (mode %s) instead of tightening it',
+    async (_label, mode) => {
+      const { readSecureFile } = await import('../src/runtime/secureFileCache');
+      const dir = tempDir();
+      chmodSync(dir, 0o700);
+      const f = join(dir, 'f');
+      writeFileSync(f, tokenJson);
+      chmodSync(f, mode);
+      const r = readSecureFile(await nodeFs(), f);
+      expect(r.ok).toBe(false);
+      expect(statSync(f).mode & 0o777).toBe(mode);
+    }
+  );
+
+  it('fetches a fresh token instead of reusing a group-writable cache file', async () => {
+    const name = await cacheFileName();
+    const dir = tempDir();
+    chmodSync(dir, 0o700);
+    writeFileSync(join(dir, name), tokenJson);
+    chmodSync(join(dir, name), 0o660);
+    const fetch = tokenFetch('fresh-token');
+    const h = await createAuthFacade(oauthConfig(dir), {
+      fetch,
+      clock: createTestClock({ start: START }),
+    }).getAuthHeaders();
+    expect(h.Authorization).toBe('Bearer fresh-token');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0o770, 0o707, 0o777].map((m) => [m.toString(8), m] as const))(
+    'does not use a cache dir with unsafe permissions (mode %s)',
+    async (_label, mode) => {
+      const { prepareCacheDir } = await import('../src/runtime/secureFileCache');
+      const dir = join(tempDir(), 'cache');
+      mkdirSync(dir);
+      chmodSync(dir, mode);
+      expect(prepareCacheDir(await nodeFs(), dir).safe).toBe(false);
+      expect(statSync(dir).mode & 0o777).toBe(mode);
+    }
+  );
 });
