@@ -15,11 +15,7 @@ import {
   SCHEMA,
   schemaEntry,
 } from './configSchema';
-<<<<<<< HEAD
-=======
 import { isSecretLike, Secret, secretInputToString } from './secret';
-import { node } from '#platform';
->>>>>>> b2922965cd (feat: hold credentials in an opaque Secret type (#731))
 
 export type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC';
 export type ValidationMode = 'none' | 'warn' | 'strict' | 'fanatical';
@@ -760,15 +756,9 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     },
     oauth: {
       clientId: rawMap.CAMUNDA_CLIENT_ID?.trim() || undefined,
-<<<<<<< HEAD
-      clientSecret: rawMap.CAMUNDA_CLIENT_SECRET?.trim() || undefined,
+      clientSecret: wrapSecret(rawMap.CAMUNDA_CLIENT_SECRET?.trim()),
       oauthUrl: rawMap.CAMUNDA_OAUTH_URL!,
       grantType: rawMap.CAMUNDA_OAUTH_GRANT_TYPE!,
-=======
-      clientSecret: wrapSecret(rawMap.CAMUNDA_CLIENT_SECRET?.trim()),
-      oauthUrl: reqStr('CAMUNDA_OAUTH_URL'),
-      grantType: reqStr('CAMUNDA_OAUTH_GRANT_TYPE'),
->>>>>>> b2922965cd (feat: hold credentials in an opaque Secret type (#731))
       scope: rawMap.CAMUNDA_OAUTH_SCOPE?.trim() || undefined,
       timeoutMs: parseInt(rawMap.CAMUNDA_OAUTH_TIMEOUT_MS!, 10),
       retry: {

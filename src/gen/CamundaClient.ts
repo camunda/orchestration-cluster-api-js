@@ -4,7 +4,7 @@ import * as Sdk from '../gen/sdk.gen';
 import { createAuthFacade } from '../runtime/auth';
 import type { CamundaConfig } from '../runtime/unifiedConfiguration';
 import type { EnvOverrides } from '../runtime/configSchema';
-import { hydrateConfig } from '../runtime/unifiedConfiguration';
+import { hydrateConfig, wrapSecretOverrides } from '../runtime/unifiedConfiguration';
 import { withUserAgent } from '../runtime/userAgent';
 import { ConsistencyOptions, eventualPoll } from '../runtime/eventual';
 import { installAuthInterceptor } from '../runtime/installAuthInterceptor';
@@ -1226,7 +1226,8 @@ export class CamundaClient {
     return CamundaClient.#overridesByInstance.get(this) ?? {};
   }
   private _setOverrides(value: EnvOverrides): void {
-    CamundaClient.#overridesByInstance.set(this, value);
+    // Credentials are kept as `Secret`, never as plain strings, for the client's lifetime.
+    CamundaClient.#overridesByInstance.set(this, wrapSecretOverrides(value));
   }
 
   constructor(opts: CamundaOptions = {}) {
@@ -1369,8 +1370,11 @@ export class CamundaClient {
     // fully on its previous configuration — neither config/fetch state nor the stored
     // overrides may change, or the rejected update would leak into later configure()
     // calls.
+    // Normalise secret holders ONCE, before hydration: a foreign holder whose reveal()
+    // returns a different value per read must yield the same credential in the active
+    // config and in the retained overrides.
     const candidate = next.config
-      ? { ...this._getOverrides(), ...next.config }
+      ? wrapSecretOverrides({ ...this._getOverrides(), ...next.config })
       : this._getOverrides();
     const { config } = hydrateConfig({ overrides: candidate, env: next.env });
     if (next.config) this._setOverrides(candidate);

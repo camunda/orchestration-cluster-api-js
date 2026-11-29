@@ -403,15 +403,6 @@ export function createAuthFacade(
 
       const https = require('node:https');
       const material: any = {};
-<<<<<<< HEAD
-      if (cfg.mtls.cert || cfg.mtls.certPath)
-        material.cert = cfg.mtls.cert || fs.readFileSync(cfg.mtls.certPath, 'utf8');
-      if (cfg.mtls.key || cfg.mtls.keyPath)
-        material.key = cfg.mtls.key || fs.readFileSync(cfg.mtls.keyPath, 'utf8');
-      if (cfg.mtls.ca || cfg.mtls.caPath)
-        material.ca = cfg.mtls.ca || fs.readFileSync(cfg.mtls.caPath, 'utf8');
-      if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase;
-=======
       // Inline PEM wins; otherwise read from the configured path.
       const pem = (inline?: string, path?: string) =>
         inline || (path ? fs.readFileSync(path, 'utf8') : inline);
@@ -420,7 +411,6 @@ export function createAuthFacade(
         material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
       if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
       if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
->>>>>>> b2922965cd (feat: hold credentials in an opaque Secret type (#731))
       nodeAgent = new https.Agent(material);
       // Expose for request layer reuse without import cycles.
       try {
