@@ -8,7 +8,8 @@ import { SCHEMA } from '../src/runtime/configSchema';
 
 function escapeCell(v: any): string {
   if (v === undefined || v === null) return '—';
-  return String(v).replace(/\|/g, '\\|');
+  // Escape backslashes first, so an existing `\` cannot neutralise the pipe escape.
+  return String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
 function table(): string {
