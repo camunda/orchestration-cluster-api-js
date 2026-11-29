@@ -20,7 +20,7 @@ Type‑safe, promise‑based client for the Camunda 8 Orchestration Cluster REST
 - Eventual consistency helper for polling endpoints
 - Immutable, deep‑frozen configuration accessible through a factory‑created client instance
 - Automatic body-level tenantId defaulting: if a request body supports an optional tenantId and you omit it, the SDK fills it from CAMUNDA_DEFAULT_TENANT_ID (path params are never auto-filled)
-- Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY\*). Non-retryable 500s fail fast.
+- Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY\*). Non-retryable 500s fail fast. Job commands are retried only when not applied (see [Job Command Retries](#job-command-retries-complete--fail--error)).
 - Per-method retry override: disable or customize retry policy on any individual API call without changing global settings
 
 ## Install
@@ -337,6 +337,17 @@ The `HttpRetryPolicy` fields available for override:
 | `maxAttempts` | `number` | Total attempts (initial + retries)      |
 | `baseDelayMs` | `number` | Base delay for exponential backoff (ms) |
 | `maxDelayMs`  | `number` | Maximum delay cap (ms)                  |
+
+## Job Command Retries (complete / fail / error)
+
+Job commands (`completeJob`, `failJob`, `throwJobError`, and the `job.complete()` / `job.fail()` / `job.error()` helpers) are **not idempotent**: if a command was applied but its response was lost, a retry gets `404 Job not found`. The SDK therefore applies a stricter rule to job commands than to other operations:
+
+- **Retried** only when the command was not applied: HTTP `429`, HTTP `503`, or a connection failure _before_ the request was sent (connection refused, DNS failure, TLS handshake failure).
+- **Never retried** on `504`, `502`, `500`, a read timeout, or a connection reset after the request was sent — the outcome is unknown and the command may have been applied.
+- When a job command's outcome is unknown, the job worker **does not send a follow-up `failJob`**. It logs a warning (`outcome unknown; the job may have completed, otherwise it will time out and be re-activated`) and frees the slot. If the command was not applied, the job timeout makes the job available again.
+- A `404` on a job command is logged at warn level as `job not found (already completed, failed or timed out)`, without a stack trace, and no `failJob` follows.
+
+An error thrown by your handler itself still fails the job (`failJob` with `retries - 1`). All other operations keep the retry policy described above.
 
 ## Advanced HTTP Retry: Cockatiel Adapter (Optional)
 

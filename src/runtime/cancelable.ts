@@ -3,14 +3,43 @@
 // runtime (not the generated class module) so a per-operation import does not pull
 // in the client class.
 
+import { wasSignalSent } from './sendTracking';
+
 export interface CancelablePromise<T> extends Promise<T> {
   cancel(): void;
 }
 
 /** @internal */
 export function toCancelable<T>(
-  factory: (signal: AbortSignal) => Promise<T>
+  factory: (signal: AbortSignal) => Promise<T>,
+  meta?: { jobCommand?: string; jobKey?: unknown }
 ): CancelablePromise<T> {
+  // A cancelled job command (completeJob / failJob / throwJobError) may already have been
+  // sent and applied, so its CancelSdkError carries the operation and, when the request
+  // reached the send stage, outcomeUnknown; the worker then sends no follow-up failJob
+  // (see classifyJobCommandFailure). A cancel before send keeps the normal path.
+  const cancelError = () => {
+    const c = new Error('Cancelled') as any;
+    c.name = 'CancelSdkError';
+    if (meta?.jobCommand) {
+      c.operationId = meta.jobCommand;
+      if (meta.jobKey != null) c.jobKey = String(meta.jobKey);
+      if (wasSignalSent(ac.signal)) c.outcomeUnknown = true;
+    }
+    return c;
+  };
+  // Record which job a failed job command targeted, so a worker only suppresses its
+  // follow-up failJob when the failed command was for the job it is processing.
+  const tagJobKey = (e: any) => {
+    if (meta?.jobCommand && meta.jobKey != null && e && typeof e === 'object') {
+      try {
+        if (e.jobKey === undefined) e.jobKey = String(meta.jobKey);
+      } catch {
+        /* frozen error object */
+      }
+    }
+    return e;
+  };
   const ac = new AbortController();
   let settled = false;
   let rejectRef: (e: any) => void = () => {};
@@ -27,11 +56,9 @@ export function toCancelable<T>(
           ac.signal.aborted &&
           (e?.name === 'AbortError' || /abort|cancel/i.test(e?.message || ''))
         ) {
-          const c = new Error('Cancelled') as any;
-          c.name = 'CancelSdkError';
-          return reject(c);
+          return reject(cancelError());
         }
-        reject(e);
+        reject(tagJobKey(e));
       });
   });
   p.cancel = () => {
@@ -39,9 +66,7 @@ export function toCancelable<T>(
     ac.abort();
     // If underlying promise hasn't settled yet, proactively reject with CancelSdkError.
     if (!settled) {
-      const c = new Error('Cancelled') as any;
-      c.name = 'CancelSdkError';
-      rejectRef(c);
+      rejectRef(cancelError());
     }
   };
   return p as CancelablePromise<T>;

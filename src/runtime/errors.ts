@@ -94,12 +94,16 @@ export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError 
   const e: any = err || {};
   // Explicit cancellation (AbortController / manual cancel) classification FIRST so we don't
   // downgrade into generic NetworkSdkError.
+  // An AbortError carrying an HTTP status is a transport timeout while reading an error
+  // response body (see installSendTracking), not a cancellation: classify it by status.
+  const abortWithStatus = e?.name === 'AbortError' && typeof e?.status === 'number';
   if (
-    e?.name === 'AbortError' ||
-    e?.name === 'CancelError' ||
-    e?.name === 'CancelSdkError' ||
-    e?.code === 'ABORT_ERR' ||
-    /aborted|abort|cancelled|canceled/i.test(e?.message || '')
+    !abortWithStatus &&
+    (e?.name === 'AbortError' ||
+      e?.name === 'CancelError' ||
+      e?.name === 'CancelSdkError' ||
+      e?.code === 'ABORT_ERR' ||
+      /aborted|abort|cancelled|canceled/i.test(e?.message || ''))
   ) {
     const cErr = new Error('Cancelled') as CancelSdkError;
     cErr.name = 'CancelSdkError';

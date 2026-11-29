@@ -4,6 +4,7 @@ import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import type { EnrichedActivatedJob } from './jobActions';
 import type { JobActionReceipt } from './jobWorker';
+import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
 import {
   DEFAULT_POLL_BACKOFF_MAX_MS,
   DEFAULT_POLL_BACKOFF_MIN_MS,
@@ -451,6 +452,13 @@ export class ThreadedJobWorker {
                 this._log.trace(() => ['dispatch.completion.ok', { jobKey: raw.jobKey, method }]);
               })
               .catch((err: any) => {
+                // Completion failures never trigger a follow-up failJob here; an unknown
+                // outcome or a 404 is logged as a warning without a stack trace.
+                const cmd = classifyJobCommandFailure(err, raw.jobKey);
+                if (cmd) {
+                  logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+                  return;
+                }
                 this._log.error('job.completion.error', {
                   jobKey: raw.jobKey,
                   method,
@@ -466,6 +474,14 @@ export class ThreadedJobWorker {
         settleComplete();
       },
       onError: (err) => {
+        // A job command the handler awaited through the client proxy failed with an
+        // unknown outcome or a 404: do not follow it up with failJob (same rule as JobWorker).
+        const cmd = classifyJobCommandFailure(err, raw.jobKey);
+        if (cmd) {
+          logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+          settleComplete();
+          return;
+        }
         this._log.error('job.thread.error', { jobKey: raw.jobKey, err });
         settleFailure(err?.message || 'Thread handler error');
       },

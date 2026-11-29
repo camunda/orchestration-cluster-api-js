@@ -8,6 +8,7 @@ import {
   DEFAULT_POLL_BACKOFF_MIN_MS,
   nextActivationRetryDelayMs,
 } from './pollBackoff';
+import { isJobCommandOperation } from './retry';
 import { projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
@@ -410,6 +411,14 @@ export class JobWorker {
       }
       return receipt;
     } catch (e: any) {
+      // A job command (complete/fail/error) issued by the handler failed. Do not follow
+      // it up with failJob when the outcome is unknown (the command may have been
+      // applied) or the job no longer exists — see classifyJobCommandFailure.
+      const cmd = classifyJobCommandFailure(e, raw.jobKey);
+      if (cmd) {
+        logJobCommandFailure(this._log, raw.jobKey, cmd, e);
+        return JobActionReceipt;
+      }
       this._log.error('job.handler.error', e);
       try {
         const retries = raw.retries;
@@ -446,5 +455,59 @@ export class JobWorker {
 
   private _decrementOnce() {
     this._activeJobs = Math.max(0, this._activeJobs - 1);
+  }
+}
+
+/**
+ * Classify an error thrown out of a job handler that originated from a job command
+ * (completeJob / failJob / throwJobError):
+ * - `'unknown'` — the command may have been applied (504, 502, 500, read timeout,
+ *   reset after send). The worker must not send a follow-up failJob; if the command was
+ *   not applied the job times out and is re-activated.
+ * - `'not-found'` — 404: the job was already completed, failed or timed out.
+ * Returns undefined for any other error (handler errors, known-not-applied failures),
+ * which keep the existing failJob behaviour.
+ *
+ * When `currentJobKey` is given and the error records the job its command targeted, a
+ * command for a different job (a handler for job A awaiting a command for job B) is not
+ * classified: job A still gets the normal handler-failure path.
+ */
+export function classifyJobCommandFailure(
+  e: any,
+  currentJobKey?: unknown
+): 'unknown' | 'not-found' | undefined {
+  if (!e || typeof e !== 'object' || !isJobCommandOperation(e.operationId)) return undefined;
+  if (
+    currentJobKey != null &&
+    e.jobKey !== undefined &&
+    e.jobKey !== null &&
+    String(e.jobKey) !== String(currentJobKey)
+  ) {
+    return undefined;
+  }
+  if (e.status === 404) return 'not-found';
+  if (e.outcomeUnknown === true) return 'unknown';
+  return undefined;
+}
+
+export function logJobCommandFailure(
+  log: { warn: (...args: any[]) => void },
+  jobKey: unknown,
+  kind: 'unknown' | 'not-found',
+  e: any
+): void {
+  const info = {
+    jobKey,
+    operation: e?.operationId,
+    status: e?.status,
+    error: e?.message,
+  };
+  if (kind === 'not-found') {
+    log.warn('job.command.notFound: job not found (already completed, failed or timed out)', info);
+  } else {
+    log.warn(
+      'job.command.outcomeUnknown: outcome unknown; the job may have completed, otherwise it will time out and be re-activated',
+      info
+    );
   }
 }
