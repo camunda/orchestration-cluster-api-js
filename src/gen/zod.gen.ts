@@ -7909,7 +7909,7 @@ export const zGetElementInstanceData = z.object({
 export const zGetElementInstanceResponse = zElementInstanceResult;
 
 export const zSearchElementInstanceIncidentsData = z.object({
-    body: zIncidentSearchQuery,
+    body: z.optional(zIncidentSearchQuery),
     path: z.object({
         elementInstanceKey: zElementInstanceKey
     }),
