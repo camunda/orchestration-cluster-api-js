@@ -1,3 +1,11 @@
+# [11.0.0-alpha.16](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.15...v11.0.0-alpha.16) (2026-11-29)
+
+
+### Bug Fixes
+
+* **auth:** harden the oauth token disk cache against other local users ([#733](https://github.com/camunda/orchestration-cluster-api-js/issues/733)) ([46e3468](https://github.com/camunda/orchestration-cluster-api-js/commit/46e3468cfb23feec9f9edfa6fb1e8273dc2eab78)), closes [#732](https://github.com/camunda/orchestration-cluster-api-js/issues/732) [#732](https://github.com/camunda/orchestration-cluster-api-js/issues/732)
+* **secret:** prevent subclasses and proxies from bypassing redaction ([#745](https://github.com/camunda/orchestration-cluster-api-js/issues/745)) ([c652f5a](https://github.com/camunda/orchestration-cluster-api-js/commit/c652f5adaab21e2c763925aebeafa21bd2ac9906)), closes [#738](https://github.com/camunda/orchestration-cluster-api-js/issues/738)
+
 # [11.0.0-alpha.15](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.14...v11.0.0-alpha.15) (2026-11-29)
 
 
