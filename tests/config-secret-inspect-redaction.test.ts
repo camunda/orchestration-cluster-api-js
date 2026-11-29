@@ -155,6 +155,21 @@ describe('hydrated config secret redaction on stringify and inspect', () => {
       }
     }
 
+    // Omitted flags on an absent secret key default to `false` (locked): rejected, map unchanged.
+    for (const key of secretKeys()) {
+      const before = client._getOverrides()[key];
+      delete client._overrides[key];
+      expect(() => Object.defineProperty(client._overrides, key, { value: 'absent' })).toThrow(
+        TypeError
+      );
+      expect(Object.hasOwn(client._overrides, key)).toBe(false);
+      // On an existing configurable+writable key, omitted flags inherit and the write succeeds.
+      client._overrides[key] = before;
+      Object.defineProperty(client._overrides, key, { value: sentinelFor(key) });
+      expect(client._getOverrides()[key]).toBeInstanceOf(Secret);
+      expect(client._getOverrides()[key].reveal()).toBe(sentinelFor(key));
+    }
+
     for (const text of [
       inspect(client._overrides, { depth: null, showHidden: true, getters: true }),
       inspect(client, { depth: null, showHidden: true, getters: true }),

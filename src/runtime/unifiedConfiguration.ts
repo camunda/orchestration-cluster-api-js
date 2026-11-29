@@ -237,7 +237,12 @@ export function guardedSecretOverrides(overrides: EnvOverrides): EnvOverrides {
       const value = normalize(k, desc.value);
       // A locked (non-writable / non-configurable) definition whose value we replaced would
       // break the Proxy invariant and throw *after* mutating the target; refuse it up front.
-      if (value !== desc.value && (desc.writable === false || desc.configurable === false)) {
+      // Omitted flags default to the existing descriptor's, or `false` for a new property.
+      const existing = Reflect.getOwnPropertyDescriptor(t, k);
+      const writable = 'writable' in desc ? desc.writable : (existing?.writable ?? false);
+      const configurable =
+        'configurable' in desc ? desc.configurable : (existing?.configurable ?? false);
+      if (value !== desc.value && (!writable || !configurable)) {
         return false;
       }
       return Reflect.defineProperty(t, k, { ...desc, value });
