@@ -53,7 +53,7 @@ type Reply =
 /** Resolved by a `hang` reply once its abort listener is registered (the command is in flight). */
 let markInFlight: () => void = () => {};
 
-function makeServer(command: Command, replies: Reply[]) {
+function makeServer(command: Command, replies: Reply[], logEvents?: any[]) {
   const counts = { command: 0, failJob: 0 };
   let activated = false;
   const json = (status: number, body: unknown) =>
@@ -128,7 +128,8 @@ function makeServer(command: Command, replies: Reply[]) {
       CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
     } as any,
     fetch: fetchMock as unknown as typeof fetch,
-  });
+    ...(logEvents ? { log: { level: 'debug', transport: (e: any) => logEvents.push(e) } } : {}),
+  } as any);
   return { client, counts };
 }
 
@@ -142,8 +143,8 @@ const defaultHandler =
     return await j.error({ errorCode: 'E' });
   };
 
-async function runWorker(command: Command, replies: Reply[], handler?: Handler) {
-  const { client, counts } = makeServer(command, replies);
+async function runWorker(command: Command, replies: Reply[], handler?: Handler, logEvents?: any[]) {
+  const { client, counts } = makeServer(command, replies, logEvents);
   let settled = false;
   const run = handler ?? defaultHandler(command);
   const worker = client.createJobWorker({
@@ -262,6 +263,44 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       });
       expect(counts.command).toBe(1);
       expect(counts.failJob).toBe(0);
+    });
+    it(`${command}: aborting mid-command sends no failJob, and a later 404 is not surfaced as a failure`, async () => {
+      // Issue #739: an interruption while the command is in flight leaves its outcome
+      // unknown (it may have been applied). No compensating failJob follows; a later
+      // NOT_FOUND for the same job means "already applied", not an error.
+      const inFlight = new Promise<void>((resolve) => {
+        markInFlight = resolve;
+      });
+      const events: any[] = [];
+      const send = (client: any, jobKey: any) =>
+        command === 'complete'
+          ? client.completeJob({ jobKey })
+          : command === 'fail'
+            ? client.failJob({ jobKey, errorMessage: 'x' })
+            : client.throwJobError({ jobKey, errorCode: 'E' });
+      const counts = await runWorker(
+        command,
+        [{ hang: true }, { status: 404 }],
+        async (j, client) => {
+          const p = send(client, j.jobKey);
+          await inFlight;
+          p.cancel();
+          const first: any = await p.catch((x: any) => x);
+          expect(classifyJobCommandFailure(first)).toBe('unknown');
+          // Re-issue the command (e.g. after re-activation): the job is gone.
+          const second: any = await send(client, j.jobKey).catch((x: any) => x);
+          expect(second?.status).toBe(404);
+          expect(classifyJobCommandFailure(second)).toBe('not-found');
+          throw second;
+        },
+        events
+      );
+      expect(counts.command).toBe(2);
+      expect(counts.failJob).toBe(0);
+      const tags = events.map((e) => String(e.args?.[0] ?? ''));
+      expect(tags.some((t) => t.startsWith('job.command.notFound'))).toBe(true);
+      expect(tags).not.toContain('job.handler.error');
+      expect(tags).not.toContain('job.fail.error');
     });
     it(`${command}: cancelling before the request is sent is not outcome-unknown`, async () => {
       const { client } = makeServer(command, [{ status: 204 }]);
