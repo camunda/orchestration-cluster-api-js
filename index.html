@@ -980,9 +980,13 @@ timeouts) and <strong>observational timestamps</strong> (log, telemetry and supp
 <p>Disable disk persistence by simply omitting <code>CAMUNDA_OAUTH_CACHE_DIR</code> (memory cache still applies). For short‑lived or serverless functions you may prefer no disk cache to minimize I/O; for long‑running workers disk caching reduces cold‑start latency and load on the identity provider across restarts / rolling deploys.</p>
 <p>Security considerations:</p>
 <ul>
-<li>Ensure the directory has restrictive ownership/permissions; the SDK creates files with <code>0600</code> but will not alter parent directory permissions.</li>
+<li>The SDK creates the cache directory with mode <code>0700</code>. Before using it (including an existing or symlinked directory, whose target is checked), it verifies the directory is owned by the current user and has no group/other permission bits, removing those bits where it can. If the check fails, the disk cache is disabled with a warning and only the in-memory cache is used.</li>
+<li>Token files are written with mode <code>0600</code> to a randomly named temp file opened with <code>O_CREAT | O_EXCL | O_NOFOLLOW</code>, then renamed into place, so a symlink planted in the directory is never written through.</li>
+<li>Token files are read with <code>O_NOFOLLOW</code> and ignored, with a warning, unless they are regular files owned by the current user. Warnings never include token content.</li>
 <li>Tokens are bearer credentials; treat the directory like a secrets store and avoid including it in container image layers or backups.</li>
-<li>If you rotate credentials (client secret) the filename hash changes; old cache files become unused and can be pruned safely.</li>
+<li>The file name is a SHA-256 of the OAuth URL, client id, audience and scope. The client secret is not part of it, so rotating the secret reuses the same file (the token is refreshed on expiry); changing any of the other values uses a new file, and old files can be pruned safely.</li>
+<li>Windows: POSIX mode bits and <code>O_NOFOLLOW</code> do not apply. Protect the directory with a per-user ACL.</li>
+<li>Other processes running as the same user can read the cache; this is out of scope.</li>
 </ul>
 <p>Browser usage: There is no disk concept—if executed in a browser the SDK (when strategy OAUTH) attempts to store the token in <code>sessionStorage</code> (tab‑scoped). Closing the tab clears the cache; a new tab will fetch a fresh token.</p>
 <p>If you need a custom persistence strategy (e.g. Redis / encrypted keychain), wrap the client and periodically call <code>client.forceAuthRefresh()</code> while storing and re‑injecting the token via a headers hook; first measure whether the built‑in disk cache already meets your needs.</p>
