@@ -1,3 +1,10 @@
+# [11.0.0-alpha.15](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.14...v11.0.0-alpha.15) (2026-11-29)
+
+
+### Features
+
+* hold credentials in an opaque Secret type ([#731](https://github.com/camunda/orchestration-cluster-api-js/issues/731)) ([b292296](https://github.com/camunda/orchestration-cluster-api-js/commit/b2922965cd3aefa6ed51ca3553f2f76f93b5e413)), closes [#private](https://github.com/camunda/orchestration-cluster-api-js/issues/private) [#730](https://github.com/camunda/orchestration-cluster-api-js/issues/730)
+
 # [11.0.0-alpha.14](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.13...v11.0.0-alpha.14) (2026-11-28)
 
 

@@ -3560,13 +3560,13 @@ class CamundaClientBase extends CamundaCore {
 // @public (undocumented)
 interface CamundaConfig {
     // (undocumented)
-    __raw: Record<string, string | undefined>;
+    __raw: Record<string, string | Secret | undefined>;
     // (undocumented)
     auth: {
         strategy: AuthStrategy;
         basic?: {
             username?: string;
-            password?: string;
+            password?: Secret;
         };
     };
     // (undocumented)
@@ -3603,9 +3603,9 @@ interface CamundaConfig {
     // (undocumented)
     mtls?: {
         cert?: string;
-        key?: string;
+        key?: Secret;
         ca?: string;
-        keyPassphrase?: string;
+        keyPassphrase?: Secret;
         certPath?: string;
         keyPath?: string;
         caPath?: string;
@@ -3613,7 +3613,7 @@ interface CamundaConfig {
     // (undocumented)
     oauth: {
         clientId?: string;
-        clientSecret?: string;
+        clientSecret?: Secret;
         oauthUrl: string;
         grantType: string;
         scope?: string;
@@ -7767,11 +7767,13 @@ type EntityTypeExactMatch = AuditLogEntityTypeEnum;
 type EntityTypeFilterProperty = EntityTypeExactMatch | AdvancedEntityTypeFilter;
 
 // Warning: (ae-forgotten-export) The symbol "EnvVarKey" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "SecretEnvVarKey" needs to be exported by the entry point index.d.cts
 // Warning: (ae-forgotten-export) The symbol "EnvVarValue" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "SecretLike" needs to be exported by the entry point index.d.cts
 //
 // @public (undocumented)
 type EnvOverrides = Partial<{
-    [K in EnvVarKey]: EnvVarValue<K>;
+    [K in EnvVarKey]: K extends SecretEnvVarKey ? EnvVarValue<K> | SecretLike : EnvVarValue<K>;
 }>;
 
 // Warning: (ae-forgotten-export) The symbol "SCHEMA" needs to be exported by the entry point index.d.cts
@@ -18714,8 +18716,34 @@ type SearchVariablesResponses = {
     200: VariableSearchQueryResult;
 };
 
+// @public (undocumented)
+class Secret {
+    // (undocumented)
+    [Symbol.toPrimitive](): string;
+    constructor(value: string);
+    static isSecret(value: unknown): value is SecretLike;
+    reveal(): string;
+    // (undocumented)
+    toJSON(): string;
+    // (undocumented)
+    toString(): string;
+}
+
+// @public
+type SecretEnvVarKey = {
+    [K in EnvVarKey]: (typeof SCHEMA)[K] extends {
+        secret: true;
+    } ? K : never;
+}[EnvVarKey];
+
 // @public
 type SecretErrorCode = 'NOT_FOUND' | 'ACCESS_DENIED' | 'INVALID_REFERENCE' | 'UNREADABLE';
+
+// @public
+interface SecretLike {
+    // (undocumented)
+    reveal(): string;
+}
 
 // @public
 type SecretListFilter = {
@@ -22945,6 +22973,7 @@ interface WorkerHandle {
 // (ae-forgotten-export) The symbol "VariableResult" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ClientMeta" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "BackpressureSeverity" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "Secret" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "AuthStrategy" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ValidationMode$1" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.cts

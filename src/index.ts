@@ -65,6 +65,7 @@ export type {
   SearchPaginationApi,
   WithSearchPagination,
 } from './runtime/searchPagination';
+export { Secret, type SecretLike } from './runtime/secret';
 export type { SupportLogger } from './runtime/supportLogger';
 export type { TelemetryHooks } from './runtime/telemetry';
 export type {
