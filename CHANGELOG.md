@@ -1,3 +1,16 @@
+# [10.2.0](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.1.0...v10.2.0) (2026-11-29)
+
+
+### Bug Fixes
+
+* **backpressure:** generation-tagged permits; ceil(16×0.7)=12 (backport [#726](https://github.com/camunda/orchestration-cluster-api-js/issues/726) to stable/10) ([#729](https://github.com/camunda/orchestration-cluster-api-js/issues/729)) ([ec78860](https://github.com/camunda/orchestration-cluster-api-js/commit/ec7886008da4c3c55caeb7c625141fbf1858e892))
+* **worker:** retry job commands only when not applied; no failJob after unknown outcome (backport [#728](https://github.com/camunda/orchestration-cluster-api-js/issues/728) to stable/10) ([#737](https://github.com/camunda/orchestration-cluster-api-js/issues/737)) ([63ab289](https://github.com/camunda/orchestration-cluster-api-js/commit/63ab28931555e4c239b2d92407cb9fa20b539ebd)), closes [#727](https://github.com/camunda/orchestration-cluster-api-js/issues/727)
+
+
+### Features
+
+* hold credentials in an opaque Secret type (backport [#731](https://github.com/camunda/orchestration-cluster-api-js/issues/731) to stable/10) ([#734](https://github.com/camunda/orchestration-cluster-api-js/issues/734)) ([3802ba4](https://github.com/camunda/orchestration-cluster-api-js/commit/3802ba4f50cd506d336b78fa3d4a611c6489b1be))
+
 # [10.1.0](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.0.3...v10.1.0) (2026-11-19)
 
 
