@@ -1,3 +1,10 @@
+# [9.3.0](https://github.com/camunda/orchestration-cluster-api-js/compare/v9.2.0...v9.3.0) (2026-11-29)
+
+
+### Features
+
+* hold credentials in an opaque Secret type (backport [#731](https://github.com/camunda/orchestration-cluster-api-js/issues/731) to stable/9) ([#735](https://github.com/camunda/orchestration-cluster-api-js/issues/735)) ([4c74ab7](https://github.com/camunda/orchestration-cluster-api-js/commit/4c74ab719f348b5fc87f8bd822def983de285406))
+
 # [9.2.0](https://github.com/camunda/orchestration-cluster-api-js/compare/v9.1.7...v9.2.0) (2026-11-19)
 
 
