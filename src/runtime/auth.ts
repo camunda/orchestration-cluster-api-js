@@ -1,4 +1,10 @@
 import type { Logger } from './logger';
+import {
+  type NodeBuiltins,
+  prepareCacheDir,
+  readSecureFile,
+  writeSecureFile,
+} from './secureFileCache';
 import type {
   TelemetryAuthErrorEvent,
   TelemetryAuthStartEvent,
@@ -7,6 +13,24 @@ import type {
 } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
 import { userAgentHeaders } from './userAgent';
+
+/**
+ * Node built-ins for the token disk cache, or undefined outside Node (browser).
+ * Loaded with require, like the rest of this file on this branch.
+ */
+const node: NodeBuiltins | undefined = (() => {
+  if (typeof process === 'undefined' || !process.versions?.node) return undefined;
+  try {
+    return {
+      fs: require('node:fs'),
+      path: require('node:path'),
+      os: require('node:os'),
+      crypto: require('node:crypto'),
+    };
+  } catch {
+    return undefined;
+  }
+})();
 
 /** Auth error codes */
 export enum CamundaAuthErrorCode {
@@ -59,8 +83,21 @@ class OAuthManager {
     private tHooks?: TelemetryHooks,
     private correlationProvider?: () => string | undefined
   ) {
-    const hashBase = `${cfg.oauth.oauthUrl}|${cfg.oauth.clientId || ''}|${cfg.tokenAudience}|${cfg.oauth.scope || ''}`;
-    this.storageKey = `camunda_oauth_token_cache_${this.simpleHash(hashBase)}`;
+    // JSON array encoding is unambiguous: a '|' (or any char) inside one field
+    // cannot shift into a neighbouring field and collide with another context.
+    const hashBase = JSON.stringify([
+      cfg.oauth.oauthUrl,
+      cfg.oauth.clientId || '',
+      cfg.tokenAudience,
+      cfg.oauth.scope || '',
+    ]);
+    // Disk (Node): SHA-256 so unrelated credential contexts cannot collide (#732).
+    // The secret is deliberately not part of the hash input.
+    this.storageKey = `camunda_oauth_token_cache_${
+      node
+        ? node.crypto.createHash('sha256').update(hashBase).digest('hex')
+        : this.simpleHash(hashBase)
+    }`;
     this.session =
       this.isBrowser && typeof window.sessionStorage !== 'undefined' ? window.sessionStorage : null;
     // Load disk cache (Node) or session cache (browser)
@@ -72,6 +109,30 @@ class OAuthManager {
       h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
     }
     return (h >>> 0).toString(16);
+  }
+  /** Resolved, checked cache dir; null when the disk cache is disabled. */
+  private diskDir: string | null | undefined;
+  private cacheDir(): string | null {
+    if (this.diskDir !== undefined) return this.diskDir;
+    this.diskDir = null;
+    const dir = this.cfg.oauth.cacheDir;
+    if (!dir || !node || !this.isNode() || this.session) return null;
+    try {
+      const check = prepareCacheDir(node, dir);
+      if (check.safe) this.diskDir = check.dir;
+      else
+        this.logger.warn(
+          `OAuth token disk cache disabled: cache directory ${dir} is unsafe because ${check.reason}; using the in-memory cache only`
+        );
+    } catch (e) {
+      this.logger.warn(
+        `OAuth token disk cache disabled: cache directory ${dir} could not be prepared (${(e as any)?.code || (e as any)?.message || e}); using the in-memory cache only`
+      );
+    }
+    return this.diskDir;
+  }
+  private cacheFileName() {
+    return `${this.storageKey}.json`;
   }
   private log(...args: any[]) {
     this.logger.debug(...args);
@@ -90,18 +151,18 @@ class OAuthManager {
         /* ignore */
       }
     }
-    if (!this.session && this.cfg.oauth.cacheDir && this.isNode()) {
+    const dir = this.cacheDir();
+    if (dir && node) {
+      const file = node.path.join(dir, this.cacheFileName());
       try {
-        const fs = require('node:fs');
-
-        const path = require('node:path');
-        const file = path.join(this.cfg.oauth.cacheDir, `${this.storageKey}.json`);
-        if (fs.existsSync(file)) {
-          const raw = fs.readFileSync(file, 'utf8');
-          this.token = JSON.parse(raw);
-        }
-      } catch {
-        /* ignore */
+        const res = readSecureFile(node, file);
+        if (res.ok) this.token = JSON.parse(res.data);
+        else if (!res.missing)
+          this.logger.warn(`OAuth token cache file ${file} ignored because ${res.reason}`);
+      } catch (e) {
+        this.logger.warn(
+          `OAuth token cache file ${file} could not be read (${(e as any)?.code || (e as any)?.name || 'error'})`
+        );
       }
     }
   }
@@ -113,19 +174,16 @@ class OAuthManager {
         } catch {
           /* ignore */
         }
-      } else if (this.cfg.oauth.cacheDir && this.isNode()) {
-        try {
-          const fs = require('node:fs');
-
-          const path = require('node:path');
-          if (!fs.existsSync(this.cfg.oauth.cacheDir))
-            fs.mkdirSync(this.cfg.oauth.cacheDir, { recursive: true });
-          const file = path.join(this.cfg.oauth.cacheDir, `${this.storageKey}.json`);
-          const tmp = `${file}.tmp`;
-          fs.writeFileSync(tmp, JSON.stringify(this.token), { mode: 0o600 });
-          fs.renameSync(tmp, file);
-        } catch {
-          /* ignore */
+      } else {
+        const dir = this.cacheDir();
+        if (dir && node) {
+          try {
+            writeSecureFile(node, dir, this.cacheFileName(), JSON.stringify(this.token));
+          } catch (e) {
+            this.logger.warn(
+              `OAuth token could not be written to the disk cache in ${dir} (${(e as any)?.code || 'error'})`
+            );
+          }
         }
       }
     }
@@ -176,13 +234,11 @@ class OAuthManager {
     if (opts.disk) {
       if (this.session) {
         this.session.removeItem(this.storageKey);
-      } else if (this.cfg.oauth.cacheDir && this.isNode()) {
+      } else {
+        const dir = this.cacheDir();
         try {
-          const fs = require('node:fs');
-
-          const path = require('node:path');
-          const file = path.join(this.cfg.oauth.cacheDir, `${this.storageKey}.json`);
-          if (fs.existsSync(file)) fs.unlinkSync(file);
+          // unlink removes a link itself, never its target.
+          if (dir && node) node.fs.unlinkSync(node.path.join(dir, this.cacheFileName()));
         } catch {
           /*ignore*/
         }
