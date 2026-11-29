@@ -13,6 +13,7 @@ import {
   type JobCommandErrorMeta,
   jobCommandErrorMeta,
 } from './jobCommandMeta';
+import { isJobCommandOperation } from './retry';
 
 // Wire protocol
 export interface ClientCallMessage {
@@ -73,30 +74,60 @@ export function createClientProxy(port: MessagePort): CamundaClient {
   });
 }
 
+/** Tracks the job commands a thread issued for its current task (main thread side). */
+export interface ClientCallTracker {
+  /**
+   * Job-command metadata to attach when the thread is lost before reporting a result: a job
+   * command that is still in flight, or that was applied / has an unknown outcome / got a
+   * 404, means a follow-up failJob must not be sent. Undefined when no such command exists.
+   */
+  lostThreadMeta(): JobCommandErrorMeta | undefined;
+}
+
 /**
  * Install a message handler on a MessagePort (main thread side) that
  * receives client-call messages from a worker thread and executes them
  * on the real CamundaClient instance.
  */
-export function installClientCallHandler(port: MessagePort, client: CamundaClient): void {
+export function installClientCallHandler(
+  port: MessagePort,
+  client: CamundaClient
+): ClientCallTracker {
+  const inFlight = new Map<string, JobCommandErrorMeta>();
+  let settled: JobCommandErrorMeta | undefined;
   port.on('message', async (msg: ClientCallMessage) => {
     if (msg.type !== 'client-call') return;
+    const rawKey = (msg.args?.[0] as any)?.jobKey;
+    const jobKey = rawKey === undefined || rawKey === null ? undefined : String(rawKey);
+    const cmdMeta: JobCommandErrorMeta | undefined = isJobCommandOperation(msg.method)
+      ? { operationId: msg.method, outcomeUnknown: true, ...(jobKey ? { jobKey } : {}) }
+      : undefined;
+    if (cmdMeta) inFlight.set(msg.callId, cmdMeta);
     try {
       const fn = (client as any)[msg.method];
       if (typeof fn !== 'function') {
         throw new Error(`CamundaClient has no method '${msg.method}'`);
       }
       const result = await fn.apply(client, msg.args);
+      // Applied: a later failJob for the same job must not follow if the thread is lost.
+      if (cmdMeta) settled = cmdMeta;
       const reply: ClientCallResult = { type: 'client-call-result', callId: msg.callId, result };
       port.postMessage(reply);
     } catch (err: any) {
+      const errorMeta = jobCommandErrorMeta(err);
+      if (errorMeta && (errorMeta.status === 404 || errorMeta.outcomeUnknown)) settled = errorMeta;
       const reply: ClientCallResult = {
         type: 'client-call-result',
         callId: msg.callId,
         error: err?.message || String(err),
-        errorMeta: jobCommandErrorMeta(err),
+        errorMeta,
       };
       port.postMessage(reply);
+    } finally {
+      inFlight.delete(msg.callId);
     }
   });
+  return {
+    lostThreadMeta: () => inFlight.values().next().value ?? settled,
+  };
 }

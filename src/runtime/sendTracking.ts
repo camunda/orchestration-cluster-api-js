@@ -53,11 +53,23 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
     }
     // Primitive rejections cannot be tagged as sent (see installSendTracking), which would
     // let a worker send a follow-up failJob for a command that may have been applied.
-    const call = () =>
-      fetchImpl(input, init).catch((err: unknown) => {
-        if (err !== null && typeof err === 'object') throw err;
-        throw new Error(`Transport error: ${String(err)}`, { cause: err });
+    // A fetch may also throw synchronously (before any promise exists); route that through
+    // the same path so it is tagged as sent too.
+    const asError = (err: unknown): unknown =>
+      err !== null && typeof err === 'object'
+        ? err
+        : new Error(`Transport error: ${String(err)}`, { cause: err });
+    const call = (): Promise<Response> => {
+      let p: Promise<Response>;
+      try {
+        p = Promise.resolve(fetchImpl(input, init));
+      } catch (err) {
+        return Promise.reject(asError(err));
+      }
+      return p.catch((err: unknown) => {
+        throw asError(err);
       });
+    };
     if (!signal) return call();
     // The signal stays "sent" only while an attempt is in flight or after an attempt whose
     // outcome is unknown. An attempt proven NOT applied (429/503 response, or a transport
@@ -98,9 +110,13 @@ export function installSendTracking(client: any): void {
     // An error response whose body could not be read (response.text() rejected) surfaces
     // as the read error itself; keep the HTTP status so 429/503 are still retried and a
     // 404 is still classified as not-found, rather than an unknown transport failure.
+    // An AbortError is kept statusless only when the caller cancelled (SDK cancellation); a
+    // transport's own timeout firing while the body is read must keep the known status.
+    const callerSignal: any =
+      request && typeof request === 'object' ? requestSignals.get(request) : undefined;
     if (
       error instanceof Error &&
-      error.name !== 'AbortError' &&
+      !(error.name === 'AbortError' && (callerSignal === undefined || callerSignal.aborted)) &&
       (error as any).status === undefined &&
       response &&
       typeof response === 'object' &&

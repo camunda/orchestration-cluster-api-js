@@ -44,7 +44,11 @@ const job = {
   tags: [],
 };
 
-type Reply = { status: number; unreadable?: boolean } | { throw: () => Error } | { hang: true };
+type Reply =
+  | { status: number; unreadable?: boolean | 'abort' }
+  | { syncThrow: () => unknown }
+  | { throw: () => Error }
+  | { hang: true };
 
 /** Resolved by a `hang` reply once its abort listener is registered (the command is in flight). */
 let markInFlight: () => void = () => {};
@@ -57,7 +61,7 @@ function makeServer(command: Command, replies: Reply[]) {
       status,
       headers: { 'Content-Type': 'application/problem+json' },
     });
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const asyncFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (/\/jobs\/activation\b/.test(url)) {
@@ -69,6 +73,7 @@ function makeServer(command: Command, replies: Reply[]) {
       const r = replies[Math.min(counts.command, replies.length - 1)];
       counts.command++;
       if ('throw' in r) throw r.throw();
+      if ('syncThrow' in r) throw new Error('unreachable');
       if ('hang' in r) {
         const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
         return new Promise<Response>((_, reject) => {
@@ -82,7 +87,12 @@ function makeServer(command: Command, replies: Reply[]) {
         // Headers arrived, but reading the error body fails.
         const body = new ReadableStream({
           start(c) {
-            c.error(new TypeError('terminated'));
+            // 'abort': the transport's own timeout fires while reading the body.
+            c.error(
+              r.unreadable === 'abort'
+                ? Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })
+                : new TypeError('terminated')
+            );
           },
         });
         return new Response(body, { status: r.status });
@@ -94,6 +104,20 @@ function makeServer(command: Command, replies: Reply[]) {
       return json(204, null);
     }
     return json(204, null);
+  };
+  // Not async: a `syncThrow` reply throws synchronously from fetch itself, as an injected
+  // fetch may, before any promise exists.
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (PATHS[command].test(url)) {
+      const r = replies[Math.min(counts.command, replies.length - 1)];
+      if ('syncThrow' in r) {
+        counts.command++;
+        throw r.syncThrow();
+      }
+    }
+    return asyncFetch(input, init);
   });
   const client = createCamundaClient({
     config: {
@@ -482,6 +506,47 @@ describe('job commands: review follow-ups (#737)', () => {
         if (command !== 'fail') expect(counts.failJob).toBe(0);
       });
     }
+
+    for (const value of ['boom', 42, null, new TypeError('sync')]) {
+      it(`${command}: synchronous fetch throw (${String(value)}) is outcome-unknown, no failJob`, async () => {
+        let err: any;
+        const counts = await runWorker(command, [{ syncThrow: () => value }], async (j) => {
+          try {
+            return await defaultHandler(command)(j, undefined);
+          } catch (e) {
+            err = e;
+            throw e;
+          }
+        });
+        expect(err).toBeInstanceOf(Error);
+        expect(classifyJobCommandFailure(err, job.jobKey)).toBe('unknown');
+        expect(counts.command).toBe(1);
+        if (command !== 'fail') expect(counts.failJob).toBe(0);
+      });
+    }
+
+    for (const status of [429, 503]) {
+      it(`${command}: ${status} whose body read aborts (transport timeout) is still retried`, async () => {
+        const counts = await runWorker(command, [{ status, unreadable: 'abort' }, { status: 204 }]);
+        expect(counts.command).toBe(2);
+        if (command !== 'fail') expect(counts.failJob).toBe(0);
+      });
+    }
+
+    it(`${command}: 404 whose body read aborts is not-found, no failJob`, async () => {
+      let err: any;
+      const counts = await runWorker(command, [{ status: 404, unreadable: 'abort' }], async (j) => {
+        try {
+          return await defaultHandler(command)(j, undefined);
+        } catch (e) {
+          err = e;
+          throw e;
+        }
+      });
+      expect(classifyJobCommandFailure(err, job.jobKey)).toBe('not-found');
+      expect(counts.command).toBe(1);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
+    });
 
     for (const status of [429, 503]) {
       it(`${command}: a retry woken after cancellation during ${status} backoff never reaches fetch`, async () => {
