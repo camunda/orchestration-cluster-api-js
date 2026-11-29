@@ -228,8 +228,19 @@ export function guardedSecretOverrides(overrides: EnvOverrides): EnvOverrides {
       return true;
     },
     defineProperty(t, k, desc) {
-      const d = 'value' in desc ? { ...desc, value: normalize(k, desc.value) } : desc;
-      return Reflect.defineProperty(t, k, d);
+      if (typeof k !== 'string' || !Object.hasOwn(SCHEMA, k) || !isSecret(k as EnvVarKey)) {
+        return Reflect.defineProperty(t, k, desc);
+      }
+      // Secret keys: an accessor could hand out a raw credential, so refuse it outright.
+      if ('get' in desc || 'set' in desc) return false;
+      if (!('value' in desc)) return Reflect.defineProperty(t, k, desc);
+      const value = normalize(k, desc.value);
+      // A locked (non-writable / non-configurable) definition whose value we replaced would
+      // break the Proxy invariant and throw *after* mutating the target; refuse it up front.
+      if (value !== desc.value && (desc.writable === false || desc.configurable === false)) {
+        return false;
+      }
+      return Reflect.defineProperty(t, k, { ...desc, value });
     },
   }) as EnvOverrides;
 }

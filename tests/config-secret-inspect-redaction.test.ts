@@ -141,6 +141,20 @@ describe('hydrated config secret redaction on stringify and inspect', () => {
     });
     expect(client._getOverrides().CAMUNDA_CLIENT_SECRET).toBeInstanceOf(Secret);
 
+    // Accessor and locked descriptors on secret keys are rejected and leave the map unchanged.
+    for (const key of secretKeys()) {
+      const before = client._getOverrides()[key];
+      for (const desc of [
+        { get: () => sentinelFor(key), enumerable: true, configurable: true },
+        { value: 'locked', writable: false, configurable: false, enumerable: true },
+        { value: 'locked', writable: true, configurable: false, enumerable: true },
+      ]) {
+        expect(() => Object.defineProperty(client._overrides, key, desc)).toThrow(TypeError);
+        expect(client._getOverrides()[key]).toBe(before);
+        expect(Object.getOwnPropertyDescriptor(client._overrides, key)?.configurable).toBe(true);
+      }
+    }
+
     for (const text of [
       inspect(client._overrides, { depth: null, showHidden: true, getters: true }),
       inspect(client, { depth: null, showHidden: true, getters: true }),
