@@ -25,6 +25,7 @@ import { evaluateSdkResponse } from './responseEvaluation';
 import {
   defaultHttpClassifier,
   executeJobCommandWithRetry,
+  JOB_DEADLINE_STALE_PROBE,
   executeWithHttpRetry,
   type HttpRetryPolicy,
   isJobCommandOperation,
@@ -652,6 +653,7 @@ export class CamundaCore {
           signal: jobCommand?.signal,
           settings,
           deadline: perCall.deadline,
+          deadlineStale: (perCall as any)[JOB_DEADLINE_STALE_PROBE],
         },
         policy,
         {

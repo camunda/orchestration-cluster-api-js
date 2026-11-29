@@ -305,6 +305,15 @@ export interface JobCommandRetryOptions extends Partial<JobCommandRetryConfig> {
   deadline?: number | string | null;
 }
 
+/**
+ * Internal key on per-call `jobCommandRetry` options: a live probe reporting that the job's
+ * activation deadline went stale (its timeout was changed) while the command is outstanding.
+ * @internal
+ */
+export const JOB_DEADLINE_STALE_PROBE: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobDeadlineStaleProbe'
+);
+
 export const DEFAULT_JOB_COMMAND_RETRY: JobCommandRetryConfig = {
   unfencedFailAndError: 'off',
   leaseMarginMs: 2000,
@@ -339,6 +348,8 @@ export interface JobCommandExecution {
   settings: JobCommandRetryConfig;
   /** The job's lease deadline (epoch ms or ISO string). */
   deadline?: number | string | null;
+  /** Live check: true once the job's timeout was changed, so `deadline` no longer applies. */
+  deadlineStale?: () => boolean;
 }
 
 /**
@@ -381,6 +392,9 @@ export async function executeJobCommandWithRetry<T>(
       deadline === undefined ||
       !marginValid
     ) {
+      return false;
+    }
+    if (exec.deadlineStale?.()) {
       return false;
     }
     return clock.now() < deadline - margin;

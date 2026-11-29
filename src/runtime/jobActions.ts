@@ -2,7 +2,11 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, JobResult, ThrowJobErrorData } from '../gen/types.gen';
 import type { HandlerClock } from './clock';
 import { JobActionReceipt } from './jobWorker';
-import type { JobCommandRetryConfig, OperationOptions } from './retry';
+import {
+  JOB_DEADLINE_STALE_PROBE,
+  type JobCommandRetryConfig,
+  type OperationOptions,
+} from './retry';
 
 /**
  * Key under which a job worker attaches its per-worker `jobCommandRetry` option to an
@@ -53,7 +57,9 @@ export function jobCommandCallOptions(
       ...(job?.[JOB_COMMAND_RETRY_OVERRIDE] ?? {}),
       ...(override ?? {}),
       ...(typeof d === 'number' || typeof d === 'string' ? { deadline: d } : {}),
-    },
+      // Live: a timeout change while this command backs off stops its within-lease retries.
+      [JOB_DEADLINE_STALE_PROBE]: () => !!job?.[JOB_DEADLINE_STALE],
+    } as OperationOptions['jobCommandRetry'],
   };
 }
 

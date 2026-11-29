@@ -340,7 +340,7 @@ The `HttpRetryPolicy` fields available for override:
 
 ## Job Command Retries (complete / fail / error)
 
-Job commands (`completeJob`, `failJob`, `throwJobError`, and the `job.complete()` / `job.fail()` / `job.error()` helpers) are not idempotent: if a command was applied but its response was lost, a retry gets `404 Job not found`. Whether a job command is retried depends on whether it carries a **job lease token** (`jobLeaseToken`). A job activated with a lease (`withLease: true` on the worker or on `activateJobs`, Camunda 8.10+) gets a token, and the SDK sends it with every command on that job. The engine rejects a command with a stale token with `409 INVALID_STATE`, so a fenced command cannot act on a newer activation of the same job.
+Job commands (`completeJob`, `failJob`, `throwJobError`, and the `job.complete()` / `job.fail()` / `job.error()` helpers) are not idempotent: if a command was applied but its response was lost, a retry gets `404 Job not found`. Whether a job command is retried depends on whether it carries a **job lease token** (`jobLeaseToken`). A job activated with a lease (`withLease: true` on the worker or on `activateJobs`, Camunda 8.10+) gets a token. Job workers and the activated job's helpers (`job.complete()`, `job.fail()`, `job.error()`, `job.modifyJobTimeout()`) send it automatically; direct client calls (`client.completeJob(...)`, `client.failJob(...)`, `client.throwJobError(...)`, `client.updateJob(...)`) send only the body you pass, so include the activated job's `jobLeaseToken` yourself. The engine rejects a command with a stale token with `409 INVALID_STATE`, so a fenced command cannot act on a newer activation of the same job.
 
 Outcomes:
 
