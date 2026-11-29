@@ -2,6 +2,35 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, JobResult, ThrowJobErrorData } from '../gen/types.gen';
 import type { HandlerClock } from './clock';
 import { JobActionReceipt } from './jobWorker';
+import type { JobCommandRetryConfig, OperationOptions } from './retry';
+
+/**
+ * Key under which a job worker attaches its per-worker `jobCommandRetry` option to an
+ * activated job, so the job's own action methods apply it.
+ * @internal
+ */
+export const JOB_COMMAND_RETRY_OVERRIDE: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobCommandRetry'
+);
+
+/**
+ * Per-call options for a job command on an activated job: the job's lease `deadline`
+ * (for `within-lease` retries) and the worker's `jobCommandRetry` override, if any.
+ * @internal
+ */
+export function jobCommandCallOptions(
+  job: { deadline?: unknown; [JOB_COMMAND_RETRY_OVERRIDE]?: Partial<JobCommandRetryConfig> },
+  override?: Partial<JobCommandRetryConfig>
+): OperationOptions {
+  const d = job?.deadline;
+  return {
+    jobCommandRetry: {
+      ...(job?.[JOB_COMMAND_RETRY_OVERRIDE] ?? {}),
+      ...(override ?? {}),
+      ...(typeof d === 'number' || typeof d === 'string' ? { deadline: d } : {}),
+    },
+  };
+}
 
 type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 type JobErrorRequest = ThrowJobErrorData['body'];
@@ -111,12 +140,15 @@ export function enrichActivatedJob(
     result?: JobResult
   ): Promise<JobActionReceipt> => {
     try {
-      await client.completeJob({
-        variables,
-        jobKey: raw.jobKey,
-        ...(result !== undefined && { result }),
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      });
+      await client.completeJob(
+        {
+          variables,
+          jobKey: raw.jobKey,
+          ...(result !== undefined && { result }),
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(job)
+      );
     } finally {
       ack();
     }
@@ -124,11 +156,14 @@ export function enrichActivatedJob(
   };
   job.fail = async (reason: JobFailureConfiguration): Promise<JobActionReceipt> => {
     try {
-      await client.failJob({
-        ...reason,
-        jobKey: raw.jobKey,
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      });
+      await client.failJob(
+        {
+          ...reason,
+          jobKey: raw.jobKey,
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(job)
+      );
     } finally {
       ack();
     }
@@ -136,11 +171,14 @@ export function enrichActivatedJob(
   };
   job.error = async (error: JobErrorRequest): Promise<JobActionReceipt> => {
     try {
-      await client.throwJobError({
-        ...error,
-        jobKey: raw.jobKey,
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      });
+      await client.throwJobError(
+        {
+          ...error,
+          jobKey: raw.jobKey,
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(job)
+      );
     } finally {
       ack();
     }

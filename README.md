@@ -340,12 +340,53 @@ The `HttpRetryPolicy` fields available for override:
 
 ## Job Command Retries (complete / fail / error)
 
-Job commands (`completeJob`, `failJob`, `throwJobError`, and the `job.complete()` / `job.fail()` / `job.error()` helpers) are **not idempotent**: if a command was applied but its response was lost, a retry gets `404 Job not found`. The SDK therefore applies a stricter rule to job commands than to other operations:
+Job commands (`completeJob`, `failJob`, `throwJobError`, and the `job.complete()` / `job.fail()` / `job.error()` helpers) are not idempotent: if a command was applied but its response was lost, a retry gets `404 Job not found`. Whether a job command is retried depends on whether it carries a **job lease token** (`jobLeaseToken`). A job activated with a lease (`withLease: true` on the worker or on `activateJobs`, Camunda 8.10+) gets a token, and the SDK sends it with every command on that job. The engine rejects a command with a stale token with `409 INVALID_STATE`, so a fenced command cannot act on a newer activation of the same job.
 
-- **Retried** only when the command was not applied: HTTP `429`, HTTP `503`, or a connection failure _before_ the request was sent (connection refused, DNS failure, TLS handshake failure).
-- **Never retried** on `504`, `502`, `500`, a read timeout, or a connection reset after the request was sent — the outcome is unknown and the command may have been applied.
-- When a job command's outcome is unknown, the job worker **does not send a follow-up `failJob`**. It logs a warning (`outcome unknown; the job may have completed, otherwise it will time out and be re-activated`) and frees the slot. If the command was not applied, the job timeout makes the job available again.
-- A `404` on a job command is logged at warn level as `job not found (already completed, failed or timed out)`, without a stack trace, and no `failJob` follows.
+Outcomes:
+
+- **Not applied** — HTTP `429`, HTTP `503`, or a connection failure _before_ the request was sent (connection refused, DNS failure, TLS handshake failure).
+- **Unknown** — `504`, `502`, `500`, a read timeout, or a connection reset after the request was sent. The command may have been applied.
+
+| Command         | With a lease token                  | Without a lease token                                    |
+| --------------- | ----------------------------------- | -------------------------------------------------------- |
+| `completeJob`   | Retry on not applied and on unknown | Retry on not applied and on unknown                      |
+| `failJob`       | Retry on not applied and on unknown | Retry on not applied; on unknown only if the switch allows |
+| `throwJobError` | Retry on not applied and on unknown | Same as `failJob`                                        |
+
+Retries use the HTTP retry policy (`CAMUNDA_SDK_HTTP_RETRY_*`, or the per-call `retry` option). After a retry:
+
+- `404` means the command already landed or the job is gone. It counts as done and is logged at debug level.
+- `409` on a leased command means the job was re-activated (superseded). It counts as done and is logged at info level.
+
+**Switch for unfenced `failJob` / `throwJobError`.** A repeated unfenced failure can decrement the job's retries twice or act on a newer activation, so an unknown outcome is not retried by default:
+
+- `off` (default) — never retry them on an unknown outcome.
+- `within-lease` — retry until the job deadline minus a margin (`leaseMarginMs`, default `2000`). If the job deadline is unknown, no retry.
+
+Precedence: per-worker option > client config > environment > default.
+
+| Setting                      | Worker / client option                           | Environment variable                        |
+| ---------------------------- | ------------------------------------------------ | ------------------------------------------- |
+| Switch (`off`, `within-lease`) | `jobCommandRetry: { unfencedFailAndError }`    | `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED`        |
+| Margin before deadline (ms)  | `jobCommandRetry: { leaseMarginMs }`             | `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS` |
+
+<!-- snippet-source: examples/readme.ts | regions: ReadmeJobCommandRetry -->
+
+```ts
+const client = createCamundaClient({
+  jobCommandRetry: { unfencedFailAndError: 'within-lease', leaseMarginMs: 5000 },
+});
+client.createJobWorker({
+  jobType: 'payment',
+  withLease: true,
+  jobCommandRetry: { unfencedFailAndError: 'off' }, // overrides the client setting
+  jobHandler: async (job) => job.complete(),
+});
+// Direct calls: pass the job deadline so `within-lease` can apply.
+await client.failJob({ jobKey, errorMessage: 'x' }, { jobCommandRetry: { deadline } });
+```
+
+When a job command's outcome stays unknown, or its retries are exhausted, the job worker **does not send a follow-up `failJob`**. It logs one warning (`job <key>: <command> outcome unknown after <n> attempts; the job will time out and be re-activated`) and frees the slot. A `404` on the first attempt is logged at warn level as `job not found (already completed, failed or timed out)`, and no `failJob` follows.
 
 An error thrown by your handler itself still fails the job (`failJob` with `retries - 1`). All other operations keep the retry policy described above.
 

@@ -107,6 +107,14 @@ const MARK_METHODS_END = '// === AUTO-GENERATED CAMUNDA METHODS END ===';
 // Mirrors JOB_COMMAND_OPERATIONS in src/runtime/retry.ts.
 const JOB_COMMAND_OPS = new Set(['completeJob', 'failJob', 'throwJobError']);
 
+// Job commands hand their body (jobKey, jobLeaseToken), the caller signal and the per-call
+// job-command retry options to the lease-fencing retry rule (issue #744).
+function jobCommandOpt(opId: string): string {
+  return JOB_COMMAND_OPS.has(opId)
+    ? ', jobCommand: { body: arg, signal, retry: options?.jobCommandRetry }'
+    : '';
+}
+
 function isExempt(opId: string): boolean {
   // Exempt operations: job completion / failure / throwing BPMN error (names sanitized already),
   // and the probe operations that deliver a probe's answer. createProbe holds its permit until a
@@ -561,7 +569,7 @@ export type ${o.opId}Consistency = {
       } else {
         // Inject HTTP retry wrapper
         methods.push(
-          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry });`
+          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)} });`
         );
       }
     } else {
@@ -628,7 +636,7 @@ export type ${o.opId}Consistency = {
         methods.push('      return invoke();');
       } else {
         methods.push(
-          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry });`
+          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)} });`
         );
       }
     }

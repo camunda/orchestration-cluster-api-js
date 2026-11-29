@@ -3879,6 +3879,10 @@ interface CamundaConfig {
         baseDelayMs: number;
         maxDelayMs: number;
     };
+    jobCommandRetry: {
+        unfencedFailAndError: 'off' | 'within-lease';
+        leaseMarginMs: number;
+    };
     // (undocumented)
     logLevel: 'silent' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
     // (undocumented)
@@ -4010,6 +4014,11 @@ class CamundaCore {
             reason: string;
         };
         retryOverride?: Partial<HttpRetryPolicy> | false;
+        jobCommand?: {
+            body?: any;
+            signal?: AbortSignal;
+            retry?: JobCommandRetryOptions;
+        };
     }): Promise<T>;
     // (undocumented)
     protected _log: Logger;
@@ -4086,6 +4095,8 @@ interface CamundaOptions {
     env?: Record<string, string | undefined>;
     // (undocumented)
     fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    // Warning: (ae-forgotten-export) The symbol "JobCommandRetryConfig" needs to be exported by the entry point index.d.cts
+    jobCommandRetry?: Partial<JobCommandRetryConfig>;
     // (undocumented)
     log?: {
         level?: LogLevel;
@@ -12162,6 +12173,20 @@ type JobChangeset = {
     priority?: number | null;
 };
 
+// @public
+interface JobCommandRetryConfig {
+    leaseMarginMs: number;
+    // Warning: (ae-forgotten-export) The symbol "UnfencedFailAndErrorRetry" needs to be exported by the entry point index.d.cts
+    unfencedFailAndError: UnfencedFailAndErrorRetry;
+}
+
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "OperationOptions"
+//
+// @public
+interface JobCommandRetryOptions extends Partial<JobCommandRetryConfig> {
+    deadline?: number | string | null;
+}
+
 // @public (undocumented)
 type JobCompletionRequest = {
     variables?: {
@@ -12561,6 +12586,7 @@ interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAn
     customHeadersSchema?: Headers;
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
     inputSchema?: In;
+    jobCommandRetry?: Partial<JobCommandRetryConfig>;
     // Warning: (ae-forgotten-export) The symbol "Job_2" needs to be exported by the entry point index.d.cts
     // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "validateSchemas"
     // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "inputSchema"
@@ -13524,6 +13550,7 @@ type OmitKeys<T, K> = Pick<T, Exclude<keyof T, K>>;
 
 // @public
 interface OperationOptions {
+    jobCommandRetry?: JobCommandRetryOptions;
     retry?: Partial<HttpRetryPolicy> | false;
 }
 
@@ -15856,6 +15883,17 @@ const SCHEMA: {
         readonly type: "boolean";
         readonly default: false;
         readonly doc: "Alias for CAMUNDA_SUPPORT_LOG_ENABLED (deprecated).";
+    };
+    readonly CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
+        readonly type: "enum";
+        readonly choices: readonly ["off", "within-lease"];
+        readonly default: "off";
+        readonly doc: "Retry of failJob/throwJobError without a job lease token after an unknown outcome (504, timeout, reset after send). \"off\" (default): never. \"within-lease\": only until the job deadline minus CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS. A JobWorkerConfig.jobCommandRetry option overrides this per worker.";
+    };
+    readonly CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS: {
+        readonly type: "int";
+        readonly default: 2000;
+        readonly doc: "Margin in ms before the job deadline at which \"within-lease\" job-command retries stop.";
     };
     readonly CAMUNDA_WORKER_TIMEOUT: {
         readonly type: "int";
@@ -19678,6 +19716,8 @@ interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.Z
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
     handlerModule: string;
     inputSchema?: In;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobWorkerConfig"
+    jobCommandRetry?: Partial<JobCommandRetryConfig>;
     jobTimeoutMs?: number;
     jobType: string;
     maxParallelJobs?: number;
@@ -20577,6 +20617,9 @@ type unassignUserTaskPathParam_userTaskKey = (NonNullable<unassignUserTaskOption
 type UnassignUserTaskResponses = {
     204: void;
 };
+
+// @public
+type UnfencedFailAndErrorRetry = 'off' | 'within-lease';
 
 // Warning: (ae-forgotten-export) The symbol "UpdateAgentInstanceData" needs to be exported by the entry point index.d.cts
 // Warning: (ae-forgotten-export) The symbol "UpdateAgentInstanceResponses" needs to be exported by the entry point index.d.cts
@@ -22725,6 +22768,7 @@ export function workerLayer<A extends CompleteVars, R = never>(config: EffectWor
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "TelemetryHooks" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "HttpRetryPolicy" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "activateAdHocSubProcessActivitiesPathParam_adHocSubProcessInstanceKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "answerProbePathParam_probeKey" needs to be exported by the entry point index.d.cts

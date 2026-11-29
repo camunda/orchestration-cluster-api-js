@@ -33,6 +33,12 @@ export interface OperationOptions {
    *  - Pass a partial policy to override specific fields (merged with global config).
    */
   retry?: Partial<HttpRetryPolicy> | false;
+  /**
+   * Job commands only (`completeJob`, `failJob`, `throwJobError`): override the job-command
+   * retry switch for this call and supply the job's lease `deadline`, which `within-lease`
+   * needs. Job workers and enriched job actions set this for you.
+   */
+  jobCommandRetry?: JobCommandRetryOptions;
 }
 
 export interface CreateRetryOptions {
@@ -256,4 +262,182 @@ export function isJobCommandOutcomeUnknown(err: any): boolean {
   // was certainly not applied; only failures after send may have been.
   if (!wasSendAttempted(err)) return false;
   return !isRequestNotSentError(err);
+}
+
+// ---------------------------------------------------------------------------------------
+// Job-command retry rule (issue #744): retry depends on whether the command is fenced by
+// a job lease token.
+//
+// | Command      | Lease token present          | No lease token                         |
+// |--------------|------------------------------|----------------------------------------|
+// | completeJob  | retry not-applied + unknown  | retry not-applied + unknown            |
+// | failJob      | retry not-applied + unknown  | retry not-applied; unknown per switch  |
+// | throwJobError| retry not-applied + unknown  | same as failJob                        |
+//
+// After a retry: 404 means the first attempt landed or the job is gone (done, debug log);
+// 409 on a leased command means the job was re-activated (superseded, info log).
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Whether an unfenced (no lease token) `failJob` / `throwJobError` is retried after an
+ * unknown outcome (504, timeout, connection reset after send).
+ * - `'off'` (default): not retried.
+ * - `'within-lease'`: retried only while this worker can still hold the job, i.e. until
+ *   `deadline - leaseMarginMs`.
+ */
+export type UnfencedFailAndErrorRetry = 'off' | 'within-lease';
+
+/** Job-command retry settings (client config, environment, or per worker). */
+export interface JobCommandRetryConfig {
+  /** Retry of unfenced failJob/throwJobError after an unknown outcome. Default `'off'`. */
+  unfencedFailAndError: UnfencedFailAndErrorRetry;
+  /** Safety margin (ms) before the job deadline at which `within-lease` retries stop. Default `2000`. */
+  leaseMarginMs: number;
+}
+
+/** Per-call job-command retry options (see {@link OperationOptions.jobCommandRetry}). */
+export interface JobCommandRetryOptions extends Partial<JobCommandRetryConfig> {
+  /**
+   * The job's lease deadline (epoch ms, or an ISO date string) from the activated job.
+   * Required for `within-lease` retries; without it an unfenced fail/error is not retried
+   * after an unknown outcome.
+   */
+  deadline?: number | string | null;
+}
+
+export const DEFAULT_JOB_COMMAND_RETRY: JobCommandRetryConfig = {
+  unfencedFailAndError: 'off',
+  leaseMarginMs: 2000,
+};
+
+/** Error class of a failed job-command attempt. */
+export type JobCommandErrorClass = 'not-applied' | 'unknown' | 'not-found' | 'other';
+
+export function classifyJobCommandError(err: any): JobCommandErrorClass {
+  if (jobCommandHttpClassifier(err).retryable) return 'not-applied';
+  if (statusOf(err) === 404) return 'not-found';
+  if (isJobCommandOutcomeUnknown(err)) return 'unknown';
+  return 'other';
+}
+
+function deadlineMs(d: number | string | null | undefined): number | undefined {
+  if (typeof d === 'number' && Number.isFinite(d)) return d;
+  if (typeof d === 'string' && d.trim() !== '') {
+    const n = /^\d+$/.test(d.trim()) ? Number(d) : Date.parse(d);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+}
+
+export interface JobCommandExecution {
+  opId: string;
+  /** The command's request body (`jobKey`, `jobLeaseToken`). */
+  body?: any;
+  /** Caller's abort signal: no retry once it is aborted. */
+  signal?: AbortSignal;
+  /** Effective switch settings (per call / worker > client config > env > default). */
+  settings: JobCommandRetryConfig;
+  /** The job's lease deadline (epoch ms or ISO string). */
+  deadline?: number | string | null;
+}
+
+/**
+ * Execute a job command under the lease-fencing retry rule. Reuses the HTTP retry policy
+ * (attempt limit, exponential backoff with full jitter). Resolves `undefined` when a retry
+ * is answered with 404 (or 409 for a leased command): the command is treated as done.
+ *
+ * A thrown error carries `operationId`, `attempts`, `outcomeUnknown` (some attempt may have
+ * been applied) and `retriesExhausted` (the attempt limit was reached on a retryable error).
+ */
+export async function executeJobCommandWithRetry<T>(
+  op: () => Promise<T>,
+  exec: JobCommandExecution,
+  policy: HttpRetryPolicy,
+  opts: {
+    logger?: Logger;
+    clock?: Clock;
+    random?: RandomSource;
+    onRetryable?: (reason: string) => void;
+  } = {}
+): Promise<T | undefined> {
+  const clock = opts.clock ?? liveClock;
+  const rand = () => (opts.random ?? liveRandom).next();
+  const fenced = exec.body?.jobLeaseToken != null && exec.body.jobLeaseToken !== '';
+  const jobKey = exec.body?.jobKey;
+  const deadline = deadlineMs(exec.deadline);
+  const unknownRetryAllowed = (): boolean => {
+    if (exec.opId === 'completeJob' || fenced) return true;
+    if (exec.settings.unfencedFailAndError !== 'within-lease' || deadline === undefined) {
+      return false;
+    }
+    return clock.now() < deadline - exec.settings.leaseMarginMs;
+  };
+  let attempt = 0;
+  let anyUnknown = false;
+  for (;;) {
+    attempt++;
+    try {
+      return await op();
+    } catch (e: any) {
+      const cls = classifyJobCommandError(e);
+      if (attempt > 1 && !exec.signal?.aborted) {
+        if (cls === 'not-found') {
+          opts.logger?.debug(() => [
+            'job.command.retry.notFound',
+            { jobKey, operation: exec.opId, attempt, detail: 'first attempt landed or job gone' },
+          ]);
+          return undefined;
+        }
+        if (fenced && statusOf(e) === 409) {
+          opts.logger?.info(() => [
+            'job.command.retry.superseded',
+            { jobKey, operation: exec.opId, attempt, detail: 'job was re-activated' },
+          ]);
+          return undefined;
+        }
+      }
+      if (cls === 'unknown') anyUnknown = true;
+      const retryable =
+        !exec.signal?.aborted &&
+        (cls === 'not-applied' || (cls === 'unknown' && unknownRetryAllowed()));
+      const exhausted = retryable && attempt >= policy.maxAttempts;
+      if (!retryable || exhausted) {
+        tagJobCommandError(e, {
+          operationId: exec.opId,
+          attempts: attempt,
+          outcomeUnknown: anyUnknown ? true : undefined,
+          retriesExhausted: exhausted ? true : undefined,
+        });
+        throw e;
+      }
+      opts.onRetryable?.(jobCommandHttpClassifier(e).reason);
+      const exp = policy.baseDelayMs * 2 ** (attempt - 1);
+      let delay = Math.floor(rand() * Math.min(exp, policy.maxDelayMs));
+      // A within-lease retry must start before deadline - margin.
+      if (cls === 'unknown' && !fenced && exec.opId !== 'completeJob' && deadline !== undefined) {
+        delay = Math.max(
+          0,
+          Math.min(delay, deadline - exec.settings.leaseMarginMs - clock.now() - 1)
+        );
+      }
+      opts.logger?.trace(() => [
+        'http.retry.scheduled',
+        { attempt: attempt + 1, max: policy.maxAttempts, delayMs: delay, reason: cls },
+      ]);
+      await clock.sleep(delay);
+    }
+  }
+}
+
+function tagJobCommandError(e: any, tags: Record<string, unknown>): void {
+  if (!e || typeof e !== 'object') return;
+  for (const [k, v] of Object.entries(tags)) {
+    if (v === undefined) continue;
+    try {
+      if (k === 'operationId') e[k] ??= v;
+      else e[k] = v;
+    } catch {
+      /* frozen error object */
+    }
+  }
 }

@@ -24,10 +24,13 @@ import { liveRandom, type RandomSource } from './random';
 import { evaluateSdkResponse } from './responseEvaluation';
 import {
   defaultHttpClassifier,
+  executeJobCommandWithRetry,
   executeWithHttpRetry,
   type HttpRetryPolicy,
   isJobCommandOperation,
   isJobCommandOutcomeUnknown,
+  type JobCommandRetryConfig,
+  type JobCommandRetryOptions,
   jobCommandHttpClassifier,
 } from './retry';
 import { installSendTracking, trackSend } from './sendTracking';
@@ -55,6 +58,15 @@ function deepFreeze<T>(obj: T): T {
 export interface CamundaOptions {
   // Strongly typed env-style overrides (CAMUNDA_* keys). Optional.
   config?: EnvOverrides;
+  /**
+   * Job-command retry rule (explicit client config; wins over `config` and the environment):
+   * - `unfencedFailAndError`: `'off'` (default) or `'within-lease'` — retry of failJob /
+   *   throwJobError without a lease token after an unknown outcome
+   *   (`CAMUNDA_JOB_COMMAND_RETRY_UNFENCED`).
+   * - `leaseMarginMs`: stop `within-lease` retries this long before the job deadline
+   *   (default 2000; `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`).
+   */
+  jobCommandRetry?: Partial<JobCommandRetryConfig>;
   // Custom fetch implementation.
   fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   // Provide a custom env map (mainly for tests). Defaults to process.env.
@@ -145,8 +157,22 @@ export interface OperationRuntime {
       exempt?: boolean;
       classify?: (e: any) => { retryable: boolean; reason: string };
       retryOverride?: Partial<HttpRetryPolicy> | false;
+      /** Job commands: request body, caller signal and per-call retry options. */
+      jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
     }
   ): Promise<T>;
+}
+
+/** Map the structured `jobCommandRetry` client option onto its env-style override keys. */
+function jobCommandRetryOverrides(opts: CamundaOptions): EnvOverrides {
+  const j = opts.jobCommandRetry;
+  const out: EnvOverrides = {};
+  if (j?.unfencedFailAndError !== undefined) {
+    out.CAMUNDA_JOB_COMMAND_RETRY_UNFENCED = j.unfencedFailAndError;
+  }
+  if (j?.leaseMarginMs !== undefined)
+    out.CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS = j.leaseMarginMs;
+  return out;
 }
 
 /** Create a {@link CamundaCore}: the lightweight handle for the per-operation functions. */
@@ -219,7 +245,7 @@ export class CamundaCore {
   }
 
   constructor(opts: CamundaOptions = {}) {
-    this._setOverrides(opts.config ? { ...opts.config } : {});
+    this._setOverrides({ ...(opts.config ?? {}), ...jobCommandRetryOverrides(opts) });
     this._clock = opts.clock ?? createLiveClock();
     this._random = opts.random ?? liveRandom;
     const { config } = hydrateConfig({ overrides: this._getOverrides(), env: opts.env });
@@ -381,11 +407,13 @@ export class CamundaCore {
     // Normalise secret holders ONCE, before hydration: a foreign holder whose reveal()
     // returns a different value per read must yield the same credential in the active
     // config and in the retained overrides.
-    const candidate = next.config
-      ? wrapSecretOverrides({ ...this._getOverrides(), ...next.config })
+    const structured = jobCommandRetryOverrides(next);
+    const merged = next.config || Object.keys(structured).length > 0;
+    const candidate = merged
+      ? wrapSecretOverrides({ ...this._getOverrides(), ...(next.config ?? {}), ...structured })
       : this._getOverrides();
     const { config } = hydrateConfig({ overrides: candidate, env: next.env });
-    if (next.config) this._setOverrides(candidate);
+    if (merged) this._setOverrides(candidate);
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
@@ -537,9 +565,14 @@ export class CamundaCore {
       exempt?: boolean;
       classify?: (e: any) => { retryable: boolean; reason: string };
       retryOverride?: Partial<HttpRetryPolicy> | false;
+      /** Job commands: request body, caller signal and per-call retry options. */
+      jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
     }
   ): Promise<T> {
     const { opId, exempt, classify, retryOverride } = opts;
+    if (isJobCommandOperation(opId) && !classify) {
+      return this._invokeJobCommand(op, opts) as Promise<T>;
+    }
     const policy: HttpRetryPolicy =
       retryOverride === false
         ? { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 }
@@ -580,6 +613,76 @@ export class CamundaCore {
         } catch {
           /* frozen error object */
         }
+      }
+      throw normalized;
+    } finally {
+      if (!exempt) this._bp.release(permit);
+    }
+  }
+  /** Job commands: lease-fencing retry rule (see executeJobCommandWithRetry). */
+  private async _invokeJobCommand<T>(
+    op: () => Promise<T>,
+    opts: {
+      opId: string;
+      exempt?: boolean;
+      retryOverride?: Partial<HttpRetryPolicy> | false;
+      jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
+    }
+  ): Promise<T | undefined> {
+    const { opId, exempt, retryOverride, jobCommand } = opts;
+    const policy: HttpRetryPolicy =
+      retryOverride === false
+        ? { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 }
+        : retryOverride
+          ? { ...this._config.httpRetry, ...retryOverride }
+          : this._config.httpRetry;
+    const perCall = jobCommand?.retry ?? {};
+    const settings = {
+      unfencedFailAndError:
+        perCall.unfencedFailAndError ?? this._config.jobCommandRetry.unfencedFailAndError,
+      leaseMarginMs: perCall.leaseMarginMs ?? this._config.jobCommandRetry.leaseMarginMs,
+    };
+    const permit = exempt ? undefined : await this._bp.acquire(undefined);
+    try {
+      const result = await executeJobCommandWithRetry(
+        op,
+        {
+          opId,
+          body: jobCommand?.body,
+          signal: jobCommand?.signal,
+          settings,
+          deadline: perCall.deadline,
+        },
+        policy,
+        {
+          logger: this._log.scope(opId),
+          clock: this._clock,
+          random: this._random,
+          onRetryable: (reason) => {
+            if (/backpressure|http-429/.test(reason)) this._bp.recordBackpressure();
+          },
+        }
+      );
+      this._bp.recordHealthyHint();
+      return result;
+    } catch (e: any) {
+      if (e && (e as any).status === 429) this._bp.recordBackpressure();
+      const normalized = normalizeError(e, { opId });
+      if (normalized && typeof normalized === 'object' && normalized !== e) {
+        for (const k of ['operationId', 'attempts', 'outcomeUnknown', 'retriesExhausted']) {
+          try {
+            if (e?.[k] !== undefined && (normalized as any)[k] === undefined) {
+              (normalized as any)[k] = e[k];
+            }
+          } catch {
+            /* frozen error object */
+          }
+        }
+      }
+      try {
+        (normalized as any).operationId ??= opId;
+      } catch {
+        /* frozen error object */
       }
       throw normalized;
     } finally {
