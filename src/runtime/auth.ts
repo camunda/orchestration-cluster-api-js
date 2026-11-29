@@ -199,7 +199,7 @@ class OAuthManager {
     const body = new URLSearchParams();
     body.set('grant_type', this.cfg.oauth.grantType || 'client_credentials');
     body.set('client_id', this.cfg.oauth.clientId);
-    body.set('client_secret', this.cfg.oauth.clientSecret);
+    body.set('client_secret', this.cfg.oauth.clientSecret.reveal());
     body.set('audience', this.cfg.tokenAudience);
     if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
@@ -342,7 +342,7 @@ class BasicAuthManager {
   private token: string;
   constructor(cfg: CamundaConfig) {
     const u = cfg.auth.basic?.username?.trim();
-    const p = cfg.auth.basic?.password?.trim();
+    const p = cfg.auth.basic?.password?.reveal().trim();
     if (!u || !p)
       throw new CamundaAuthError(
         CamundaAuthErrorCode.BASIC_CREDENTIALS_MISSING,
@@ -421,9 +421,10 @@ export function createAuthFacade(
       const pem = (inline?: string, path?: string) =>
         inline || (path ? fs.readFileSync(path, 'utf8') : inline);
       if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
-      if (cfg.mtls.key || cfg.mtls.keyPath) material.key = pem(cfg.mtls.key, cfg.mtls.keyPath);
+      if (cfg.mtls.key || cfg.mtls.keyPath)
+        material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
       if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
-      if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase;
+      if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
       nodeAgent = new https.Agent(material);
       // Expose for request layer reuse without import cycles.
       try {
