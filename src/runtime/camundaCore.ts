@@ -25,11 +25,11 @@ import { evaluateSdkResponse } from './responseEvaluation';
 import {
   defaultHttpClassifier,
   executeJobCommandWithRetry,
-  JOB_DEADLINE_STALE_PROBE,
   executeWithHttpRetry,
   type HttpRetryPolicy,
   isJobCommandOperation,
   isJobCommandOutcomeUnknown,
+  JOB_DEADLINE_STALE_PROBE,
   type JobCommandRetryConfig,
   type JobCommandRetryOptions,
   jobCommandHttpClassifier,
