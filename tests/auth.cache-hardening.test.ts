@@ -1,0 +1,206 @@
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAuthFacade } from '../src/runtime/auth';
+import { createTestClock } from '../src/runtime/clock';
+import type { Logger } from '../src/runtime/logger';
+import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
+
+/**
+ * Canary tests for the OAuth token disk cache hardening (#732).
+ *
+ * The disk cache must keep bearer tokens away from other local users: it must
+ * never write through a planted symlink, never trust a planted token, refuse a
+ * directory another user controls, and create its directory owner-only.
+ * Mirrors camunda/camunda-8-js-sdk#926. POSIX-only (mode bits, uids, symlinks).
+ */
+
+const START = 1_700_000_000_000;
+const posix = process.platform !== 'win32';
+
+const dirs: string[] = [];
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function tempDir() {
+  const d = mkdtempSync(join(tmpdir(), 'camunda-oauth-harden-'));
+  dirs.push(d);
+  return d;
+}
+
+function oauthConfig(cacheDir: string) {
+  return hydrateConfig({
+    env: {
+      CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+      CAMUNDA_CLIENT_ID: 'id',
+      CAMUNDA_CLIENT_SECRET: 'shhh',
+      CAMUNDA_OAUTH_RETRY_MAX: '1',
+      CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
+      CAMUNDA_OAUTH_CACHE_DIR: cacheDir,
+    },
+  }).config;
+}
+
+function tokenFetch(token = 'fresh-token') {
+  return vi.fn(async () => {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ access_token: token, expires_in: 3600 }),
+    } as any;
+  });
+}
+
+function recordingLogger() {
+  const warnings: string[] = [];
+  const logger: Logger = {
+    level: () => 'debug',
+    setLevel: () => {},
+    setTransport: () => {},
+    error: () => {},
+    warn: (...args: any[]) => {
+      warnings.push(args.map(String).join(' '));
+    },
+    info: () => {},
+    debug: () => {},
+    trace: () => {},
+    silly: () => {},
+    code: () => {},
+    scope: () => logger,
+  } as any;
+  return { logger, warnings };
+}
+
+/** Discover the cache file name the SDK uses for this config. */
+async function cacheFileName(): Promise<string> {
+  const d = tempDir();
+  await createAuthFacade(oauthConfig(d), {
+    fetch: tokenFetch(),
+    clock: createTestClock({ start: START }),
+  }).getAuthHeaders();
+  const files = readdirSync(d);
+  expect(files.length).toBe(1);
+  return files[0];
+}
+
+describe.runIf(posix)('OAuth disk cache hardening (#732)', () => {
+  it('uses a SHA-256 based file name', async () => {
+    const name = await cacheFileName();
+    expect(name).toMatch(/^camunda_oauth_token_cache_[0-9a-f]{64}\.json$/);
+  });
+
+  it('does not write through a symlink planted at the legacy temp name or the final name', async () => {
+    const name = await cacheFileName();
+    const dir = tempDir();
+    chmodSync(dir, 0o700);
+    const victimDir = tempDir();
+    const tmpVictim = join(victimDir, 'tmp-victim');
+    const finalVictim = join(victimDir, 'final-victim');
+    writeFileSync(tmpVictim, '');
+    writeFileSync(finalVictim, '');
+    symlinkSync(tmpVictim, join(dir, `${name}.tmp`));
+    symlinkSync(finalVictim, join(dir, name));
+
+    await createAuthFacade(oauthConfig(dir), {
+      fetch: tokenFetch('secret-token'),
+      clock: createTestClock({ start: START }),
+    }).getAuthHeaders();
+
+    expect(readFileSync(tmpVictim, 'utf8')).toBe('');
+    expect(readFileSync(finalVictim, 'utf8')).toBe('');
+    const st = lstatSync(join(dir, name));
+    expect(st.isFile()).toBe(true);
+    expect(st.mode & 0o777).toBe(0o600);
+    expect(readFileSync(join(dir, name), 'utf8')).toContain('secret-token');
+  });
+
+  it('ignores a token planted behind a symlink and fetches a fresh one', async () => {
+    const name = await cacheFileName();
+    const dir = tempDir();
+    chmodSync(dir, 0o700);
+    const planted = join(tempDir(), 'planted.json');
+    writeFileSync(
+      planted,
+      JSON.stringify({
+        access_token: 'planted-token',
+        expires_at_epoch_ms: START + 3_600_000,
+        obtained_at_epoch_ms: START,
+        oauth_url: 'x',
+      })
+    );
+    symlinkSync(planted, join(dir, name));
+    const { logger, warnings } = recordingLogger();
+    const fetch = tokenFetch('fresh-token');
+    const h = await createAuthFacade(oauthConfig(dir), {
+      fetch,
+      logger,
+      clock: createTestClock({ start: START }),
+    }).getAuthHeaders();
+    expect(h.Authorization).toBe('Bearer fresh-token');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(warnings.join('\n')).not.toContain('planted-token');
+  });
+
+  it('refuses a cache directory owned by another user', async () => {
+    const dir = tempDir();
+    chmodSync(dir, 0o700);
+    const realUid = process.getuid!();
+    vi.spyOn(process, 'getuid').mockReturnValue(realUid + 4242);
+    const { logger, warnings } = recordingLogger();
+    const h = await createAuthFacade(oauthConfig(dir), {
+      fetch: tokenFetch('tok'),
+      logger,
+      clock: createTestClock({ start: START }),
+    }).getAuthHeaders();
+    expect(h.Authorization).toBe('Bearer tok');
+    expect(readdirSync(dir)).toEqual([]);
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(warnings.join('\n')).not.toContain('tok"');
+  });
+
+  it('creates a new cache directory with no group or other bits', async () => {
+    const dir = join(tempDir(), 'nested', 'cache');
+    await createAuthFacade(oauthConfig(dir), {
+      fetch: tokenFetch(),
+      clock: createTestClock({ start: START }),
+    }).getAuthHeaders();
+    expect(existsSync(dir)).toBe(true);
+    expect(statSync(dir).mode & 0o077).toBe(0);
+  });
+
+  it('works through a symlinked cache directory that points to a safe target', async () => {
+    const target = join(tempDir(), 'real');
+    mkdirSync(target, { mode: 0o700 });
+    const link = join(tempDir(), 'link');
+    symlinkSync(target, link);
+    await createAuthFacade(oauthConfig(link), {
+      fetch: tokenFetch('via-link'),
+      clock: createTestClock({ start: START }),
+    }).getAuthHeaders();
+    const files = readdirSync(target);
+    expect(files.length).toBe(1);
+    const fetch2 = tokenFetch('unused');
+    const h = await createAuthFacade(oauthConfig(link), {
+      fetch: fetch2,
+      clock: createTestClock({ start: START }),
+    }).getAuthHeaders();
+    expect(h.Authorization).toBe('Bearer via-link');
+    expect(fetch2).toHaveBeenCalledTimes(0);
+  });
+});
