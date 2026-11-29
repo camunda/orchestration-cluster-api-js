@@ -15,24 +15,48 @@ import { ThreadPool } from '../src/runtime/threadPool';
 
 const COMMANDS = ['completeJob', 'failJob', 'throwJobError'] as const;
 
-const tick = () => new Promise((r) => setTimeout(r, 10));
-
 function callMsg(method: string, jobKey = '7') {
-  return { type: 'client-call', callId: `c-${method}`, method, args: [{ jobKey }] };
+  return { type: 'client-call', callId: `c-${method}-${jobKey}`, method, args: [{ jobKey }] };
+}
+
+/** A promise plus its resolver: lets a mock signal that the main-thread handler reached it. */
+function signal() {
+  let fire!: () => void;
+  const fired = new Promise<void>((r) => {
+    fire = r;
+  });
+  return { fire, fired };
+}
+
+/** Resolves when the main thread has replied to `callId` (the command has settled). */
+function replied(port: any, callId: string) {
+  return new Promise<void>((resolve) => {
+    const h = (m: any) => {
+      if (m?.type === 'client-call-result' && m.callId === callId) {
+        port.off('message', h);
+        resolve();
+      }
+    };
+    port.on('message', h);
+  });
 }
 
 describe('client call tracker: outcome of job commands when the thread is lost', () => {
   for (const op of COMMANDS) {
     it(`${op}: in flight -> outcome unknown for that job`, async () => {
       const { port1, port2 } = new MessageChannel();
+      const started = signal();
       const tracker = installClientCallHandler(
         port1 as any,
         {
-          [op]: () => new Promise(() => {}),
+          [op]: () => {
+            started.fire();
+            return new Promise(() => {});
+          },
         } as any
       );
       port2.postMessage(callMsg(op));
-      await tick();
+      await started.fired;
       const meta: any = tracker.lostThreadMeta();
       port1.close();
       expect(meta).toMatchObject({ operationId: op, outcomeUnknown: true, jobKey: '7' });
@@ -41,8 +65,9 @@ describe('client call tracker: outcome of job commands when the thread is lost',
     it(`${op}: applied -> no follow-up failJob`, async () => {
       const { port1, port2 } = new MessageChannel();
       const tracker = installClientCallHandler(port1 as any, { [op]: async () => ({}) } as any);
+      const done = replied(port2, callMsg(op).callId);
       port2.postMessage(callMsg(op));
-      await tick();
+      await done;
       const meta: any = tracker.lostThreadMeta();
       port1.close();
       expect(meta?.operationId).toBe(op);
@@ -50,32 +75,81 @@ describe('client call tracker: outcome of job commands when the thread is lost',
 
     it(`${op}: failed with a known not-applied status -> normal failJob path`, async () => {
       const { port1, port2 } = new MessageChannel();
+      let ran = false;
       const tracker = installClientCallHandler(
         port1 as any,
         {
           [op]: async () => {
+            ran = true;
             throw Object.assign(new Error('bad'), { operationId: op, status: 400 });
           },
         } as any
       );
+      const done = replied(port2, callMsg(op).callId);
       port2.postMessage(callMsg(op));
-      await tick();
+      await done;
+      expect(ran).toBe(true);
       const meta = tracker.lostThreadMeta();
       port1.close();
       expect(meta).toBeUndefined();
     });
   }
 
+  for (const op of COMMANDS) {
+    it(`${op}: an in-flight command for another job does not decide this job`, async () => {
+      const { port1, port2 } = new MessageChannel();
+      const started = signal();
+      const tracker = installClientCallHandler(
+        port1 as any,
+        {
+          [op]: () => {
+            started.fire();
+            return new Promise(() => {});
+          },
+        } as any
+      );
+      port2.postMessage(callMsg(op, '99'));
+      await started.fired;
+      const mine = tracker.lostThreadMeta('7');
+      const other: any = tracker.lostThreadMeta('99');
+      port1.close();
+      expect(mine).toBeUndefined();
+      expect(other).toMatchObject({ operationId: op, jobKey: '99' });
+    });
+
+    it(`${op}: a later settled command for another job keeps this job's outcome`, async () => {
+      const { port1, port2 } = new MessageChannel();
+      const tracker = installClientCallHandler(port1 as any, { [op]: async () => ({}) } as any);
+      const a = replied(port2, callMsg(op, '7').callId);
+      port2.postMessage(callMsg(op, '7'));
+      await a;
+      const b = replied(port2, callMsg(op, '99').callId);
+      port2.postMessage(callMsg(op, '99'));
+      await b;
+      const mine: any = tracker.lostThreadMeta('7');
+      const other: any = tracker.lostThreadMeta('99');
+      const none = tracker.lostThreadMeta('5');
+      port1.close();
+      expect(mine).toMatchObject({ operationId: op, jobKey: '7' });
+      expect(other).toMatchObject({ operationId: op, jobKey: '99' });
+      expect(none).toBeUndefined();
+    });
+  }
+
   it('a non-job-command call in flight carries no metadata', async () => {
     const { port1, port2 } = new MessageChannel();
+    const started = signal();
     const tracker = installClientCallHandler(
       port1 as any,
       {
-        getTopology: () => new Promise(() => {}),
+        getTopology: () => {
+          started.fire();
+          return new Promise(() => {});
+        },
       } as any
     );
     port2.postMessage(callMsg('getTopology'));
-    await tick();
+    await started.fired;
     const meta = tracker.lostThreadMeta();
     port1.close();
     expect(meta).toBeUndefined();
@@ -93,9 +167,13 @@ describe('ThreadPool: thread lost after a job command was sent', () => {
     it(`${op}: the rejection is classified outcome-unknown for the job`, async () => {
       const log: any = { level: () => 'error', scope: () => log };
       for (const k of ['silly', 'trace', 'debug', 'info', 'warn', 'error']) log[k] = () => {};
+      const started = signal();
       const client: any = {
         logger: () => log,
-        [op]: () => new Promise(() => {}),
+        [op]: () => {
+          started.fire();
+          return new Promise(() => {});
+        },
       };
       pool = new ThreadPool(client, 1);
       await pool.ready;
@@ -113,7 +191,7 @@ describe('ThreadPool: thread lost after a job command was sent', () => {
         },
       });
       clientPort.postMessage(callMsg(op));
-      await tick();
+      await started.fired;
       (pool as any)._rejectWorkerTask(pw, 'Worker thread exited unexpectedly (code 1)');
       clientPort.close();
       expect(err).toBeInstanceOf(Error);

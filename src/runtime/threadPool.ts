@@ -150,7 +150,12 @@ export class ThreadPool {
           main.close();
           callbacks.onComplete(completionAction);
         },
-        lostThreadMeta: () => tracker.lostThreadMeta(),
+        lostThreadMeta: () =>
+          tracker.lostThreadMeta(
+            jobData?.jobKey === undefined || jobData?.jobKey === null
+              ? undefined
+              : String(jobData.jobKey)
+          ),
         reject: (err: Error) => {
           this._pending.delete(taskId);
           main.close();
