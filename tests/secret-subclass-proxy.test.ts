@@ -32,7 +32,7 @@ describe('Secret redaction cannot be bypassed (#738)', () => {
         return (this as any).reveal();
       }
     }
-    expect(() => new Leaky(RAW)).toThrow(TypeError);
+    expect(() => new (Leaky as new (v: string) => unknown)(RAW)).toThrow(TypeError);
   });
 
   it('a plain subclass is rejected too, so no subclass instance can exist', () => {
