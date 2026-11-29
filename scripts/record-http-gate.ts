@@ -156,7 +156,7 @@ async function apply(
         permits.push(refused);
         return { output: { acquired: false } };
       }
-      const permit = await bp.acquire();
+      const permit = await bp.acquirePermit();
       permits.push(permit);
       return { output: { acquired: true } };
     }

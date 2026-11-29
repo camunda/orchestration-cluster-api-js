@@ -171,7 +171,9 @@ export class BackpressureManager {
     // Queue
     return new Promise<HttpPermit>((resolve, reject) => {
       const waiter: Waiter = {
-        resolve: () => resolve(this.countedPermit()),
+        // Unlimited recovery drains waiters with occupancy reset: no slot is held.
+        resolve: () =>
+          resolve(this.permitsMax === null ? this.uncountedPermit() : this.countedPermit()),
         reject,
         signal,
       };

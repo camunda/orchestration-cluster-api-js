@@ -145,3 +145,84 @@ describe('Generation-tagged permits', () => {
     expect(bp.getState().permitsCurrent).toBe(0);
   });
 });
+
+describe('Recovery preserves occupancy (cap growth admits waiters, never releases)', () => {
+  function makeClocked() {
+    const clock = { now: 0 };
+    const bp = new BackpressureManager({
+      now: () => clock.now,
+      sleep: async () => {},
+      config: {
+        initialMaxConcurrency: 16,
+        floorConcurrency: 1,
+        reduceFactor: 0.7,
+        recoveryIntervalMs: 1000,
+        recoveryStep: 1,
+        decayQuietMs: 2000,
+        healthyRecoveryMultiplier: 1.5,
+        unlimitedAfterHealthyMs: 30_000,
+        maxWaiters: 100,
+      },
+    });
+    return { bp, clock };
+  }
+
+  async function fill(bp: BackpressureManager) {
+    const held = [];
+    const max = bp.getState().permitsMax ?? 0;
+    for (let i = 0; i < max; i++) held.push(await bp.acquirePermit());
+    return held;
+  }
+
+  for (const withWaiter of [false, true]) {
+    it(`additive recovery keeps live occupancy (${withWaiter ? 'with' : 'without'} a queued waiter)`, async () => {
+      const { bp, clock } = makeClocked();
+      bp.recordBackpressure();
+      expect(bp.getState().permitsMax).toBe(12);
+      const held = await fill(bp);
+      const waiter = withWaiter ? bp.acquirePermit() : undefined;
+      clock.now = 1000;
+      bp.recordHealthyHint();
+      const s = bp.getState();
+      expect(s.severity).not.toBe('healthy');
+      expect(s.permitsMax).toBe(13);
+      expect(s.permitsCurrent).toBe(withWaiter ? 13 : 12);
+      if (waiter) expect((await waiter).counted).toBe(true);
+      for (const p of held) bp.release(p);
+    });
+
+    it(`multiplicative recovery keeps live occupancy (${withWaiter ? 'with' : 'without'} a queued waiter)`, async () => {
+      const { bp, clock } = makeClocked();
+      bp.recordBackpressure();
+      clock.now = 3000;
+      bp.recordHealthyHint();
+      expect(bp.getState().severity).toBe('healthy');
+      const max = bp.getState().permitsMax ?? 0;
+      const held = await fill(bp);
+      const waiter = withWaiter ? bp.acquirePermit() : undefined;
+      clock.now = 4000;
+      bp.recordHealthyHint();
+      const s = bp.getState();
+      expect(s.permitsMax).toBe(Math.ceil(max * 1.5));
+      expect(s.permitsCurrent).toBe(withWaiter ? max + 1 : max);
+      if (waiter) expect((await waiter).counted).toBe(true);
+      for (const p of held) bp.release(p);
+    });
+  }
+
+  it('waiters drained by the switch to Unlimited receive uncounted permits', async () => {
+    const { bp, clock } = makeClocked();
+    bp.recordBackpressure();
+    clock.now = 3000;
+    bp.recordHealthyHint();
+    await fill(bp);
+    const waiter = bp.acquirePermit();
+    clock.now = 40_000;
+    bp.recordHealthyHint();
+    expect(bp.getState().permitsMax).toBeNull();
+    const p = await waiter;
+    expect(p.counted).toBe(false);
+    bp.release(p);
+    expect(bp.getState().permitsCurrent).toBe(0);
+  });
+});
