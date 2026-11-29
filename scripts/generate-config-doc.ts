@@ -13,17 +13,14 @@ function escapeCell(v: any): string {
 }
 
 // Backslash escapes are literal inside code spans, so `escapeCell` would
-// double them. A value containing a pipe or backtick becomes HTML <code>, with
-// entities that the table parser cannot mistake for a column delimiter.
+// double them. A value containing a pipe or backtick becomes HTML <code>.
+// Markdown still parses the content between the tags, so every ASCII
+// punctuation character is written as a numeric character reference, which
+// neither the table parser nor inline Markdown reinterprets.
 function codeCell(v: unknown): string {
   const s = String(v);
   if (!/[|`]/.test(s)) return `\`${s}\``;
-  const html = s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\|/g, '&#124;')
-    .replace(/`/g, '&#96;');
+  const html = s.replace(/[!-/:-@[-`{-~]/g, (c) => `&#${c.charCodeAt(0)};`);
   return `<code>${html}</code>`;
 }
 
