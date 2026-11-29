@@ -27,6 +27,15 @@ export type { Job, JobActionReceipt, JobWorker, JobWorkerConfig } from './runtim
 export { JobActionReceipt as JobActionReceiptSymbol } from './runtime/jobWorker';
 export type { CreateLoggerOptions } from './runtime/logger';
 export type { HttpRetryPolicy, OperationOptions } from './runtime/retry';
+<<<<<<< HEAD
+=======
+export type {
+  SearchPaginateOptions,
+  SearchPaginationApi,
+  WithSearchPagination,
+} from './runtime/searchPagination';
+export { Secret, type SecretLike } from './runtime/secret';
+>>>>>>> b2922965cd (feat: hold credentials in an opaque Secret type (#731))
 export type { SupportLogger } from './runtime/supportLogger';
 export type { TelemetryHooks } from './runtime/telemetry';
 export type {

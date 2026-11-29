@@ -272,7 +272,7 @@ describe('sentinel-secret regression test', () => {
         if (!schemaSecrets.has(key)) continue;
         expect(value, `${name}: ${key} must be given its sentinel`).toBe(SENTINELS[key]);
         expect(
-          (hydrated as any).__raw[key],
+          (hydrated as any).__raw[key]?.reveal(),
           `${name}: the SDK did not receive ${key}; the scenario would search for a value it never held`
         ).toBe(value);
         configured.add(key);

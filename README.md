@@ -1086,6 +1086,12 @@ Browser usage: There is no disk concept—if executed in a browser the SDK (when
 
 If you need a custom persistence strategy (e.g. Redis / encrypted keychain), wrap the client and periodically call `client.forceAuthRefresh()` while storing and re‑injecting the token via a headers hook; first measure whether the built‑in disk cache already meets your needs.
 
+### Credentials are held as `Secret` (breaking change)
+
+Credentials read back from the resolved configuration (`client.config.oauth.clientSecret`, `client.config.auth.basic.password`, `client.config.mtls.key`, `client.config.mtls.keyPassphrase`, and the secret keys of `__raw` / effective / provided views) are now `Secret` objects, not strings. They render as `[REDACTED]` in logs, `JSON.stringify`, `util.inspect` and string interpolation.
+
+Migration: passing credentials as strings (or any `SecretLike` with a `reveal(): string` method) still works. Code that reads them back as strings must change: call `.reveal()` only where the plain value is truly needed.
+
 ## Self-signed TLS / mTLS (Node only)
 
 The SDK supports custom TLS certificates via environment variables. This is useful for:
