@@ -44,7 +44,11 @@ const job = {
   tags: [],
 };
 
-type Reply = { status: number; unreadable?: boolean } | { throw: () => Error } | { hang: true };
+type Reply =
+  | { status: number; unreadable?: boolean | 'abort' }
+  | { syncThrow: () => unknown }
+  | { throw: () => Error }
+  | { hang: true };
 
 /** Resolved by a `hang` reply once its abort listener is registered (the command is in flight). */
 let markInFlight: () => void = () => {};
@@ -57,7 +61,7 @@ function makeServer(command: Command, replies: Reply[], logEvents?: any[]) {
       status,
       headers: { 'Content-Type': 'application/problem+json' },
     });
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const asyncFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (/\/jobs\/activation\b/.test(url)) {
@@ -69,6 +73,7 @@ function makeServer(command: Command, replies: Reply[], logEvents?: any[]) {
       const r = replies[Math.min(counts.command, replies.length - 1)];
       counts.command++;
       if ('throw' in r) throw r.throw();
+      if ('syncThrow' in r) throw new Error('unreachable');
       if ('hang' in r) {
         const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
         return new Promise<Response>((_, reject) => {
@@ -82,7 +87,12 @@ function makeServer(command: Command, replies: Reply[], logEvents?: any[]) {
         // Headers arrived, but reading the error body fails.
         const body = new ReadableStream({
           start(c) {
-            c.error(new TypeError('terminated'));
+            // 'abort': the transport's own timeout fires while reading the body.
+            c.error(
+              r.unreadable === 'abort'
+                ? Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })
+                : new TypeError('terminated')
+            );
           },
         });
         return new Response(body, { status: r.status });
@@ -94,6 +104,20 @@ function makeServer(command: Command, replies: Reply[], logEvents?: any[]) {
       return json(204, null);
     }
     return json(204, null);
+  };
+  // Not async: a `syncThrow` reply throws synchronously from fetch itself, as an injected
+  // fetch may, before any promise exists.
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (PATHS[command].test(url)) {
+      const r = replies[Math.min(counts.command, replies.length - 1)];
+      if ('syncThrow' in r) {
+        counts.command++;
+        throw r.syncThrow();
+      }
+    }
+    return asyncFetch(input, init);
   });
   const client = createCamundaClient({
     config: {
@@ -467,4 +491,139 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
     expect(s2.counts.command).toBe(4);
     expect(classifyJobCommandFailure(e503)).toBeUndefined();
   });
+});
+
+describe('job commands: review follow-ups (#737)', () => {
+  for (const command of ['complete', 'fail', 'error'] as Command[]) {
+    const send = (client: any, jobKey: any) =>
+      command === 'complete'
+        ? client.completeJob({ jobKey })
+        : command === 'fail'
+          ? client.failJob({ jobKey, errorMessage: 'x' })
+          : client.throwJobError({ jobKey, errorCode: 'E' });
+
+    for (const status of [404, 504]) {
+      it(`${command}: a ${status} on a command for ANOTHER job keeps the normal failJob path`, async () => {
+        let err: any;
+        const counts = await runWorker(command, [{ status }], async (_j, client) => {
+          err = await send(client, '9999').catch((x: any) => x);
+          throw err;
+        });
+        expect(err?.jobKey).toBe('9999');
+        expect(classifyJobCommandFailure(err, job.jobKey)).toBeUndefined();
+        expect(classifyJobCommandFailure(err, '9999')).toBeDefined();
+        // The worker reports job A's failure (for the 'fail' command the follow-up shares its path).
+        if (command !== 'fail') expect(counts.failJob).toBe(1);
+        else expect(counts.command).toBe(2);
+      });
+    }
+
+    for (const value of ['boom', 42, undefined, null]) {
+      it(`${command}: primitive transport rejection (${String(value)}) is outcome-unknown, no failJob`, async () => {
+        let err: any;
+        const counts = await runWorker(
+          command,
+          [
+            {
+              throw: () => {
+                throw value;
+              },
+            } as any,
+          ],
+          async (j) => {
+            try {
+              return await defaultHandler(command)(j, undefined);
+            } catch (e) {
+              err = e;
+              throw e;
+            }
+          }
+        );
+        expect(err).toBeInstanceOf(Error);
+        expect(classifyJobCommandFailure(err, job.jobKey)).toBe('unknown');
+        expect(counts.command).toBe(1);
+        if (command !== 'fail') expect(counts.failJob).toBe(0);
+      });
+    }
+
+    for (const value of ['boom', 42, null, new TypeError('sync')]) {
+      it(`${command}: synchronous fetch throw (${String(value)}) is outcome-unknown, no failJob`, async () => {
+        let err: any;
+        const counts = await runWorker(command, [{ syncThrow: () => value }], async (j) => {
+          try {
+            return await defaultHandler(command)(j, undefined);
+          } catch (e) {
+            err = e;
+            throw e;
+          }
+        });
+        expect(err).toBeInstanceOf(Error);
+        expect(classifyJobCommandFailure(err, job.jobKey)).toBe('unknown');
+        expect(counts.command).toBe(1);
+        if (command !== 'fail') expect(counts.failJob).toBe(0);
+      });
+    }
+
+    for (const status of [429, 503]) {
+      it(`${command}: ${status} whose body read aborts (transport timeout) is still retried`, async () => {
+        const counts = await runWorker(command, [{ status, unreadable: 'abort' }, { status: 204 }]);
+        expect(counts.command).toBe(2);
+        if (command !== 'fail') expect(counts.failJob).toBe(0);
+      });
+    }
+
+    it(`${command}: 404 whose body read aborts is not-found, no failJob`, async () => {
+      let err: any;
+      const counts = await runWorker(command, [{ status: 404, unreadable: 'abort' }], async (j) => {
+        try {
+          return await defaultHandler(command)(j, undefined);
+        } catch (e) {
+          err = e;
+          throw e;
+        }
+      });
+      expect(classifyJobCommandFailure(err, job.jobKey)).toBe('not-found');
+      expect(counts.command).toBe(1);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
+    });
+
+    for (const status of [429, 503]) {
+      it(`${command}: a retry woken after cancellation during ${status} backoff never reaches fetch`, async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          let first: () => void = () => {};
+          const answered = new Promise<void>((r) => {
+            first = r;
+          });
+          const fetchMock = vi.fn(async () => {
+            setTimeout(first, 0);
+            return new Response(JSON.stringify({ title: 'X', status }), {
+              status,
+              headers: { 'Content-Type': 'application/problem+json' },
+            });
+          });
+          const client: any = createCamundaClient({
+            config: {
+              CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+              CAMUNDA_AUTH_STRATEGY: 'NONE',
+              CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 4,
+              CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 5000,
+              CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 5000,
+            } as any,
+            // A transport that ignores abort signals entirely.
+            fetch: fetchMock as unknown as typeof fetch,
+          });
+          const p: any = send(client, job.jobKey);
+          await answered;
+          p.cancel();
+          await p.catch(() => {});
+          // Advance past every retry delay; the woken retries must not invoke fetch.
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(fetchMock).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    }
+  }
 });

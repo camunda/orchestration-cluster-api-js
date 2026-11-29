@@ -446,7 +446,7 @@ export class JobWorker {
       // A job command (complete/fail/error) issued by the handler failed. Do not follow
       // it up with failJob when the outcome is unknown (the command may have been
       // applied) or the job no longer exists — see classifyJobCommandFailure.
-      const cmd = classifyJobCommandFailure(e);
+      const cmd = classifyJobCommandFailure(e, raw.jobKey);
       if (cmd) {
         logJobCommandFailure(this._log, raw.jobKey, cmd, e);
         return JobActionReceipt;
@@ -499,9 +499,24 @@ export class JobWorker {
  * - `'not-found'` — 404: the job was already completed, failed or timed out.
  * Returns undefined for any other error (handler errors, known-not-applied failures),
  * which keep the existing failJob behaviour.
+ *
+ * When `currentJobKey` is given and the error records the job its command targeted, a
+ * command for a different job (a handler for job A awaiting a command for job B) is not
+ * classified: job A still gets the normal handler-failure path.
  */
-export function classifyJobCommandFailure(e: any): 'unknown' | 'not-found' | undefined {
+export function classifyJobCommandFailure(
+  e: any,
+  currentJobKey?: unknown
+): 'unknown' | 'not-found' | undefined {
   if (!e || typeof e !== 'object' || !isJobCommandOperation(e.operationId)) return undefined;
+  if (
+    currentJobKey != null &&
+    e.jobKey !== undefined &&
+    e.jobKey !== null &&
+    String(e.jobKey) !== String(currentJobKey)
+  ) {
+    return undefined;
+  }
   if (e.status === 404) return 'not-found';
   if (e.outcomeUnknown === true) return 'unknown';
   return undefined;

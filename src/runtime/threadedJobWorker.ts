@@ -454,7 +454,7 @@ export class ThreadedJobWorker {
               .catch((err: any) => {
                 // Completion failures never trigger a follow-up failJob here; an unknown
                 // outcome or a 404 is logged as a warning without a stack trace.
-                const cmd = classifyJobCommandFailure(err);
+                const cmd = classifyJobCommandFailure(err, raw.jobKey);
                 if (cmd) {
                   logJobCommandFailure(this._log, raw.jobKey, cmd, err);
                   return;
@@ -476,7 +476,7 @@ export class ThreadedJobWorker {
       onError: (err) => {
         // A job command the handler awaited through the client proxy failed with an
         // unknown outcome or a 404: do not follow it up with failJob (same rule as JobWorker).
-        const cmd = classifyJobCommandFailure(err);
+        const cmd = classifyJobCommandFailure(err, raw.jobKey);
         if (cmd) {
           logJobCommandFailure(this._log, raw.jobKey, cmd, err);
           settleComplete();

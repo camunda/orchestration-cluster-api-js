@@ -11,7 +11,7 @@
 
 import type { CamundaClient } from '../gen/CamundaClient';
 import { installClientCallHandler } from './clientProxy';
-import { errorWithJobCommandMeta } from './jobCommandMeta';
+import { errorWithJobCommandMeta, type JobCommandErrorMeta } from './jobCommandMeta';
 import type { NodeBuiltins } from './platform/types';
 import { node } from '#platform';
 
@@ -42,6 +42,8 @@ export interface PoolWorker {
 export interface PendingJob {
   resolve: (ok: boolean, completionAction?: { method: string; args: unknown[] }) => void;
   reject: (err: Error) => void;
+  /** Job-command metadata to attach when the thread running this task is lost. */
+  lostThreadMeta?: () => JobCommandErrorMeta | undefined;
 }
 
 /** Lazily resolved Node.js modules (avoids top-level node: imports for browser bundlers). */
@@ -136,7 +138,7 @@ export class ThreadPool {
       mainPort = channel.port1;
       workerPort = channel.port2;
       const main = mainPort;
-      installClientCallHandler(main, this._client);
+      const tracker = installClientCallHandler(main, this._client);
 
       this._pending.set(taskId, {
         resolve: (_ok: boolean, completionAction?: { method: string; args: unknown[] }) => {
@@ -148,6 +150,12 @@ export class ThreadPool {
           main.close();
           callbacks.onComplete(completionAction);
         },
+        lostThreadMeta: () =>
+          tracker.lostThreadMeta(
+            jobData?.jobKey === undefined || jobData?.jobKey === null
+              ? undefined
+              : String(jobData.jobKey)
+          ),
         reject: (err: Error) => {
           this._pending.delete(taskId);
           main.close();
@@ -201,7 +209,7 @@ export class ThreadPool {
     this._pool = [];
     // Reject all pending tasks so callers don't hang.
     for (const [, pending] of this._pending) {
-      pending.reject(new Error('Thread pool terminated'));
+      pending.reject(errorWithJobCommandMeta('Thread pool terminated', pending.lostThreadMeta?.()));
     }
     this._pending.clear();
   }
@@ -213,7 +221,9 @@ export class ThreadPool {
       const pending = this._pending.get(pw.currentTaskId);
       if (pending) {
         this._pending.delete(pw.currentTaskId);
-        pending.reject(new Error(message));
+        // A job command the handler sent may still be in flight (or already applied) on
+        // the main thread; carry its outcome so no follow-up failJob is sent for it.
+        pending.reject(errorWithJobCommandMeta(message, pending.lostThreadMeta?.()));
       }
       pw.currentTaskId = undefined;
     }
