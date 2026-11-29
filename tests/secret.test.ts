@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { format, inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { createCamundaClient, Secret } from '../src';
+import { createCamundaClient, Secret, type SecretLike } from '../src';
 import { allKeys, isSecret } from '../src/runtime/configSchema';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
@@ -109,18 +109,21 @@ describe('Secret', () => {
   });
 });
 
-describe.each([
+describe.each<{ label: string; wrap: (v: string) => string | SecretLike }>([
   { label: 'plain string', wrap: (v: string) => v },
   { label: 'Secret', wrap: (v: string) => new Secret(v) },
   { label: 'foreign Secret (@camunda8/sdk hand-off)', wrap: (v: string) => new ForeignSecret(v) },
   {
     label: 'enumerable-value holder',
-    wrap: (v: string) => ({
-      value: v,
-      reveal() {
-        return this.value;
-      },
-    }),
+    wrap: (v: string) => {
+      const holder = {
+        value: v,
+        reveal(): string {
+          return holder.value;
+        },
+      };
+      return holder;
+    },
   },
 ])('canary: credentials supplied as $label', ({ wrap }) => {
   it('no view of the hydrated configuration shows a credential', () => {
