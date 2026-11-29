@@ -214,6 +214,24 @@ describe.each<{ label: string; wrap: (v: string) => string | SecretLike }>([
       sentinelFor('CAMUNDA_BASIC_AUTH_PASSWORD')
     );
   });
+
+  it('a holder passed to configure() is read once: active config and retained overrides agree', () => {
+    for (const k of secretKeys()) {
+      let reads = 0;
+      const holder = {
+        reveal() {
+          reads++;
+          return `${sentinelFor(k)}-read${reads}`;
+        },
+      };
+      const client = createCamundaClient({ config: configWith(wrap, 'BASIC') as any });
+      client.configure({ config: { [k]: holder } as any });
+      const active = (client.config.__raw[k] as Secret).reveal();
+      expect(reads, `${k} read more than once`).toBe(1);
+      client.configure({ config: {} as any });
+      expect((client.config.__raw[k] as Secret).reveal(), k).toBe(active);
+    }
+  });
 });
 
 describe('reveal() allowlist', () => {

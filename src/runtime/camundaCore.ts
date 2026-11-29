@@ -368,8 +368,11 @@ export class CamundaCore {
     // fully on its previous configuration — neither config/fetch state nor the stored
     // overrides may change, or the rejected update would leak into later configure()
     // calls (r4626806581).
+    // Normalise secret holders ONCE, before hydration: a foreign holder whose reveal()
+    // returns a different value per read must yield the same credential in the active
+    // config and in the retained overrides.
     const candidate = next.config
-      ? { ...this._getOverrides(), ...next.config }
+      ? wrapSecretOverrides({ ...this._getOverrides(), ...next.config })
       : this._getOverrides();
     const { config } = hydrateConfig({ overrides: candidate, env: next.env });
     if (next.config) this._setOverrides(candidate);
