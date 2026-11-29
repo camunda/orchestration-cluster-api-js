@@ -986,6 +986,9 @@ timeouts) and <strong>observational timestamps</strong> (log, telemetry and supp
 </ul>
 <p>Browser usage: There is no disk concept—if executed in a browser the SDK (when strategy OAUTH) attempts to store the token in <code>sessionStorage</code> (tab‑scoped). Closing the tab clears the cache; a new tab will fetch a fresh token.</p>
 <p>If you need a custom persistence strategy (e.g. Redis / encrypted keychain), wrap the client and periodically call <code>client.forceAuthRefresh()</code> while storing and re‑injecting the token via a headers hook; first measure whether the built‑in disk cache already meets your needs.</p>
+<h3 id="credentials-are-held-as-breaking-change" class="tsd-anchor-link">Credentials are held as <code>Secret</code> (breaking change)<a href="#credentials-are-held-as-breaking-change" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>Credentials read back from the resolved configuration (<code>client.config.oauth.clientSecret</code>, <code>client.config.auth.basic.password</code>, <code>client.config.mtls.key</code>, <code>client.config.mtls.keyPassphrase</code>, and the secret keys of <code>__raw</code> / effective / provided views) are now <code>Secret</code> objects, not strings. They render as <code>[REDACTED]</code> in logs, <code>JSON.stringify</code>, <code>util.inspect</code> and string interpolation.</p>
+<p>Migration: passing credentials as strings (or any <code>SecretLike</code> with a <code>reveal(): string</code> method) still works. Code that reads them back as strings must change: call <code>.reveal()</code> only where the plain value is truly needed.</p>
 <h2 id="self-signed-tls-mtls-node-only" class="tsd-anchor-link">Self-signed TLS / mTLS (Node only)<a href="#self-signed-tls-mtls-node-only" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>The SDK supports custom TLS certificates via environment variables. This is useful for:</p>
 <ul>
@@ -1538,7 +1541,8 @@ from the package entry point.</p>
 <li><a href="#authentication"><span>Authentication</span></a></li>
 <li>
 <ul>
-<li><a href="#token-caching-persistence"><span>Token <wbr/>Caching &amp; <wbr/>Persistence</span></a></li></ul></li>
+<li><a href="#token-caching-persistence"><span>Token <wbr/>Caching &amp; <wbr/>Persistence</span></a></li>
+<li><a href="#credentials-are-held-as-breaking-change"><span>Credentials are held as  (breaking change)</span></a></li></ul></li>
 <li><a href="#self-signed-tls-mtls-node-only"><span>Self-<wbr/>signed <wbr/>TLS / m<wbr/>TLS (<wbr/>Node only)</span></a></li>
 <li>
 <ul>
