@@ -34,7 +34,7 @@ import { installSendTracking, trackSend } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
-import { hydrateConfig } from './unifiedConfiguration';
+import { hydrateConfig, wrapSecretOverrides } from './unifiedConfiguration';
 import { withUserAgent } from './userAgent';
 import { ValidationManager } from './validationManager';
 
@@ -214,7 +214,8 @@ export class CamundaCore {
     return CamundaCore.#overridesByInstance.get(this) ?? {};
   }
   protected _setOverrides(value: EnvOverrides): void {
-    CamundaCore.#overridesByInstance.set(this, value);
+    // Credentials are kept as `Secret`, never as plain strings, for the client's lifetime.
+    CamundaCore.#overridesByInstance.set(this, wrapSecretOverrides(value));
   }
 
   constructor(opts: CamundaOptions = {}) {
@@ -377,8 +378,11 @@ export class CamundaCore {
     // fully on its previous configuration — neither config/fetch state nor the stored
     // overrides may change, or the rejected update would leak into later configure()
     // calls (r4626806581).
+    // Normalise secret holders ONCE, before hydration: a foreign holder whose reveal()
+    // returns a different value per read must yield the same credential in the active
+    // config and in the retained overrides.
     const candidate = next.config
-      ? { ...this._getOverrides(), ...next.config }
+      ? wrapSecretOverrides({ ...this._getOverrides(), ...next.config })
       : this._getOverrides();
     const { config } = hydrateConfig({ overrides: candidate, env: next.env });
     if (next.config) this._setOverrides(candidate);
