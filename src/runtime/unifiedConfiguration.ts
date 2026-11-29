@@ -16,6 +16,7 @@ import {
   SCHEMA,
   schemaEntry,
 } from './configSchema';
+import { isSecretLike, Secret, secretInputToString } from './secret';
 import { node } from '#platform';
 
 export type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC';
@@ -90,7 +91,7 @@ export interface CamundaConfig {
   };
   oauth: {
     clientId?: string;
-    clientSecret?: string;
+    clientSecret?: Secret;
     oauthUrl: string;
     grantType: string;
     scope?: string;
@@ -100,7 +101,7 @@ export interface CamundaConfig {
   };
   auth: {
     strategy: AuthStrategy;
-    basic?: { username?: string; password?: string };
+    basic?: { username?: string; password?: Secret };
   };
   validation: {
     req: ValidationMode;
@@ -114,9 +115,9 @@ export interface CamundaConfig {
   // authVerbose removed (pre-release cleanup)
   mtls?: {
     cert?: string;
-    key?: string;
+    key?: Secret;
     ca?: string;
-    keyPassphrase?: string;
+    keyPassphrase?: Secret;
     certPath?: string;
     keyPath?: string;
     caPath?: string;
@@ -130,18 +131,20 @@ export interface CamundaConfig {
     workerName?: string;
     startupJitterMaxSeconds?: number;
   };
-  // Raw access (canonical uppercase enums applied) keyed by env var (internal/debug)
-  __raw: Record<string, string | undefined>;
+  // Raw access (canonical uppercase enums applied) keyed by env var (internal/debug).
+  // Keys declared `secret: true` hold a `Secret`, never a plain string.
+  __raw: Record<string, string | Secret | undefined>;
 }
 
 export interface HydratedConfiguration {
   config: CamundaConfig;
   warnings: Warning[];
-  provided: Record<string, string>; // User provided (including explicit defaults, excluding empty strings)
-  effective: Record<string, string>; // All keys with effective values (defaults filled)
+  // Secret keys hold a `Secret` in `provided` and `effective`, never a plain string.
+  provided: Record<string, string | Secret>; // User provided (including explicit defaults, excluding empty strings)
+  effective: Record<string, string | Secret>; // All keys with effective values (defaults filled)
   redacted: Record<string, string>; // Redacted effective
-  toProvidedObject(): Record<string, string>;
-  toEffectiveObject(): Record<string, string>;
+  toProvidedObject(): Record<string, string | Secret>;
+  toEffectiveObject(): Record<string, string | Secret>;
   toRedactedObject(): Record<string, string>;
   toDisplayString(): string;
 }
@@ -175,99 +178,88 @@ function redactSecret(v: string): string {
   return '*'.repeat(lead) + maskedCore + '*'.repeat(core.length === 0 ? 0 : trail);
 }
 
-/**
- * Mask for the stringify and inspect view: length only, no character of the credential.
- * Keeping a suffix (as `redactSecret` does for the `redacted` map) can print another
- * credential in full when that one is the same short string, and for a padded credential
- * it can show a short value whole.
- */
-function maskCredential(v: string): string {
-  return '*'.repeat(v.length);
+function wrapSecret(v: string | undefined): Secret | undefined {
+  return v ? new Secret(v) : undefined;
 }
 
-/**
- * Collect the credential values this hydration was given, taken from the schema-keyed raw
- * map so the set is derived from `configSchema.ts` (every key with `secret: true`) rather
- * than from a hand-maintained list of config fields that can drift from it.
- */
-function collectSecretValues(raw: Record<string, string | undefined>): Set<string> {
-  const values = new Set<string>();
-  for (const k of allKeys()) {
-    if (!isSecret(k)) continue;
-    const v = raw[k];
-    if (typeof v !== 'string' || v.trim() === '') continue;
-    // Hydration trims some credentials (OAuth client secret, basic-auth password), so the
-    // config holds the trimmed string while the raw map keeps the supplied one. Collect both.
-    values.add(v);
-    values.add(v.trim());
-  }
-  return values;
+function wrapIfSecretKey(k: string, v: string): string | Secret {
+  return isSecret(k as EnvVarKey) ? new Secret(v) : v;
 }
 
-/**
- * Structure-preserving redaction: walk a value and mask any string that *is* one of the
- * credentials, wherever it sits. Matching on the value rather than on a field path means a
- * credential added to the config shape later is covered without this function changing.
- */
-function redactSecretValues(value: unknown, secrets: Set<string>, seen: WeakSet<object>): unknown {
-  if (typeof value === 'string') return secrets.has(value) ? maskCredential(value) : value;
-  if (value === null || typeof value !== 'object') return value;
-  if (seen.has(value)) return '[Circular]';
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) return value.map((v) => redactSecretValues(v, secrets, seen));
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = redactSecretValues(v, secrets, seen);
-    return out;
-  } finally {
-    seen.delete(value);
-  }
-}
-
-/**
- * Give the hydrated config a redacted `toJSON()` and Node inspect view, so
- * `JSON.stringify(client.config)`, `console.log(client.config)` and anything that inspects
- * the client (util.inspect recurses into the config) print masked credentials.
- *
- * Both hooks are non-enumerable, so the config's own shape — `Object.keys`, spreads,
- * destructuring and direct property reads by SDK internals — is unchanged.
- */
-function attachSecretRedactionHooks(
-  config: CamundaConfig,
+function wrapSecretKeys(
   raw: Record<string, string | undefined>
-): void {
-  const secrets = collectSecretValues(raw);
-  const view = () => redactSecretValues(config, secrets, new WeakSet());
-  const define = (key: string | symbol, fn: () => unknown) => {
-    Object.defineProperty(config, key, {
-      value: fn,
-      enumerable: false,
-      writable: false,
-      configurable: false,
-    });
-  };
-  define('toJSON', view);
-  // Node's util.inspect honours this symbol; it is a plain symbol elsewhere and harmless.
-  define(Symbol.for('nodejs.util.inspect.custom'), view);
+): Record<string, string | Secret | undefined> {
+  const out: Record<string, string | Secret | undefined> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    out[k] = v !== undefined && Object.hasOwn(SCHEMA, k) ? wrapIfSecretKey(k, v) : v;
+  }
+  return out;
 }
 
 /**
- * Give a caller's override map the same redacted `toJSON()` and Node inspect view as the
- * hydrated config. Secrets are collected at call time, so keys set on the map later are
- * masked too. Both hooks are non-enumerable: keys, spreads and property reads are unchanged.
+ * Copy an override map with every value under a secret key normalised to a local, frozen
+ * `Secret`, for callers (the client) that keep the overrides beyond hydration. Plain strings
+ * and foreign secret holders (which may expose or later mutate their value) are both copied
+ * into a fresh `Secret`; an existing local `Secret` is kept as-is.
+ * @internal
  */
-export function attachOverrideRedactionHooks<T extends object>(overrides: T): T {
-  const view = () =>
-    redactSecretValues(
-      overrides,
-      collectSecretValues(overrides as Record<string, string | undefined>),
-      new WeakSet()
-    );
-  for (const key of ['toJSON', Symbol.for('nodejs.util.inspect.custom')]) {
-    if (Object.hasOwn(overrides, key)) continue;
-    Object.defineProperty(overrides, key, { value: view, enumerable: false });
+export function wrapSecretOverrides(overrides: EnvOverrides): EnvOverrides {
+  const out: Record<string, unknown> = { ...overrides };
+  for (const [k, v] of Object.entries(out)) {
+    if (v instanceof Secret || !Object.hasOwn(SCHEMA, k) || !isSecret(k as EnvVarKey)) continue;
+    if (typeof v === 'string') out[k] = new Secret(v);
+    else if (isSecretLike(v)) out[k] = new Secret(secretInputToString(v) ?? '');
   }
-  return overrides;
+  return out as EnvOverrides;
+}
+
+/**
+ * Like {@link wrapSecretOverrides}, but the returned map keeps normalizing: any later
+ * in-place write (assignment or `defineProperty`) of a plain string or secret holder to a
+ * secret key is stored as a `Secret`, so a mutated map never holds a raw credential.
+ */
+export function guardedSecretOverrides(overrides: EnvOverrides): EnvOverrides {
+  const target = wrapSecretOverrides(overrides) as Record<string, unknown>;
+  const normalize = (k: string | symbol, v: unknown): unknown =>
+    typeof k === 'string' ? (wrapSecretOverrides({ [k]: v } as EnvOverrides) as any)[k] : v;
+  return new Proxy(target, {
+    set(t, k, v) {
+      t[k as string] = normalize(k, v);
+      return true;
+    },
+    defineProperty(t, k, desc) {
+      if (typeof k !== 'string' || !Object.hasOwn(SCHEMA, k) || !isSecret(k as EnvVarKey)) {
+        return Reflect.defineProperty(t, k, desc);
+      }
+      // Secret keys: an accessor could hand out a raw credential, so refuse it outright.
+      if ('get' in desc || 'set' in desc) return false;
+      if (!('value' in desc)) return Reflect.defineProperty(t, k, desc);
+      const value = normalize(k, desc.value);
+      // A locked (non-writable / non-configurable) definition whose value we replaced would
+      // break the Proxy invariant and throw *after* mutating the target; refuse it up front.
+      // Omitted flags default to the existing descriptor's, or `false` for a new property.
+      const existing = Reflect.getOwnPropertyDescriptor(t, k);
+      const writable = 'writable' in desc ? desc.writable : (existing?.writable ?? false);
+      const configurable =
+        'configurable' in desc ? desc.configurable : (existing?.configurable ?? false);
+      if (value !== desc.value && (!writable || !configurable)) {
+        return false;
+      }
+      return Reflect.defineProperty(t, k, { ...desc, value });
+    },
+  }) as EnvOverrides;
+}
+
+/** Copy an input map, turning any secret holder into its string for hydration-local use. */
+function unwrapSecretInputs(input: Record<string, unknown>): Record<string, unknown> {
+  let out: Record<string, unknown> | undefined;
+  for (const [k, v] of Object.entries(input)) {
+    if (isSecretLike(v)) {
+      out ??= { ...input };
+      out[k] = secretInputToString(v);
+    }
+  }
+  return out ?? input;
 }
 
 // Boolean parser
@@ -378,10 +370,13 @@ function parseValidation(
 }
 
 export function hydrateConfig(options: HydrateOptions = {}): HydratedConfiguration {
-  const baseEnv =
+  const rawBaseEnv =
     options.env ||
     (typeof process !== 'undefined' ? (process.env as Record<string, string | undefined>) : {});
-  const overrides = options.overrides || {};
+  // Unwrap secret holders once, up front: hydration works on plain strings internally,
+  // and every credential is wrapped in a `Secret` again before anything outlives it.
+  const baseEnv = unwrapSecretInputs(rawBaseEnv) as Record<string, string | undefined>;
+  const overrides = unwrapSecretInputs(options.overrides || {}) as Record<string, any>;
   const errors: ConfigErrorDetail[] = [];
   const warnings: Warning[] = [];
   const provided: Record<string, string> = {};
@@ -816,7 +811,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     },
     oauth: {
       clientId: rawMap.CAMUNDA_CLIENT_ID?.trim() || undefined,
-      clientSecret: rawMap.CAMUNDA_CLIENT_SECRET?.trim() || undefined,
+      clientSecret: wrapSecret(rawMap.CAMUNDA_CLIENT_SECRET?.trim()),
       oauthUrl: reqStr('CAMUNDA_OAUTH_URL'),
       grantType: reqStr('CAMUNDA_OAUTH_GRANT_TYPE'),
       scope: rawMap.CAMUNDA_OAUTH_SCOPE?.trim() || undefined,
@@ -833,7 +828,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
         authStrategy === 'BASIC'
           ? {
               username: rawMap.CAMUNDA_BASIC_AUTH_USERNAME?.trim(),
-              password: rawMap.CAMUNDA_BASIC_AUTH_PASSWORD?.trim(),
+              password: wrapSecret(rawMap.CAMUNDA_BASIC_AUTH_PASSWORD?.trim()),
             }
           : undefined,
     },
@@ -853,9 +848,9 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
       rawMap.CAMUNDA_MTLS_KEY_PASSPHRASE
         ? {
             cert: rawMap.CAMUNDA_MTLS_CERT || undefined,
-            key: rawMap.CAMUNDA_MTLS_KEY || undefined,
+            key: wrapSecret(rawMap.CAMUNDA_MTLS_KEY),
             ca: rawMap.CAMUNDA_MTLS_CA || undefined,
-            keyPassphrase: rawMap.CAMUNDA_MTLS_KEY_PASSPHRASE || undefined,
+            keyPassphrase: wrapSecret(rawMap.CAMUNDA_MTLS_KEY_PASSPHRASE),
             certPath: rawMap.CAMUNDA_MTLS_CERT_PATH || undefined,
             keyPath: rawMap.CAMUNDA_MTLS_KEY_PATH || undefined,
             caPath: rawMap.CAMUNDA_MTLS_CA_PATH || undefined,
@@ -895,13 +890,8 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
               : undefined,
           }
         : undefined,
-    __raw: { ...rawMap },
+    __raw: wrapSecretKeys(rawMap),
   };
-
-  // The hydrated config is public API (`client.config`) and holds every credential the SDK
-  // was given, so anything that stringifies or inspects it would otherwise print them.
-  // Attach the redaction hooks before freezing — a frozen object cannot take them later.
-  attachSecretRedactionHooks(config, rawMap);
 
   deepFreeze(config);
 
@@ -910,14 +900,14 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     warnings,
     provided: Object.keys(provided)
       .sort()
-      .reduce<Record<string, string>>((acc, k) => {
-        acc[k] = provided[k];
+      .reduce<Record<string, string | Secret>>((acc, k) => {
+        acc[k] = wrapIfSecretKey(k, provided[k]);
         return acc;
       }, {}),
     effective: Object.keys(effective)
       .sort()
-      .reduce<Record<string, string>>((acc, k) => {
-        acc[k] = effective[k];
+      .reduce<Record<string, string | Secret>>((acc, k) => {
+        acc[k] = wrapIfSecretKey(k, effective[k]);
         return acc;
       }, {}),
     redacted: Object.keys(redacted)
