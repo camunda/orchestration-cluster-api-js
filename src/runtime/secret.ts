@@ -21,19 +21,12 @@
  * Same design as `Secret` in `@camunda8/sdk` (camunda/camunda-8-js-sdk#917).
  */
 const REDACTED = '[REDACTED]';
-const PINNED_KEYS: readonly PropertyKey[] = [
-  'reveal',
-  'toString',
-  'toJSON',
-  Symbol.toPrimitive,
-  Symbol.for('nodejs.util.inspect.custom'),
-];
 
 export class Secret {
   readonly #value: string;
 
   constructor(value: string) {
-    if (new.target !== Secret) {
+    if (new.target !== SEALED_SECRET) {
       throw new TypeError('Secret cannot be subclassed');
     }
     if (typeof value !== 'string') {
@@ -44,7 +37,16 @@ export class Secret {
     // properties. Proxy invariants then force any `get` trap to return exactly these
     // functions, so a Proxy cannot substitute e.g. `toJSON` with a bound `reveal`.
     const proto = Secret.prototype as unknown as Record<PropertyKey, unknown>;
-    for (const key of PINNED_KEYS) {
+    // Built here, not at module level: a top-level `Symbol.toPrimitive` read counts as a
+    // side effect and would keep this module in every bundle (tree-shaking budget).
+    const pinnedKeys: readonly PropertyKey[] = [
+      'reveal',
+      'toString',
+      'toJSON',
+      Symbol.toPrimitive,
+      Symbol.for('nodejs.util.inspect.custom'),
+    ];
+    for (const key of pinnedKeys) {
       Object.defineProperty(this, key, {
         value: proto[key],
         writable: false,
@@ -72,19 +74,33 @@ export class Secret {
     return REDACTED;
   }
 
-  // Node's util.inspect honours this symbol; elsewhere it is an inert symbol-keyed method.
-  [Symbol.for('nodejs.util.inspect.custom')](): string {
-    return REDACTED;
-  }
-
   /** True for this SDK's `Secret` and for any structurally compatible secret holder. */
   static isSecret(value: unknown): value is SecretLike {
     return isSecretLike(value);
   }
 }
 
-Object.freeze(Secret.prototype);
-Object.freeze(Secret);
+/**
+ * Install the `util.inspect` hook, then freeze the class and its prototype, at module
+ * load. Both happen in this `@__PURE__` call, whose result is referenced only from the
+ * constructor, so bundlers can drop the module when `Secret` is unused. Bare top-level
+ * `Object.freeze` statements, or a `[Symbol.for(...)]` computed method key in the class
+ * body, count as side effects and kept `Secret` in every bundle (tree-shaking budget).
+ */
+function sealSecret(cls: typeof Secret): typeof Secret {
+  // Node's util.inspect honours this symbol; elsewhere it is an inert symbol-keyed method.
+  Object.defineProperty(cls.prototype, Symbol.for('nodejs.util.inspect.custom'), {
+    value: function inspect(): string {
+      return REDACTED;
+    },
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
+  Object.freeze(cls.prototype);
+  return Object.freeze(cls);
+}
+const SEALED_SECRET = /* @__PURE__ */ sealSecret(Secret);
 
 /**
  * Structural shape of a secret holder. Accepting this (rather than only this module's
