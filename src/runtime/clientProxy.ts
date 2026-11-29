@@ -119,7 +119,11 @@ export function installClientCallHandler(
       port.postMessage(reply);
     } catch (err: any) {
       const errorMeta = jobCommandErrorMeta(err);
-      if (cmdMeta && errorMeta && (errorMeta.status === 404 || errorMeta.outcomeUnknown)) {
+      if (
+        cmdMeta &&
+        errorMeta &&
+        (errorMeta.status === 404 || errorMeta.outcomeUnknown || errorMeta.retriesExhausted)
+      ) {
         settled.set(jobKey ?? '', { ...(jobKey ? { jobKey } : {}), ...errorMeta });
       }
       const reply: ClientCallResult = {

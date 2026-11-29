@@ -397,24 +397,27 @@ export async function executeJobCommandWithRetry<T>(
         }
       }
       if (cls === 'unknown') anyUnknown = true;
+      // Once any attempt had an unknown outcome, an unfenced fail/error may only be retried
+      // within the lease, even when the latest attempt was proven not applied (429/503).
+      const unfencedUncertain = anyUnknown && !fenced && exec.opId !== 'completeJob';
       const retryable =
         !exec.signal?.aborted &&
-        (cls === 'not-applied' || (cls === 'unknown' && unknownRetryAllowed()));
+        (cls === 'not-applied' || cls === 'unknown') &&
+        (!unfencedUncertain || unknownRetryAllowed());
       const exhausted = retryable && attempt >= policy.maxAttempts;
       if (!retryable || exhausted) {
-        tagJobCommandError(e, {
+        throw tagJobCommandError(e, {
           operationId: exec.opId,
           attempts: attempt,
           outcomeUnknown: anyUnknown ? true : undefined,
           retriesExhausted: exhausted ? true : undefined,
         });
-        throw e;
       }
       opts.onRetryable?.(jobCommandHttpClassifier(e).reason);
       const exp = policy.baseDelayMs * 2 ** (attempt - 1);
       let delay = Math.floor(rand() * Math.min(exp, policy.maxDelayMs));
       // A within-lease retry must start before deadline - margin.
-      if (cls === 'unknown' && !fenced && exec.opId !== 'completeJob' && deadline !== undefined) {
+      if (unfencedUncertain && deadline !== undefined) {
         delay = Math.max(
           0,
           Math.min(delay, deadline - exec.settings.leaseMarginMs - clock.now() - 1)
@@ -425,19 +428,46 @@ export async function executeJobCommandWithRetry<T>(
         { attempt: attempt + 1, max: policy.maxAttempts, delayMs: delay, reason: cls },
       ]);
       await clock.sleep(delay);
+      // A delayed timer must not send an unfenced fail/error after the lease cutoff.
+      if (unfencedUncertain && !unknownRetryAllowed()) {
+        throw tagJobCommandError(e, {
+          operationId: exec.opId,
+          attempts: attempt,
+          outcomeUnknown: true,
+        });
+      }
     }
   }
 }
 
-function tagJobCommandError(e: any, tags: Record<string, unknown>): void {
-  if (!e || typeof e !== 'object') return;
+/**
+ * Attach retry metadata to a job-command error. An error that cannot carry it (frozen or
+ * non-extensible) is wrapped in a mutable error with the same name, message and status,
+ * keeping the original as `cause`, so the classification is never lost.
+ */
+function tagJobCommandError(e: any, tags: Record<string, unknown>): any {
+  if (!e || typeof e !== 'object') return e;
+  let target = e;
+  const fits = Object.entries(tags).every(
+    ([k, v]) => v === undefined || (k === 'operationId' && e[k] != null) || isWritable(e, k)
+  );
+  if (!fits) {
+    target = new Error(String(e.message ?? e), { cause: e });
+    target.name = e.name ?? 'Error';
+    const status = statusOf(e);
+    if (status !== undefined) target.status = status;
+    if (e.operationId != null) target.operationId = e.operationId;
+  }
   for (const [k, v] of Object.entries(tags)) {
     if (v === undefined) continue;
-    try {
-      if (k === 'operationId') e[k] ??= v;
-      else e[k] = v;
-    } catch {
-      /* frozen error object */
-    }
+    if (k === 'operationId') target[k] ??= v;
+    else target[k] = v;
   }
+  return target;
+}
+
+function isWritable(o: any, k: string): boolean {
+  const d = Object.getOwnPropertyDescriptor(o, k);
+  if (d) return !!(d.writable || d.set);
+  return Object.isExtensible(o);
 }

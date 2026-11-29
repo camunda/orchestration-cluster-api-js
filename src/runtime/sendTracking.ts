@@ -20,6 +20,9 @@ const sentSignals = new WeakSet<object>();
 const requestSignals = new WeakMap<object, object>();
 // Caller signals that have already been handed to fetch at least once (retries follow).
 const attemptedSignals = new WeakSet<object>();
+// Caller signals for which some earlier attempt had an unknown outcome (5xx other than 503,
+// or a transport error after send). A later attempt proven not applied does not clear it.
+const uncertainSignals = new WeakSet<object>();
 
 /**
  * True when a request carrying this caller signal is in flight, or its last attempt may
@@ -27,7 +30,11 @@ const attemptedSignals = new WeakSet<object>();
  * an attempt proven not applied (429, 503, connection failure before send).
  */
 export function wasSignalSent(signal: unknown): boolean {
-  return !!signal && typeof signal === 'object' && sentSignals.has(signal);
+  return (
+    !!signal &&
+    typeof signal === 'object' &&
+    (sentSignals.has(signal) || uncertainSignals.has(signal))
+  );
 }
 
 /** Wrap fetch so every request object it is called with is recorded as sent. */
@@ -79,10 +86,12 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
     return call().then(
       (res) => {
         if (res && (res.status === 429 || res.status === 503)) sentSignals.delete(s);
+        else if (res && res.status >= 500) uncertainSignals.add(s);
         return res;
       },
       (err) => {
         if (isRequestNotSentError(err)) sentSignals.delete(s);
+        else uncertainSignals.add(s);
         throw err;
       }
     );
