@@ -1257,9 +1257,13 @@ Disable disk persistence by simply omitting `CAMUNDA_OAUTH_CACHE_DIR` (memory ca
 
 Security considerations:
 
-- Ensure the directory has restrictive ownership/permissions; the SDK creates files with `0600` but will not alter parent directory permissions.
+- The SDK creates the cache directory with mode `0700`. Before using it (including an existing or symlinked directory, whose target is checked), it verifies the directory is owned by the current user and has no group/other permission bits, removing those bits where it can. If the check fails, the disk cache is disabled with a warning and only the in-memory cache is used.
+- Token files are written with mode `0600` to a randomly named temp file opened with `O_CREAT | O_EXCL | O_NOFOLLOW`, then renamed into place, so a symlink planted in the directory is never written through.
+- Token files are read with `O_NOFOLLOW` and ignored, with a warning, unless they are regular files owned by the current user. Warnings never include token content.
 - Tokens are bearer credentials; treat the directory like a secrets store and avoid including it in container image layers or backups.
-- If you rotate credentials (client secret) the filename hash changes; old cache files become unused and can be pruned safely.
+- The file name is a SHA-256 of the OAuth URL, client id, audience and scope. The client secret is not part of it, so rotating the secret reuses the same file (the token is refreshed on expiry); changing any of the other values uses a new file, and old files can be pruned safely.
+- Windows: POSIX mode bits and `O_NOFOLLOW` do not apply. Protect the directory with a per-user ACL.
+- Other processes running as the same user can read the cache; this is out of scope.
 
 Browser usage: There is no disk concept—if executed in a browser the SDK (when strategy OAUTH) attempts to store the token in `sessionStorage` (tab‑scoped). Closing the tab clears the cache; a new tab will fetch a fresh token.
 
