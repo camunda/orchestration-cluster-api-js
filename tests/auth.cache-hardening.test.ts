@@ -43,9 +43,10 @@ function tempDir() {
   return d;
 }
 
-function oauthConfig(cacheDir: string) {
+function oauthConfig(cacheDir: string, extra: Record<string, string> = {}) {
   return hydrateConfig({
     env: {
+      ...extra,
       CAMUNDA_AUTH_STRATEGY: 'OAUTH',
       CAMUNDA_CLIENT_ID: 'id',
       CAMUNDA_CLIENT_SECRET: 'shhh',
@@ -87,9 +88,9 @@ function recordingLogger() {
 }
 
 /** Discover the cache file name the SDK uses for this config. */
-async function cacheFileName(): Promise<string> {
+async function cacheFileName(extra: Record<string, string> = {}): Promise<string> {
   const d = tempDir();
-  await createAuthFacade(oauthConfig(d), {
+  await createAuthFacade(oauthConfig(d, extra), {
     fetch: tokenFetch(),
     clock: createTestClock({ start: START }),
   }).getAuthHeaders();
@@ -102,6 +103,15 @@ describe.runIf(posix)('OAuth disk cache hardening (#732)', () => {
   it('uses a SHA-256 based file name', async () => {
     const name = await cacheFileName();
     expect(name).toMatch(/^camunda_oauth_token_cache_[0-9a-f]{64}\.json$/);
+  });
+
+  it('gives distinct cache keys to contexts whose fields differ only by delimiter placement', async () => {
+    // Any field may contain '|'; shifting it between neighbours must not collide.
+    const a = await cacheFileName({ CAMUNDA_TOKEN_AUDIENCE: 'aud|x', CAMUNDA_OAUTH_SCOPE: 'y' });
+    const b = await cacheFileName({ CAMUNDA_TOKEN_AUDIENCE: 'aud', CAMUNDA_OAUTH_SCOPE: 'x|y' });
+    const c = await cacheFileName({ CAMUNDA_CLIENT_ID: 'id|aud', CAMUNDA_TOKEN_AUDIENCE: 'x' });
+    const d = await cacheFileName({ CAMUNDA_CLIENT_ID: 'id', CAMUNDA_TOKEN_AUDIENCE: 'aud|x' });
+    expect(new Set([a, b, c, d]).size).toBe(4);
   });
 
   it('does not write through a symlink planted at the legacy temp name or the final name', async () => {

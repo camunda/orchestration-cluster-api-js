@@ -65,7 +65,14 @@ class OAuthManager {
     private clock: Clock = liveClock,
     private random: RandomSource = liveRandom
   ) {
-    const hashBase = `${cfg.oauth.oauthUrl}|${cfg.oauth.clientId || ''}|${cfg.tokenAudience}|${cfg.oauth.scope || ''}`;
+    // JSON array encoding is unambiguous: a '|' (or any char) inside one field
+    // cannot shift into a neighbouring field and collide with another context.
+    const hashBase = JSON.stringify([
+      cfg.oauth.oauthUrl,
+      cfg.oauth.clientId || '',
+      cfg.tokenAudience,
+      cfg.oauth.scope || '',
+    ]);
     // Disk (Node): SHA-256 so unrelated credential contexts cannot collide (#732).
     // The secret is deliberately not part of the hash input.
     this.storageKey = `camunda_oauth_token_cache_${
