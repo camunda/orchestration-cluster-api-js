@@ -12,6 +12,21 @@ function escapeCell(v: any): string {
   return String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
+// Backslash escapes are literal inside code spans, so `escapeCell` would
+// double them. A value containing a pipe or backtick becomes HTML <code>, with
+// entities that the table parser cannot mistake for a column delimiter.
+function codeCell(v: unknown): string {
+  const s = String(v);
+  if (!/[|`]/.test(s)) return `\`${s}\``;
+  const html = s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\|/g, '&#124;')
+    .replace(/`/g, '&#96;');
+  return `<code>${html}</code>`;
+}
+
 function table(): string {
   const header = '| Key | Type | Default | Requirement | Flags | Description |';
   const separator = '|-----|------|---------|-------------|-------|-------------|';
@@ -20,7 +35,7 @@ function table(): string {
       const entry: any = raw;
       const type =
         entry.type === 'enum' ? `enum(${(entry.choices || []).join(' | ')})` : entry.type;
-      const def = entry.default !== undefined ? `\`${entry.default}\`` : '—';
+      const def = entry.default !== undefined ? codeCell(entry.default) : '—';
       const req = entry.requiredWhen
         ? `When ${entry.requiredWhen.key}=${entry.requiredWhen.equals}`
         : entry.default === undefined
@@ -30,7 +45,7 @@ function table(): string {
       if (entry.secret) flags.push('secret');
       const flagStr = flags.join(',');
       const desc = entry.doc || entry.desc || '—';
-      return `| \`${key}\` | ${escapeCell(type)} | ${escapeCell(def)} | ${escapeCell(req)} | ${escapeCell(flagStr)} | ${escapeCell(desc)} |`;
+      return `| \`${key}\` | ${escapeCell(type)} | ${def} | ${escapeCell(req)} | ${escapeCell(flagStr)} | ${escapeCell(desc)} |`;
     })
     .join('\n');
   return `${header}\n${separator}\n${rows}`;
