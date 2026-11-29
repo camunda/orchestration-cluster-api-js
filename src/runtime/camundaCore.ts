@@ -532,9 +532,7 @@ export class CamundaCore {
     const baseClassify =
       classify ?? (jobCommand ? jobCommandHttpClassifier : defaultHttpClassifier);
     const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
-    if (!exempt) {
-      await this._bp.acquire(signal);
-    }
+    const permit = exempt ? undefined : await this._bp.acquirePermit(signal);
     try {
       const result = await executeWithHttpRetry(
         async () => op(),
@@ -567,7 +565,7 @@ export class CamundaCore {
       }
       throw normalized;
     } finally {
-      if (!exempt) this._bp.release();
+      if (!exempt) this._bp.release(permit);
     }
   }
   /** Shared evaluation for raw transport responses (throwOnError:false) */

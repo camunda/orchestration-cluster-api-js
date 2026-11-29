@@ -146,7 +146,7 @@ export const SCHEMA = {
   CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
     type: 'int',
     default: 16,
-    doc: 'Initial bootstrap concurrency cap once first backpressure signal occurs.',
+    doc: 'Initial concurrency cap. 16 (default) pre-caps at t=0. 0 means unlimited until the first 429/503, then bootstrap 16 and soft-scale.',
   },
   CAMUNDA_SDK_BACKPRESSURE_SOFT_FACTOR: {
     type: 'int',
