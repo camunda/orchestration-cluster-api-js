@@ -8,6 +8,12 @@
  * and the SDK calls it only where the credential is actually sent (token request, Basic
  * header, TLS agent setup). The "reveal() allowlist" test in `tests/secret.test.ts` enforces that.
  *
+ * The class cannot be subclassed (the constructor rejects `new.target !== Secret`), and
+ * the class and its prototype are frozen, so neither a subclass nor a monkey-patch can
+ * replace the redaction hooks. The redaction hooks never read the value, so a `Proxy`
+ * around a `Secret` still redacts; `reveal()` through a Proxy throws, because the
+ * `#private` brand check fails on the proxy.
+ *
  * Same design as `Secret` in `@camunda8/sdk` (camunda/camunda-8-js-sdk#917).
  */
 const REDACTED = '[REDACTED]';
@@ -16,6 +22,9 @@ export class Secret {
   readonly #value: string;
 
   constructor(value: string) {
+    if (new.target !== Secret) {
+      throw new TypeError('Secret cannot be subclassed');
+    }
     if (typeof value !== 'string') {
       throw new TypeError('Secret value must be a string');
     }
@@ -50,6 +59,9 @@ export class Secret {
     return isSecretLike(value);
   }
 }
+
+Object.freeze(Secret.prototype);
+Object.freeze(Secret);
 
 /**
  * Structural shape of a secret holder. Accepting this (rather than only this module's
