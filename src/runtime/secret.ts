@@ -12,11 +12,22 @@
  * the class and its prototype are frozen, so neither a subclass nor a monkey-patch can
  * replace the redaction hooks. The redaction hooks never read the value, so a `Proxy`
  * around a `Secret` still redacts; `reveal()` through a Proxy throws, because the
- * `#private` brand check fails on the proxy.
+ * `#private` brand check fails on the proxy. Each instance also carries the hooks and
+ * `reveal` as non-writable, non-configurable own properties, so Proxy invariants stop a
+ * `get` trap from substituting them (e.g. returning a bound `reveal` as `toJSON`). A
+ * handler that holds the target and explicitly calls its public `reveal()` is outside
+ * this guarantee — that is an intentional read, like any other `reveal()` call.
  *
  * Same design as `Secret` in `@camunda8/sdk` (camunda/camunda-8-js-sdk#917).
  */
 const REDACTED = '[REDACTED]';
+const PINNED_KEYS: readonly PropertyKey[] = [
+  'reveal',
+  'toString',
+  'toJSON',
+  Symbol.toPrimitive,
+  Symbol.for('nodejs.util.inspect.custom'),
+];
 
 export class Secret {
   readonly #value: string;
@@ -29,6 +40,18 @@ export class Secret {
       throw new TypeError('Secret value must be a string');
     }
     this.#value = value;
+    // Pin the redaction hooks and reveal() as non-writable, non-configurable own
+    // properties. Proxy invariants then force any `get` trap to return exactly these
+    // functions, so a Proxy cannot substitute e.g. `toJSON` with a bound `reveal`.
+    const proto = Secret.prototype as unknown as Record<PropertyKey, unknown>;
+    for (const key of PINNED_KEYS) {
+      Object.defineProperty(this, key, {
+        value: proto[key],
+        writable: false,
+        configurable: false,
+        enumerable: false,
+      });
+    }
     Object.freeze(this);
   }
 

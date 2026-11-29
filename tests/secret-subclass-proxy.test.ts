@@ -77,3 +77,25 @@ describe('Secret redaction cannot be bypassed (#738)', () => {
     expect(out.join('\n')).toContain('[REDACTED]');
   });
 });
+
+describe('Secret: method-replacing proxy', () => {
+  const keys: PropertyKey[] = [
+    'toJSON',
+    'toString',
+    'reveal',
+    Symbol.toPrimitive,
+    Symbol.for('nodejs.util.inspect.custom'),
+  ];
+  for (const key of keys) {
+    it(`get trap cannot substitute ${String(key)} with a bound reveal`, () => {
+      const target = new Secret('hunter2');
+      const p = new Proxy(target, {
+        get(t, k, r) {
+          if (k === key) return t.reveal.bind(t);
+          return Reflect.get(t, k, r);
+        },
+      });
+      expect(() => (p as unknown as Record<PropertyKey, unknown>)[key]).toThrow(TypeError);
+    });
+  }
+});
