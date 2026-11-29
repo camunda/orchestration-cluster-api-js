@@ -194,7 +194,8 @@ export class BackpressureManager {
 
   /**
    * Release a permit. Without a token this is the legacy single-counter
-   * decrement (used by recovery to wake a waiter after the cap grows). With
+   * decrement, kept only for compatibility with legacy `acquire()` callers
+   * (recovery uses `wakeWaiters()`, not this overload). With
    * a token, only a counted permit from the current generation decrements.
    */
   release(permit?: HttpPermit) {
