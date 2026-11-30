@@ -74,7 +74,9 @@ const HEAVY = {
 const FN = {
   subpath: './fn',
   coreExports: ['createCamundaCore', 'CamundaCore'],
-  coreBudget: 160 * 1024,
+  // 168 KB: value-based secret redaction in every encoding (#762) adds ~2.6 KB to the core
+  // (auth boundary + telemetry share src/runtime/secretRedaction.ts).
+  coreBudget: 168 * 1024,
   opBudget: 96 * 1024,
 };
 

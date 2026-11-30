@@ -56,6 +56,9 @@ export interface AuthTokenCacheEntry {
 class TokenRequestError extends Error {
   code?: string;
   status?: number;
+  /** Sanitized inner errors of an `AggregateError`. */
+  errors?: Array<TokenRequestError | CamundaAuthError>;
+  declare cause?: unknown;
   constructor(name: string, message: string, code?: string, status?: number) {
     super(message);
     this.name = name;
@@ -79,11 +82,17 @@ async function snapshotTokenResponse(
   return { ok, status, json: await res.json() };
 }
 
-/** Replace a raw token-request failure with a sanitized error. `secrets` are redacted from the message. */
+/**
+ * Replace a raw token-request failure with a sanitized error. Every retained string is passed
+ * through `redact` (value-based, all encodings). The original error is never kept: an
+ * `AggregateError`'s inner errors and a `cause` are themselves sanitized recursively (bounded),
+ * so their structure and messages survive without any foreign property.
+ */
 function sanitizeTokenRequestError(
   e: unknown,
-  secrets: string[],
-  own: WeakSet<object>
+  redact: (s: string) => string,
+  own: WeakSet<object>,
+  depth = 0
 ): TokenRequestError | CamundaAuthError {
   // Pass through only errors this request constructed itself (identity, not class): a custom
   // fetch can throw or re-throw its own CamundaAuthError/TokenRequestError carrying the body.
@@ -95,6 +104,9 @@ function sanitizeTokenRequestError(
   let code: string | undefined;
   let status: number | undefined;
   let message: string;
+  let inner: unknown[] | undefined;
+  let rawCause: unknown;
+  let hasCause = false;
   if (raw) {
     // Every access to a foreign object (including `instanceof`, which runs a Proxy's
     // getPrototypeOf trap) happens inside this try, so a hostile error cannot escape.
@@ -109,19 +121,41 @@ function sanitizeTokenRequestError(
       if (typeof st === 'number' && Number.isInteger(st)) status = st;
       const rawMessage: unknown = isErr ? raw.message : undefined;
       message = typeof rawMessage === 'string' ? rawMessage : 'non-Error value thrown';
+      if (isErr && depth < 3) {
+        const errs: unknown = raw.errors;
+        if (Array.isArray(errs)) {
+          // Copy indexed entries into a trusted array: never call a foreign `slice` or
+          // iterator, which could be overridden to throw outside this guard.
+          const n = Math.min(Number(errs.length) || 0, 10);
+          const copy: unknown[] = [];
+          for (let i = 0; i < n; i++) copy.push(errs[i]);
+          inner = copy;
+        }
+        rawCause = raw.cause;
+        hasCause = rawCause !== undefined && rawCause !== null;
+      }
     } catch {
       message = 'unreadable error thrown';
+      inner = undefined;
+      hasCause = false;
     }
   } else {
     message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
   }
-  // Every retained string (message, name, code) gets the same redaction, which never throws.
-  const redact = (v: string): string => redactSecrets(v, secrets);
   message = redact(message);
   name = redact(name);
   if (code !== undefined) code = redact(code);
   if (message.length > 500) message = `${message.slice(0, 500)}…`;
-  return new TokenRequestError(name, message, code, status);
+  const out = new TokenRequestError(name, message, code, status);
+  // Never reuse `own` for nested errors: an inner error is foreign even if it is ours.
+  const nested = new WeakSet<object>();
+  if (inner) {
+    const errors: Array<TokenRequestError | CamundaAuthError> = [];
+    for (const i of inner) errors.push(sanitizeTokenRequestError(i, redact, nested, depth + 1));
+    out.errors = errors;
+  }
+  if (hasCause) out.cause = sanitizeTokenRequestError(rawCause, redact, nested, depth + 1);
+  return out;
 }
 
 type HeadersHook = (
@@ -318,6 +352,9 @@ class OAuthManager {
     body.set('client_id', this.cfg.oauth.clientId);
     const secret = this.cfg.oauth.clientSecret.reveal();
     body.set('client_secret', secret);
+    // Value-based: the secret, the id:secret pair (Basic client auth) and any cached token.
+    const redact = (v: string): string =>
+      redactSecrets(v, [secret, this.token?.access_token], [[this.cfg.oauth.clientId, secret]]);
     body.set('audience', this.cfg.tokenAudience);
     if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
@@ -428,7 +465,7 @@ class OAuthManager {
       } catch (e: any) {
         timeout.dispose();
         // Boundary: never keep the raw error — it may hold the request body (#756).
-        lastErr = sanitizeTokenRequestError(e, [secret], own);
+        lastErr = sanitizeTokenRequestError(e, redact, own);
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
@@ -581,9 +618,17 @@ export function createAuthFacade(
         (globalThis as any).__CAMUNDA_MTLS_AGENT = nodeAgent;
       } catch {}
     } catch (e) {
+      // Only a redacted message is logged: the raw error may echo key material.
+      let msg = 'unknown error';
+      try {
+        const m: unknown = (e as any)?.message;
+        if (typeof m === 'string') msg = m;
+      } catch {
+        /* ignore */
+      }
       authLogger.warn(
         'Failed to create mTLS agent – proceeding without mTLS',
-        (e as any)?.message || e
+        redactSecrets(msg, [cfg.mtls.key?.reveal(), cfg.mtls.keyPassphrase?.reveal()])
       );
     }
   }
