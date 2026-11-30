@@ -181,8 +181,17 @@ export function wasSendAttempted(err: unknown): boolean {
  * failJob.
  */
 export function isProvablyUnsent(e: unknown): boolean {
-  const err = e && typeof e === 'object' ? (e as any) : undefined;
-  if (typeof err?.status === 'number') return false;
-  if (err?.outcomeUnknown === true) return false;
-  return !wasSendAttempted(e);
+  // Walk the cause chain: a retry layer may wrap a post-send transport error (which carries
+  // the send marker) in a new error without copying its status or outcome flags.
+  const seen = new Set<object>();
+  let cur: unknown = e;
+  while (cur && typeof cur === 'object' && !seen.has(cur) && seen.size < 16) {
+    seen.add(cur);
+    const err = cur as any;
+    if (typeof err.status === 'number') return false;
+    if (err.outcomeUnknown === true) return false;
+    if (wasSendAttempted(cur)) return false;
+    cur = err.cause;
+  }
+  return true;
 }

@@ -528,7 +528,9 @@ export class ThreadedJobWorker {
             },
             (err: any) => {
               const cmd = classifyJobCommandFailure(err, raw.jobKey);
-              if (cmd) {
+              // A 'rejected' command that provably never left the client (e.g. a request
+              // interceptor rejected it) still gets the unsent fallback below.
+              if (cmd && !(cmd === 'rejected' && isProvablyUnsent(err))) {
                 logJobCommandFailure(this._log, raw.jobKey, cmd, err);
                 return;
               }

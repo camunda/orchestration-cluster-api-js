@@ -212,11 +212,15 @@ function mayHaveApplied(e: unknown): boolean {
 export function runTerminalAction(
   job: object,
   command: TerminalJobCommand,
-  send: () => Promise<unknown>
+  send: () => Promise<unknown>,
+  opts?: { skipIfAttempted?: boolean }
 ): Promise<'sent' | 'skipped'> {
   const ledger = ledgerOf(job);
   const run = ledger.tail.then(async (): Promise<'sent' | 'skipped'> => {
     if (ledger.winner) return 'skipped';
+    // The worker's automatic failJob is re-checked when dequeued: a command queued after it
+    // was decided on (and rejected with a response) was sent, so no failJob may follow it.
+    if (opts?.skipIfAttempted && ledger.attempts.length > 0) return 'skipped';
     const attempt = { command };
     ledger.attempts.push(attempt);
     try {

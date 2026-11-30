@@ -516,17 +516,21 @@ export class JobWorker {
       const retries = raw.retries;
       // Through the ledger: the first terminal action wins, so a command the handler
       // issues after this point (a stray un-awaited call) is not sent as well.
-      const outcome = await runTerminalAction(job, 'fail', () =>
-        this._client.failJob(
-          {
-            jobKey: raw.jobKey,
-            errorMessage: e?.message || 'Handler error',
-            retries: typeof retries === 'number' ? Math.max(0, retries - 1) : 0,
-            // Fence the failure against a superseded activation when leased.
-            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-          },
-          jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
-        )
+      const outcome = await runTerminalAction(
+        job,
+        'fail',
+        () =>
+          this._client.failJob(
+            {
+              jobKey: raw.jobKey,
+              errorMessage: e?.message || 'Handler error',
+              retries: typeof retries === 'number' ? Math.max(0, retries - 1) : 0,
+              // Fence the failure against a superseded activation when leased.
+              ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+            },
+            jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
+          ),
+        { skipIfAttempted: true }
       );
       if (outcome === 'skipped') {
         this._log.debug(() => [
