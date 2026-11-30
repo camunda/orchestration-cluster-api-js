@@ -274,20 +274,19 @@ describe.runIf(posix)('secureFileCache primitives (#732)', () => {
     expect(JSON.stringify(r)).not.toContain('planted-token');
   });
 
-  it.each([0o620, 0o602, 0o666].map((m) => [m.toString(8), m] as const))(
-    'discards a group/other-writable cache file (mode %s) instead of tightening it',
-    async (_label, mode) => {
-      const { readSecureFile } = await import('../src/runtime/secureFileCache');
-      const dir = tempDir();
-      chmodSync(dir, 0o700);
-      const f = join(dir, 'f');
-      writeFileSync(f, tokenJson);
-      chmodSync(f, mode);
-      const r = readSecureFile(await nodeFs(), f);
-      expect(r.ok).toBe(false);
-      expect(statSync(f).mode & 0o777).toBe(mode);
-    }
-  );
+  it.each(
+    [0o620, 0o602, 0o666].map((m) => [m.toString(8), m] as const)
+  )('discards a group/other-writable cache file (mode %s) instead of tightening it', async (_label, mode) => {
+    const { readSecureFile } = await import('../src/runtime/secureFileCache');
+    const dir = tempDir();
+    chmodSync(dir, 0o700);
+    const f = join(dir, 'f');
+    writeFileSync(f, tokenJson);
+    chmodSync(f, mode);
+    const r = readSecureFile(await nodeFs(), f);
+    expect(r.ok).toBe(false);
+    expect(statSync(f).mode & 0o777).toBe(mode);
+  });
 
   it('fetches a fresh token instead of reusing a group-writable cache file', async () => {
     const name = await cacheFileName();
@@ -303,15 +302,14 @@ describe.runIf(posix)('secureFileCache primitives (#732)', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each([0o770, 0o707, 0o777].map((m) => [m.toString(8), m] as const))(
-    'does not use a cache dir with unsafe permissions (mode %s)',
-    async (_label, mode) => {
-      const { prepareCacheDir } = await import('../src/runtime/secureFileCache');
-      const dir = join(tempDir(), 'cache');
-      mkdirSync(dir);
-      chmodSync(dir, mode);
-      expect(prepareCacheDir(await nodeFs(), dir).safe).toBe(false);
-      expect(statSync(dir).mode & 0o777).toBe(mode);
-    }
-  );
+  it.each(
+    [0o770, 0o707, 0o777].map((m) => [m.toString(8), m] as const)
+  )('does not use a cache dir with unsafe permissions (mode %s)', async (_label, mode) => {
+    const { prepareCacheDir } = await import('../src/runtime/secureFileCache');
+    const dir = join(tempDir(), 'cache');
+    mkdirSync(dir);
+    chmodSync(dir, mode);
+    expect(prepareCacheDir(await nodeFs(), dir).safe).toBe(false);
+    expect(statSync(dir).mode & 0o777).toBe(mode);
+  });
 });
