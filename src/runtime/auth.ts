@@ -1,6 +1,7 @@
 import { type Clock, liveClock } from './clock';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
+import { createSecretRedactor } from './secretRedaction';
 import { prepareCacheDir, readSecureFile, writeSecureFile } from './secureFileCache';
 import type {
   TelemetryAuthErrorEvent,
@@ -57,6 +58,10 @@ class OAuthManager {
   private readonly storageKey: string;
   private readonly isBrowser = typeof window !== 'undefined';
   private readonly session: Storage | null;
+  /** Current access token (for value-based redaction of errors, #762). */
+  currentAccessToken(): string | undefined {
+    return this.token?.access_token;
+  }
   constructor(
     private cfg: CamundaConfig,
     private logger: Logger,
@@ -238,7 +243,11 @@ class OAuthManager {
     const body = new URLSearchParams();
     body.set('grant_type', this.cfg.oauth.grantType || 'client_credentials');
     body.set('client_id', this.cfg.oauth.clientId);
-    body.set('client_secret', this.cfg.oauth.clientSecret.reveal());
+    const clientSecret = this.cfg.oauth.clientSecret.reveal();
+    body.set('client_secret', clientSecret);
+    // Value-based redaction (#762): every encoding of the secret is cut from anything a
+    // foreign fetch error carries, before it reaches retry telemetry, the logger or the caller.
+    const redactor = createSecretRedactor([clientSecret, this.token?.access_token]);
     body.set('audience', this.cfg.tokenAudience);
     if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
@@ -329,7 +338,7 @@ class OAuthManager {
         return entry.access_token;
       } catch (e: any) {
         timeout.dispose();
-        lastErr = e;
+        lastErr = redactor.deep(e);
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
@@ -362,7 +371,7 @@ class OAuthManager {
         endpoint: this.cfg.oauth.oauthUrl,
         durationMs: liveClock.now() - startedAt,
         status: lastErr?.message?.match(/HTTP (\d+)/)?.[1] ? parseInt(RegExp.$1, 10) : undefined,
-        message: lastErr?.message || String(lastErr),
+        message: redactor.string(String(lastErr?.message || lastErr)),
         correlationId: this.correlationProvider?.(),
       };
       this.tHooks?.authError?.(evt);
@@ -371,7 +380,9 @@ class OAuthManager {
     }
     throw new CamundaAuthError(
       CamundaAuthErrorCode.TOKEN_FETCH_FAILED,
-      `Failed to fetch token after ${max} attempts: ${lastErr?.message || lastErr}`,
+      redactor.string(
+        `Failed to fetch token after ${max} attempts: ${lastErr?.message || lastErr}`
+      ),
       lastErr
     );
   }
@@ -379,6 +390,8 @@ class OAuthManager {
 
 class BasicAuthManager {
   private token: string;
+  /** Raw credential values, for value-based error redaction (#762). */
+  readonly secretValues: string[];
   constructor(cfg: CamundaConfig) {
     const u = cfg.auth.basic?.username?.trim();
     const p = cfg.auth.basic?.password?.reveal().trim();
@@ -393,6 +406,7 @@ class BasicAuthManager {
       // browser fallback
       this.token = btoa(`${u}:${p}`);
     }
+    this.secretValues = [p, `${u}:${p}`, this.token];
   }
   getHeader() {
     return `Basic ${this.token}`;
@@ -483,21 +497,44 @@ export function createAuthFacade(
     }
     return fetcher(input, init);
   };
+  // Every configured credential, by value. Errors leaving the facade are redacted against all
+  // of them in every encoding (raw, URL/form-encoded, JSON-escaped, base64) (#762).
+  const staticSecrets: string[] = [];
+  try {
+    if (cfg.oauth.clientSecret) staticSecrets.push(cfg.oauth.clientSecret.reveal());
+    if (cfg.auth.basic?.password) staticSecrets.push(cfg.auth.basic.password.reveal());
+    if (cfg.mtls?.keyPassphrase) staticSecrets.push(cfg.mtls.keyPassphrase.reveal());
+    if (cfg.mtls?.key) staticSecrets.push(cfg.mtls.key.reveal());
+  } catch {
+    /* a foreign secret holder that cannot be read has nothing to redact */
+  }
+  if (basic) staticSecrets.push(...basic.secretValues);
+  const redactError = (e: unknown): unknown =>
+    createSecretRedactor([...staticSecrets, oauth?.currentAccessToken()]).deep(e);
+  const guarded = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw redactError(e);
+    }
+  };
   return {
-    async getAuthHeaders() {
-      const h: Record<string, string> = {};
-      if (oauth) h.Authorization = `Bearer ${await oauth.getToken(withAgent)}`;
-      else if (basic) h.Authorization = basic.getHeader();
-      let acc = h;
-      for (const hook of hooks) {
-        acc = await hook(acc);
-      }
-      return acc;
-    },
-    async forceRefresh() {
-      if (oauth) return oauth.forceRefresh(withAgent);
-      return undefined;
-    },
+    getAuthHeaders: () =>
+      guarded(async () => {
+        const h: Record<string, string> = {};
+        if (oauth) h.Authorization = `Bearer ${await oauth.getToken(withAgent)}`;
+        else if (basic) h.Authorization = basic.getHeader();
+        let acc = h;
+        for (const hook of hooks) {
+          acc = await hook(acc);
+        }
+        return acc;
+      }),
+    forceRefresh: () =>
+      guarded(async () => {
+        if (oauth) return oauth.forceRefresh(withAgent);
+        return undefined;
+      }),
     clearCache(opts) {
       if (oauth) oauth.clearCache(opts);
     },
