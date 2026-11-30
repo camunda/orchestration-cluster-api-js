@@ -408,7 +408,10 @@ export async function executeJobCommandWithRetry<T>(
     // completeJob is exempt: issue #744 allows completion retries after activation expiry
     // (at-least-once; a late complete only finishes the job early).
     if (fenced || exec.opId === 'completeJob') return false;
-    if (deadline === undefined || exec.deadlineStale?.()) return false;
+    if (deadline === undefined) return false;
+    // A changed timeout makes this activation's deadline unknown: the job may already have
+    // been re-activated, so fail closed and drop the unfenced retry.
+    if (exec.deadlineStale?.()) return true;
     return clock.now() >= deadline - (marginValid ? margin : 0);
   };
   let attempt = 0;

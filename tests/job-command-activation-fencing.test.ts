@@ -71,8 +71,10 @@ function makeBroker(command: Command, firstStatus: number, now: () => number) {
     // While activation 1 is live, every attempt fails (not applied / unknown), so any
     // retry that is not dropped eventually runs after activation 1's lease ended.
     if (live === 1) return reply(firstStatus);
-    if (live === undefined) return reply(404); // lease expired, job not yet re-activated
     if (body.jobLeaseToken != null && body.jobLeaseToken !== act.token) return reply(409);
+    // Lease expired, job not yet re-activated: the engine keeps the timed-out job
+    // ACTIVATABLE and still accepts a command for it (with the still-matching T1), so it
+    // is applied to the expired activation 1 — permitted, it never touches activation 2.
     // Unfenced, or fenced with the live token: applied to the LIVE activation.
     log.applied.push({ activation: act.id, token: body.jobLeaseToken, t });
     return reply(204);
@@ -87,7 +89,9 @@ function fakeClock(onSleep: () => void) {
     now: () => state.t,
     sleep: async (ms: number) => {
       await Promise.resolve();
-      state.t += ms;
+      // Simulate a delayed wakeup: every backoff wakes past activation 1's lease while the
+      // command is still pending, so a missing post-backoff cutoff sends a late request.
+      state.t = Math.max(state.t + ms, DEADLINE_1);
       onSleep();
     },
     deadline: (ms: number) => {
@@ -174,13 +178,15 @@ describe('job-command retry fencing: activation 1 never affects activation 2 (#7
           expect(broker.log.requests[0]).toMatchObject({ t: 0, live: 1 });
           expect(broker.activations).toHaveLength(reactivated ? 2 : 1);
 
-          // No command for activation 1 was applied, to any activation.
-          expect(broker.log.applied).toEqual([]);
+          // A command for activation 1 never reached activation 2. Without re-activation,
+          // only a fenced command (T1) may be applied to the expired activation 1.
+          expect(broker.log.applied.every((a) => a.activation === 1)).toBe(true);
+          if (reactivated || !fenced) expect(broker.log.applied).toEqual([]);
 
           // Requests sent after activation 1's lease ended.
           const late = broker.log.requests.filter((q) => q.t >= DEADLINE_1);
           if (fenced) {
-            // Fenced: any retry still carries activation 1's token and is rejected.
+            // Fenced: any retry still carries activation 1's token (rejected by activation 2).
             expect(late.every((q) => q.token === T1)).toBe(true);
             expect(r.ok).toBe(true);
           } else {
