@@ -14,7 +14,7 @@ import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
  * logger calls) must be free of the secret, for every shape of failure.
  */
 
-const SECRET = 'S3cr3t+/=&value-756';
+const SECRET = 'S3cr3t+/=&"q\\b-756';
 
 function setup(fetchImpl: (input: RequestInfo, init?: RequestInit) => Promise<Response>) {
   const config = hydrateConfig({
@@ -78,6 +78,7 @@ function assertNoSecret(value: unknown) {
     expect(v).not.toContain(SECRET);
     expect(v).not.toContain(encoded);
     expect(v).not.toContain(encodeURIComponent(SECRET));
+    expect(v).not.toContain(JSON.stringify(SECRET).slice(1, -1));
   }
 }
 
@@ -114,6 +115,10 @@ const throwers: Record<string, (init?: RequestInit) => unknown> = {
       name: new URLSearchParams({ s: SECRET }).toString().slice(2),
       code: `client_secret=${encodeURIComponent(SECRET)}`,
     }),
+  'an error whose message embeds the JSON-escaped secret': () =>
+    new Error(`bad request ${JSON.stringify({ client_secret: SECRET })}`),
+  'an error whose message embeds a JSON clientSecret field': () =>
+    new Error(`cfg ${JSON.stringify({ clientSecret: SECRET })}`),
   // Getters that pass the type check on the first read, then return an object whose string
   // methods throw a credential-bearing error: each property must be read exactly once.
   ...Object.fromEntries(

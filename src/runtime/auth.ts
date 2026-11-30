@@ -122,11 +122,15 @@ function sanitizeTokenRequestError(
         s,
         new URLSearchParams({ x: s }).toString().slice(2),
         encodeURIComponent(s),
+        // JSON-escaped (e.g. a serialized request body or error echoed into a message).
+        JSON.stringify(s).slice(1, -1),
       ]);
       for (const f of forms) v = v.split(f).join('[REDACTED]');
     }
     // Any client_secret form field that survived (e.g. a differently encoded value) is cut too.
-    return v.replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]');
+    return v
+      .replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]')
+      .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, '$1[REDACTED]"');
   };
   message = redact(message);
   name = redact(name);
