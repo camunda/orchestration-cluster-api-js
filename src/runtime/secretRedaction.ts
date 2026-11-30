@@ -235,8 +235,16 @@ export function createSecretRedactor(
   const ordered = [...forms].sort((a, b) => b.length - a.length);
   const formsRe = ordered.length ? new RegExp(ordered.map(formPattern).join('|'), 'g') : null;
   const redactString = (v: string): string => {
-    let out = formsRe ? v.replace(formsRe, REDACTED) : v;
-    if (raws.length) out = cutDecoded(out);
+    // Literal encodings and decoded matches are located on the ORIGINAL text and cut in one
+    // pass: replacing literals first could split a composite encoding (e.g. a Basic base64 run)
+    // so that the decoded check no longer recognised the credential inside it.
+    let out = raws.length ? cutDecoded(v) : v;
+    // Fixpoint: a second pass must find nothing; repeat (bounded) if it does.
+    for (let i = 0; i < 3 && raws.length; i++) {
+      const again = cutDecoded(out);
+      if (again === out) break;
+      out = again;
+    }
     // Credential fields that survived in a form we could not anticipate are cut too.
     return out
       .replace(/(client_secret=)[^&\s"']*/gi, `$1${REDACTED}`)
@@ -257,6 +265,9 @@ export function createSecretRedactor(
       const mark = (from: number, to: number) => {
         if (to > from) spans.push([view.starts[from], view.ends[to - 1]]);
       };
+      if (formsRe)
+        for (const m of view.text.matchAll(formsRe))
+          mark(m.index ?? 0, (m.index ?? 0) + m[0].length);
       for (const r of raws) {
         let at = view.text.indexOf(r);
         while (at !== -1) {

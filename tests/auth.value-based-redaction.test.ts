@@ -411,3 +411,50 @@ describe('secret redaction across delimiters and composite encodings (#762)', ()
     );
   });
 });
+
+describe('redaction runs on the original text, not on a partly redacted one (#762)', () => {
+  const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
+  const secret = 'hunter2hunter2-762';
+  const basic = b64(`u:${secret}`);
+  // A second configured value that is a fragment of the composite encoding: replacing it
+  // literally first used to split the base64 run, so the decoded check no longer saw the secret.
+  const fragment = basic.slice(0, 4);
+  const encoders: Record<string, (s: string) => string> = {
+    raw: (s) => s,
+    url: (s) => encodeURIComponent(s),
+    doubleUrl: (s) => encodeURIComponent(encodeURIComponent(s)),
+    base64: (s) => b64(s),
+    base64url: (s) => b64(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    base64OfUrl: (s) => b64(encodeURIComponent(s)),
+    urlOfBase64: (s) => encodeURIComponent(b64(s)),
+    basic: (s) => `Basic ${b64(`u:${s}`)}`,
+  };
+  const leaks = (out: string) => {
+    const runs = out.match(/[A-Za-z0-9+/_-]{4,}={0,2}/g) ?? [];
+    const decoded = runs.map((r) =>
+      Buffer.from(r.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
+    );
+    const all = [out, ...decoded].flatMap((t) => {
+      let d = t;
+      try {
+        d = decodeURIComponent(decodeURIComponent(t));
+      } catch {}
+      return [t, d];
+    });
+    return all.some((t) => t.includes('unter2hunter2'));
+  };
+  it('cuts a composite whose fragment is itself a configured value', () => {
+    const out = createSecretRedactor([secret, fragment]).string(`Authorization: Basic ${basic}`);
+    expect(leaks(out)).toBe(false);
+  });
+  for (const [name, enc] of Object.entries(encoders)) {
+    it(`${name}: absent from error string and redacted error copy`, () => {
+      const r = createSecretRedactor([secret, fragment]);
+      const err = new Error(`failed ${enc(secret)} end`, { cause: { attr: enc(secret) } });
+      const red = r.deep(err) as Error & { cause: { attr: string } };
+      expect(leaks(red.message)).toBe(false);
+      expect(leaks(red.cause.attr)).toBe(false);
+      expect(leaks(inspect(red, { depth: 5 }))).toBe(false);
+    });
+  }
+});
