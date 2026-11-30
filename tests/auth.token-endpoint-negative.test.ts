@@ -139,7 +139,8 @@ describe('token endpoint: malformed success responses', () => {
 
     expect(err).toBeInstanceOf(CamundaAuthError);
     expect(err.code).toBe(CamundaAuthErrorCode.TOKEN_FETCH_FAILED);
-    expect(err.cause).toBeInstanceOf(SyntaxError);
+    // The raw error never crosses the token-request boundary (#756); its name does.
+    expect(err.cause.name).toBe('SyntaxError');
   });
 
   it('recovers when a later attempt returns a well-formed body', async () => {

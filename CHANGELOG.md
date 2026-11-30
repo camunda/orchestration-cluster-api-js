@@ -1,3 +1,10 @@
+# [11.0.0-alpha.18](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.17...v11.0.0-alpha.18) (2026-11-30)
+
+
+### Bug Fixes
+
+* **auth:** keep the raw token-fetch error out of CamundaAuthError.cause ([#761](https://github.com/camunda/orchestration-cluster-api-js/issues/761)) ([de4c630](https://github.com/camunda/orchestration-cluster-api-js/commit/de4c630fe673f9e1c59971619584c5b411b04fec)), closes [#756](https://github.com/camunda/orchestration-cluster-api-js/issues/756)
+
 # [11.0.0-alpha.17](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.16...v11.0.0-alpha.17) (2026-11-30)
 
 

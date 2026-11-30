@@ -9,7 +9,7 @@ import { enrichActivatedJob, EnrichedActivatedJob, EnrichedActivatedJobOf } from
 import * as Sdk from './sdk.gen';
 
 // Generated
-// Operations: 253
+// Operations: 254
 type _RawReturn<F> = F extends (...a:any)=>Promise<infer R> ? R : never;
 type _DataOf<F> = Exclude<_RawReturn<F> extends { data: infer D } ? D : _RawReturn<F>, undefined>;
 type activateAdHocSubProcessActivitiesOptions = Parameters<typeof Sdk.activateAdHocSubProcessActivities>[0];
@@ -697,6 +697,14 @@ export type getVariableInput = { variableKey: getVariablePathParam_variableKey }
 export type getVariableConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
     consistency: ConsistencyOptions<_DataOf<typeof Sdk.getVariable>> 
+};
+type getVariableHistoryItemOptions = Parameters<typeof Sdk.getVariableHistoryItem>[0];
+type getVariableHistoryItemPathParam_variableHistoryItemKey = (NonNullable<getVariableHistoryItemOptions> extends { path: { variableHistoryItemKey: infer P } } ? P : any);
+export type getVariableHistoryItemInput = { variableHistoryItemKey: getVariableHistoryItemPathParam_variableHistoryItemKey };
+/** Management of eventual consistency **/
+export type getVariableHistoryItemConsistency = { 
+/** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
+    consistency: ConsistencyOptions<_DataOf<typeof Sdk.getVariableHistoryItem>> 
 };
 type listHistoryBackupsOptions = Parameters<typeof Sdk.listHistoryBackups>[0];
 type listHistoryBackupsQueryParam_prefix = (NonNullable<listHistoryBackupsOptions> extends { query?: { prefix?: infer Q } } ? Q : any);
@@ -10678,6 +10686,78 @@ export function getVariable(core: CamundaCore, arg: any, /** Management of event
     };
     const invoke = () => toCancelable(()=>call());
     if (useConsistency) return eventualPoll('getVariable', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    return invoke();
+  });
+}
+
+/**
+ * Get variable history item
+ *
+ * Get a variable history item by its key.
+ *
+ * A variable history item records one change of a variable. Unlike the variable history
+ * search, this endpoint returns the full value of the variable after the change and doesn't
+ * truncate it.
+  *
+ * @operationId getVariableHistoryItem
+ * @tags Variable
+ * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
+ */
+export function getVariableHistoryItem(core: CamundaCore, input: getVariableHistoryItemInput, /** Management of eventual consistency **/ consistencyManagement: getVariableHistoryItemConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getVariableHistoryItem>>;
+export function getVariableHistoryItem(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: getVariableHistoryItemConsistency, options?: OperationOptions): CancelablePromise<any> {
+  const rt = core as unknown as OperationRuntime;
+  if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
+  const useConsistency = consistencyManagement.consistency;
+  return toCancelable(async signal => {
+    const { variableHistoryItemKey } = arg || {};
+    let envelope: any = {};
+    envelope.path = { variableHistoryItemKey };
+    if (rt._validation.settings.req !== 'none') {
+      const _schemas = await import('./zod/getVariableHistoryItem.gen');
+      if (envelope.path !== undefined) {
+        const maybePath = await rt._validation.gateRequest('getVariableHistoryItem', _schemas.zGetVariableHistoryItemPath, envelope.path);
+        if (rt._validation.settings.req === 'strict') envelope.path = maybePath;
+      }
+    }
+    const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (envelope.path) opts.path = envelope.path;
+    const call = async () => {
+      try {
+      const _raw = await Sdk.getVariableHistoryItem(opts);
+      let data = rt._evaluateResponse(_raw, 'getVariableHistoryItem', (resp: any) => {
+        const st = resp.status ?? resp.response?.status;
+        if (!st) return undefined;
+        const candidate = st === 429 || st === 503 || st === 500;
+        if (!candidate) return undefined;
+        let prob: any = undefined;
+        if (resp.error && typeof resp.error === 'object') prob = resp.error;
+        const err: any = new Error((prob && (prob.title || prob.detail)) ? (prob.title || prob.detail) : ('HTTP ' + st));
+        err.status = st; err.name = 'HttpSdkError';
+        if (prob) { for (const k of ['type','title','detail','instance']) if (prob[k] !== undefined) err[k] = prob[k]; }
+        const isBp = (st === 429) || (st === 503 && err.title === 'RESOURCE_EXHAUSTED') || (st === 500 && (typeof err.detail === 'string' && /RESOURCE_EXHAUSTED/.test(err.detail)));
+        if (!isBp) err.nonRetryable = true;
+        return err;
+      });
+      const _respSchemaName = 'zGetVariableHistoryItemResponse';
+      if (_isVoidResponse(_respSchemaName)) {
+        data = undefined;
+      }
+      if (rt._validation.settings.res !== 'none') {
+        const _schemas = await import('./zod/getVariableHistoryItem.gen');
+        const _schema = _schemas.zGetVariableHistoryItemResponse;
+        if (_schema) {
+          const maybeR = await rt._validation.gateResponse('getVariableHistoryItem', _schema, data);
+          if (rt._validation.settings.res === 'strict') data = maybeR;
+        }
+      }
+      return data;
+      } catch(e) {
+        // Defer normalization to outer executeWithHttpRetry boundary
+        throw e;
+      }
+    };
+    const invoke = () => toCancelable(()=>call());
+    if (useConsistency) return eventualPoll('getVariableHistoryItem', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
     return invoke();
   });
 }

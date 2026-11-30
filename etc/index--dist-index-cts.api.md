@@ -3284,6 +3284,8 @@ export class CamundaClientBase extends CamundaCore {
     getUserTaskForm(input: getUserTaskFormInput, consistencyManagement: getUserTaskFormConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getUserTaskForm$1>>;
     // Warning: (ae-forgotten-export) The symbol "getVariable$1" needs to be exported by the entry point index.d.cts
     getVariable(input: getVariableInput, consistencyManagement: getVariableConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getVariable$1>>;
+    // Warning: (ae-forgotten-export) The symbol "getVariableHistoryItem$1" needs to be exported by the entry point index.d.cts
+    getVariableHistoryItem(input: getVariableHistoryItemInput, consistencyManagement: getVariableHistoryItemConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getVariableHistoryItem$1>>;
     getWorkers(): any[];
     // Warning: (ae-forgotten-export) The symbol "listHistoryBackups$1" needs to be exported by the entry point index.d.cts
     listHistoryBackups(input: listHistoryBackupsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof listHistoryBackups$1>>;
@@ -11543,6 +11545,61 @@ export type GetVariableErrors = {
     500: ProblemDetail;
 };
 
+// @public
+const getVariableHistoryItem$1: <ThrowOnError extends boolean = true>(options: Options<GetVariableHistoryItemData, ThrowOnError>) => RequestResult<GetVariableHistoryItemResponses, GetVariableHistoryItemErrors, ThrowOnError>;
+
+// @public
+export type getVariableHistoryItemConsistency = {
+    consistency: ConsistencyOptions<_DataOf$1<typeof getVariableHistoryItem$1>>;
+};
+
+// @public (undocumented)
+export type GetVariableHistoryItemData = {
+    body?: never;
+    path: {
+        variableHistoryItemKey: VariableHistoryItemKeyWritable;
+    };
+    query?: never;
+    url: '/variables/history/{variableHistoryItemKey}';
+};
+
+// @public (undocumented)
+export type GetVariableHistoryItemError = GetVariableHistoryItemErrors[keyof GetVariableHistoryItemErrors];
+
+// @public (undocumented)
+export type GetVariableHistoryItemErrors = {
+    400: ProblemDetail;
+    401: ProblemDetail;
+    403: ProblemDetail;
+    404: ProblemDetail;
+    500: ProblemDetail;
+};
+
+// @public (undocumented)
+export type getVariableHistoryItemInput = {
+    variableHistoryItemKey: getVariableHistoryItemPathParam_variableHistoryItemKey;
+};
+
+// @public (undocumented)
+type getVariableHistoryItemOptions = Parameters<typeof getVariableHistoryItem$1>[0];
+
+// Warning: (ae-forgotten-export) The symbol "getVariableHistoryItemOptions" needs to be exported by the entry point index.d.cts
+//
+// @public (undocumented)
+type getVariableHistoryItemPathParam_variableHistoryItemKey = (NonNullable<getVariableHistoryItemOptions> extends {
+    path: {
+        variableHistoryItemKey: infer P;
+    };
+} ? P : any);
+
+// @public (undocumented)
+export type GetVariableHistoryItemResponse = GetVariableHistoryItemResponses[keyof GetVariableHistoryItemResponses];
+
+// @public (undocumented)
+export type GetVariableHistoryItemResponses = {
+    200: VariableHistoryItemResult;
+};
+
 // @public (undocumented)
 export type getVariableInput = {
     variableKey: getVariablePathParam_variableKey;
@@ -18939,7 +18996,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:a6633f08edb59cae9ee42085e0dd5d933876850f6a4a87f3bdfa66f7dbaf4f1c";
+export const SPEC_HASH: "sha256:f58cdcea03d867c2f88767cb3f1195f6c47c1d2eeedfcd18cf6624bdbda6960f";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //
@@ -22120,6 +22177,11 @@ export type VariableHistoryItemOperationTypeExactMatchWritable = VariableHistory
 export type VariableHistoryItemOperationTypeFilterProperty = VariableHistoryItemOperationTypeExactMatch | AdvancedVariableHistoryItemOperationTypeFilter;
 
 // @public
+export type VariableHistoryItemResult = VariableHistoryItemResultBase & {
+    value: string;
+};
+
+// @public
 export type VariableHistoryItemResultBase = {
     variableHistoryItemKey: VariableHistoryItemKey;
     variableKey: VariableKey;
@@ -22537,6 +22599,7 @@ interface WorkerHandle {
 // (ae-forgotten-export) The symbol "getUserTaskPathParam_userTaskKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getUserTaskFormPathParam_userTaskKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getVariablePathParam_variableKey" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "getVariableHistoryItemPathParam_variableHistoryItemKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "listHistoryBackupsQueryParam_prefix" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "listHistoryBackupsQueryParam_verbose" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "listHistoryBackupsAsClusterAdminQueryParam_physicalTenantId" needs to be exported by the entry point index.d.cts
