@@ -16,6 +16,7 @@ export const REDACTED = '[REDACTED]';
 
 const MAX_DEPTH = 8;
 const MAX_KEYS = 200;
+const MAX_PASSES = 16;
 
 function toBase64(s: string): string | undefined {
   try {
@@ -193,15 +194,32 @@ export function secretEncodings(secret: string): string[] {
       /* ignore an encoding that cannot represent this value */
     }
   };
+  const pct: string[] = [];
   add(() => encodeURIComponent(secret));
   add(() => new URLSearchParams({ x: secret }).toString().slice(2));
+  // Strict RFC 3986 percent-encoding: also escapes !'()* which encodeURIComponent keeps.
+  add(() =>
+    encodeURIComponent(secret).replace(
+      /[!'()*]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+    )
+  );
+  for (const f of forms) if (f !== secret) pct.push(f);
+  // Upper- and lower-case hex for every percent-encoded form.
+  for (const f of pct) {
+    forms.add(f.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()));
+    forms.add(f.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase()));
+  }
   add(() => JSON.stringify(secret).slice(1, -1));
+  add(() => JSON.stringify(secret).slice(1, -1).replace(/\//g, '\\/'));
   add(() => JSON.stringify(JSON.stringify(secret)).slice(3, -3));
   const b64 = toBase64(secret);
   if (b64) {
-    forms.add(b64);
-    forms.add(b64.replace(/=+$/, ''));
-    forms.add(b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+    const url = b64.replace(/\+/g, '-').replace(/\//g, '_');
+    forms.add(b64); // base64, padded
+    forms.add(b64.replace(/=+$/, '')); // base64, unpadded
+    forms.add(url); // base64url, padded
+    forms.add(url.replace(/=+$/, '')); // base64url, unpadded
   }
   return [...forms].filter((f) => f.length > 0);
 }
@@ -238,12 +256,22 @@ export function createSecretRedactor(
     // Literal encodings and decoded matches are located on the ORIGINAL text and cut in one
     // pass: replacing literals first could split a composite encoding (e.g. a Basic base64 run)
     // so that the decoded check no longer recognised the credential inside it.
-    let out = raws.length ? cutDecoded(v) : v;
-    // Fixpoint: a second pass must find nothing; repeat (bounded) if it does.
-    for (let i = 0; i < 3 && raws.length; i++) {
-      const again = cutDecoded(out);
-      if (again === out) break;
-      out = again;
+    // Spans are merged before cutting, so overlapping matches of different secrets are cut as
+    // one region. Repeat until a pass changes nothing, so a fragment left by one cut (or a
+    // secret formed by joining text around a cut) cannot survive. If no fixpoint is reached
+    // within the bound (e.g. a secret occurring inside the marker itself), fail closed.
+    let out = v;
+    if (raws.length) {
+      let stable = false;
+      for (let i = 0; i < MAX_PASSES; i++) {
+        const again = cutDecoded(out);
+        if (again === out) {
+          stable = true;
+          break;
+        }
+        out = again;
+      }
+      if (!stable) return REDACTED;
     }
     // Credential fields that survived in a form we could not anticipate are cut too.
     return out
