@@ -397,6 +397,22 @@ describeIf('ThreadedJobWorker', () => {
       expectCompletions: 0,
       expectFailMessages: ['handler fail after unsendable complete'],
     },
+    // #763: a command rejected unsent (local validation) never discards a later valid
+    // complete, and no automatic failJob follows that settled complete.
+    {
+      mode: 'invalid-fail-then-complete',
+      config: { CAMUNDA_SDK_VALIDATION: 'req:strict,res:none' },
+      jobKey: '2251799813685249',
+      expectCompletions: 1,
+      expectFailMessages: [],
+    },
+    {
+      mode: 'invalid-fail-then-complete-then-throw',
+      config: { CAMUNDA_SDK_VALIDATION: 'req:strict,res:none' },
+      jobKey: '2251799813685249',
+      expectCompletions: 1,
+      expectFailMessages: [],
+    },
     // A command rejected with an HTTP response was sent: no automatic failJob follows.
     {
       mode: 'rejected-complete-then-throw',

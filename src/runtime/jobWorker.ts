@@ -460,59 +460,73 @@ export class JobWorker {
     >;
     try {
       const receipt = await this._cfg.jobHandler(job);
+      this._trackTerminalActions(job);
       if (!job.acknowledged) {
         this._log.warn('job.handler.noAction', { jobKey: raw.jobKey });
       }
       return receipt;
     } catch (e: any) {
-      if (terminalActionIssued(job)) {
-        // The handler issued a terminal command before throwing. Its HTTP outcome decides
-        // whether the automatic failJob follows, but a stalled request must not hold this
-        // worker's slot: release it now (finally) and settle the command in the background.
-        const settling: Promise<unknown> = this._afterHandlerError(job, raw, e)
+      // Log the handler's error now, as the handler settles — never after a terminal
+      // command it left in flight settles (that may take arbitrarily long).
+      // A job command (complete/fail/error) issued by the handler failed: do not follow it
+      // up with failJob when the outcome is unknown (the command may have been applied),
+      // the job no longer exists, or the command was rejected — see
+      // classifyJobCommandFailure.
+      const cmd = classifyJobCommandFailure(e, raw.jobKey);
+      if (cmd) {
+        logJobCommandFailure(this._log, raw.jobKey, cmd, e);
+        this._trackTerminalActions(job);
+        return JobActionReceipt;
+      }
+      this._log.error('job.handler.error', e);
+      // Read before _autoFail(), which creates the activation's ledger synchronously.
+      const handlerIssuedAction = terminalActionIssued(job);
+      const autoFail = this._autoFail(job, raw, e);
+      if (handlerIssuedAction) {
+        // The handler issued a terminal command before throwing. The automatic failJob
+        // waits behind it in the activation's state machine, but a stalled request must
+        // not hold this worker's slot: release it now (finally) and settle in the
+        // background.
+        const settling: Promise<unknown> = autoFail
           .catch((err) => this._log.error('job.handler.unexpected', err))
           .finally(() => this._backgroundSettlements.delete(settling));
         this._backgroundSettlements.add(settling);
         return JobActionReceipt;
       }
-      return await this._afterHandlerError(job, raw, e);
+      await autoFail;
+      return JobActionReceipt;
     } finally {
       this._decrementOnce();
     }
   }
 
-  private async _afterHandlerError(
+  /**
+   * A handler may return (or throw) while a terminal command it started without awaiting
+   * is still pending. Its slot is released, so track the activation's terminal actions as
+   * background work: stopGracefully waits for them instead of abandoning them.
+   */
+  private _trackTerminalActions(job: Job<any, any>): void {
+    if (!terminalActionIssued(job)) return;
+    const settling: Promise<unknown> = terminalActionsSettled(job).finally(() =>
+      this._backgroundSettlements.delete(settling)
+    );
+    this._backgroundSettlements.add(settling);
+  }
+
+  /**
+   * The automatic failJob after a handler error. It runs through the activation's
+   * terminal state machine as an automatic action: it is sent only if, in its own turn,
+   * no terminal command has been sent for the activation (state `idle`) — so it never
+   * follows a command the handler sent (applied, rejected with a response, or outcome
+   * unknown), and a command proven unsent still gets it.
+   */
+  private async _autoFail(
     job: Job<any, any>,
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
     e: any
-  ) {
-    // Log the handler failure first: a stalled in-flight terminal command must not delay
-    // reporting it. Only the automatic-fail decision below depends on settlement.
-    const cmd = classifyJobCommandFailure(e, raw.jobKey);
-    if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, e);
-    else this._log.error('job.handler.error', e);
-    // Terminal actions are serialized per activation: wait for any the handler left in
-    // flight (e.g. a complete racing a handler timeout) to settle before deciding, so a
-    // command that turns out unsent still gets the automatic failJob.
-    await terminalActionsSettled(job);
-    // The handler already sent a terminal command for this activation (recorded in the
-    // command ledger, outcome known or not): never follow it with an automatic failJob.
-    const sent = terminalCommandSent(job);
-    if (sent) {
-      this._log.debug(() => [
-        'job.autoFail.skipped: handler already sent a terminal command',
-        { jobKey: raw.jobKey, command: sent },
-      ]);
-      return JobActionReceipt;
-    }
-    // A job command (complete/fail/error) issued by the handler failed. Do not follow
-    // it up with failJob when the outcome is unknown (the command may have been
-    // applied) or the job no longer exists — see classifyJobCommandFailure.
-    if (cmd) return JobActionReceipt;
+  ): Promise<void> {
     try {
       const retries = raw.retries;
-      // Through the ledger: the first terminal action wins, so a command the handler
-      // issues after this point (a stray un-awaited call) is not sent as well.
       const outcome = await runTerminalAction(
         job,
         'fail',
@@ -527,7 +541,7 @@ export class JobWorker {
             },
             jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
           ),
-        { skipIfAttempted: true }
+        { automatic: true }
       );
       if (outcome === 'skipped') {
         this._log.debug(() => [
@@ -538,7 +552,6 @@ export class JobWorker {
     } catch (failErr) {
       this._log.error('job.fail.error', failErr);
     }
-    return JobActionReceipt;
   }
 
   private async _failValidation(raw: ActivatedJobResult, msg: string) {

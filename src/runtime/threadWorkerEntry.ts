@@ -14,7 +14,7 @@ import { parentPort } from 'node:worker_threads';
 import { createClientProxy } from './clientProxy.ts';
 import { type JobCommandErrorMeta, jobCommandErrorMeta } from './jobCommandMeta.ts';
 import { toModuleSpecifier } from './moduleSpecifier.ts';
-import { createJobProxy, isSendable } from './threadJobProxy.ts';
+import { createJobProxy, createOrderedClient, isSendable } from './threadJobProxy.ts';
 
 if (!parentPort) {
   throw new Error('threadWorkerEntry must run inside a worker_threads Worker');
@@ -46,6 +46,8 @@ interface JobResult {
   /** Set when the handler threw after sending a terminal command: the error message.
    *  The main thread fails the job with it if that command is rejected unsent. */
   autoFailSkipped?: string;
+  /** Every sendable terminal command the handler issued, in order (see threadJobProxy). */
+  terminalActions?: Array<{ method: string; args: unknown[] }>;
 }
 
 /** Terminal job commands: once one is sent, the worker sends no automatic one. */
@@ -55,6 +57,25 @@ const TERMINAL_METHODS = new Set([
   'throwJobError',
   'cancelProcessInstance',
 ]);
+
+/**
+ * The completion action to report. Once a direct terminal call flushed queued actions
+ * (see createOrderedClient), only the still-queued ones may be reported: the flushed ones
+ * were already sent and must not be sent again.
+ */
+function reportedAction(job: any, action: any): any {
+  if (job?._flushed) return job._terminalActions?.[0];
+  return action || undefined;
+}
+
+/** Wait for the job's pending ordered direct terminal calls (never rejects). */
+async function settleOrderedCalls(job: any): Promise<void> {
+  try {
+    await job?._orderedCallsSettled?.();
+  } catch {
+    /* outcome handled by the main thread's ledger */
+  }
+}
 
 /** Post a result; false when it cannot be cloned (e.g. a function in the payload). */
 function tryPost(result: JobResult): boolean {
@@ -103,7 +124,11 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     // Build a job-like object with proxied action methods
     job = createJobProxy(jobData, clientProxy);
 
-    await handlerFn(job, clientProxy);
+    // Direct terminal calls for this job are sent after the job's queued helper actions.
+    await handlerFn(job, createOrderedClient(job, clientProxy));
+
+    // Let un-awaited direct terminal calls reach the main thread before the channel closes.
+    await settleOrderedCalls(job);
 
     // If the handler never acknowledged the job (no complete/fail/error/ignore),
     // treat it as an error so the broker can retry rather than silently dropping it.
@@ -129,13 +154,15 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       type: 'job-result',
       taskId,
       ok: true,
-      completionAction: job._completionAction || undefined,
+      completionAction: reportedAction(job, job._completionAction),
+      ...(job._terminalActions?.length ? { terminalActions: job._terminalActions } : {}),
     };
     // An uncloneable payload never reaches the main thread: report it as a handler error.
     if (!tryPost(result)) {
       throw new Error('Job command payload could not be sent to the main thread (not cloneable)');
     }
   } catch (err: any) {
+    await settleOrderedCalls(job);
     // The handler already issued a terminal command (complete/fail/throwError) for this
     // activation before throwing: send that command and never an automatic failJob —
     // unless the command provably cannot be sent (unserializable or uncloneable payload).
@@ -145,8 +172,9 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
         type: 'job-result',
         taskId,
         ok: true,
-        completionAction: action,
+        completionAction: reportedAction(job, action),
         autoFailSkipped: err?.message || String(err),
+        ...(job._terminalActions?.length ? { terminalActions: job._terminalActions } : {}),
       };
       if (tryPost(result)) return;
     }

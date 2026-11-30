@@ -94,7 +94,7 @@ describe('normalizeError preserves send provenance', () => {
   });
 });
 
-describe('runTerminalAction skipIfAttempted', () => {
+describe('runTerminalAction automatic', () => {
   it('skips the automatic failJob when a command queued ahead of it was sent and rejected', async () => {
     const job = {};
     const rejected = Object.assign(new Error('bad'), { status: 400 });
@@ -108,7 +108,7 @@ describe('runTerminalAction skipIfAttempted', () => {
       async () => {
         sent = true;
       },
-      { skipIfAttempted: true }
+      { automatic: true }
     );
     expect(out).toBe('skipped');
     expect(sent).toBe(false);
@@ -119,7 +119,7 @@ describe('runTerminalAction skipIfAttempted', () => {
     await runTerminalAction(job, 'complete', () => Promise.reject(new Error('local'))).catch(
       () => {}
     );
-    const out = await runTerminalAction(job, 'fail', async () => {}, { skipIfAttempted: true });
+    const out = await runTerminalAction(job, 'fail', async () => {}, { automatic: true });
     expect(out).toBe('sent');
   });
 });
