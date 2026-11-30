@@ -11,8 +11,9 @@
  *
  * Keys are the `CamundaClient` method names (the spec operationId, except that `XML`
  * is spelled `Xml`, e.g. `getProcessDefinitionXml`); each entry carries the raw
- * spec `operationId` too. Paths are
- * relative to the REST base URL (without `/v2`), exactly as the client appends them.
+ * spec `operationId` too. Paths are relative to the entry's `server` (the REST base
+ * URL, or for `server: 'root'` that base without `/v2`); `buildOperationUrl` resolves
+ * a full URL exactly as the client does.
  *
  * @module
  */
@@ -30,7 +31,13 @@ export interface OperationMeta {
   readonly operationId: string;
   /** Upper-case HTTP method. */
   readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  /** Path template relative to the REST base URL (no `/v2`), e.g. `/roles/{roleId}/users/{username}`. */
+  /**
+   * Which server `path` is relative to: `'rest'` is the REST base URL (e.g.
+   * `http://host:8080/v2`); `'root'` is that base without its `/v2` suffix (the
+   * cluster-admin `/cluster/v2/*` operations). Use {@link buildOperationUrl} to resolve it.
+   */
+  readonly server: 'rest' | 'root';
+  /** Path template relative to `server`, e.g. `/roles/{roleId}/users/{username}`. */
   readonly path: string;
   /** Names of the `{placeholders}` in `path`, in order of appearance. */
   readonly pathParams: readonly string[];
@@ -71,4 +78,34 @@ export function buildOperationPath<Op extends OperationId>(
     path[name] = typeof value === 'bigint' ? value.toString() : value;
   }
   return defaultPathSerializer({ path, url: meta.path });
+}
+
+/** Options for {@link buildOperationUrl}. */
+export interface BuildOperationUrlOptions {
+  /**
+   * Set when the client runs in exact-address mode (`CAMUNDA_REST_ADDRESS_EXACT`):
+   * the base URL is then used verbatim for every operation, as the client does.
+   */
+  readonly restAddressExact?: boolean;
+}
+
+/**
+ * Build the full request URL of an operation from the client's REST base URL (e.g.
+ * `http://host:8080/v2`), resolving the operation's `server` the same way the client
+ * does: for `server: 'root'` a trailing `/v2` is stripped from the base, unless
+ * `restAddressExact` is set.
+ */
+export function buildOperationUrl<Op extends OperationId>(
+  op: Op,
+  params: PathParamsOf<Op>,
+  restBaseUrl: string,
+  options: BuildOperationUrlOptions = {}
+): string {
+  const path = buildOperationPath(op, params);
+  const meta: OperationMeta = operations[op];
+  let base = restBaseUrl;
+  if (meta.server === 'root' && !options.restAddressExact) {
+    base = base.replace(/\/v2\/?$/i, '');
+  }
+  return base.replace(/\/+$/, '') + path;
 }

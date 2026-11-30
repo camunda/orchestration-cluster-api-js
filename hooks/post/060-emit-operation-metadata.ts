@@ -4,14 +4,18 @@
  * spec-metadata.json. Published via the `./operations` subpath export so
  * consumers (e.g. c8ctl --dry-run) need not hardcode endpoint literals.
  *
- * Paths are relative to the REST base (no `/v2` prefix), matching the URL the
- * client appends to its base URL.
+ * Paths are relative to the operation's effective server. `server` is 'rest' for
+ * the top-level server (`{schema}://{host}:{port}/v2`) and 'root' for operations
+ * whose effective servers (operation-level, else path-level) differ from the
+ * top-level ones - the same spec-derived rule as
+ * hooks/post/175-honor-path-level-servers.ts, so request previews match the client.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = process.cwd();
 const METADATA_PATH = path.join(ROOT, 'external-spec/bundled/spec-metadata.json');
+const BUNDLE_PATH = path.join(ROOT, 'external-spec/bundled/rest-api.bundle.json');
 const OUTPUT_PATH = path.join(ROOT, 'src/gen/operationMetadata.gen.ts');
 
 interface OperationSummary {
@@ -31,6 +35,30 @@ function main(): void {
   // Keys are CamundaClient method names: same normalisation as
   // hooks/post/300-generate-class-methods.ts (sanitize: XML -> Xml).
   const methodName = (id: string) => id.replace(/XML/g, 'Xml');
+  if (!fs.existsSync(BUNDLE_PATH)) {
+    throw new Error(`[emit-operation-metadata] bundled spec not found at ${BUNDLE_PATH}`);
+  }
+  const spec = JSON.parse(fs.readFileSync(BUNDLE_PATH, 'utf8'));
+  const topUrls = new Set<string>((spec.servers ?? []).map((s: { url: string }) => s.url));
+  const rootServerOps = new Set<string>();
+  for (const item of Object.values<any>(spec.paths ?? {})) {
+    if (!item || typeof item !== 'object') continue;
+    for (const op of Object.values<any>(item)) {
+      if (!op || typeof op !== 'object' || typeof op.operationId !== 'string') continue;
+      const effective: { url: string }[] | undefined = op.servers ?? item.servers;
+      if (!effective || effective.length === 0) continue;
+      const urls = new Set(effective.map((s) => s.url));
+      const differs = urls.size !== topUrls.size || [...urls].some((u) => !topUrls.has(u));
+      if (!differs) continue;
+      // Fail closed: only the root server (top-level minus /v2) is understood.
+      if (urls.size !== 1 || !urls.has('{schema}://{host}:{port}')) {
+        throw new Error(
+          `[emit-operation-metadata] ${op.operationId}: unsupported effective server(s) ${[...urls].join(', ')}`
+        );
+      }
+      rootServerOps.add(op.operationId);
+    }
+  }
   const ops: OperationSummary[] = [...(metadata.operations ?? [])].sort((a, b) =>
     methodName(a.operationId).localeCompare(methodName(b.operationId))
   );
@@ -43,7 +71,8 @@ function main(): void {
     '',
     '/**',
     ' * HTTP metadata for every SDK operation, keyed by `CamundaClient` method name (the',
-    ' * operationId, with `XML` spelled `Xml`). `path` is relative to the REST base URL (no `/v2`).',
+    ' * operationId, with `XML` spelled `Xml`). `path` is relative to the operation `server`:',
+    ' * `rest` = the REST base URL (…/v2), `root` = that base without its `/v2` suffix.',
     ' */',
     'export const operations = {',
   ];
@@ -66,6 +95,9 @@ function main(): void {
     lines.push(`  ${methodName(op.operationId)}: {`);
     lines.push(`    operationId: ${JSON.stringify(op.operationId)},`);
     lines.push(`    method: ${JSON.stringify(op.method.toUpperCase())},`);
+    lines.push(
+      `    server: ${JSON.stringify(rootServerOps.has(op.operationId) ? 'root' : 'rest')},`
+    );
     lines.push(`    path: ${JSON.stringify(op.path)},`);
     lines.push(`    pathParams: ${JSON.stringify(placeholders)},`);
     lines.push(`    requestBodyContentTypes: ${JSON.stringify(op.requestBodyContentTypes ?? [])},`);

@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CamundaClient } from '../src/gen/CamundaClient';
-import { buildOperationPath, type OperationId, operations } from '../src/operations';
+import {
+  buildOperationPath,
+  buildOperationUrl,
+  type OperationId,
+  operations,
+} from '../src/operations';
 
 const metadata = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../external-spec/bundled/spec-metadata.json'), 'utf8')
@@ -51,6 +56,43 @@ describe('operation metadata map (./operations)', () => {
     expect(() => buildOperationPath('assignRoleToUser', { roleId: 'a' } as never)).toThrow(
       /username/
     );
+  });
+
+  it('every operation server matches its effective spec servers (path/operation-level)', () => {
+    const spec = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../external-spec/bundled/rest-api.bundle.json'), 'utf8')
+    );
+    const top = JSON.stringify((spec.servers ?? []).map((s: any) => s.url).sort());
+    const expected: Record<string, string> = {};
+    for (const item of Object.values<any>(spec.paths)) {
+      for (const op of Object.values<any>(item)) {
+        if (!op || typeof op.operationId !== 'string') continue;
+        const eff = op.servers ?? item.servers;
+        const differs = eff && JSON.stringify(eff.map((s: any) => s.url).sort()) !== top;
+        expected[op.operationId.replace(/XML/g, 'Xml')] = differs ? 'root' : 'rest';
+      }
+    }
+    const actual = Object.fromEntries(Object.entries(operations).map(([k, v]) => [k, v.server]));
+    expect(actual).toEqual(expected);
+    expect(Object.values(actual)).toContain('root');
+  });
+
+  it('buildOperationUrl resolves the server like the client (incl. exact-address mode)', () => {
+    expect(buildOperationUrl('getTopology', {}, 'http://cluster:8080/v2')).toBe(
+      'http://cluster:8080/v2/topology'
+    );
+    const rootOp = (Object.keys(operations) as OperationId[]).find(
+      (k) => operations[k].server === 'root' && operations[k].pathParams.length === 0
+    ) as OperationId;
+    const p = operations[rootOp].path;
+    expect(buildOperationUrl(rootOp, {} as never, 'http://cluster:8080/v2/')).toBe(
+      `http://cluster:8080${p}`
+    );
+    expect(
+      buildOperationUrl(rootOp, {} as never, 'https://gw.example/api/v2', {
+        restAddressExact: true,
+      })
+    ).toBe(`https://gw.example/api/v2${p}`);
   });
 });
 

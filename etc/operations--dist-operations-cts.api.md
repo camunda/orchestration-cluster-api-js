@@ -8,6 +8,14 @@
 export function buildOperationPath<Op extends OperationId>(op: Op, params: PathParamsOf<Op>): string;
 
 // @public
+export function buildOperationUrl<Op extends OperationId>(op: Op, params: PathParamsOf<Op>, restBaseUrl: string, options?: BuildOperationUrlOptions): string;
+
+// @public
+export interface BuildOperationUrlOptions {
+    readonly restAddressExact?: boolean;
+}
+
+// @public
 export type OperationId = keyof typeof operations;
 
 // @public
@@ -17,6 +25,7 @@ export interface OperationMeta {
     readonly path: string;
     readonly pathParams: readonly string[];
     readonly requestBodyContentTypes: readonly string[];
+    readonly server: 'rest' | 'root';
     readonly successStatus: number;
 }
 
@@ -25,6 +34,7 @@ export const operations: {
     readonly activateAdHocSubProcessActivities: {
         readonly operationId: "activateAdHocSubProcessActivities";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/element-instances/ad-hoc-activities/{adHocSubProcessInstanceKey}/activation";
         readonly pathParams: readonly ["adHocSubProcessInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -33,6 +43,7 @@ export const operations: {
     readonly activateJobs: {
         readonly operationId: "activateJobs";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/activation";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -41,6 +52,7 @@ export const operations: {
     readonly activateProbes: {
         readonly operationId: "activateProbes";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/probes/activation";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -49,6 +61,7 @@ export const operations: {
     readonly addClock: {
         readonly operationId: "addClock";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/clock/add";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -57,6 +70,7 @@ export const operations: {
     readonly answerProbe: {
         readonly operationId: "answerProbe";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/probes/{probeKey}/answer";
         readonly pathParams: readonly ["probeKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -65,6 +79,7 @@ export const operations: {
     readonly assignClientToGroup: {
         readonly operationId: "assignClientToGroup";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/clients/{clientId}";
         readonly pathParams: readonly ["groupId", "clientId"];
         readonly requestBodyContentTypes: readonly [];
@@ -73,6 +88,7 @@ export const operations: {
     readonly assignClientToTenant: {
         readonly operationId: "assignClientToTenant";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/clients/{clientId}";
         readonly pathParams: readonly ["tenantId", "clientId"];
         readonly requestBodyContentTypes: readonly [];
@@ -81,6 +97,7 @@ export const operations: {
     readonly assignGroupToTenant: {
         readonly operationId: "assignGroupToTenant";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/groups/{groupId}";
         readonly pathParams: readonly ["tenantId", "groupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -89,6 +106,7 @@ export const operations: {
     readonly assignMappingRuleToGroup: {
         readonly operationId: "assignMappingRuleToGroup";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["groupId", "mappingRuleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -97,6 +115,7 @@ export const operations: {
     readonly assignMappingRuleToTenant: {
         readonly operationId: "assignMappingRuleToTenant";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["tenantId", "mappingRuleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -105,6 +124,7 @@ export const operations: {
     readonly assignProcessInstanceBusinessId: {
         readonly operationId: "assignProcessInstanceBusinessId";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/business-id-assignment";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -113,6 +133,7 @@ export const operations: {
     readonly assignRoleToClient: {
         readonly operationId: "assignRoleToClient";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/clients/{clientId}";
         readonly pathParams: readonly ["roleId", "clientId"];
         readonly requestBodyContentTypes: readonly [];
@@ -121,6 +142,7 @@ export const operations: {
     readonly assignRoleToGroup: {
         readonly operationId: "assignRoleToGroup";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/groups/{groupId}";
         readonly pathParams: readonly ["roleId", "groupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -129,6 +151,7 @@ export const operations: {
     readonly assignRoleToMappingRule: {
         readonly operationId: "assignRoleToMappingRule";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["roleId", "mappingRuleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -137,6 +160,7 @@ export const operations: {
     readonly assignRoleToTenant: {
         readonly operationId: "assignRoleToTenant";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/roles/{roleId}";
         readonly pathParams: readonly ["tenantId", "roleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -145,6 +169,7 @@ export const operations: {
     readonly assignRoleToUser: {
         readonly operationId: "assignRoleToUser";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/users/{username}";
         readonly pathParams: readonly ["roleId", "username"];
         readonly requestBodyContentTypes: readonly [];
@@ -153,6 +178,7 @@ export const operations: {
     readonly assignUserTask: {
         readonly operationId: "assignUserTask";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/assignment";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -161,6 +187,7 @@ export const operations: {
     readonly assignUserToGroup: {
         readonly operationId: "assignUserToGroup";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/users/{username}";
         readonly pathParams: readonly ["groupId", "username"];
         readonly requestBodyContentTypes: readonly [];
@@ -169,6 +196,7 @@ export const operations: {
     readonly assignUserToTenant: {
         readonly operationId: "assignUserToTenant";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/users/{username}";
         readonly pathParams: readonly ["tenantId", "username"];
         readonly requestBodyContentTypes: readonly [];
@@ -177,6 +205,7 @@ export const operations: {
     readonly broadcastSignal: {
         readonly operationId: "broadcastSignal";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/signals/broadcast";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -185,6 +214,7 @@ export const operations: {
     readonly cancelBatchOperation: {
         readonly operationId: "cancelBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/batch-operations/{batchOperationKey}/cancellation";
         readonly pathParams: readonly ["batchOperationKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -193,6 +223,7 @@ export const operations: {
     readonly cancelClusterRebalance: {
         readonly operationId: "cancelClusterRebalance";
         readonly method: "DELETE";
+        readonly server: "root";
         readonly path: "/cluster/v2/rebalance";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -201,6 +232,7 @@ export const operations: {
     readonly cancelProcessInstance: {
         readonly operationId: "cancelProcessInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/cancellation";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -209,6 +241,7 @@ export const operations: {
     readonly cancelProcessInstancesBatchOperation: {
         readonly operationId: "cancelProcessInstancesBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/cancellation";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -217,6 +250,7 @@ export const operations: {
     readonly changeClusterMode: {
         readonly operationId: "changeClusterMode";
         readonly method: "PATCH";
+        readonly server: "rest";
         readonly path: "/mode";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -225,6 +259,7 @@ export const operations: {
     readonly changeClusterModeAsClusterAdmin: {
         readonly operationId: "changeClusterModeAsClusterAdmin";
         readonly method: "PATCH";
+        readonly server: "root";
         readonly path: "/cluster/v2/mode";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -233,6 +268,7 @@ export const operations: {
     readonly completeJob: {
         readonly operationId: "completeJob";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/{jobKey}/completion";
         readonly pathParams: readonly ["jobKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -241,6 +277,7 @@ export const operations: {
     readonly completeUserTask: {
         readonly operationId: "completeUserTask";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/completion";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -249,6 +286,7 @@ export const operations: {
     readonly correlateMessage: {
         readonly operationId: "correlateMessage";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/messages/correlation";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -257,6 +295,7 @@ export const operations: {
     readonly createAdminUser: {
         readonly operationId: "createAdminUser";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/setup/user";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -265,6 +304,7 @@ export const operations: {
     readonly createAgentInstance: {
         readonly operationId: "createAgentInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/agent-instances";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -273,6 +313,7 @@ export const operations: {
     readonly createAuthorization: {
         readonly operationId: "createAuthorization";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/authorizations";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -281,6 +322,7 @@ export const operations: {
     readonly createDeployment: {
         readonly operationId: "createDeployment";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/deployments";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["multipart/form-data"];
@@ -289,6 +331,7 @@ export const operations: {
     readonly createDocument: {
         readonly operationId: "createDocument";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/documents";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["multipart/form-data"];
@@ -297,6 +340,7 @@ export const operations: {
     readonly createDocumentLink: {
         readonly operationId: "createDocumentLink";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/documents/{documentId}/links";
         readonly pathParams: readonly ["documentId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -305,6 +349,7 @@ export const operations: {
     readonly createDocuments: {
         readonly operationId: "createDocuments";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/documents/batch";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["multipart/form-data"];
@@ -313,6 +358,7 @@ export const operations: {
     readonly createElementInstanceVariables: {
         readonly operationId: "createElementInstanceVariables";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/element-instances/{elementInstanceKey}/variables";
         readonly pathParams: readonly ["elementInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -321,6 +367,7 @@ export const operations: {
     readonly createGlobalClusterVariable: {
         readonly operationId: "createGlobalClusterVariable";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/cluster-variables/global";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -329,6 +376,7 @@ export const operations: {
     readonly createGlobalTaskListener: {
         readonly operationId: "createGlobalTaskListener";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/global-task-listeners";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -337,6 +385,7 @@ export const operations: {
     readonly createGroup: {
         readonly operationId: "createGroup";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/groups";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -345,6 +394,7 @@ export const operations: {
     readonly createMappingRule: {
         readonly operationId: "createMappingRule";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/mapping-rules";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -353,6 +403,7 @@ export const operations: {
     readonly createProbe: {
         readonly operationId: "createProbe";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/probes";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -361,6 +412,7 @@ export const operations: {
     readonly createProcessInstance: {
         readonly operationId: "createProcessInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -369,6 +421,7 @@ export const operations: {
     readonly createRole: {
         readonly operationId: "createRole";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/roles";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -377,6 +430,7 @@ export const operations: {
     readonly createTenant: {
         readonly operationId: "createTenant";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/tenants";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -385,6 +439,7 @@ export const operations: {
     readonly createTenantClusterVariable: {
         readonly operationId: "createTenantClusterVariable";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/cluster-variables/tenants/{tenantId}";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -393,6 +448,7 @@ export const operations: {
     readonly createUser: {
         readonly operationId: "createUser";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/users";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -401,6 +457,7 @@ export const operations: {
     readonly deleteAuthorization: {
         readonly operationId: "deleteAuthorization";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/authorizations/{authorizationKey}";
         readonly pathParams: readonly ["authorizationKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -409,6 +466,7 @@ export const operations: {
     readonly deleteDecisionInstance: {
         readonly operationId: "deleteDecisionInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/decision-instances/{decisionEvaluationKey}/deletion";
         readonly pathParams: readonly ["decisionEvaluationKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -417,6 +475,7 @@ export const operations: {
     readonly deleteDecisionInstancesBatchOperation: {
         readonly operationId: "deleteDecisionInstancesBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/decision-instances/deletion";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -425,6 +484,7 @@ export const operations: {
     readonly deleteDocument: {
         readonly operationId: "deleteDocument";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/documents/{documentId}";
         readonly pathParams: readonly ["documentId"];
         readonly requestBodyContentTypes: readonly [];
@@ -433,6 +493,7 @@ export const operations: {
     readonly deleteGlobalClusterVariable: {
         readonly operationId: "deleteGlobalClusterVariable";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/cluster-variables/global/{name}";
         readonly pathParams: readonly ["name"];
         readonly requestBodyContentTypes: readonly [];
@@ -441,6 +502,7 @@ export const operations: {
     readonly deleteGlobalTaskListener: {
         readonly operationId: "deleteGlobalTaskListener";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/global-task-listeners/{id}";
         readonly pathParams: readonly ["id"];
         readonly requestBodyContentTypes: readonly [];
@@ -449,6 +511,7 @@ export const operations: {
     readonly deleteGroup: {
         readonly operationId: "deleteGroup";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}";
         readonly pathParams: readonly ["groupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -457,6 +520,7 @@ export const operations: {
     readonly deleteHistoryBackup: {
         readonly operationId: "deleteHistoryBackup";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/backups/history/{backupId}";
         readonly pathParams: readonly ["backupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -465,6 +529,7 @@ export const operations: {
     readonly deleteHistoryBackupAsClusterAdmin: {
         readonly operationId: "deleteHistoryBackupAsClusterAdmin";
         readonly method: "DELETE";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/history/{backupId}";
         readonly pathParams: readonly ["backupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -473,6 +538,7 @@ export const operations: {
     readonly deleteMappingRule: {
         readonly operationId: "deleteMappingRule";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["mappingRuleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -481,6 +547,7 @@ export const operations: {
     readonly deleteProcessInstance: {
         readonly operationId: "deleteProcessInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/deletion";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -489,6 +556,7 @@ export const operations: {
     readonly deleteProcessInstancesBatchOperation: {
         readonly operationId: "deleteProcessInstancesBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/deletion";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -497,6 +565,7 @@ export const operations: {
     readonly deleteResource: {
         readonly operationId: "deleteResource";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/resources/{resourceKey}/deletion";
         readonly pathParams: readonly ["resourceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -505,6 +574,7 @@ export const operations: {
     readonly deleteRole: {
         readonly operationId: "deleteRole";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}";
         readonly pathParams: readonly ["roleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -513,6 +583,7 @@ export const operations: {
     readonly deleteRuntimeBackup: {
         readonly operationId: "deleteRuntimeBackup";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/backups/runtime/{backupId}";
         readonly pathParams: readonly ["backupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -521,6 +592,7 @@ export const operations: {
     readonly deleteRuntimeBackupAsClusterAdmin: {
         readonly operationId: "deleteRuntimeBackupAsClusterAdmin";
         readonly method: "DELETE";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/{backupId}";
         readonly pathParams: readonly ["backupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -529,6 +601,7 @@ export const operations: {
     readonly deleteRuntimeBackupState: {
         readonly operationId: "deleteRuntimeBackupState";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/backups/runtime/state";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -537,6 +610,7 @@ export const operations: {
     readonly deleteRuntimeBackupStateAsClusterAdmin: {
         readonly operationId: "deleteRuntimeBackupStateAsClusterAdmin";
         readonly method: "DELETE";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/state";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -545,6 +619,7 @@ export const operations: {
     readonly deleteTenant: {
         readonly operationId: "deleteTenant";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly [];
@@ -553,6 +628,7 @@ export const operations: {
     readonly deleteTenantClusterVariable: {
         readonly operationId: "deleteTenantClusterVariable";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/cluster-variables/tenants/{tenantId}/{name}";
         readonly pathParams: readonly ["tenantId", "name"];
         readonly requestBodyContentTypes: readonly [];
@@ -561,6 +637,7 @@ export const operations: {
     readonly deleteUser: {
         readonly operationId: "deleteUser";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/users/{username}";
         readonly pathParams: readonly ["username"];
         readonly requestBodyContentTypes: readonly [];
@@ -569,6 +646,7 @@ export const operations: {
     readonly evaluateConditionals: {
         readonly operationId: "evaluateConditionals";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/conditionals/evaluation";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -577,6 +655,7 @@ export const operations: {
     readonly evaluateDecision: {
         readonly operationId: "evaluateDecision";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/decision-definitions/evaluation";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -585,6 +664,7 @@ export const operations: {
     readonly evaluateExpression: {
         readonly operationId: "evaluateExpression";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/expression/evaluation";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -593,6 +673,7 @@ export const operations: {
     readonly failJob: {
         readonly operationId: "failJob";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/{jobKey}/failure";
         readonly pathParams: readonly ["jobKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -601,6 +682,7 @@ export const operations: {
     readonly getAgentDefinition: {
         readonly operationId: "getAgentDefinition";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/agent-definitions/{agentDefinitionKey}";
         readonly pathParams: readonly ["agentDefinitionKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -609,6 +691,7 @@ export const operations: {
     readonly getAgentInstance: {
         readonly operationId: "getAgentInstance";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/agent-instances/{agentInstanceKey}";
         readonly pathParams: readonly ["agentInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -617,6 +700,7 @@ export const operations: {
     readonly getAuditLog: {
         readonly operationId: "getAuditLog";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/audit-logs/{auditLogKey}";
         readonly pathParams: readonly ["auditLogKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -625,6 +709,7 @@ export const operations: {
     readonly getAuthentication: {
         readonly operationId: "getAuthentication";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/authentication/me";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -633,6 +718,7 @@ export const operations: {
     readonly getAuthorization: {
         readonly operationId: "getAuthorization";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/authorizations/{authorizationKey}";
         readonly pathParams: readonly ["authorizationKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -641,6 +727,7 @@ export const operations: {
     readonly getBatchOperation: {
         readonly operationId: "getBatchOperation";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/batch-operations/{batchOperationKey}";
         readonly pathParams: readonly ["batchOperationKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -649,6 +736,7 @@ export const operations: {
     readonly getClock: {
         readonly operationId: "getClock";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/clock";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -657,6 +745,7 @@ export const operations: {
     readonly getClusterExportingStatus: {
         readonly operationId: "getClusterExportingStatus";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/exporting";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -665,6 +754,7 @@ export const operations: {
     readonly getClusterRebalance: {
         readonly operationId: "getClusterRebalance";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/rebalance";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -673,6 +763,7 @@ export const operations: {
     readonly getClusterStatus: {
         readonly operationId: "getClusterStatus";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/status";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -681,6 +772,7 @@ export const operations: {
     readonly getClusterTopology: {
         readonly operationId: "getClusterTopology";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/topology";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -689,6 +781,7 @@ export const operations: {
     readonly getClusterUpgradeStatus: {
         readonly operationId: "getClusterUpgradeStatus";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/status/upgrade";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -697,6 +790,7 @@ export const operations: {
     readonly getDecisionDefinition: {
         readonly operationId: "getDecisionDefinition";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/decision-definitions/{decisionDefinitionKey}";
         readonly pathParams: readonly ["decisionDefinitionKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -705,6 +799,7 @@ export const operations: {
     readonly getDecisionDefinitionXml: {
         readonly operationId: "getDecisionDefinitionXML";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/decision-definitions/{decisionDefinitionKey}/xml";
         readonly pathParams: readonly ["decisionDefinitionKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -713,6 +808,7 @@ export const operations: {
     readonly getDecisionInstance: {
         readonly operationId: "getDecisionInstance";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/decision-instances/{decisionEvaluationInstanceKey}";
         readonly pathParams: readonly ["decisionEvaluationInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -721,6 +817,7 @@ export const operations: {
     readonly getDecisionRequirements: {
         readonly operationId: "getDecisionRequirements";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/decision-requirements/{decisionRequirementsKey}";
         readonly pathParams: readonly ["decisionRequirementsKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -729,6 +826,7 @@ export const operations: {
     readonly getDecisionRequirementsXml: {
         readonly operationId: "getDecisionRequirementsXML";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/decision-requirements/{decisionRequirementsKey}/xml";
         readonly pathParams: readonly ["decisionRequirementsKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -737,6 +835,7 @@ export const operations: {
     readonly getDocument: {
         readonly operationId: "getDocument";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/documents/{documentId}";
         readonly pathParams: readonly ["documentId"];
         readonly requestBodyContentTypes: readonly [];
@@ -745,6 +844,7 @@ export const operations: {
     readonly getElementInstance: {
         readonly operationId: "getElementInstance";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/element-instances/{elementInstanceKey}";
         readonly pathParams: readonly ["elementInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -753,6 +853,7 @@ export const operations: {
     readonly getExportingStatus: {
         readonly operationId: "getExportingStatus";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/exporting";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -761,6 +862,7 @@ export const operations: {
     readonly getFormByKey: {
         readonly operationId: "getFormByKey";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/forms/{formKey}";
         readonly pathParams: readonly ["formKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -769,6 +871,7 @@ export const operations: {
     readonly getGlobalClusterVariable: {
         readonly operationId: "getGlobalClusterVariable";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/cluster-variables/global/{name}";
         readonly pathParams: readonly ["name"];
         readonly requestBodyContentTypes: readonly [];
@@ -777,6 +880,7 @@ export const operations: {
     readonly getGlobalJobStatistics: {
         readonly operationId: "getGlobalJobStatistics";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/jobs/statistics/global";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -785,6 +889,7 @@ export const operations: {
     readonly getGlobalTaskListener: {
         readonly operationId: "getGlobalTaskListener";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/global-task-listeners/{id}";
         readonly pathParams: readonly ["id"];
         readonly requestBodyContentTypes: readonly [];
@@ -793,6 +898,7 @@ export const operations: {
     readonly getGroup: {
         readonly operationId: "getGroup";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}";
         readonly pathParams: readonly ["groupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -801,6 +907,7 @@ export const operations: {
     readonly getHistoryBackup: {
         readonly operationId: "getHistoryBackup";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/backups/history/{backupId}";
         readonly pathParams: readonly ["backupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -809,6 +916,7 @@ export const operations: {
     readonly getHistoryBackupAsClusterAdmin: {
         readonly operationId: "getHistoryBackupAsClusterAdmin";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/history/{backupId}";
         readonly pathParams: readonly ["backupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -817,6 +925,7 @@ export const operations: {
     readonly getIncident: {
         readonly operationId: "getIncident";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/incidents/{incidentKey}";
         readonly pathParams: readonly ["incidentKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -825,6 +934,7 @@ export const operations: {
     readonly getJobErrorStatistics: {
         readonly operationId: "getJobErrorStatistics";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/statistics/errors";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -833,6 +943,7 @@ export const operations: {
     readonly getJobTimeSeriesStatistics: {
         readonly operationId: "getJobTimeSeriesStatistics";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/statistics/time-series";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -841,6 +952,7 @@ export const operations: {
     readonly getJobTypeStatistics: {
         readonly operationId: "getJobTypeStatistics";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/statistics/by-types";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -849,6 +961,7 @@ export const operations: {
     readonly getJobWorkerStatistics: {
         readonly operationId: "getJobWorkerStatistics";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/statistics/by-workers";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -857,6 +970,7 @@ export const operations: {
     readonly getLicense: {
         readonly operationId: "getLicense";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/license";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -865,6 +979,7 @@ export const operations: {
     readonly getMappingRule: {
         readonly operationId: "getMappingRule";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["mappingRuleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -873,6 +988,7 @@ export const operations: {
     readonly getProcessDefinition: {
         readonly operationId: "getProcessDefinition";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}";
         readonly pathParams: readonly ["processDefinitionKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -881,6 +997,7 @@ export const operations: {
     readonly getProcessDefinitionInstanceStatistics: {
         readonly operationId: "getProcessDefinitionInstanceStatistics";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-definitions/statistics/process-instances";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -889,6 +1006,7 @@ export const operations: {
     readonly getProcessDefinitionInstanceVersionStatistics: {
         readonly operationId: "getProcessDefinitionInstanceVersionStatistics";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-definitions/statistics/process-instances-by-version";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -897,6 +1015,7 @@ export const operations: {
     readonly getProcessDefinitionMessageSubscriptionStatistics: {
         readonly operationId: "getProcessDefinitionMessageSubscriptionStatistics";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-definitions/statistics/message-subscriptions";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -905,6 +1024,7 @@ export const operations: {
     readonly getProcessDefinitionStatistics: {
         readonly operationId: "getProcessDefinitionStatistics";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}/statistics/element-instances";
         readonly pathParams: readonly ["processDefinitionKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -913,6 +1033,7 @@ export const operations: {
     readonly getProcessDefinitionXml: {
         readonly operationId: "getProcessDefinitionXML";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}/xml";
         readonly pathParams: readonly ["processDefinitionKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -921,6 +1042,7 @@ export const operations: {
     readonly getProcessInstance: {
         readonly operationId: "getProcessInstance";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -929,6 +1051,7 @@ export const operations: {
     readonly getProcessInstanceCallHierarchy: {
         readonly operationId: "getProcessInstanceCallHierarchy";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/call-hierarchy";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -937,6 +1060,7 @@ export const operations: {
     readonly getProcessInstanceSequenceFlows: {
         readonly operationId: "getProcessInstanceSequenceFlows";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/sequence-flows";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -945,6 +1069,7 @@ export const operations: {
     readonly getProcessInstanceStatistics: {
         readonly operationId: "getProcessInstanceStatistics";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/statistics/element-instances";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -953,6 +1078,7 @@ export const operations: {
     readonly getProcessInstanceStatisticsByDefinition: {
         readonly operationId: "getProcessInstanceStatisticsByDefinition";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/incidents/statistics/process-instances-by-definition";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -961,6 +1087,7 @@ export const operations: {
     readonly getProcessInstanceStatisticsByError: {
         readonly operationId: "getProcessInstanceStatisticsByError";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/incidents/statistics/process-instances-by-error";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -969,6 +1096,7 @@ export const operations: {
     readonly getProcessInstanceWaitStateStatistics: {
         readonly operationId: "getProcessInstanceWaitStateStatistics";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/statistics/wait-states";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -977,6 +1105,7 @@ export const operations: {
     readonly getResource: {
         readonly operationId: "getResource";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/resources/{resourceKey}";
         readonly pathParams: readonly ["resourceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -985,6 +1114,7 @@ export const operations: {
     readonly getResourceContent: {
         readonly operationId: "getResourceContent";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/resources/{resourceKey}/content";
         readonly pathParams: readonly ["resourceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -993,6 +1123,7 @@ export const operations: {
     readonly getResourceContentBinary: {
         readonly operationId: "getResourceContentBinary";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/resources/{resourceKey}/content/binary";
         readonly pathParams: readonly ["resourceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -1001,6 +1132,7 @@ export const operations: {
     readonly getRestoreStatus: {
         readonly operationId: "getRestoreStatus";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/restore";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1009,6 +1141,7 @@ export const operations: {
     readonly getRole: {
         readonly operationId: "getRole";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}";
         readonly pathParams: readonly ["roleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1017,6 +1150,7 @@ export const operations: {
     readonly getRuntimeBackup: {
         readonly operationId: "getRuntimeBackup";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/backups/runtime/{backupId}";
         readonly pathParams: readonly ["backupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1025,6 +1159,7 @@ export const operations: {
     readonly getRuntimeBackupAsClusterAdmin: {
         readonly operationId: "getRuntimeBackupAsClusterAdmin";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/{backupId}";
         readonly pathParams: readonly ["backupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1033,6 +1168,7 @@ export const operations: {
     readonly getRuntimeBackupState: {
         readonly operationId: "getRuntimeBackupState";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/backups/runtime/state";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1041,6 +1177,7 @@ export const operations: {
     readonly getRuntimeBackupStateAsClusterAdmin: {
         readonly operationId: "getRuntimeBackupStateAsClusterAdmin";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/state";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1049,6 +1186,7 @@ export const operations: {
     readonly getStartProcessForm: {
         readonly operationId: "getStartProcessForm";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}/form";
         readonly pathParams: readonly ["processDefinitionKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -1057,6 +1195,7 @@ export const operations: {
     readonly getStatus: {
         readonly operationId: "getStatus";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/status";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1065,6 +1204,7 @@ export const operations: {
     readonly getSystemConfiguration: {
         readonly operationId: "getSystemConfiguration";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/system/configuration";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1073,6 +1213,7 @@ export const operations: {
     readonly getTenant: {
         readonly operationId: "getTenant";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1081,6 +1222,7 @@ export const operations: {
     readonly getTenantClusterVariable: {
         readonly operationId: "getTenantClusterVariable";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/cluster-variables/tenants/{tenantId}/{name}";
         readonly pathParams: readonly ["tenantId", "name"];
         readonly requestBodyContentTypes: readonly [];
@@ -1089,6 +1231,7 @@ export const operations: {
     readonly getTopology: {
         readonly operationId: "getTopology";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/topology";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1097,6 +1240,7 @@ export const operations: {
     readonly getUsageMetrics: {
         readonly operationId: "getUsageMetrics";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/system/usage-metrics";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1105,6 +1249,7 @@ export const operations: {
     readonly getUser: {
         readonly operationId: "getUser";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/users/{username}";
         readonly pathParams: readonly ["username"];
         readonly requestBodyContentTypes: readonly [];
@@ -1113,6 +1258,7 @@ export const operations: {
     readonly getUserTask: {
         readonly operationId: "getUserTask";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -1121,6 +1267,7 @@ export const operations: {
     readonly getUserTaskForm: {
         readonly operationId: "getUserTaskForm";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/form";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -1129,6 +1276,7 @@ export const operations: {
     readonly getVariable: {
         readonly operationId: "getVariable";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/variables/{variableKey}";
         readonly pathParams: readonly ["variableKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -1137,6 +1285,7 @@ export const operations: {
     readonly getVariableHistoryItem: {
         readonly operationId: "getVariableHistoryItem";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/variables/history/{variableHistoryItemKey}";
         readonly pathParams: readonly ["variableHistoryItemKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -1145,6 +1294,7 @@ export const operations: {
     readonly listHistoryBackups: {
         readonly operationId: "listHistoryBackups";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/backups/history";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1153,6 +1303,7 @@ export const operations: {
     readonly listHistoryBackupsAsClusterAdmin: {
         readonly operationId: "listHistoryBackupsAsClusterAdmin";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/history";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1161,6 +1312,7 @@ export const operations: {
     readonly listRuntimeBackups: {
         readonly operationId: "listRuntimeBackups";
         readonly method: "GET";
+        readonly server: "rest";
         readonly path: "/backups/runtime";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1169,6 +1321,7 @@ export const operations: {
     readonly listRuntimeBackupsAsClusterAdmin: {
         readonly operationId: "listRuntimeBackupsAsClusterAdmin";
         readonly method: "GET";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1177,6 +1330,7 @@ export const operations: {
     readonly listSecrets: {
         readonly operationId: "listSecrets";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/secrets/list";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1185,6 +1339,7 @@ export const operations: {
     readonly lookupUserTask: {
         readonly operationId: "lookupUserTask";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/lookup";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1193,6 +1348,7 @@ export const operations: {
     readonly migrateProcessInstance: {
         readonly operationId: "migrateProcessInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/migration";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1201,6 +1357,7 @@ export const operations: {
     readonly migrateProcessInstancesBatchOperation: {
         readonly operationId: "migrateProcessInstancesBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/migration";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1209,6 +1366,7 @@ export const operations: {
     readonly modifyProcessInstance: {
         readonly operationId: "modifyProcessInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/modification";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1217,6 +1375,7 @@ export const operations: {
     readonly modifyProcessInstancesBatchOperation: {
         readonly operationId: "modifyProcessInstancesBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/modification";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1225,6 +1384,7 @@ export const operations: {
     readonly pauseClusterExporting: {
         readonly operationId: "pauseClusterExporting";
         readonly method: "POST";
+        readonly server: "root";
         readonly path: "/cluster/v2/exporting/pause";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1233,6 +1393,7 @@ export const operations: {
     readonly pauseExporting: {
         readonly operationId: "pauseExporting";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/exporting/pause";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1241,6 +1402,7 @@ export const operations: {
     readonly pinClock: {
         readonly operationId: "pinClock";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/clock";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1249,6 +1411,7 @@ export const operations: {
     readonly publishMessage: {
         readonly operationId: "publishMessage";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/messages/publication";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1257,6 +1420,7 @@ export const operations: {
     readonly resetClock: {
         readonly operationId: "resetClock";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/clock/reset";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1265,6 +1429,7 @@ export const operations: {
     readonly resolveIncident: {
         readonly operationId: "resolveIncident";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/incidents/{incidentKey}/resolution";
         readonly pathParams: readonly ["incidentKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1273,6 +1438,7 @@ export const operations: {
     readonly resolveIncidentsBatchOperation: {
         readonly operationId: "resolveIncidentsBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/incident-resolution";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1281,6 +1447,7 @@ export const operations: {
     readonly resolveProcessInstanceIncidents: {
         readonly operationId: "resolveProcessInstanceIncidents";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/incident-resolution";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -1289,6 +1456,7 @@ export const operations: {
     readonly resolveSecrets: {
         readonly operationId: "resolveSecrets";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/secrets/resolve";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1297,6 +1465,7 @@ export const operations: {
     readonly restore: {
         readonly operationId: "restore";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/restore";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1305,6 +1474,7 @@ export const operations: {
     readonly restoreAsClusterAdmin: {
         readonly operationId: "restoreAsClusterAdmin";
         readonly method: "POST";
+        readonly server: "root";
         readonly path: "/cluster/v2/restore";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1313,6 +1483,7 @@ export const operations: {
     readonly resumeBatchOperation: {
         readonly operationId: "resumeBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/batch-operations/{batchOperationKey}/resumption";
         readonly pathParams: readonly ["batchOperationKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1321,6 +1492,7 @@ export const operations: {
     readonly resumeClusterExporting: {
         readonly operationId: "resumeClusterExporting";
         readonly method: "POST";
+        readonly server: "root";
         readonly path: "/cluster/v2/exporting/resume";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1329,6 +1501,7 @@ export const operations: {
     readonly resumeExporting: {
         readonly operationId: "resumeExporting";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/exporting/resume";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1337,6 +1510,7 @@ export const operations: {
     readonly resumeProcessDefinitions: {
         readonly operationId: "resumeProcessDefinitions";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-definitions/resumption";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1345,6 +1519,7 @@ export const operations: {
     readonly resumeProcessInstance: {
         readonly operationId: "resumeProcessInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/resumption";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1353,6 +1528,7 @@ export const operations: {
     readonly resumeProcessInstancesBatchOperation: {
         readonly operationId: "resumeProcessInstancesBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/resumption";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1361,6 +1537,7 @@ export const operations: {
     readonly searchAgentDefinitions: {
         readonly operationId: "searchAgentDefinitions";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/agent-definitions/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1369,6 +1546,7 @@ export const operations: {
     readonly searchAgentInstanceHistory: {
         readonly operationId: "searchAgentInstanceHistory";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/agent-instances/{agentInstanceKey}/history/search";
         readonly pathParams: readonly ["agentInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1377,6 +1555,7 @@ export const operations: {
     readonly searchAgentInstances: {
         readonly operationId: "searchAgentInstances";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/agent-instances/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1385,6 +1564,7 @@ export const operations: {
     readonly searchAuditLogs: {
         readonly operationId: "searchAuditLogs";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/audit-logs/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1393,6 +1573,7 @@ export const operations: {
     readonly searchAuthorizations: {
         readonly operationId: "searchAuthorizations";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/authorizations/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1401,6 +1582,7 @@ export const operations: {
     readonly searchBatchOperationItems: {
         readonly operationId: "searchBatchOperationItems";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/batch-operation-items/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1409,6 +1591,7 @@ export const operations: {
     readonly searchBatchOperations: {
         readonly operationId: "searchBatchOperations";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/batch-operations/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1417,6 +1600,7 @@ export const operations: {
     readonly searchClientsForGroup: {
         readonly operationId: "searchClientsForGroup";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/clients/search";
         readonly pathParams: readonly ["groupId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1425,6 +1609,7 @@ export const operations: {
     readonly searchClientsForRole: {
         readonly operationId: "searchClientsForRole";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/clients/search";
         readonly pathParams: readonly ["roleId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1433,6 +1618,7 @@ export const operations: {
     readonly searchClientsForTenant: {
         readonly operationId: "searchClientsForTenant";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/clients/search";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1441,6 +1627,7 @@ export const operations: {
     readonly searchClusterVariables: {
         readonly operationId: "searchClusterVariables";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/cluster-variables/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1449,6 +1636,7 @@ export const operations: {
     readonly searchCorrelatedMessageSubscriptions: {
         readonly operationId: "searchCorrelatedMessageSubscriptions";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/correlated-message-subscriptions/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1457,6 +1645,7 @@ export const operations: {
     readonly searchDecisionDefinitions: {
         readonly operationId: "searchDecisionDefinitions";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/decision-definitions/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1465,6 +1654,7 @@ export const operations: {
     readonly searchDecisionInstances: {
         readonly operationId: "searchDecisionInstances";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/decision-instances/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1473,6 +1663,7 @@ export const operations: {
     readonly searchDecisionRequirements: {
         readonly operationId: "searchDecisionRequirements";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/decision-requirements/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1481,6 +1672,7 @@ export const operations: {
     readonly searchElementInstanceIncidents: {
         readonly operationId: "searchElementInstanceIncidents";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/element-instances/{elementInstanceKey}/incidents/search";
         readonly pathParams: readonly ["elementInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1489,6 +1681,7 @@ export const operations: {
     readonly searchElementInstances: {
         readonly operationId: "searchElementInstances";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/element-instances/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1497,6 +1690,7 @@ export const operations: {
     readonly searchElementInstanceWaitStates: {
         readonly operationId: "searchElementInstanceWaitStates";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/element-instances/wait-states/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1505,6 +1699,7 @@ export const operations: {
     readonly searchGlobalTaskListeners: {
         readonly operationId: "searchGlobalTaskListeners";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/global-task-listeners/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1513,6 +1708,7 @@ export const operations: {
     readonly searchGroupIdsForTenant: {
         readonly operationId: "searchGroupIdsForTenant";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/groups/search";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1521,6 +1717,7 @@ export const operations: {
     readonly searchGroups: {
         readonly operationId: "searchGroups";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/groups/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1529,6 +1726,7 @@ export const operations: {
     readonly searchGroupsForRole: {
         readonly operationId: "searchGroupsForRole";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/groups/search";
         readonly pathParams: readonly ["roleId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1537,6 +1735,7 @@ export const operations: {
     readonly searchIncidents: {
         readonly operationId: "searchIncidents";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/incidents/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1545,6 +1744,7 @@ export const operations: {
     readonly searchJobs: {
         readonly operationId: "searchJobs";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1553,6 +1753,7 @@ export const operations: {
     readonly searchMappingRule: {
         readonly operationId: "searchMappingRule";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/mapping-rules/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1561,6 +1762,7 @@ export const operations: {
     readonly searchMappingRulesForGroup: {
         readonly operationId: "searchMappingRulesForGroup";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/mapping-rules/search";
         readonly pathParams: readonly ["groupId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1569,6 +1771,7 @@ export const operations: {
     readonly searchMappingRulesForRole: {
         readonly operationId: "searchMappingRulesForRole";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/mapping-rules/search";
         readonly pathParams: readonly ["roleId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1577,6 +1780,7 @@ export const operations: {
     readonly searchMappingRulesForTenant: {
         readonly operationId: "searchMappingRulesForTenant";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/mapping-rules/search";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1585,6 +1789,7 @@ export const operations: {
     readonly searchMessageSubscriptions: {
         readonly operationId: "searchMessageSubscriptions";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/message-subscriptions/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1593,6 +1798,7 @@ export const operations: {
     readonly searchOwnAuthorizations: {
         readonly operationId: "searchOwnAuthorizations";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/authentication/me/authorizations/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1601,6 +1807,7 @@ export const operations: {
     readonly searchProcessDefinitions: {
         readonly operationId: "searchProcessDefinitions";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-definitions/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1609,6 +1816,7 @@ export const operations: {
     readonly searchProcessDefinitionVariableNames: {
         readonly operationId: "searchProcessDefinitionVariableNames";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}/variable-names/search";
         readonly pathParams: readonly ["processDefinitionKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1617,6 +1825,7 @@ export const operations: {
     readonly searchProcessInstanceIncidents: {
         readonly operationId: "searchProcessInstanceIncidents";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/incidents/search";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1625,6 +1834,7 @@ export const operations: {
     readonly searchProcessInstances: {
         readonly operationId: "searchProcessInstances";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1633,6 +1843,7 @@ export const operations: {
     readonly searchResources: {
         readonly operationId: "searchResources";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/resources/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1641,6 +1852,7 @@ export const operations: {
     readonly searchRoles: {
         readonly operationId: "searchRoles";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/roles/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1649,6 +1861,7 @@ export const operations: {
     readonly searchRolesForGroup: {
         readonly operationId: "searchRolesForGroup";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/roles/search";
         readonly pathParams: readonly ["groupId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1657,6 +1870,7 @@ export const operations: {
     readonly searchRolesForTenant: {
         readonly operationId: "searchRolesForTenant";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/roles/search";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1665,6 +1879,7 @@ export const operations: {
     readonly searchTenants: {
         readonly operationId: "searchTenants";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/tenants/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1673,6 +1888,7 @@ export const operations: {
     readonly searchUsers: {
         readonly operationId: "searchUsers";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/users/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1681,6 +1897,7 @@ export const operations: {
     readonly searchUsersForGroup: {
         readonly operationId: "searchUsersForGroup";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/users/search";
         readonly pathParams: readonly ["groupId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1689,6 +1906,7 @@ export const operations: {
     readonly searchUsersForRole: {
         readonly operationId: "searchUsersForRole";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/users/search";
         readonly pathParams: readonly ["roleId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1697,6 +1915,7 @@ export const operations: {
     readonly searchUsersForTenant: {
         readonly operationId: "searchUsersForTenant";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/users/search";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1705,6 +1924,7 @@ export const operations: {
     readonly searchUserTaskAuditLogs: {
         readonly operationId: "searchUserTaskAuditLogs";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/audit-logs/search";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1713,6 +1933,7 @@ export const operations: {
     readonly searchUserTaskEffectiveVariables: {
         readonly operationId: "searchUserTaskEffectiveVariables";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/effective-variables/search";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1721,6 +1942,7 @@ export const operations: {
     readonly searchUserTasks: {
         readonly operationId: "searchUserTasks";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/user-tasks/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1729,6 +1951,7 @@ export const operations: {
     readonly searchUserTaskVariables: {
         readonly operationId: "searchUserTaskVariables";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/variables/search";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1737,6 +1960,7 @@ export const operations: {
     readonly searchVariableHistory: {
         readonly operationId: "searchVariableHistory";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/variables/history/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1745,6 +1969,7 @@ export const operations: {
     readonly searchVariables: {
         readonly operationId: "searchVariables";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/variables/search";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1753,6 +1978,7 @@ export const operations: {
     readonly suspendBatchOperation: {
         readonly operationId: "suspendBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/batch-operations/{batchOperationKey}/suspension";
         readonly pathParams: readonly ["batchOperationKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1761,6 +1987,7 @@ export const operations: {
     readonly suspendProcessDefinitions: {
         readonly operationId: "suspendProcessDefinitions";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-definitions/suspension";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1769,6 +1996,7 @@ export const operations: {
     readonly suspendProcessInstance: {
         readonly operationId: "suspendProcessInstance";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/suspension";
         readonly pathParams: readonly ["processInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1777,6 +2005,7 @@ export const operations: {
     readonly suspendProcessInstancesBatchOperation: {
         readonly operationId: "suspendProcessInstancesBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/process-instances/suspension";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1785,6 +2014,7 @@ export const operations: {
     readonly syncRuntimeBackupState: {
         readonly operationId: "syncRuntimeBackupState";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/backups/runtime/state/sync";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1793,6 +2023,7 @@ export const operations: {
     readonly syncRuntimeBackupStateAsClusterAdmin: {
         readonly operationId: "syncRuntimeBackupStateAsClusterAdmin";
         readonly method: "POST";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/state/sync";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
@@ -1801,6 +2032,7 @@ export const operations: {
     readonly takeHistoryBackup: {
         readonly operationId: "takeHistoryBackup";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/backups/history";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1809,6 +2041,7 @@ export const operations: {
     readonly takeHistoryBackupAsClusterAdmin: {
         readonly operationId: "takeHistoryBackupAsClusterAdmin";
         readonly method: "POST";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/history";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1817,6 +2050,7 @@ export const operations: {
     readonly takeRuntimeBackup: {
         readonly operationId: "takeRuntimeBackup";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/backups/runtime";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1825,6 +2059,7 @@ export const operations: {
     readonly takeRuntimeBackupAsClusterAdmin: {
         readonly operationId: "takeRuntimeBackupAsClusterAdmin";
         readonly method: "POST";
+        readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1833,6 +2068,7 @@ export const operations: {
     readonly throwJobError: {
         readonly operationId: "throwJobError";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/{jobKey}/error";
         readonly pathParams: readonly ["jobKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1841,6 +2077,7 @@ export const operations: {
     readonly triggerClusterRebalance: {
         readonly operationId: "triggerClusterRebalance";
         readonly method: "POST";
+        readonly server: "root";
         readonly path: "/cluster/v2/rebalance";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1849,6 +2086,7 @@ export const operations: {
     readonly unassignClientFromGroup: {
         readonly operationId: "unassignClientFromGroup";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/clients/{clientId}";
         readonly pathParams: readonly ["groupId", "clientId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1857,6 +2095,7 @@ export const operations: {
     readonly unassignClientFromTenant: {
         readonly operationId: "unassignClientFromTenant";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/clients/{clientId}";
         readonly pathParams: readonly ["tenantId", "clientId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1865,6 +2104,7 @@ export const operations: {
     readonly unassignGroupFromTenant: {
         readonly operationId: "unassignGroupFromTenant";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/groups/{groupId}";
         readonly pathParams: readonly ["tenantId", "groupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1873,6 +2113,7 @@ export const operations: {
     readonly unassignMappingRuleFromGroup: {
         readonly operationId: "unassignMappingRuleFromGroup";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["groupId", "mappingRuleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1881,6 +2122,7 @@ export const operations: {
     readonly unassignMappingRuleFromTenant: {
         readonly operationId: "unassignMappingRuleFromTenant";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["tenantId", "mappingRuleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1889,6 +2131,7 @@ export const operations: {
     readonly unassignRoleFromClient: {
         readonly operationId: "unassignRoleFromClient";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/clients/{clientId}";
         readonly pathParams: readonly ["roleId", "clientId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1897,6 +2140,7 @@ export const operations: {
     readonly unassignRoleFromGroup: {
         readonly operationId: "unassignRoleFromGroup";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/groups/{groupId}";
         readonly pathParams: readonly ["roleId", "groupId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1905,6 +2149,7 @@ export const operations: {
     readonly unassignRoleFromMappingRule: {
         readonly operationId: "unassignRoleFromMappingRule";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["roleId", "mappingRuleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1913,6 +2158,7 @@ export const operations: {
     readonly unassignRoleFromTenant: {
         readonly operationId: "unassignRoleFromTenant";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/roles/{roleId}";
         readonly pathParams: readonly ["tenantId", "roleId"];
         readonly requestBodyContentTypes: readonly [];
@@ -1921,6 +2167,7 @@ export const operations: {
     readonly unassignRoleFromUser: {
         readonly operationId: "unassignRoleFromUser";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}/users/{username}";
         readonly pathParams: readonly ["roleId", "username"];
         readonly requestBodyContentTypes: readonly [];
@@ -1929,6 +2176,7 @@ export const operations: {
     readonly unassignUserFromGroup: {
         readonly operationId: "unassignUserFromGroup";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}/users/{username}";
         readonly pathParams: readonly ["groupId", "username"];
         readonly requestBodyContentTypes: readonly [];
@@ -1937,6 +2185,7 @@ export const operations: {
     readonly unassignUserFromTenant: {
         readonly operationId: "unassignUserFromTenant";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}/users/{username}";
         readonly pathParams: readonly ["tenantId", "username"];
         readonly requestBodyContentTypes: readonly [];
@@ -1945,6 +2194,7 @@ export const operations: {
     readonly unassignUserTask: {
         readonly operationId: "unassignUserTask";
         readonly method: "DELETE";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/assignee";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly [];
@@ -1953,6 +2203,7 @@ export const operations: {
     readonly updateAgentInstance: {
         readonly operationId: "updateAgentInstance";
         readonly method: "PATCH";
+        readonly server: "rest";
         readonly path: "/agent-instances/{agentInstanceKey}";
         readonly pathParams: readonly ["agentInstanceKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1961,6 +2212,7 @@ export const operations: {
     readonly updateAuthorization: {
         readonly operationId: "updateAuthorization";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/authorizations/{authorizationKey}";
         readonly pathParams: readonly ["authorizationKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1969,6 +2221,7 @@ export const operations: {
     readonly updateGlobalClusterVariable: {
         readonly operationId: "updateGlobalClusterVariable";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/cluster-variables/global/{name}";
         readonly pathParams: readonly ["name"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1977,6 +2230,7 @@ export const operations: {
     readonly updateGlobalTaskListener: {
         readonly operationId: "updateGlobalTaskListener";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/global-task-listeners/{id}";
         readonly pathParams: readonly ["id"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1985,6 +2239,7 @@ export const operations: {
     readonly updateGroup: {
         readonly operationId: "updateGroup";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/groups/{groupId}";
         readonly pathParams: readonly ["groupId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -1993,6 +2248,7 @@ export const operations: {
     readonly updateJob: {
         readonly operationId: "updateJob";
         readonly method: "PATCH";
+        readonly server: "rest";
         readonly path: "/jobs/{jobKey}";
         readonly pathParams: readonly ["jobKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -2001,6 +2257,7 @@ export const operations: {
     readonly updateJobsBatchOperation: {
         readonly operationId: "updateJobsBatchOperation";
         readonly method: "POST";
+        readonly server: "rest";
         readonly path: "/jobs/batch-update";
         readonly pathParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -2009,6 +2266,7 @@ export const operations: {
     readonly updateMappingRule: {
         readonly operationId: "updateMappingRule";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["mappingRuleId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -2017,6 +2275,7 @@ export const operations: {
     readonly updateRole: {
         readonly operationId: "updateRole";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/roles/{roleId}";
         readonly pathParams: readonly ["roleId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -2025,6 +2284,7 @@ export const operations: {
     readonly updateTenant: {
         readonly operationId: "updateTenant";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/tenants/{tenantId}";
         readonly pathParams: readonly ["tenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -2033,6 +2293,7 @@ export const operations: {
     readonly updateTenantClusterVariable: {
         readonly operationId: "updateTenantClusterVariable";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/cluster-variables/tenants/{tenantId}/{name}";
         readonly pathParams: readonly ["tenantId", "name"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -2041,6 +2302,7 @@ export const operations: {
     readonly updateUser: {
         readonly operationId: "updateUser";
         readonly method: "PUT";
+        readonly server: "rest";
         readonly path: "/users/{username}";
         readonly pathParams: readonly ["username"];
         readonly requestBodyContentTypes: readonly ["application/json"];
@@ -2049,6 +2311,7 @@ export const operations: {
     readonly updateUserTask: {
         readonly operationId: "updateUserTask";
         readonly method: "PATCH";
+        readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}";
         readonly pathParams: readonly ["userTaskKey"];
         readonly requestBodyContentTypes: readonly ["application/json"];

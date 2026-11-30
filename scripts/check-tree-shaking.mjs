@@ -53,6 +53,7 @@ const HEAVY = {
   // shrink below its own size. Measured ~48 KB min on introduction.
   './operations operations': 64 * 1024,
   './operations buildOperationPath': 64 * 1024,
+  './operations buildOperationUrl': 64 * 1024,
 };
 
 /**
