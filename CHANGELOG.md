@@ -1,3 +1,10 @@
+## [10.2.1](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.2.0...v10.2.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **auth:** harden the oauth token disk cache against other local users ([#733](https://github.com/camunda/orchestration-cluster-api-js/issues/733)) ([#746](https://github.com/camunda/orchestration-cluster-api-js/issues/746)) ([50cef40](https://github.com/camunda/orchestration-cluster-api-js/commit/50cef40ed6a19591ea8ec523eedcc9ebb00f2eb8)), closes [#732](https://github.com/camunda/orchestration-cluster-api-js/issues/732) [#732](https://github.com/camunda/orchestration-cluster-api-js/issues/732)
+
 # [10.2.0](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.1.0...v10.2.0) (2026-11-29)
 
 
