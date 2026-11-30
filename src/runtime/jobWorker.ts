@@ -476,8 +476,10 @@ export class JobWorker {
         return JobActionReceipt;
       }
       this._log.error('job.handler.error', e);
+      // Read before _autoFail(), which creates the activation's ledger synchronously.
+      const handlerIssuedAction = terminalActionIssued(job);
       const autoFail = this._autoFail(job, raw, e);
-      if (terminalActionIssued(job)) {
+      if (handlerIssuedAction) {
         // The handler issued a terminal command before throwing. The automatic failJob
         // waits behind it in the activation's state machine, but a stalled request must
         // not hold this worker's slot: release it now (finally) and settle in the

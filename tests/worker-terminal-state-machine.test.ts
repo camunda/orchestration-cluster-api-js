@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import { runTerminalAction, terminalState } from '../src/runtime/jobActions';
+import { createJobProxy } from '../src/runtime/threadJobProxy';
 
 /**
  * Issue #763 — one terminal state machine per activation (idle → terminal-sent → settled).
@@ -75,6 +76,31 @@ describe('terminal state machine (runTerminalAction)', () => {
     expect(await auto).toBe('skipped');
     expect(autoSend).not.toHaveBeenCalled();
   });
+
+  // A 5xx other than 503 (e.g. 504 after generic retries) leaves the outcome unknown, for
+  // every terminal command (cancelWorkflow included); 4xx and 503 are definitive rejections.
+  for (const [status, state] of [
+    [500, 'settled'],
+    [502, 'settled'],
+    [504, 'settled'],
+    [503, 'terminal-sent'],
+    [400, 'terminal-sent'],
+    [409, 'terminal-sent'],
+    [404, 'settled'],
+  ] as const) {
+    for (const command of ['complete', 'fail', 'error', 'cancelWorkflow'] as const) {
+      it(`${command} failing with HTTP ${status} leaves the activation ${state}`, async () => {
+        const job = {};
+        await runTerminalAction(job, command, () => Promise.reject(rejected(status))).catch(
+          () => undefined
+        );
+        expect(terminalState(job)).toBe(state);
+        const send = vi.fn(ok);
+        await runTerminalAction(job, 'complete', send);
+        expect(send).toHaveBeenCalledTimes(state === 'settled' ? 0 : 1);
+      });
+    }
+  }
 
   it('marks the activation terminal-sent while the first command is in flight', async () => {
     const job = {};
@@ -179,5 +205,27 @@ describe('JobWorker: handler errors are logged when the handler settles', () => 
     expect(logged()).toBe(true);
     releaseCompletion();
     await worker.stopGracefully({ waitUpToMs: 2000 });
+  });
+});
+
+describe('threaded job proxy: accepted terminal commands are snapshotted', () => {
+  it('a payload mutated after each command was issued does not change or invalidate it', async () => {
+    const proxy = createJobProxy({ jobKey: '1', processInstanceKey: '2' }, {});
+    const variables: Record<string, unknown> = { a: 1 };
+    const reason: any = { errorMessage: 'x', variables: { b: 1 } };
+    const error: any = { errorCode: 'E', variables: { c: 1 } };
+    await proxy.complete(variables);
+    await proxy.fail(reason);
+    await proxy.error(error);
+    variables.a = 2;
+    variables.fn = () => undefined;
+    reason.variables.fn = () => undefined;
+    error.variables.b = 9;
+    const actions = proxy._terminalActions as Array<{ method: string; args: any[] }>;
+    expect(actions.map((a) => a.method)).toEqual(['completeJob', 'failJob', 'throwJobError']);
+    expect(actions[0].args[0].variables).toEqual({ a: 1 });
+    expect(actions[1].args[0].variables).toEqual({ b: 1 });
+    expect(actions[2].args[0].variables).toEqual({ c: 1 });
+    expect(() => structuredClone(actions.map((a) => a.args))).not.toThrow();
   });
 });

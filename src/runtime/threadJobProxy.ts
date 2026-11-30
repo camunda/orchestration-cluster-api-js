@@ -26,12 +26,21 @@ const JobActionReceipt = 'JOB_ACTION_RECEIPT' as const;
  * is provably never sent.
  */
 export function isSendable(action: { args: unknown[] }): boolean {
+  return snapshotIfSendable(action) !== undefined;
+}
+
+/**
+ * A deep copy of a sendable action's arguments (see {@link isSendable}), or `undefined`
+ * when it cannot be sent. Recording the copy means a handler mutating its payload after
+ * issuing the command cannot invalidate (or change) the command already accepted.
+ */
+function snapshotIfSendable<A extends { args: unknown[] }>(action: A): A | undefined {
   try {
     JSON.stringify(action.args, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
-    if (typeof structuredClone === 'function') structuredClone(action.args);
-    return true;
+    const args = typeof structuredClone === 'function' ? structuredClone(action.args) : action.args;
+    return { ...action, args };
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -60,9 +69,10 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
    */
   let pending: { method: string; args: unknown[] } | undefined;
   const recordTerminal = () => {
-    const action = pending!;
+    const raw = pending!;
     pending = undefined;
-    if (isSendable(action)) {
+    const action = snapshotIfSendable(raw);
+    if (action) {
       // Every sendable terminal command is kept, in order: the main thread runs them
       // through the activation's terminal state machine, so one rejected unsent there
       // (e.g. local request validation) does not discard a later valid one.
@@ -71,7 +81,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
       job._completionAction = action;
       job._terminalAction = action;
     } else if (!isTerminal(job._completionAction)) {
-      job._completionAction = action;
+      job._completionAction = raw;
     }
   };
 

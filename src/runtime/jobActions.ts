@@ -215,6 +215,9 @@ function mayHaveApplied(e: unknown): boolean {
   const err = e && typeof e === 'object' ? (e as any) : undefined;
   if (err?.status === 404) return true; // the job is gone: nothing left to act on
   if (err?.outcomeUnknown === true) return true;
+  // A 5xx other than 503 (e.g. a 504 gateway timeout surfacing after generic retries) does
+  // not prove the command was rejected: it may still be processing, so nothing may follow.
+  if (typeof err?.status === 'number' && err.status >= 500 && err.status !== 503) return true;
   if (typeof err?.status === 'number') return false; // definitively rejected
   return !isProvablyUnsent(e);
 }
