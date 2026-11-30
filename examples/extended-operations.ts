@@ -8,6 +8,7 @@ import {
   type ProcessDefinitionId,
   type ProcessDefinitionKey,
   type ProcessInstanceKey,
+  type VariableHistoryItemKey,
   type VariableKey,
 } from '@camunda8/orchestration-cluster-api';
 import { z } from 'zod';
@@ -369,6 +370,19 @@ async function searchVariableHistoryExample(processInstanceKey: ProcessInstanceK
 }
 //#endregion SearchVariableHistory
 
+//#region GetVariableHistoryItem
+async function getVariableHistoryItemExample(variableHistoryItemKey: VariableHistoryItemKey) {
+  const camunda = createCamundaClient();
+
+  const item = await camunda.getVariableHistoryItem(
+    { variableHistoryItemKey },
+    { consistency: { waitUpToMs: 0 } }
+  );
+
+  console.log(`${item.name} changed at ${item.timestamp}: ${item.value}`);
+}
+//#endregion GetVariableHistoryItem
+
 //#region SearchVariablesAsDto
 async function searchVariablesAsDtoExample(processInstanceKey: ProcessInstanceKey) {
   const camunda = createCamundaClient();
@@ -521,6 +535,7 @@ void getStartProcessFormExample;
 void getVariableExample;
 void searchVariablesExample;
 void searchVariableHistoryExample;
+void getVariableHistoryItemExample;
 void searchVariablesAsDtoExample;
 void getElementInstanceExample;
 void searchElementInstancesExample;
