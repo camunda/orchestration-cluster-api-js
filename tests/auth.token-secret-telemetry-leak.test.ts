@@ -319,84 +319,102 @@ describe('round-4 redaction gaps (#774)', () => {
     assertNoSecret(s.captured, password);
   });
 
-  it('bounds Request-body inspection: a stalled or oversized body never hangs or leaks', async () => {
+  it('never clones or reads a Request body, for any content type, on success or failure', async () => {
     const { wrapFetch } = await import('../src/runtime/telemetry');
-    const password = 'Stall-Pa55word-774';
-    const enc = new TextEncoder();
-    const bodies: Array<() => ReadableStream<Uint8Array>> = [
-      // never closes
-      () =>
-        new ReadableStream({
-          start(c) {
-            c.enqueue(enc.encode(`{"password":"${password}"`));
-          },
-        }),
-      // larger than the inspection limit
-      () =>
-        new ReadableStream({
-          start(c) {
-            c.enqueue(enc.encode(`{"password":"${password}","pad":"${'x'.repeat(70 * 1024)}"}`));
-            c.close();
-          },
-        }),
+    for (const ctype of [
+      'application/json',
+      'application/x-www-form-urlencoded',
+      'multipart/form-data; boundary=x',
+      'application/octet-stream',
+    ]) {
+      for (const fail of [false, true]) {
+        const req = new Request('https://api.test/v2/deployments', {
+          method: 'POST',
+          headers: { 'content-type': ctype },
+          body: 'payload',
+        });
+        const spies = [
+          vi.spyOn(req, 'clone'),
+          vi.spyOn(req, 'text'),
+          vi.spyOn(req, 'arrayBuffer'),
+          vi.spyOn(req, 'formData'),
+        ];
+        const impl = fail
+          ? async () => {
+              throw new Error('boom');
+            }
+          : async () => new Response('{}');
+        const wrapped = wrapFetch(impl as any, { hooks: {} as any });
+        if (fail) await expect(wrapped(req)).rejects.toThrow();
+        else await wrapped(req);
+        for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('withholds the error message when a failed Request body could not be inspected', async () => {
+    const { wrapFetch } = await import('../src/runtime/telemetry');
+    const s = capture();
+    const failing = async () => {
+      throw new Error('failed secret-echo');
+    };
+    const wrapped = wrapFetch(failing as any, { hooks: s.hooks as any });
+    await expect(
+      wrapped(
+        new Request('https://api.test/v2/users', { method: 'POST', body: '{"password":"x"}' })
+      )
+    ).rejects.toThrow();
+    const err: any = s.captured.find((e: any) => e?.type === 'http.error');
+    expect(err.message).not.toContain('secret-echo');
+    expect(err.message).toMatch(/withheld/);
+  });
+
+  describe('nested and array credentials in an init body are redacted', () => {
+    const secret = 'Nested-S3cret-774';
+    const bodies: Array<[string, unknown]> = [
+      ['two levels deep (JSON)', JSON.stringify({ a: { b: { client_secret: secret } } })],
+      ['inside an array (JSON)', JSON.stringify({ items: [{ x: 1 }, { password: secret }] })],
+      ['top-level array (JSON)', JSON.stringify([{ token: secret }])],
+      ['array value of a secret field', JSON.stringify({ credentials: { apiKey: [secret] } })],
+      [
+        'JSON in a form value',
+        new URLSearchParams({ data: JSON.stringify({ o: { client_secret: secret } }) }),
+      ],
+      [
+        'JSON string in form-encoded text',
+        `data=${encodeURIComponent(JSON.stringify([{ password: secret }]))}`,
+      ],
     ];
-    for (const make of bodies) {
-      const s = capture();
-      const failing = async () => {
-        throw new Error(`failed pw=${password}`);
-      };
-      const wrapped = wrapFetch(failing as any, { hooks: s.hooks as any });
-      const req = new Request('https://api.test/v2/users', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: make(),
-        duplex: 'half',
-      } as any);
-      const t0 = Date.now();
-      await expect(wrapped(req)).rejects.toThrow();
-      expect(Date.now() - t0).toBeLessThan(5000); // safety net only; limit is 1s
-      expect(s.captured.some((e: any) => e?.type === 'http.error')).toBe(true);
-      assertNoSecret(s.captured, password);
-    }
-  });
-
-  it('does not clone or read multipart/binary Request bodies', async () => {
-    const { wrapFetch } = await import('../src/runtime/telemetry');
-    for (const ctype of ['multipart/form-data; boundary=x', 'application/octet-stream']) {
-      const req = new Request('https://api.test/v2/deployments', {
-        method: 'POST',
-        headers: { 'content-type': ctype },
-        body: 'binary-payload',
+    for (const [name, body] of bodies) {
+      it(name, async () => {
+        const { wrapFetch } = await import('../src/runtime/telemetry');
+        const s = capture();
+        const logs: string[] = [];
+        const failing = async () => {
+          throw new Error(`failed echo ${secret} ${encodeURIComponent(secret)}`);
+        };
+        const logger: any = {
+          scope: () => logger,
+          level: () => 'trace',
+          trace: (f: () => unknown[]) => logs.push(String(f())),
+          silly: (f: () => unknown[]) => logs.push(String(f())),
+        };
+        const wrapped = wrapFetch(
+          failing as any,
+          {
+            hooks: s.hooks as any,
+            mirrorToLog: true,
+            logger,
+          } as any
+        );
+        await expect(
+          wrapped('https://api.test/v2/users', { method: 'POST', body: body as any })
+        ).rejects.toThrow();
+        expect(s.captured.some((e: any) => e?.type === 'http.error')).toBe(true);
+        assertNoSecret(s.captured, secret);
+        expect(logs.join('\n')).not.toContain(secret);
       });
-      const clone = vi.spyOn(req, 'clone');
-      const text = vi.spyOn(req, 'text');
-      const wrapped = wrapFetch((async () => new Response('{}')) as any, { hooks: {} as any });
-      await wrapped(req);
-      expect(clone).not.toHaveBeenCalled();
-      expect(text).not.toHaveBeenCalled();
     }
-  });
-
-  it('does not read a JSON Request body when the fetch succeeds', async () => {
-    const { wrapFetch } = await import('../src/runtime/telemetry');
-    const req = new Request('https://api.test/v2/users', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ password: 'x' }),
-    });
-    const origClone = req.clone.bind(req);
-    const reads: unknown[] = [];
-    vi.spyOn(req, 'clone').mockImplementation(() => {
-      const c = origClone();
-      vi.spyOn(c, 'text').mockImplementation(async () => {
-        reads.push(1);
-        return '';
-      });
-      return c;
-    });
-    const wrapped = wrapFetch((async () => new Response('{}')) as any, { hooks: {} as any });
-    await wrapped(req);
-    expect(reads).toHaveLength(0);
   });
 
   for (const path of ['constructor', 'configure'] as const) {

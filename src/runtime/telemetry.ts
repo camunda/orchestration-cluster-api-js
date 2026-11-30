@@ -1,6 +1,5 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
 
-import { liveClock } from './clock';
 import type { Logger } from './logger';
 import { redactProbeSecrets } from './probeSecrets';
 import { redactSecrets } from './secretRedaction';
@@ -323,94 +322,74 @@ function headerValue(headers: unknown, name: string): string | undefined {
 
 let globalRequestCounter = 0;
 
-/** Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body. */
+/**
+ * Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body, found at
+ * any depth: nested objects, arrays, and strings that are themselves JSON or form encodings.
+ * A secret-named field whose value is a structure contributes every string inside it.
+ */
 function requestBodySecrets(body: unknown): string[] {
   const out: string[] = [];
-  try {
-    let params: URLSearchParams | undefined;
-    if (body instanceof URLSearchParams) params = body;
-    else if (typeof body === 'string') {
-      const t = body.trim();
-      if (t.startsWith('{')) {
+  const all = (v: unknown, depth: number): void => {
+    if (depth > 100) return;
+    if (typeof v === 'string') {
+      if (v) out.push(v);
+    } else if (Array.isArray(v)) for (const x of v) all(x, depth + 1);
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) all(x, depth + 1);
+  };
+  const walk = (v: unknown, depth: number): void => {
+    if (depth > 100) return;
+    if (typeof v === 'string') {
+      const t = v.trim();
+      if (t[0] === '{' || t[0] === '[') {
+        const parsed = tryParseJson(t);
+        if (parsed !== undefined) walk(parsed, depth + 1);
+      } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
         try {
-          const obj = JSON.parse(t);
-          if (obj && typeof obj === 'object')
-            for (const [k, v] of Object.entries(obj))
-              if (typeof v === 'string' && isSecretBodyField(k)) out.push(v);
+          walk(new URLSearchParams(t), depth + 1);
         } catch {
-          /* not JSON */
+          /* not a form */
         }
-      } else params = new URLSearchParams(t);
+      }
+    } else if (
+      v instanceof URLSearchParams ||
+      (typeof FormData !== 'undefined' && v instanceof FormData)
+    ) {
+      for (const [k, x] of (v as any).entries()) {
+        if (typeof x !== 'string') continue;
+        if (isSecretBodyField(String(k))) {
+          if (x) out.push(x);
+        } else walk(x, depth + 1);
+      }
+    } else if (Array.isArray(v)) {
+      for (const x of v) walk(x, depth + 1);
+    } else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (isSecretBodyField(k)) all(x, depth + 1);
+        else walk(x, depth + 1);
+      }
     }
-    if (params) for (const [k, v] of params) if (isSecretBodyField(k) && v) out.push(v);
+  };
+  try {
+    if (typeof body === 'string') {
+      const t = body.trim();
+      if (t[0] === '{' || t[0] === '[') walk(t, 0);
+      else walk(new URLSearchParams(t), 0);
+    } else walk(body, 0);
   } catch {
     /* unreadable body: fall back to the field-name patterns */
   }
   return out;
 }
 
+/** Reported instead of the error message when the request's body was not inspected for secrets. */
+const UNINSPECTED_BODY_MESSAGE =
+  'request failed (error message withheld: request body could not be inspected for secrets)';
+
 /**
  * The error message reported to telemetry hooks and log sinks. A user-supplied fetch can echo
  * the request (including a token request's `client_secret`) into its rejection, so secret body
  * values are redacted here, before any hook or sink sees the message. Never throws.
  */
-const MAX_INSPECT_BYTES = 64 * 1024;
-const MAX_INSPECT_MS = 1000;
-const UNINSPECTED_BODY_MESSAGE =
-  'request failed (error message withheld: request body could not be inspected for secrets)';
-
-/**
- * Read a Request body with byte and time limits. Returns undefined when the read cannot
- * finish within the limits or fails; the stream is then cancelled without awaiting the
- * cancellation, so a stalled stream can never block error reporting.
- */
-async function readBodyBounded(
-  req: Request,
-  maxBytes: number,
-  timeoutMs: number
-): Promise<string | undefined> {
-  const stream = req.body;
-  if (!stream) return '';
-  let reader: ReadableStreamDefaultReader<Uint8Array>;
-  try {
-    reader = stream.getReader();
-  } catch {
-    return undefined;
-  }
-  const giveUp = () => {
-    reader.cancel().catch(() => {});
-    return undefined;
-  };
-  const dl = liveClock.deadline(timeoutMs);
-  const timeout = new Promise<'timeout'>((resolve) => {
-    if (dl.signal.aborted) resolve('timeout');
-    else dl.signal.addEventListener('abort', () => resolve('timeout'), { once: true });
-  });
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const r = await Promise.race([reader.read(), timeout]);
-      if (r === 'timeout') return giveUp();
-      if (r.done) break;
-      total += r.value.byteLength;
-      if (total > maxBytes) return giveUp();
-      chunks.push(r.value);
-    }
-  } catch {
-    return giveUp();
-  } finally {
-    dl.dispose();
-  }
-  const buf = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    buf.set(c, off);
-    off += c.byteLength;
-  }
-  return new TextDecoder().decode(buf);
-}
-
 function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): string {
   let msg: string;
   try {
@@ -557,31 +536,22 @@ export function wrapFetch(
     } catch {
       /* swallow */
     }
-    // Secrets the request carries. A Request body is cloned (not read) before the underlying
-    // fetch consumes it, and read only on the error path, and only when its content type can
-    // carry secret fields (form or JSON) — multipart/binary uploads are never buffered.
-    // An init body overrides the Request's own body, as in fetch().
+    // Secrets the request carries. An init body is already in memory and is inspected now.
+    // A Request's own body is a stream: it is never cloned or buffered for inspection (an
+    // upload would be held in memory), so if such a request fails its secrets are unknown
+    // and the error message is withheld. An init body overrides the Request's body, as in fetch().
     let secrets: (string | undefined)[] = [];
-    let pendingBody: Request | undefined;
+    let bodyUninspected = false;
     try {
       const reqBody: unknown = init?.body;
-      if (
-        (reqBody === undefined || reqBody === null) &&
-        typeof Request !== 'undefined' &&
-        input instanceof Request &&
-        input.body
-      ) {
-        if (
-          /^\s*application\/(x-www-form-urlencoded|json)\b/i.test(
-            input.headers.get('content-type') || ''
-          )
-        )
-          pendingBody = input.clone();
+      if (reqBody === undefined || reqBody === null) {
+        bodyUninspected =
+          typeof Request !== 'undefined' && input instanceof Request && input.body !== null;
       } else {
         secrets = requestBodySecrets(reqBody);
       }
     } catch {
-      /* unreadable body: fall back to the field-name patterns */
+      bodyUninspected = true;
     }
     try {
       secrets.push(...(opts.knownSecrets?.() ?? []));
@@ -665,17 +635,8 @@ export function wrapFetch(
       } catch {
         /* ignore */
       }
-      if (pendingBody) void pendingBody.body?.cancel().catch(() => {});
       return res;
     } catch (e: any) {
-      // When the cloned body cannot be fully inspected (too large, still streaming, read error),
-      // its secrets are unknown, so the error message is withheld rather than risk a leak.
-      let bodyUninspected = false;
-      if (pendingBody) {
-        const text = await readBodyBounded(pendingBody, MAX_INSPECT_BYTES, MAX_INSPECT_MS);
-        if (text === undefined) bodyUninspected = true;
-        else secrets.push(...requestBodySecrets(text));
-      }
       // biome-ignore lint/plugin: HTTP span end on the error path: paired with the start read above, same source
       const end = Date.now();
       const errEvt: TelemetryHttpErrorEvent = {
