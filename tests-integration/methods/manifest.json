@@ -1,6 +1,6 @@
 {
-  "operations": 253,
-  "tests": 256,
+  "operations": 254,
+  "tests": 257,
   "missing": [],
   "ignored": [],
   "files": [
@@ -145,6 +145,7 @@
     "getUserTask.test.ts",
     "getUserTaskForm.test.ts",
     "getVariable.test.ts",
+    "getVariableHistoryItem.test.ts",
     "listHistoryBackups.test.ts",
     "listHistoryBackupsAsClusterAdmin.test.ts",
     "listRuntimeBackups.test.ts",
