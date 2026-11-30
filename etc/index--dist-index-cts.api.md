@@ -19886,7 +19886,7 @@ export class ThreadPool {
         onComplete: (completionAction?: {
             method: string;
             args: unknown[];
-        }) => void;
+        }, handlerError?: string) => void;
         onError: (err: Error) => void;
     }): Promise<void>;
     // Warning: (ae-forgotten-export) The symbol "PoolWorker" needs to be exported by the entry point index.d.cts

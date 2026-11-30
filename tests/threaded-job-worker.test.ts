@@ -370,6 +370,100 @@ describeIf('ThreadedJobWorker', () => {
     });
   }
 
+  // Each terminal-command sequence the threaded worker must resolve to exactly the right
+  // broker commands (#753): a sendable command is sent, a provably unsent one does not
+  // suppress the automatic failJob, and an unsendable one does not shadow a later valid one.
+  const terminalCases: Array<{
+    mode: string;
+    config?: Record<string, string>;
+    /** Strict request validation needs a job key that matches the key pattern. */
+    jobKey?: string;
+    expectCompletions: number;
+    expectFailMessages: string[];
+  }> = [
+    { mode: 'bigint-complete-then-throw', expectCompletions: 1, expectFailMessages: [] },
+    {
+      mode: 'invalid-fail-then-throw',
+      config: { CAMUNDA_SDK_VALIDATION: 'req:strict,res:none' },
+      jobKey: '2251799813685249',
+      expectCompletions: 0,
+      expectFailMessages: ['thrown after invalid fail'],
+    },
+    {
+      mode: 'unsendable-complete-then-fail',
+      expectCompletions: 0,
+      expectFailMessages: ['handler fail after unsendable complete'],
+    },
+  ];
+  for (const tc of terminalCases) {
+    it(`terminal command sequence '${tc.mode}' sends the right broker commands (#753)`, async () => {
+      const failBodies: any[] = [];
+      const completionBodies: string[] = [];
+      let activateCallCount = 0;
+      const readBody = async (input: RequestInfo | URL, init?: RequestInit) =>
+        init?.body ? (init.body as string) : input instanceof Request ? await input.text() : '';
+      const client = createCamundaClient({
+        config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080', ...(tc.config ?? {}) } as any,
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/v2/jobs/activation')) {
+            activateCallCount++;
+            const jobs =
+              activateCallCount === 1
+                ? [
+                    {
+                      ...createMockJob(tc.jobKey ? { jobKey: tc.jobKey } : {}),
+                      variables: { mode: tc.mode },
+                    },
+                  ]
+                : [];
+            return new Response(JSON.stringify({ jobs }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          const key = tc.jobKey ?? 'test-job-1';
+          if (url.includes(`/v2/jobs/${key}/failure`)) {
+            failBodies.push(JSON.parse((await readBody(input, init)) || '{}'));
+            return new Response(null, { status: 204 });
+          }
+          if (url.includes(`/v2/jobs/${key}/completion`)) {
+            completionBodies.push(await readBody(input, init));
+            return new Response(null, { status: 204 });
+          }
+          return new Response(JSON.stringify({ error: `No mock for ${url}` }), { status: 500 });
+        }) as any,
+      });
+
+      worker = client.createThreadedJobWorker({
+        jobType: 'test-task',
+        handlerModule: path.join(__dirname, 'fixtures/threaded-handler-terminal-modes.js'),
+        maxParallelJobs: 1,
+        jobTimeoutMs: 30000,
+        autoStart: true,
+        threadPoolSize: 1,
+      });
+
+      await waitFor(
+        () =>
+          completionBodies.length >= tc.expectCompletions &&
+          failBodies.length >= tc.expectFailMessages.length &&
+          completionBodies.length + failBodies.length > 0,
+        4000
+      ).catch(() => undefined);
+      // Let any stray follow-up command land before asserting there is none.
+      await new Promise((r) => setTimeout(r, 200));
+      await worker.stopGracefully({ waitUpToMs: 2000 });
+
+      expect(completionBodies).toHaveLength(tc.expectCompletions);
+      if (tc.mode === 'bigint-complete-then-throw') {
+        expect(JSON.parse(completionBodies[0]).variables).toEqual({ amount: '42' });
+      }
+      expect(failBodies.map((b) => b.errorMessage)).toEqual(tc.expectFailMessages);
+    });
+  }
+
   it('graceful stop waits for active jobs', async () => {
     let activateCallCount = 0;
     let completeCount = 0;

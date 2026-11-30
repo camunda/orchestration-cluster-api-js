@@ -40,7 +40,11 @@ export interface PoolWorker {
 }
 
 export interface PendingJob {
-  resolve: (ok: boolean, completionAction?: { method: string; args: unknown[] }) => void;
+  resolve: (
+    ok: boolean,
+    completionAction?: { method: string; args: unknown[] },
+    handlerError?: string
+  ) => void;
   reject: (err: Error) => void;
 }
 
@@ -114,7 +118,11 @@ export class ThreadPool {
     jobData: Record<string, unknown>,
     handlerModule: string,
     callbacks: {
-      onComplete: (completionAction?: { method: string; args: unknown[] }) => void;
+      /** `handlerError` is set when the handler threw after issuing `completionAction`. */
+      onComplete: (
+        completionAction?: { method: string; args: unknown[] },
+        handlerError?: string
+      ) => void;
       onError: (err: Error) => void;
     }
   ): Promise<void> {
@@ -139,14 +147,18 @@ export class ThreadPool {
       installClientCallHandler(main, this._client);
 
       this._pending.set(taskId, {
-        resolve: (_ok: boolean, completionAction?: { method: string; args: unknown[] }) => {
+        resolve: (
+          _ok: boolean,
+          completionAction?: { method: string; args: unknown[] },
+          handlerError?: string
+        ) => {
           this._log.trace(() => [
             'pool.resolve',
             { taskId, hasAction: !!completionAction, method: completionAction?.method },
           ]);
           this._pending.delete(taskId);
           main.close();
-          callbacks.onComplete(completionAction);
+          callbacks.onComplete(completionAction, handlerError);
         },
         reject: (err: Error) => {
           this._pending.delete(taskId);
@@ -269,7 +281,7 @@ export class ThreadPool {
                 { taskId: msg.taskId, method: msg.completionAction?.method },
               ]);
             }
-            pending.resolve(true, msg.completionAction);
+            pending.resolve(true, msg.completionAction, msg.autoFailSkipped);
           } else {
             pending.reject(errorWithJobCommandMeta(msg.error || 'Handler failed', msg.errorMeta));
           }

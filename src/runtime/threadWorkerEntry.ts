@@ -14,7 +14,7 @@ import { parentPort } from 'node:worker_threads';
 import { createClientProxy } from './clientProxy.ts';
 import { type JobCommandErrorMeta, jobCommandErrorMeta } from './jobCommandMeta.ts';
 import { toModuleSpecifier } from './moduleSpecifier.ts';
-import { createJobProxy } from './threadJobProxy.ts';
+import { createJobProxy, isSendable } from './threadJobProxy.ts';
 
 if (!parentPort) {
   throw new Error('threadWorkerEntry must run inside a worker_threads Worker');
@@ -43,26 +43,13 @@ interface JobResult {
     method: string;
     args: unknown[];
   };
-  /** Set when the handler threw after sending a terminal command: the error message. */
+  /** Set when the handler threw after sending a terminal command: the error message.
+   *  The main thread fails the job with it if that command is rejected unsent. */
   autoFailSkipped?: string;
 }
 
 /** Terminal job commands: once one is sent, the worker sends no automatic one. */
 const TERMINAL_METHODS = new Set(['completeJob', 'failJob', 'throwJobError']);
-
-/**
- * True when the command's arguments can be sent: the main thread JSON-serializes them for
- * the request, so a payload that cannot be serialized (circular, BigInt) is provably never
- * sent and must not suppress the automatic failJob.
- */
-function isSendable(action: { args: unknown[] }): boolean {
-  try {
-    JSON.stringify(action.args);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Post a result; false when it cannot be cloned (e.g. a function in the payload). */
 function tryPost(result: JobResult): boolean {
