@@ -420,37 +420,52 @@ export class JobWorker {
       return;
     }
     // Validation of input/custom headers
-    let variables: any = raw.variables;
-    let headers: any = raw.customHeaders;
-    if (this._cfg.validateSchemas) {
-      if (this._cfg.inputSchema) {
-        const parsed = this._cfg.inputSchema.safeParse(variables);
-        if (!parsed.success) {
-          this._log.warn('job.validation.variables.failed', projectValidationFailure(parsed.error));
-          await this._failValidation(raw as ActivatedJobResult, 'Invalid variables');
-          return;
+    let job: Job<any, any>;
+    // Preparing the job (schema validation, enrichment) must never strand its permit:
+    // a throw here fails the job through the path that releases it.
+    try {
+      let variables: any = raw.variables;
+      let headers: any = raw.customHeaders;
+      if (this._cfg.validateSchemas) {
+        if (this._cfg.inputSchema) {
+          const parsed = this._cfg.inputSchema.safeParse(variables);
+          if (!parsed.success) {
+            this._log.warn(
+              'job.validation.variables.failed',
+              projectValidationFailure(parsed.error)
+            );
+            await this._failValidation(raw as ActivatedJobResult, 'Invalid variables');
+            return;
+          }
+          variables = parsed.data;
         }
-        variables = parsed.data;
-      }
-      if (this._cfg.customHeadersSchema) {
-        const parsed = this._cfg.customHeadersSchema.safeParse(headers);
-        if (!parsed.success) {
-          this._log.warn('job.validation.headers.failed', projectValidationFailure(parsed.error));
-          await this._failValidation(raw as ActivatedJobResult, 'Invalid custom headers');
-          return;
+        if (this._cfg.customHeadersSchema) {
+          const parsed = this._cfg.customHeadersSchema.safeParse(headers);
+          if (!parsed.success) {
+            this._log.warn('job.validation.headers.failed', projectValidationFailure(parsed.error));
+            await this._failValidation(raw as ActivatedJobResult, 'Invalid custom headers');
+            return;
+          }
+          headers = parsed.data;
         }
-        headers = parsed.data;
       }
+      // Per-worker job-command retry override, applied by the job's own action methods.
+      if (this._cfg.jobCommandRetry) {
+        (raw as any)[JOB_COMMAND_RETRY_OVERRIDE] = this._cfg.jobCommandRetry;
+      }
+      // Mutate enriched job with validated data if present
+      job = Object.assign(raw, { variables, customHeaders: headers }) as Job<any, any>;
+    } catch (prepErr) {
+      this._log.error('job.prepare.error', {
+        jobKey: raw.jobKey,
+        error: (prepErr as any)?.message,
+      });
+      await this._failValidation(
+        raw as ActivatedJobResult,
+        'Job could not be prepared for the handler'
+      );
+      return;
     }
-    // Per-worker job-command retry override, applied by the job's own action methods.
-    if (this._cfg.jobCommandRetry) {
-      (raw as any)[JOB_COMMAND_RETRY_OVERRIDE] = this._cfg.jobCommandRetry;
-    }
-    // Mutate enriched job with validated data if present
-    const job: Job<any, any> = Object.assign(raw, { variables, customHeaders: headers }) as Job<
-      any,
-      any
-    >;
     try {
       const receipt = await this._cfg.jobHandler(job);
       if (!job.acknowledged) {

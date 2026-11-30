@@ -309,7 +309,24 @@ export class ThreadedJobWorker {
         /* ignore */
       }
     }
+    this._releaseQueuedJobs();
     this._log.info('worker.stop');
+  }
+
+  /**
+   * Drop every job still queued for a thread and release its concurrency permit. Called on
+   * stop: the pool may be terminated, so no thread would ever become idle to take them. The
+   * jobs are not failed; each times out on the broker and is re-activated.
+   */
+  private _releaseQueuedJobs() {
+    const dropped = this._jobQueue.splice(0, this._jobQueue.length);
+    for (const item of dropped) {
+      try {
+        this._log.debug(() => ['job.queue.released', { jobKey: item.raw.jobKey }]);
+      } finally {
+        this._decrementOnce();
+      }
+    }
   }
 
   async stopGracefully(opts?: { waitUpToMs?: number; checkIntervalMs?: number }) {
@@ -319,6 +336,7 @@ export class ThreadedJobWorker {
           this._stopped = true;
           this._pollWait?.abort();
           this._pollWait = null;
+          this._releaseQueuedJobs();
         },
         activeJobs: () => this._activeJobs,
         inFlightActivation: () => this._inFlightActivation,
@@ -335,6 +353,10 @@ export class ThreadedJobWorker {
       'drain.start',
       { queued: this._jobQueue.length, idle: this._pool.idleCount, active: this._activeJobs },
     ]);
+    if (this._stopped) {
+      this._releaseQueuedJobs();
+      return;
+    }
     while (this._jobQueue.length > 0) {
       const idle = this._pool.getIdleWorker();
       if (!idle) {
@@ -642,29 +664,44 @@ export class ThreadedJobWorker {
       this._decrementOnce();
       return;
     }
-    let variables: any = raw.variables;
-    let headers: any = raw.customHeaders;
-    if (this._cfg.validateSchemas) {
-      if (this._cfg.inputSchema) {
-        const parsed = this._cfg.inputSchema.safeParse(variables);
-        if (!parsed.success) {
-          this._log.warn('job.validation.variables.failed', projectValidationFailure(parsed.error));
-          this._failValidation(raw as ActivatedJobResult, 'Invalid variables');
-          return;
+    let enriched: ActivatedJobResult & Partial<EnrichedActivatedJob>;
+    // Preparing the job (schema validation, enrichment) must never strand its permit:
+    // a throw here fails the job through the path that releases it.
+    try {
+      let variables: any = raw.variables;
+      let headers: any = raw.customHeaders;
+      if (this._cfg.validateSchemas) {
+        if (this._cfg.inputSchema) {
+          const parsed = this._cfg.inputSchema.safeParse(variables);
+          if (!parsed.success) {
+            this._log.warn(
+              'job.validation.variables.failed',
+              projectValidationFailure(parsed.error)
+            );
+            this._failValidation(raw as ActivatedJobResult, 'Invalid variables');
+            return;
+          }
+          variables = parsed.data;
         }
-        variables = parsed.data;
-      }
-      if (this._cfg.customHeadersSchema) {
-        const parsed = this._cfg.customHeadersSchema.safeParse(headers);
-        if (!parsed.success) {
-          this._log.warn('job.validation.headers.failed', projectValidationFailure(parsed.error));
-          this._failValidation(raw as ActivatedJobResult, 'Invalid custom headers');
-          return;
+        if (this._cfg.customHeadersSchema) {
+          const parsed = this._cfg.customHeadersSchema.safeParse(headers);
+          if (!parsed.success) {
+            this._log.warn('job.validation.headers.failed', projectValidationFailure(parsed.error));
+            this._failValidation(raw as ActivatedJobResult, 'Invalid custom headers');
+            return;
+          }
+          headers = parsed.data;
         }
-        headers = parsed.data;
       }
+      enriched = Object.assign(raw, { variables, customHeaders: headers });
+    } catch (prepErr) {
+      this._log.error('job.prepare.error', {
+        jobKey: raw.jobKey,
+        error: (prepErr as any)?.message,
+      });
+      this._failValidation(raw as ActivatedJobResult, 'Job could not be prepared for the handler');
+      return;
     }
-    const enriched = Object.assign(raw, { variables, customHeaders: headers });
     const idle = this._pool.getIdleWorker();
     if (idle) {
       this._log.trace(() => ['job.handle.dispatch', { jobKey: raw.jobKey }]);
