@@ -12,7 +12,7 @@ export interface CancelablePromise<T> extends Promise<T> {
 /** @internal */
 export function toCancelable<T>(
   factory: (signal: AbortSignal) => Promise<T>,
-  meta?: { jobCommand?: string }
+  meta?: { jobCommand?: string; jobKey?: unknown }
 ): CancelablePromise<T> {
   // A cancelled job command (completeJob / failJob / throwJobError) may already have been
   // sent and applied, so its CancelSdkError carries the operation and, when the request
@@ -23,9 +23,22 @@ export function toCancelable<T>(
     c.name = 'CancelSdkError';
     if (meta?.jobCommand) {
       c.operationId = meta.jobCommand;
+      if (meta.jobKey != null) c.jobKey = String(meta.jobKey);
       if (wasSignalSent(ac.signal)) c.outcomeUnknown = true;
     }
     return c;
+  };
+  // Record which job a failed job command targeted, so a worker only suppresses its
+  // follow-up failJob when the failed command was for the job it is processing.
+  const tagJobKey = (e: any) => {
+    if (meta?.jobCommand && meta.jobKey != null && e && typeof e === 'object') {
+      try {
+        if (e.jobKey === undefined) e.jobKey = String(meta.jobKey);
+      } catch {
+        /* frozen error object */
+      }
+    }
+    return e;
   };
   const ac = new AbortController();
   let settled = false;
@@ -45,7 +58,7 @@ export function toCancelable<T>(
         ) {
           return reject(cancelError());
         }
-        reject(e);
+        reject(tagJobKey(e));
       });
   });
   p.cancel = () => {

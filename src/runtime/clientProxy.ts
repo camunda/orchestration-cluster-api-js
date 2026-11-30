@@ -13,6 +13,7 @@ import {
   type JobCommandErrorMeta,
   jobCommandErrorMeta,
 } from './jobCommandMeta';
+import { isJobCommandOperation, type OperationOptions } from './retry';
 
 // Wire protocol
 export interface ClientCallMessage {
@@ -73,30 +74,108 @@ export function createClientProxy(port: MessagePort): CamundaClient {
   });
 }
 
+/** Tracks the job commands a thread issued for its current task (main thread side). */
+export interface ClientCallTracker {
+  /**
+   * Job-command metadata to attach when the thread is lost before reporting a result: a job
+   * command that is still in flight, or that was applied / has an unknown outcome / got a
+   * 404, means a follow-up failJob must not be sent. Undefined when no such command exists.
+   *
+   * Scoped to `jobKey`: only commands that target that job (or whose target is unknown)
+   * count, so a handler's command for another job never decides this job's outcome.
+   */
+  lostThreadMeta(jobKey?: string): JobCommandErrorMeta | undefined;
+}
+
 /**
  * Install a message handler on a MessagePort (main thread side) that
  * receives client-call messages from a worker thread and executes them
  * on the real CamundaClient instance.
  */
-export function installClientCallHandler(port: MessagePort, client: CamundaClient): void {
+/** The job a threaded handler is processing, so its awaited client calls get its context. */
+export interface ClientCallJobContext {
+  /** Key of the job being handled. */
+  jobKey?: string;
+  /** Retry options (lease deadline, worker override) for job commands targeting this job. */
+  callOptions?: () => OperationOptions;
+  /** Called when the handler changes this job's timeout (its activation deadline is stale). */
+  onTimeoutChanged?: () => void;
+}
+
+export function installClientCallHandler(
+  port: MessagePort,
+  client: CamundaClient,
+  jobContext?: ClientCallJobContext
+): ClientCallTracker {
+  const inFlight = new Map<string, JobCommandErrorMeta>();
+  // Settled outcomes retained per target job ('' = command without a job key).
+  const settled = new Map<string, JobCommandErrorMeta>();
   port.on('message', async (msg: ClientCallMessage) => {
     if (msg.type !== 'client-call') return;
+    const rawKey = (msg.args?.[0] as any)?.jobKey;
+    const jobKey = rawKey === undefined || rawKey === null ? undefined : String(rawKey);
+    const cmdMeta: JobCommandErrorMeta | undefined = isJobCommandOperation(msg.method)
+      ? { operationId: msg.method, outcomeUnknown: true, ...(jobKey ? { jobKey } : {}) }
+      : undefined;
+    if (cmdMeta) inFlight.set(msg.callId, cmdMeta);
     try {
       const fn = (client as any)[msg.method];
       if (typeof fn !== 'function') {
         throw new Error(`CamundaClient has no method '${msg.method}'`);
       }
-      const result = await fn.apply(client, msg.args);
+      const forThisJob = jobKey !== undefined && jobKey === jobContext?.jobKey;
+      let args = msg.args;
+      if (forThisJob && cmdMeta && jobContext?.callOptions) {
+        // Same retry context as the worker's own completion actions; explicit per-call
+        // options from the handler win.
+        const ctx = jobContext.callOptions() ?? {};
+        const given: any = args?.[1] && typeof args[1] === 'object' ? args[1] : {};
+        args = [
+          args?.[0],
+          {
+            ...ctx,
+            ...given,
+            jobCommandRetry: { ...(ctx.jobCommandRetry ?? {}), ...(given.jobCommandRetry ?? {}) },
+          },
+          ...(args?.slice(2) ?? []),
+        ];
+      }
+      if (
+        forThisJob &&
+        msg.method === 'updateJob' &&
+        (msg.args?.[0] as any)?.changeset?.timeout !== undefined
+      ) {
+        jobContext?.onTimeoutChanged?.();
+      }
+      const result = await fn.apply(client, args);
+      // Applied: a later failJob for the same job must not follow if the thread is lost.
+      if (cmdMeta) settled.set(jobKey ?? '', cmdMeta);
       const reply: ClientCallResult = { type: 'client-call-result', callId: msg.callId, result };
       port.postMessage(reply);
     } catch (err: any) {
+      const errorMeta = jobCommandErrorMeta(err);
+      if (cmdMeta && errorMeta) {
+        // Any job-command error is settled: a lost thread must not turn it into a failJob.
+        settled.set(jobKey ?? '', { ...(jobKey ? { jobKey } : {}), ...errorMeta });
+      }
       const reply: ClientCallResult = {
         type: 'client-call-result',
         callId: msg.callId,
         error: err?.message || String(err),
-        errorMeta: jobCommandErrorMeta(err),
+        errorMeta,
       };
       port.postMessage(reply);
+    } finally {
+      inFlight.delete(msg.callId);
     }
   });
+  return {
+    lostThreadMeta: (target?: string) => {
+      const matches = (m: JobCommandErrorMeta) =>
+        target === undefined || m.jobKey === undefined || m.jobKey === target;
+      for (const m of inFlight.values()) if (matches(m)) return m;
+      if (target === undefined) return settled.values().next().value;
+      return settled.get(target) ?? settled.get('');
+    },
+  };
 }

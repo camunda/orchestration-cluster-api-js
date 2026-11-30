@@ -4,6 +4,8 @@ import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
   type EnrichedActivatedJob,
+  JOB_COMMAND_RETRY_OVERRIDE,
+  jobCommandCallOptions,
   runTerminalAction,
   terminalActionIssued,
   terminalActionsSettled,
@@ -14,7 +16,7 @@ import {
   DEFAULT_POLL_BACKOFF_MIN_MS,
   nextActivationRetryDelayMs,
 } from './pollBackoff';
-import { isJobCommandOperation } from './retry';
+import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
@@ -120,6 +122,13 @@ export interface JobWorkerConfig<
    * need to read it.
    */
   withLease?: boolean;
+  /**
+   * Job-command retry rule for this worker; overrides the client config
+   * (`jobCommandRetry` / `CAMUNDA_JOB_COMMAND_RETRY_*`). `unfencedFailAndError`:
+   * `'off'` (default) or `'within-lease'`; `leaseMarginMs` default 2000. See the README
+   * section "Job-command retries".
+   */
+  jobCommandRetry?: Partial<JobCommandRetryConfig>;
   /** @deprecated Not used; pacing handled by long polling + client backpressure. Present only for migration compatibility. */
   maxBackoffTimeMs?: number;
   /** Optional explicit name */
@@ -440,6 +449,10 @@ export class JobWorker {
         headers = parsed.data;
       }
     }
+    // Per-worker job-command retry override, applied by the job's own action methods.
+    if (this._cfg.jobCommandRetry) {
+      (raw as any)[JOB_COMMAND_RETRY_OVERRIDE] = this._cfg.jobCommandRetry;
+    }
     // Mutate enriched job with validated data if present
     const job: Job<any, any> = Object.assign(raw, { variables, customHeaders: headers }) as Job<
       any,
@@ -481,7 +494,7 @@ export class JobWorker {
     // command ledger, outcome known or not): never follow it with an automatic failJob.
     const sent = terminalCommandSent(job);
     if (sent) {
-      const cmd = classifyJobCommandFailure(e);
+      const cmd = classifyJobCommandFailure(e, raw.jobKey);
       if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, e);
       else this._log.error('job.handler.error', e);
       this._log.debug(() => [
@@ -493,7 +506,7 @@ export class JobWorker {
     // A job command (complete/fail/error) issued by the handler failed. Do not follow
     // it up with failJob when the outcome is unknown (the command may have been
     // applied) or the job no longer exists — see classifyJobCommandFailure.
-    const cmd = classifyJobCommandFailure(e);
+    const cmd = classifyJobCommandFailure(e, raw.jobKey);
     if (cmd) {
       logJobCommandFailure(this._log, raw.jobKey, cmd, e);
       return JobActionReceipt;
@@ -504,13 +517,16 @@ export class JobWorker {
       // Through the ledger: the first terminal action wins, so a command the handler
       // issues after this point (a stray un-awaited call) is not sent as well.
       const outcome = await runTerminalAction(job, 'fail', () =>
-        this._client.failJob({
-          jobKey: raw.jobKey,
-          errorMessage: e?.message || 'Handler error',
-          retries: typeof retries === 'number' ? Math.max(0, retries - 1) : 0,
-          // Fence the failure against a superseded activation when leased.
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        })
+        this._client.failJob(
+          {
+            jobKey: raw.jobKey,
+            errorMessage: e?.message || 'Handler error',
+            retries: typeof retries === 'number' ? Math.max(0, retries - 1) : 0,
+            // Fence the failure against a superseded activation when leased.
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          },
+          jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
+        )
       );
       if (outcome === 'skipped') {
         this._log.debug(() => [
@@ -526,12 +542,15 @@ export class JobWorker {
 
   private async _failValidation(raw: ActivatedJobResult, msg: string) {
     try {
-      await this._client.failJob({
-        jobKey: raw.jobKey,
-        errorMessage: msg,
-        // Fence the failure against a superseded activation when leased.
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      });
+      await this._client.failJob(
+        {
+          jobKey: raw.jobKey,
+          errorMessage: msg,
+          // Fence the failure against a superseded activation when leased.
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
+      );
     } catch (e) {
       this._log.error('job.fail.validation.error', e);
     } finally {
@@ -546,25 +565,45 @@ export class JobWorker {
 
 /**
  * Classify an error thrown out of a job handler that originated from a job command
- * (completeJob / failJob / throwJobError):
+ * (completeJob / failJob / throwJobError) for the job being handled. A job-command error is
+ * never turned into a follow-up failJob for that job (issue #744):
  * - `'unknown'` — the command may have been applied (504, 502, 500, read timeout,
- *   reset after send). The worker must not send a follow-up failJob; if the command was
- *   not applied the job times out and is re-activated.
+ *   reset after send), or its retries were exhausted. If the command was not applied the
+ *   job times out and is re-activated.
  * - `'not-found'` — 404: the job was already completed, failed or timed out.
- * Returns undefined for any other error (handler errors, known-not-applied failures),
- * which keep the existing failJob behaviour.
+ * - `'rejected'` — any other job-command error (e.g. 400, a first-attempt 409, a cancel or
+ *   request failure before send). The job times out and is re-activated.
+ * Returns undefined for errors that did not come from a job command (handler errors), which
+ * keep the existing failJob behaviour.
+ *
+ * When `currentJobKey` is given and the error records the job its command targeted, a
+ * command for a different job (a handler for job A awaiting a command for job B) is not
+ * classified: job A still gets the normal handler-failure path.
  */
-export function classifyJobCommandFailure(e: any): 'unknown' | 'not-found' | undefined {
+export function classifyJobCommandFailure(
+  e: any,
+  currentJobKey?: unknown
+): 'unknown' | 'not-found' | 'rejected' | undefined {
   if (!e || typeof e !== 'object' || !isJobCommandOperation(e.operationId)) return undefined;
+  if (
+    currentJobKey != null &&
+    e.jobKey !== undefined &&
+    e.jobKey !== null &&
+    String(e.jobKey) !== String(currentJobKey)
+  ) {
+    return undefined;
+  }
   if (e.status === 404) return 'not-found';
-  if (e.outcomeUnknown === true) return 'unknown';
-  return undefined;
+  // Retries exhausted (even on not-applied errors): the engine is unreachable, so a
+  // follow-up failJob would fail the same way. The job times out and is re-activated.
+  if (e.outcomeUnknown === true || e.retriesExhausted === true) return 'unknown';
+  return 'rejected';
 }
 
 export function logJobCommandFailure(
   log: { warn: (...args: any[]) => void },
   jobKey: unknown,
-  kind: 'unknown' | 'not-found',
+  kind: 'unknown' | 'not-found' | 'rejected',
   e: any
 ): void {
   const info = {
@@ -573,12 +612,18 @@ export function logJobCommandFailure(
     status: e?.status,
     error: e?.message,
   };
-  if (kind === 'not-found') {
+  if (kind === 'rejected') {
+    log.warn(
+      `job.command.failed: job ${String(jobKey)}: ${String(e?.operationId)} failed; no failJob follows, the job will time out and be re-activated`,
+      info
+    );
+  } else if (kind === 'not-found') {
     log.warn('job.command.notFound: job not found (already completed, failed or timed out)', info);
   } else {
+    const attempts = typeof e?.attempts === 'number' ? e.attempts : 1;
     log.warn(
-      'job.command.outcomeUnknown: outcome unknown; the job may have completed, otherwise it will time out and be re-activated',
-      info
+      `job.command.outcomeUnknown: job ${String(jobKey)}: ${String(e?.operationId)} outcome unknown after ${attempts} attempts; the job will time out and be re-activated`,
+      { ...info, attempts }
     );
   }
 }

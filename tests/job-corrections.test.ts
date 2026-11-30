@@ -44,11 +44,14 @@ describe('job.complete() with corrections', () => {
     await job.complete({}, result);
 
     expect(completeJobMock).toHaveBeenCalledOnce();
-    expect(completeJobMock).toHaveBeenCalledWith({
-      variables: {},
-      jobKey: 'test-job-1',
-      result,
-    });
+    expect(completeJobMock).toHaveBeenCalledWith(
+      {
+        variables: {},
+        jobKey: 'test-job-1',
+        result,
+      },
+      expect.objectContaining({ jobCommandRetry: expect.any(Object) })
+    );
   });
 
   it('passes result with denial to completeJob', async () => {
@@ -68,11 +71,14 @@ describe('job.complete() with corrections', () => {
     await job.complete({}, result);
 
     expect(completeJobMock).toHaveBeenCalledOnce();
-    expect(completeJobMock).toHaveBeenCalledWith({
-      variables: {},
-      jobKey: 'test-job-1',
-      result,
-    });
+    expect(completeJobMock).toHaveBeenCalledWith(
+      {
+        variables: {},
+        jobKey: 'test-job-1',
+        result,
+      },
+      expect.objectContaining({ jobCommandRetry: expect.any(Object) })
+    );
   });
 
   it('omits result when not provided (backward compatible)', async () => {

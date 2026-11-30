@@ -18,6 +18,27 @@ const sentSignals = new WeakSet<object>();
 // Final request object -> the caller's abort signal, recorded by the last request
 // interceptor so the tracked fetch can mark the signal sent when it is actually invoked.
 const requestSignals = new WeakMap<object, object>();
+// Caller signals that have already been handed to fetch at least once (retries follow).
+const attemptedSignals = new WeakSet<object>();
+// Caller signals for which some earlier attempt had an unknown outcome (5xx other than 503,
+// or a transport error after send). A later attempt proven not applied does not clear it.
+const uncertainSignals = new WeakSet<object>();
+// Caller signal -> a check run immediately before a retry reaches the transport (after every
+// request interceptor, including authentication). A non-undefined result is thrown instead
+// of sending, so a job-command retry cannot cross its lease cutoff while interceptors wait.
+const sendGuards = new WeakMap<object, () => Error | undefined>();
+
+/**
+ * Register (or clear, with `undefined`) a check run immediately before each request carrying
+ * this caller signal reaches the transport. When it returns an error, that error is thrown
+ * instead of sending; the request is not marked sent.
+ * @internal
+ */
+export function setSendGuard(signal: unknown, guard: (() => Error | undefined) | undefined): void {
+  if (!signal || typeof signal !== 'object') return;
+  if (guard) sendGuards.set(signal, guard);
+  else sendGuards.delete(signal);
+}
 
 /**
  * True when a request carrying this caller signal is in flight, or its last attempt may
@@ -25,31 +46,70 @@ const requestSignals = new WeakMap<object, object>();
  * an attempt proven not applied (429, 503, connection failure before send).
  */
 export function wasSignalSent(signal: unknown): boolean {
-  return !!signal && typeof signal === 'object' && sentSignals.has(signal);
+  return (
+    !!signal &&
+    typeof signal === 'object' &&
+    (sentSignals.has(signal) || uncertainSignals.has(signal))
+  );
 }
 
 /** Wrap fetch so every request object it is called with is recorded as sent. */
 export function trackSend(fetchImpl: FetchLike): FetchLike {
   return (input, init) => {
+    // A retry whose caller already cancelled (e.g. during a 429/503 backoff) must not reach
+    // the transport: a fetch that ignores abort could otherwise apply a command the caller
+    // has already reported as not applied. Only retries are guarded, so a first attempt
+    // still reaches fetch (which observes the aborted signal itself).
+    const callerSignal: any =
+      input && typeof input === 'object' ? requestSignals.get(input) : undefined;
+    if (callerSignal?.aborted && attemptedSignals.has(callerSignal)) {
+      const abortErr = new Error('The operation was aborted.');
+      abortErr.name = 'AbortError';
+      return Promise.reject(abortErr);
+    }
+    const guardErr = callerSignal ? sendGuards.get(callerSignal)?.() : undefined;
+    if (guardErr) return Promise.reject(guardErr);
+    if (callerSignal) attemptedSignals.add(callerSignal);
     let signal: object | undefined;
     if (input && typeof input === 'object') {
       sentRequests.add(input);
       signal = requestSignals.get(input);
       if (signal) sentSignals.add(signal);
     }
-    if (!signal) return fetchImpl(input, init);
+    // Primitive rejections cannot be tagged as sent (see installSendTracking), which would
+    // let a worker send a follow-up failJob for a command that may have been applied.
+    // A fetch may also throw synchronously (before any promise exists); route that through
+    // the same path so it is tagged as sent too.
+    const asError = (err: unknown): unknown =>
+      err !== null && typeof err === 'object'
+        ? err
+        : new Error(`Transport error: ${String(err)}`, { cause: err });
+    const call = (): Promise<Response> => {
+      let p: Promise<Response>;
+      try {
+        p = Promise.resolve(fetchImpl(input, init));
+      } catch (err) {
+        return Promise.reject(asError(err));
+      }
+      return p.catch((err: unknown) => {
+        throw asError(err);
+      });
+    };
+    if (!signal) return call();
     // The signal stays "sent" only while an attempt is in flight or after an attempt whose
     // outcome is unknown. An attempt proven NOT applied (429/503 response, or a transport
     // error before the request left the client) clears it, so a cancel during the retry
     // backoff that follows is a plain not-applied cancellation, not outcome-unknown.
     const s = signal;
-    return fetchImpl(input, init).then(
+    return call().then(
       (res) => {
         if (res && (res.status === 429 || res.status === 503)) sentSignals.delete(s);
+        else if (res && res.status >= 500) uncertainSignals.add(s);
         return res;
       },
       (err) => {
         if (isRequestNotSentError(err)) sentSignals.delete(s);
+        else uncertainSignals.add(s);
         throw err;
       }
     );
@@ -77,9 +137,13 @@ export function installSendTracking(client: any): void {
     // An error response whose body could not be read (response.text() rejected) surfaces
     // as the read error itself; keep the HTTP status so 429/503 are still retried and a
     // 404 is still classified as not-found, rather than an unknown transport failure.
+    // An AbortError is kept statusless only when the caller cancelled (SDK cancellation); a
+    // transport's own timeout firing while the body is read must keep the known status.
+    const callerSignal: any =
+      request && typeof request === 'object' ? requestSignals.get(request) : undefined;
     if (
       error instanceof Error &&
-      error.name !== 'AbortError' &&
+      !(error.name === 'AbortError' && (callerSignal === undefined || callerSignal.aborted)) &&
       (error as any).status === undefined &&
       response &&
       typeof response === 'object' &&

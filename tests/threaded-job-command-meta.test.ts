@@ -103,3 +103,17 @@ describe('job-command error metadata across the thread boundary', () => {
     ).toBe(undefined);
   });
 });
+
+describe('job-command target job key across the thread boundary (#737)', () => {
+  it('jobKey survives structured cloning and gates classification', () => {
+    const meta = structuredClone(
+      jobCommandErrorMeta(
+        Object.assign(new Error('x'), { operationId: 'completeJob', status: 404, jobKey: 'B' })
+      )
+    );
+    const e = errorWithJobCommandMeta('x', meta);
+    expect((e as any).jobKey).toBe('B');
+    expect(classifyJobCommandFailure(e, 'A')).toBeUndefined();
+    expect(classifyJobCommandFailure(e, 'B')).toBe('not-found');
+  });
+});

@@ -2,7 +2,11 @@ import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
-import type { EnrichedActivatedJob } from './jobActions';
+import {
+  type EnrichedActivatedJob,
+  jobCommandCallOptions,
+  markJobDeadlineStale,
+} from './jobActions';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
 import {
@@ -10,6 +14,7 @@ import {
   DEFAULT_POLL_BACKOFF_MIN_MS,
   nextActivationRetryDelayMs,
 } from './pollBackoff';
+import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { isProvablyUnsent } from './sendTracking';
 import type { ThreadPool } from './threadPool';
 import { projectValidationFailure } from './validationLogging';
@@ -109,6 +114,11 @@ export interface ThreadedJobWorkerConfig<
    * fenced commands automatically, so handlers do not read it directly.
    */
   withLease?: boolean;
+  /**
+   * Job-command retry rule for this worker; overrides the client config. See
+   * {@link JobWorkerConfig.jobCommandRetry}.
+   */
+  jobCommandRetry?: Partial<JobCommandRetryConfig>;
   /** Optional explicit name */
   workerName?: string;
   /**
@@ -429,13 +439,16 @@ export class ThreadedJobWorker {
     errorMessage: string
   ): Promise<void> {
     return this._client
-      .failJob({
-        jobKey: raw.jobKey!,
-        errorMessage,
-        retries: typeof raw.retries === 'number' ? Math.max(0, raw.retries - 1) : 0,
-        // Fence the failure against a superseded activation when leased.
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      })
+      .failJob(
+        {
+          jobKey: raw.jobKey!,
+          errorMessage,
+          retries: typeof raw.retries === 'number' ? Math.max(0, raw.retries - 1) : 0,
+          // Fence the failure against a superseded activation when leased.
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
+      )
       .then(
         () => undefined,
         (failErr: any) => {
@@ -459,6 +472,10 @@ export class ThreadedJobWorker {
     ]);
 
     const dispatched = this._pool.dispatch(pw, jobData, this._cfg.handlerModule, {
+      jobContext: {
+        callOptions: () => jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
+        onTimeoutChanged: () => markJobDeadlineStale(raw),
+      },
       onComplete: (completionAction, handlerError) => {
         this._log.trace(() => [
           'dispatch.onComplete',
@@ -495,14 +512,18 @@ export class ThreadedJobWorker {
           return;
         }
         this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
+        // Job commands get the job's lease deadline and this worker's retry override.
+        const callArgs = isJobCommandOperation(method)
+          ? [args?.[0], jobCommandCallOptions(raw, this._cfg.jobCommandRetry)]
+          : args;
         const fired = Promise.resolve()
-          .then(() => fn.apply(this._client, args))
+          .then(() => fn.apply(this._client, callArgs))
           .then(
             () => {
               this._log.trace(() => ['dispatch.completion.ok', { jobKey: raw.jobKey, method }]);
             },
             (err: any) => {
-              const cmd = classifyJobCommandFailure(err);
+              const cmd = classifyJobCommandFailure(err, raw.jobKey);
               if (cmd) {
                 logJobCommandFailure(this._log, raw.jobKey, cmd, err);
                 return;
@@ -531,7 +552,7 @@ export class ThreadedJobWorker {
       onError: (err) => {
         // A job command the handler awaited through the client proxy failed with an
         // unknown outcome or a 404: do not follow it up with failJob (same rule as JobWorker).
-        const cmd = classifyJobCommandFailure(err);
+        const cmd = classifyJobCommandFailure(err, raw.jobKey);
         if (cmd) {
           logJobCommandFailure(this._log, raw.jobKey, cmd, err);
           settleComplete();
@@ -714,12 +735,15 @@ export class ThreadedJobWorker {
 
   private async _failValidation(raw: ActivatedJobResult, msg: string) {
     try {
-      await this._client.failJob({
-        jobKey: raw.jobKey,
-        errorMessage: msg,
-        // Fence the failure against a superseded activation when leased.
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      });
+      await this._client.failJob(
+        {
+          jobKey: raw.jobKey,
+          errorMessage: msg,
+          // Fence the failure against a superseded activation when leased.
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
+      );
     } catch (e) {
       this._log.error('job.fail.validation.error', e);
     } finally {

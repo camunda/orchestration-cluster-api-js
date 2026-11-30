@@ -1,3 +1,10 @@
+# [11.0.0-alpha.17](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.16...v11.0.0-alpha.17) (2026-11-30)
+
+
+### Features
+
+* **worker:** fence job-command retries by lease token ([#749](https://github.com/camunda/orchestration-cluster-api-js/issues/749)) ([e683f9c](https://github.com/camunda/orchestration-cluster-api-js/commit/e683f9cd73876f38a8dab102630f3d788739d404)), closes [#744](https://github.com/camunda/orchestration-cluster-api-js/issues/744) [#744](https://github.com/camunda/orchestration-cluster-api-js/issues/744) [#744](https://github.com/camunda/orchestration-cluster-api-js/issues/744)
+
 # [11.0.0-alpha.16](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.15...v11.0.0-alpha.16) (2026-11-29)
 
 
