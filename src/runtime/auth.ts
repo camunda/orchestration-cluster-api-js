@@ -265,10 +265,14 @@ class OAuthManager {
     body.set('client_secret', clientSecret);
     // Value-based redaction (#762): every encoding of the secret is cut from anything a
     // foreign fetch error carries, before it reaches retry telemetry, the logger or the caller.
-    const redactor = createSecretRedactor(
-      [clientSecret, ...this.redactionSecrets, ...this.recentTokens],
-      { trustedErrorPrototypes: [CamundaAuthError.prototype] }
-    );
+    // The registry is read at each use, not snapshotted: an overlapping refresh can store a
+    // token while this fetch is in flight, and that token must be cut from this fetch's errors.
+    const snapshot = [...this.recentTokens];
+    const currentRedactor = () =>
+      createSecretRedactor(
+        [clientSecret, ...this.redactionSecrets, ...snapshot, ...this.recentTokens],
+        { trustedErrorPrototypes: [CamundaAuthError.prototype] }
+      );
     body.set('audience', this.cfg.tokenAudience);
     if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
@@ -359,7 +363,7 @@ class OAuthManager {
         return entry.access_token;
       } catch (e: any) {
         timeout.dispose();
-        lastErr = redactor.deep(e);
+        lastErr = currentRedactor().deep(e);
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
@@ -392,7 +396,7 @@ class OAuthManager {
         endpoint: this.cfg.oauth.oauthUrl,
         durationMs: liveClock.now() - startedAt,
         status: lastErr?.message?.match(/HTTP (\d+)/)?.[1] ? parseInt(RegExp.$1, 10) : undefined,
-        message: redactor.string(String(lastErr?.message || lastErr)),
+        message: currentRedactor().string(String(lastErr?.message || lastErr)),
         correlationId: this.correlationProvider?.(),
       };
       this.tHooks?.authError?.(evt);
@@ -401,7 +405,7 @@ class OAuthManager {
     }
     throw new CamundaAuthError(
       CamundaAuthErrorCode.TOKEN_FETCH_FAILED,
-      redactor.string(
+      currentRedactor().string(
         `Failed to fetch token after ${max} attempts: ${lastErr?.message || lastErr}`
       ),
       lastErr

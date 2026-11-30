@@ -283,4 +283,96 @@ describe('value-based auth error redaction (#762)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it('redacts escaped and percent-encoded spellings that decode to a secret', () => {
+    const pct = (t: string) =>
+      [...Buffer.from(t, 'utf8')].map((b) => `%${b.toString(16).padStart(2, '0')}`).join('');
+    const uni = (t: string) =>
+      [...t].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+    const cases: Array<[string, string]> = [
+      ['p/ass', 'p\\/ass'],
+      ['p/ass', `x=${'p\\/ass'};`],
+      ['p+a b', pct('p+a b')],
+      ['p+a b', pct('p+a b').toUpperCase()],
+      ['p+a b', 'p%2Ba+b'],
+      ['secretvalue', `sec${uni('ret')}val%75e`],
+      ['secretvalue', `s\\x65cretvalue`],
+    ];
+    for (const [secret, spelling] of cases) {
+      const r = createSecretRedactor([secret]);
+      const out = r.string(`before ${spelling} after`);
+      expect(out, spelling).not.toContain(spelling);
+      expect(out).toContain('before ');
+      expect(out).toContain(' after');
+      expect(JSON.stringify(r.deep({ detail: spelling }))).not.toContain(spelling);
+    }
+    // no false positive on unrelated escapes
+    expect(createSecretRedactor(['secretvalue']).string('a%20b \\n c')).toBe('a%20b \\n c');
+  });
+
+  it('redacts numeric secret values in any non-string primitive', async () => {
+    const r = createSecretRedactor(['123456789']);
+    const out = r.deep({ n: 123456789, b: 123456789n, keep: 42, flag: true });
+    expect(views(out)).not.toContain('123456789');
+    expect(out.keep).toBe(42);
+    expect(out.flag).toBe(true);
+    const { config } = hydrateConfig({
+      env: {
+        CAMUNDA_AUTH_STRATEGY: 'BASIC',
+        CAMUNDA_BASIC_AUTH_USERNAME: USER,
+        CAMUNDA_BASIC_AUTH_PASSWORD: '123456789',
+      },
+    });
+    const auth = createAuthFacade(config);
+    auth.registerHeadersHook(() => {
+      throw { detail: 123456789, cause: new Error('x', { cause: { code: 123456789 } }) };
+    });
+    expect(views(await caught(auth.getAuthHeaders()))).not.toContain('123456789');
+  });
+
+  it('redacts a token stored by an overlapping refresh while a fetch is in flight', async () => {
+    const TOKEN2 = 'overlap-tok3n-762-zyxwvuts';
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let calls = 0;
+    const events: unknown[] = [];
+    const { config } = hydrateConfig({
+      env: {
+        CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+        CAMUNDA_CLIENT_ID: 'id',
+        CAMUNDA_CLIENT_SECRET: CLIENT_SECRET,
+        CAMUNDA_OAUTH_RETRY_MAX: '2',
+        CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
+      },
+    });
+    const fetchImpl = async () => {
+      const n = calls++;
+      if (n === 0) {
+        await gate;
+        throw new Error(`stale fetch saw ${TOKEN2}`);
+      }
+      if (n === 1)
+        return new Response(JSON.stringify({ access_token: TOKEN2, expires_in: 3600 }), {
+          status: 200,
+        });
+      throw new Error(`retry saw ${TOKEN2}`);
+    };
+    const auth = createAuthFacade(config, {
+      fetch: fetchImpl,
+      clock: createTestClock({ start: 1_700_000_000_000 }),
+      telemetryHooks: {
+        authError: (e: unknown) => events.push(e),
+        retry: (e: unknown) => events.push(e),
+      },
+    } as any);
+    const first = caught(auth.forceRefresh());
+    await new Promise((r) => setTimeout(r, 0));
+    await auth.forceRefresh();
+    expect(calls).toBe(2);
+    release();
+    assertClean(await first, TOKEN2);
+    expect(events.length).toBeGreaterThan(0);
+    expect(views(events)).not.toContain(TOKEN2);
+  });
 });

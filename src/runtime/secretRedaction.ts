@@ -42,6 +42,30 @@ function fromBase64(s: string): string | undefined {
 // that contains a secret, so a low minimum fails safe.
 const BASE64_RUN = /[A-Za-z0-9+/_-]{2,}={0,2}/g;
 
+// A run of non-delimiter characters possibly containing `%XX`, `\uXXXX`, `\xXX` or `\c` escapes.
+const ESCAPED_RUN =
+  /(?:%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|\\[^\s]|[^\s"'&=<>,;\\%])+/g;
+
+/** Decode JSON/JS backslash escapes, then percent escapes (`+` as space too), tolerantly. */
+function decodeEscapes(run: string): string {
+  const s = run
+    .replace(/\\u([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\x([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(
+      /\\([^\s])/g,
+      (_, c) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' })[c as 'n'] ?? c
+    );
+  const pct = (t: string) =>
+    t.replace(/(?:%[0-9A-Fa-f]{2})+/g, (m) => {
+      try {
+        return decodeURIComponent(m);
+      } catch {
+        return m.replace(/%([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+      }
+    });
+  return `${pct(s)}\u0000${pct(s.replace(/\+/g, ' '))}`;
+}
+
 const BUILTIN_ERROR_PROTOTYPES: ReadonlySet<object> = new Set(
   [
     Error,
@@ -132,6 +156,14 @@ export function createSecretRedactor(
   const formsRe = ordered.length ? new RegExp(ordered.map(formPattern).join('|'), 'g') : null;
   const redactString = (v: string): string => {
     let out = formsRe ? v.replace(formsRe, REDACTED) : v;
+    // Equivalent escaped spellings (`p\/ass`, `%70%2B`, `\u0070`, mixed) decode to the secret:
+    // decode runs of text-plus-escapes and cut any run whose decoded value holds a secret.
+    if (raws.length)
+      out = out.replace(ESCAPED_RUN, (run) => {
+        if (!/[%\\]/.test(run)) return run;
+        const decoded = decodeEscapes(run);
+        return decoded !== run && raws.some((r) => decoded.includes(r)) ? REDACTED : run;
+      });
     // A secret embedded in a larger base64 value (e.g. `Basic base64(user:password)`) is not a
     // substring of any encoding of the secret alone: decode base64 runs and cut any that hold one.
     if (raws.length)
@@ -151,8 +183,13 @@ export function createSecretRedactor(
   const deep = (value: unknown, depth: number, seen: Map<object, unknown>): unknown => {
     if (typeof value === 'string') return redactString(value);
     if (value === null || value === undefined) return value;
-    if (typeof value === 'number' || typeof value === 'boolean') return value;
-    if (typeof value === 'bigint') return value;
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+      // A numeric credential (e.g. password 123456789) survives JSON/inspect as text: keep the
+      // primitive only when its textual form holds nothing to cut.
+      const text = String(value);
+      const red = redactString(text);
+      return red === text ? value : red;
+    }
     // A symbol's description can carry a credential: return a redacted textual form.
     if (typeof value === 'symbol') return redactString(value.toString());
     if (typeof value === 'function') return undefined;
