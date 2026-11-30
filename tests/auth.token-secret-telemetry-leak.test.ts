@@ -444,3 +444,79 @@ describe('round-4 redaction gaps (#774)', () => {
     });
   }
 });
+
+describe('fetch failure text carrying a password never reaches hooks or sinks (#774)', () => {
+  const password = 'Fetch+Pa55/w=rd&"774';
+  const cases: { name: string; url: string; init?: RequestInit }[] = [
+    {
+      name: 'password in a JSON body',
+      url: 'https://api.test/v2/users',
+      init: {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ user: { name: 'u', password } }),
+      },
+    },
+    {
+      name: 'password in a form body',
+      url: 'https://api.test/oauth/token',
+      init: { method: 'POST', body: new URLSearchParams({ grant_type: 'x', password }) },
+    },
+    {
+      name: 'password in the URL query',
+      url: `https://api.test/v2/x?password=${encodeURIComponent(password)}`,
+    },
+    {
+      name: 'password in URL userinfo',
+      url: `https://u:${encodeURIComponent(password)}@api.test/v2/x`,
+    },
+  ];
+  for (const c of cases) {
+    it(`${c.name}: message and cause are redacted in every encoding`, async () => {
+      const { wrapFetch } = await import('../src/runtime/telemetry');
+      const captured: unknown[] = [];
+      const lines: string[] = [];
+      const push = (e: unknown) => {
+        captured.push(e);
+      };
+      const echo = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const body = init?.body ? String(init.body) : '';
+        const err = new Error(`fetch failed for ${String(input)}`);
+        (err as any).cause = new Error(
+          `body=${body} raw=${password} enc=${encodeURIComponent(password)} json=${JSON.stringify(password)}`
+        );
+        throw err;
+      };
+      const logger = { log: (m: string) => lines.push(m) };
+      const wrapped = wrapFetch(
+        echo as any,
+        {
+          hooks: { requestError: push, beforeRequest: push, afterResponse: push } as any,
+          mirrorToLog: true,
+          logger: (() => {
+            const rec = (...a: unknown[]) => {
+              for (const x of a)
+                lines.push(inspect(typeof x === 'function' ? x() : x, { depth: Infinity }));
+            };
+            const l: any = {
+              trace: rec,
+              debug: rec,
+              info: rec,
+              warn: rec,
+              error: rec,
+              silly: rec,
+              level: () => 'silly',
+            };
+            l.scope = () => l;
+            return l;
+          })(),
+          supportLogger: logger as any,
+        } as any
+      );
+      await expect(wrapped(c.url, c.init)).rejects.toThrow();
+      expect(captured.some((e: any) => e?.type === 'http.error')).toBe(true);
+      assertNoSecret(captured, password);
+      assertNoSecret(lines, password);
+    });
+  }
+});

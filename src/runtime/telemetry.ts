@@ -106,6 +106,9 @@ export type TelemetryRetryDomainEvent = TelemetryRetryEvent;
 function redactUrl(u: string): string {
   try {
     const url = new URL(u);
+    // Userinfo (`https://user:password@host`) is a credential: never report it.
+    url.username = '';
+    url.password = '';
     if (url.searchParams && Array.from(url.searchParams.keys()).length) {
       const keys = Array.from(new Set(Array.from(url.searchParams.keys())));
       url.search = keys.length ? `?${keys.map((k) => k).join('&')}` : '';
@@ -391,14 +394,50 @@ const UNINSPECTED_BODY_MESSAGE =
  * values are redacted here, before any hook or sink sees the message. Never throws.
  */
 function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): string {
-  let msg: string;
-  try {
-    const m: unknown = e?.message;
-    msg = typeof m === 'string' && m ? m : String(e);
-  } catch {
-    msg = 'unreadable error thrown';
+  // The message and its cause chain (undici reports the real reason in `cause`), each redacted.
+  // Error text is only ever taken from the error, never from the request body.
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  for (let i = 0; i < 4 && cur !== undefined && cur !== null && !seen.has(cur); i++) {
+    seen.add(cur);
+    let msg: string;
+    try {
+      const m: unknown = cur?.message;
+      msg = typeof m === 'string' && m ? m : String(cur);
+    } catch {
+      msg = 'unreadable error thrown';
+    }
+    parts.push(redactSecrets(msg, secrets));
+    try {
+      cur = typeof cur === 'object' ? cur.cause : undefined;
+    } catch {
+      cur = undefined;
+    }
   }
-  return redactSecrets(msg, secrets);
+  return parts.join(' <- cause: ');
+}
+
+/** Credentials a URL carries: userinfo and every query value. Never throws. */
+function urlSecrets(u: string): string[] {
+  const out: string[] = [];
+  try {
+    const url = new URL(u);
+    for (const v of [url.username, url.password]) {
+      if (v) {
+        out.push(v);
+        try {
+          out.push(decodeURIComponent(v));
+        } catch {
+          /* raw form already added */
+        }
+      }
+    }
+    for (const v of url.searchParams.values()) if (v) out.push(v);
+  } catch {
+    /* not a parseable URL */
+  }
+  return out;
 }
 
 // No-op fast path wrapper
@@ -553,6 +592,7 @@ export function wrapFetch(
     } catch {
       bodyUninspected = true;
     }
+    secrets.push(...urlSecrets(origUrl));
     try {
       secrets.push(...(opts.knownSecrets?.() ?? []));
     } catch {
