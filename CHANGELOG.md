@@ -1,3 +1,10 @@
+# [11.0.0-alpha.22](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.21...v11.0.0-alpha.22) (2026-11-30)
+
+
+### Bug Fixes
+
+* **auth:** keep the client secret out of HTTP telemetry and harden redaction ([#775](https://github.com/camunda/orchestration-cluster-api-js/issues/775)) ([a5dcafe](https://github.com/camunda/orchestration-cluster-api-js/commit/a5dcafe2386e5d6235841f9c5d7cd359c1ac3858)), closes [#774](https://github.com/camunda/orchestration-cluster-api-js/issues/774)
+
 # [11.0.0-alpha.21](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.20...v11.0.0-alpha.21) (2026-11-30)
 
 
