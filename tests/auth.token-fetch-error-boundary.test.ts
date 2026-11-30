@@ -1,0 +1,150 @@
+import { inspect } from 'node:util';
+import { describe, expect, it, vi } from 'vitest';
+import { CamundaAuthError, createAuthFacade } from '../src/runtime/auth';
+import { createTestClock } from '../src/runtime/clock';
+import type { Logger } from '../src/runtime/logger';
+import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
+
+/**
+ * The token request is a boundary: nothing raw from the fetch leaves it (#756).
+ *
+ * A user-supplied `fetch` (got/axios wrappers, proxies, instrumentation) can throw errors that
+ * carry the request init — and so the `client_secret` form body — in their properties or their
+ * message. Every way such an error could escape (the thrown error and its cause chain, telemetry,
+ * logger calls) must be free of the secret, for every shape of failure.
+ */
+
+const SECRET = 'S3cr3t+/=&value-756';
+
+function setup(fetchImpl: (input: RequestInfo, init?: RequestInit) => Promise<Response>) {
+  const config = hydrateConfig({
+    env: {
+      CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+      CAMUNDA_CLIENT_ID: 'id',
+      CAMUNDA_CLIENT_SECRET: SECRET,
+      CAMUNDA_OAUTH_RETRY_MAX: '3',
+      CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
+    },
+  }).config;
+  const logged: unknown[] = [];
+  const rec = (...args: unknown[]) => {
+    logged.push(args);
+  };
+  const logger: Logger = {
+    level: () => 'silly',
+    setLevel: () => {},
+    setTransport: () => {},
+    error: rec,
+    warn: rec,
+    info: rec,
+    debug: rec,
+    trace: rec,
+    silly: rec,
+    code: rec,
+    scope: () => logger,
+  } as Logger;
+  const events: unknown[] = [];
+  const hook = (e: unknown) => {
+    events.push(e);
+  };
+  const auth = createAuthFacade(config, {
+    fetch: fetchImpl,
+    logger,
+    clock: createTestClock({ start: 1_700_000_000_000 }),
+    telemetryHooks: { authStart: hook, authSuccess: hook, authError: hook, retry: hook },
+  });
+  return { auth, logged, events };
+}
+
+function causeChain(err: unknown): unknown[] {
+  const out: unknown[] = [];
+  let cur: any = err;
+  while (cur && out.length < 20) {
+    out.push(cur);
+    cur = cur.cause;
+  }
+  return out;
+}
+
+function assertNoSecret(value: unknown) {
+  const encoded = new URLSearchParams({ s: SECRET }).toString().slice(2);
+  const views = [inspect(value, { depth: Infinity, showHidden: true, getters: true })];
+  try {
+    views.push(JSON.stringify(value));
+  } catch {
+    /* circular — inspect covers it */
+  }
+  for (const v of views) {
+    expect(v).not.toContain(SECRET);
+    expect(v).not.toContain(encoded);
+    expect(v).not.toContain(encodeURIComponent(SECRET));
+  }
+}
+
+/** Every shape a foreign fetch error can take that carries the request. */
+const throwers: Record<string, (init?: RequestInit) => unknown> = {
+  'got-style error with options.body and request': (init) =>
+    Object.assign(new Error('Request failed'), {
+      name: 'RequestError',
+      code: 'ECONNRESET',
+      options: { body: init?.body },
+      request: init,
+    }),
+  'axios-style error with config.data': (init) =>
+    Object.assign(new Error('Network Error'), {
+      code: 'ERR_NETWORK',
+      config: { data: init?.body },
+    }),
+  'error whose message embeds the body': (init) => new Error(`failed POST body=${init?.body}`),
+  'error with the request in a nested cause': (init) =>
+    new Error('outer', { cause: Object.assign(new Error('inner'), { init }) }),
+  'a non-Error value carrying the body': (init) => ({ body: init?.body }),
+  'a string containing the body': (init) => `boom ${init?.body}`,
+};
+
+describe('token fetch error boundary (#756)', () => {
+  for (const [name, make] of Object.entries(throwers)) {
+    it(`does not leak client_secret: ${name}`, async () => {
+      const fetchImpl = vi.fn(async (_i: RequestInfo, init?: RequestInit) => {
+        throw make(init);
+      });
+      const { auth, logged, events } = setup(fetchImpl as any);
+      let caught: unknown;
+      try {
+        await auth.getAuthHeaders();
+      } catch (e) {
+        caught = e;
+      }
+      expect(fetchImpl).toHaveBeenCalled();
+      expect(caught).toBeInstanceOf(CamundaAuthError);
+      for (const link of causeChain(caught)) assertNoSecret(link);
+      assertNoSecret(caught);
+      assertNoSecret((caught as Error).message);
+      expect(events.length).toBeGreaterThan(0);
+      assertNoSecret(events);
+      assertNoSecret(logged);
+    });
+  }
+
+  it('keeps name, code and HTTP status on the sanitized cause', async () => {
+    const { auth } = setup(
+      vi.fn(async () => {
+        throw Object.assign(new Error('Request failed'), {
+          name: 'RequestError',
+          code: 'ECONNRESET',
+          options: {},
+        });
+      }) as any
+    );
+    const err: any = await auth.getAuthHeaders().catch((e) => e);
+    expect(err.cause).toBeInstanceOf(Error);
+    expect(err.cause.name).toBe('RequestError');
+    expect(err.cause.code).toBe('ECONNRESET');
+    expect(err.cause.options).toBeUndefined();
+
+    const { auth: auth2 } = setup(vi.fn(async () => ({ ok: false, status: 503 }) as any) as any);
+    const err2: any = await auth2.getAuthHeaders().catch((e) => e);
+    expect(err2.cause.status).toBe(503);
+    expect(err2.message).toContain('HTTP 503');
+  });
+});

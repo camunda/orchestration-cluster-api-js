@@ -46,6 +46,68 @@ export interface AuthTokenCacheEntry {
   audience?: string;
 }
 
+/**
+ * Error that crossed the token-request boundary. Carries only `name`, `code`, HTTP `status`
+ * and a credential-free message — never the original error, its properties or its cause,
+ * which a user-supplied `fetch` may have populated with the request (and so the
+ * `client_secret` form body). See #756.
+ */
+class TokenRequestError extends Error {
+  code?: string;
+  status?: number;
+  constructor(name: string, message: string, code?: string, status?: number) {
+    super(message);
+    this.name = name;
+    if (code !== undefined) this.code = code;
+    if (status !== undefined) this.status = status;
+  }
+}
+
+/** Replace a raw token-request failure with a sanitized error. `secrets` are redacted from the message. */
+function sanitizeTokenRequestError(
+  e: unknown,
+  secrets: string[]
+): TokenRequestError | CamundaAuthError {
+  if (e instanceof TokenRequestError) return e;
+  // Our own causeless auth errors (e.g. TOKEN_PARSE_FAILED) hold nothing from the request.
+  if (e instanceof CamundaAuthError && e.cause === undefined) return e;
+  const raw: any = e && typeof e === 'object' ? e : undefined;
+  const isErr = e instanceof Error;
+  const pick = (v: unknown, max = 100) =>
+    typeof v === 'string' && v.length <= max ? v : undefined;
+  let name = 'Error';
+  let code: string | undefined;
+  let status: number | undefined;
+  let message: string;
+  if (raw) {
+    try {
+      name = pick(raw.name) || 'Error';
+      code = pick(raw.code) ?? (typeof raw.code === 'number' ? String(raw.code) : undefined);
+      const st = raw.status ?? raw.statusCode ?? raw.response?.status;
+      if (typeof st === 'number' && Number.isInteger(st)) status = st;
+      message = isErr && typeof raw.message === 'string' ? raw.message : 'non-Error value thrown';
+    } catch {
+      message = 'unreadable error thrown';
+    }
+  } else {
+    message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
+  }
+  // Redact every credential form that could have been embedded (raw, form-encoded, URI-encoded).
+  for (const s of secrets) {
+    if (!s) continue;
+    const forms = new Set([
+      s,
+      new URLSearchParams({ x: s }).toString().slice(2),
+      encodeURIComponent(s),
+    ]);
+    for (const f of forms) message = message.split(f).join('[REDACTED]');
+  }
+  // Any client_secret form field that survived (e.g. a differently encoded value) is cut too.
+  message = message.replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]');
+  if (message.length > 500) message = `${message.slice(0, 500)}…`;
+  return new TokenRequestError(name, message, code, status);
+}
+
 type HeadersHook = (
   headers: Record<string, string>
 ) => Promise<Record<string, string>> | Record<string, string>;
@@ -238,13 +300,14 @@ class OAuthManager {
     const body = new URLSearchParams();
     body.set('grant_type', this.cfg.oauth.grantType || 'client_credentials');
     body.set('client_id', this.cfg.oauth.clientId);
-    body.set('client_secret', this.cfg.oauth.clientSecret.reveal());
+    const secret = this.cfg.oauth.clientSecret.reveal();
+    body.set('client_secret', secret);
     body.set('audience', this.cfg.tokenAudience);
     if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
     const base = this.cfg.oauth.retry.baseDelayMs || 1000;
     let attempt = 0;
-    let lastErr: any;
+    let lastErr: TokenRequestError | CamundaAuthError | undefined;
     // Durations are measured, not derived from the token clock: `now` below is the injected
     // clock and may be pinned, which would make an elapsed time meaningless or negative.
     const startedAt = liveClock.now();
@@ -281,8 +344,7 @@ class OAuthManager {
         });
         timeout.dispose();
         if (!res.ok) {
-          lastErr = new Error(`HTTP ${res.status}`);
-          throw lastErr;
+          throw new TokenRequestError('Error', `HTTP ${res.status}`, undefined, res.status);
         }
         const json: any = await res.json();
         if (!json.access_token || !json.expires_in)
@@ -329,7 +391,8 @@ class OAuthManager {
         return entry.access_token;
       } catch (e: any) {
         timeout.dispose();
-        lastErr = e;
+        // Boundary: never keep the raw error — it may hold the request body (#756).
+        lastErr = sanitizeTokenRequestError(e, [secret]);
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
@@ -361,8 +424,8 @@ class OAuthManager {
         audience: this.cfg.tokenAudience,
         endpoint: this.cfg.oauth.oauthUrl,
         durationMs: liveClock.now() - startedAt,
-        status: lastErr?.message?.match(/HTTP (\d+)/)?.[1] ? parseInt(RegExp.$1, 10) : undefined,
-        message: lastErr?.message || String(lastErr),
+        status: lastErr instanceof TokenRequestError ? lastErr.status : undefined,
+        message: lastErr?.message || 'error',
         correlationId: this.correlationProvider?.(),
       };
       this.tHooks?.authError?.(evt);
@@ -371,7 +434,7 @@ class OAuthManager {
     }
     throw new CamundaAuthError(
       CamundaAuthErrorCode.TOKEN_FETCH_FAILED,
-      `Failed to fetch token after ${max} attempts: ${lastErr?.message || lastErr}`,
+      `Failed to fetch token after ${max} attempts: ${lastErr?.message || 'error'}`,
       lastErr
     );
   }
