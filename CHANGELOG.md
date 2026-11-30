@@ -1,3 +1,10 @@
+# [10.4.0](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.3.0...v10.4.0) (2026-11-30)
+
+
+### Features
+
+* **worker:** skip automatic failJob when the handler already sent a terminal command ([#776](https://github.com/camunda/orchestration-cluster-api-js/issues/776)) ([7ba0157](https://github.com/camunda/orchestration-cluster-api-js/commit/7ba0157537f61d936ec25c321186eaa474805235))
+
 # [10.3.0](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.2.1...v10.3.0) (2026-11-30)
 
 
