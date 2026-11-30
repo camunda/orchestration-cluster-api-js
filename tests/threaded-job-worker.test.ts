@@ -275,6 +275,279 @@ describeIf('ThreadedJobWorker', () => {
     expect(failCount).toBe(1);
   });
 
+  it('sends no automatic failJob when the handler failed the job, then threw (#753)', async () => {
+    const failBodies: any[] = [];
+    let activateCallCount = 0;
+    const client = createCamundaClient({
+      config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080' },
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/v2/jobs/activation')) {
+          activateCallCount++;
+          const jobs = activateCallCount === 1 ? [createMockJob()] : [];
+          return new Response(JSON.stringify({ jobs }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/v2/jobs/test-job-1/failure')) {
+          const rawBody = init?.body
+            ? (init.body as string)
+            : input instanceof Request
+              ? await input.text()
+              : '{}';
+          failBodies.push(JSON.parse(rawBody || '{}'));
+          return new Response(null, { status: 204 });
+        }
+        return new Response(JSON.stringify({ error: `No mock for ${url}` }), { status: 500 });
+      }) as any,
+    });
+
+    worker = client.createThreadedJobWorker({
+      jobType: 'test-task',
+      handlerModule: path.join(__dirname, 'fixtures/threaded-handler-fail-then-throw.js'),
+      maxParallelJobs: 1,
+      jobTimeoutMs: 30000,
+      autoStart: true,
+      threadPoolSize: 1,
+    });
+
+    await waitFor(() => failBodies.length >= 1, 10000);
+    await worker.stopGracefully({ waitUpToMs: 2000 });
+
+    expect(failBodies).toHaveLength(1);
+    expect(failBodies[0].errorMessage).toBe('handler-sent failure');
+  });
+
+  for (const mode of ['circular', 'function']) {
+    it(`unsendable (${mode}) complete then throw: the automatic failJob is still sent (#753)`, async () => {
+      const failBodies: any[] = [];
+      let activateCallCount = 0;
+      const client = createCamundaClient({
+        config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080' },
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/v2/jobs/activation')) {
+            activateCallCount++;
+            const jobs =
+              activateCallCount === 1 ? [{ ...createMockJob(), variables: { mode } }] : [];
+            return new Response(JSON.stringify({ jobs }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (url.includes('/v2/jobs/test-job-1/failure')) {
+            const rawBody = init?.body
+              ? (init.body as string)
+              : input instanceof Request
+                ? await input.text()
+                : '{}';
+            failBodies.push(JSON.parse(rawBody || '{}'));
+            return new Response(null, { status: 204 });
+          }
+          return new Response(JSON.stringify({ error: `No mock for ${url}` }), { status: 500 });
+        }) as any,
+      });
+
+      worker = client.createThreadedJobWorker({
+        jobType: 'test-task',
+        handlerModule: path.join(
+          __dirname,
+          'fixtures/threaded-handler-unsendable-complete-then-throw.js'
+        ),
+        maxParallelJobs: 1,
+        jobTimeoutMs: 30000,
+        autoStart: true,
+        threadPoolSize: 1,
+      });
+
+      await waitFor(() => failBodies.length >= 1, 10000);
+      await worker.stopGracefully({ waitUpToMs: 2000 });
+
+      expect(failBodies).toHaveLength(1);
+    });
+  }
+
+  // Each terminal-command sequence the threaded worker must resolve to exactly the right
+  // broker commands (#753): a sendable command is sent, a provably unsent one does not
+  // suppress the automatic failJob, and an unsendable one does not shadow a later valid one.
+  const terminalCases: Array<{
+    mode: string;
+    config?: Record<string, string>;
+    /** Strict request validation needs a job key that matches the key pattern. */
+    jobKey?: string;
+    expectCompletions: number;
+    expectFailMessages: string[];
+    /** HTTP status answering every terminal command (default 204). */
+    rejectStatus?: number;
+    expectErrors?: number;
+  }> = [
+    { mode: 'bigint-complete-then-throw', expectCompletions: 1, expectFailMessages: [] },
+    {
+      mode: 'invalid-fail-then-throw',
+      config: { CAMUNDA_SDK_VALIDATION: 'req:strict,res:none' },
+      jobKey: '2251799813685249',
+      expectCompletions: 0,
+      expectFailMessages: ['thrown after invalid fail'],
+    },
+    {
+      mode: 'unsendable-complete-then-fail',
+      expectCompletions: 0,
+      expectFailMessages: ['handler fail after unsendable complete'],
+    },
+    // A command rejected with an HTTP response was sent: no automatic failJob follows.
+    {
+      mode: 'rejected-complete-then-throw',
+      rejectStatus: 400,
+      expectCompletions: 1,
+      expectFailMessages: [],
+    },
+    {
+      mode: 'rejected-fail-then-throw',
+      rejectStatus: 400,
+      expectCompletions: 0,
+      expectFailMessages: ['rejected fail'],
+    },
+    {
+      mode: 'rejected-error-then-throw',
+      rejectStatus: 400,
+      expectCompletions: 0,
+      expectFailMessages: [],
+      expectErrors: 1,
+    },
+  ];
+  for (const tc of terminalCases) {
+    it(`terminal command sequence '${tc.mode}' sends the right broker commands (#753)`, async () => {
+      const failBodies: any[] = [];
+      const completionBodies: string[] = [];
+      const errorBodies: string[] = [];
+      const reply = () =>
+        tc.rejectStatus
+          ? new Response(JSON.stringify({ title: 'Bad Request', status: tc.rejectStatus }), {
+              status: tc.rejectStatus,
+              headers: { 'Content-Type': 'application/problem+json' },
+            })
+          : new Response(null, { status: 204 });
+      let activateCallCount = 0;
+      const readBody = async (input: RequestInfo | URL, init?: RequestInit) =>
+        init?.body ? (init.body as string) : input instanceof Request ? await input.text() : '';
+      const client = createCamundaClient({
+        config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080', ...(tc.config ?? {}) } as any,
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/v2/jobs/activation')) {
+            activateCallCount++;
+            const jobs =
+              activateCallCount === 1
+                ? [
+                    {
+                      ...createMockJob(tc.jobKey ? { jobKey: tc.jobKey } : {}),
+                      variables: { mode: tc.mode },
+                    },
+                  ]
+                : [];
+            return new Response(JSON.stringify({ jobs }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          const key = tc.jobKey ?? 'test-job-1';
+          if (url.includes(`/v2/jobs/${key}/failure`)) {
+            failBodies.push(JSON.parse((await readBody(input, init)) || '{}'));
+            return reply();
+          }
+          if (url.includes(`/v2/jobs/${key}/completion`)) {
+            completionBodies.push(await readBody(input, init));
+            return reply();
+          }
+          if (url.includes(`/v2/jobs/${key}/error`)) {
+            errorBodies.push(await readBody(input, init));
+            return reply();
+          }
+          return new Response(JSON.stringify({ error: `No mock for ${url}` }), { status: 500 });
+        }) as any,
+      });
+
+      worker = client.createThreadedJobWorker({
+        jobType: 'test-task',
+        handlerModule: path.join(__dirname, 'fixtures/threaded-handler-terminal-modes.js'),
+        maxParallelJobs: 1,
+        jobTimeoutMs: 30000,
+        autoStart: true,
+        threadPoolSize: 1,
+      });
+
+      await waitFor(
+        () =>
+          completionBodies.length >= tc.expectCompletions &&
+          failBodies.length >= tc.expectFailMessages.length &&
+          errorBodies.length >= (tc.expectErrors ?? 0) &&
+          completionBodies.length + failBodies.length + errorBodies.length > 0,
+        4000
+      ).catch(() => undefined);
+      // Let any stray follow-up command land before asserting there is none.
+      await new Promise((r) => setTimeout(r, 200));
+      await worker.stopGracefully({ waitUpToMs: 2000 });
+
+      expect(completionBodies).toHaveLength(tc.expectCompletions);
+      if (tc.mode === 'bigint-complete-then-throw') {
+        expect(JSON.parse(completionBodies[0]).variables).toEqual({ amount: '42' });
+      }
+      expect(failBodies.map((b) => b.errorMessage)).toEqual(tc.expectFailMessages);
+      expect(errorBodies).toHaveLength(tc.expectErrors ?? 0);
+    });
+  }
+
+  it('a stalled completion after a handler error does not hold the permit (#753)', async () => {
+    let release!: () => void;
+    const stalled = new Promise<void>((r) => {
+      release = r;
+    });
+    let activateCallCount = 0;
+    let completions = 0;
+    const client = createCamundaClient({
+      config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080' },
+      fetch: (async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/v2/jobs/activation')) {
+          activateCallCount++;
+          const jobs =
+            activateCallCount === 1
+              ? [{ ...createMockJob(), variables: { mode: 'bigint-complete-then-throw' } }]
+              : [];
+          return new Response(JSON.stringify({ jobs }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/v2/jobs/test-job-1/completion')) {
+          completions++;
+          await stalled;
+          return new Response(null, { status: 204 });
+        }
+        return new Response(null, { status: 204 });
+      }) as any,
+    });
+
+    worker = client.createThreadedJobWorker({
+      jobType: 'test-task',
+      handlerModule: path.join(__dirname, 'fixtures/threaded-handler-terminal-modes.js'),
+      maxParallelJobs: 1,
+      jobTimeoutMs: 30000,
+      autoStart: true,
+      threadPoolSize: 1,
+    });
+
+    await waitFor(() => completions === 1 && worker!.activeJobs === 0, 10000);
+    expect(worker!.activeJobs).toBe(0);
+    release();
+    await worker.stopGracefully({ waitUpToMs: 2000 });
+  });
+
   it('graceful stop waits for active jobs', async () => {
     let activateCallCount = 0;
     let completeCount = 0;

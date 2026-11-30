@@ -163,7 +163,12 @@ export function installSendTracking(client: any): void {
       typeof request === 'object' &&
       sentRequests.has(request)
     ) {
-      sentErrors.add(error);
+      // A transport failure proven pre-send (ECONNREFUSED, ENOTFOUND, ...) never reached the
+      // broker, unless an earlier attempt of the same call already had an unknown outcome.
+      const sig = requestSignals.get(request);
+      if (!isRequestNotSentError(error) || (sig !== undefined && uncertainSignals.has(sig))) {
+        sentErrors.add(error);
+      }
     }
     return error;
   });
@@ -172,4 +177,26 @@ export function installSendTracking(client: any): void {
 /** True when the error was raised after the request was handed to fetch. */
 export function wasSendAttempted(err: unknown): boolean {
   return !!err && typeof err === 'object' && sentErrors.has(err);
+}
+
+/**
+ * Whether a failed job command provably never reached the broker: it got no HTTP response
+ * (an error with a status was answered, so the command was sent), its outcome is not
+ * unknown, and no send was attempted. Only such a command may be followed by an automatic
+ * failJob.
+ */
+export function isProvablyUnsent(e: unknown): boolean {
+  // Walk the cause chain: a retry layer may wrap a post-send transport error (which carries
+  // the send marker) in a new error without copying its status or outcome flags.
+  const seen = new Set<object>();
+  let cur: unknown = e;
+  while (cur && typeof cur === 'object' && !seen.has(cur) && seen.size < 16) {
+    seen.add(cur);
+    const err = cur as any;
+    if (typeof err.status === 'number') return false;
+    if (err.outcomeUnknown === true) return false;
+    if (wasSendAttempted(cur)) return false;
+    cur = err.cause;
+  }
+  return true;
 }
