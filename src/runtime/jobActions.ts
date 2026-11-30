@@ -285,6 +285,8 @@ function snapshotRequest<T extends object>(req: T): T {
   const seen = new Set<unknown>();
   const freeze = (v: unknown) => {
     if (!v || typeof v !== 'object' || seen.has(v)) return;
+    // Object.freeze throws on a non-empty typed array; the clone is already private.
+    if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return;
     seen.add(v);
     for (const k of Object.keys(v)) freeze((v as any)[k]);
     Object.freeze(v);

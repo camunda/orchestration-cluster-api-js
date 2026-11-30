@@ -130,3 +130,58 @@ describe('attemptMayHaveApplied', () => {
     expect(attemptMayHaveApplied(err)).toBe(expected);
   });
 });
+
+describe('snapshotting binary payloads (Object.freeze throws on non-empty typed arrays)', () => {
+  const binaries = () => ({
+    u8: new Uint8Array([1, 2]),
+    f64: new Float64Array([1.5]),
+    dv: new DataView(new ArrayBuffer(2)),
+    buf: new ArrayBuffer(4),
+    nested: { b: Buffer.from('hi') },
+  });
+  it.each(['complete', 'fail', 'error'] as const)(
+    'in-process %s sends the payload',
+    async (cmd) => {
+      const sent: any[] = [];
+      const client: any = {};
+      for (const m of ['completeJob', 'failJob', 'throwJobError'])
+        client[m] = vi.fn(async (req: any) => sent.push(req));
+      const job: any = enrichActivatedJob(raw(), client, log, { now: () => 0 } as any);
+      const payload: any =
+        cmd === 'complete' ? { variables: binaries() } : { errorCode: 'E', variables: binaries() };
+      await job[cmd](payload);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].jobKey).toBe('j1');
+    }
+  );
+  it('in-process complete sends a payload of only typed arrays (clone path)', async () => {
+    const sent: any[] = [];
+    const client: any = { completeJob: vi.fn(async (req: any) => sent.push(req)) };
+    const job: any = enrichActivatedJob(raw(), client, log, { now: () => 0 } as any);
+    await job.complete({ variables: { u8: new Uint8Array([1, 2]) } });
+    expect(sent).toHaveLength(1);
+  });
+  it('threaded helpers and ordered client send the payload', async () => {
+    const sent: any[] = [];
+    const client: any = {
+      completeJob: vi.fn(async (req: any) => sent.push(req)),
+      failJob: vi.fn(async (req: any) => sent.push(req)),
+    };
+    const job = createJobProxy(
+      { jobKey: 'j1', processInstanceKey: 'p1', jobLeaseToken: 'L1' },
+      client
+    );
+    await job.complete(binaries());
+    expect(job._terminalActions).toHaveLength(1);
+    const job2 = createJobProxy(
+      { jobKey: 'j2', processInstanceKey: 'p1', jobLeaseToken: 'L1' },
+      client
+    );
+    await createOrderedClient(job2, client).failJob({
+      jobKey: 'j2',
+      retries: 0,
+      variables: binaries(),
+    });
+    expect(sent).toHaveLength(1);
+  });
+});

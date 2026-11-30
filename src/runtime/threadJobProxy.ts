@@ -51,7 +51,14 @@ function snapshotIfSendable<A extends { args: unknown[] }>(action: A): A | undef
 
 /** Freeze a plain-data snapshot so nothing can retarget or alter it while it is queued. */
 function deepFreeze<T>(v: T, seen = new Set<unknown>()): T {
-  if (v && typeof v === 'object' && !seen.has(v)) {
+  // Object.freeze throws on a non-empty typed array; the clone is already private.
+  if (
+    v &&
+    typeof v === 'object' &&
+    !seen.has(v) &&
+    !ArrayBuffer.isView(v) &&
+    !(v instanceof ArrayBuffer)
+  ) {
     seen.add(v);
     for (const k of Object.keys(v)) deepFreeze((v as any)[k], seen);
     Object.freeze(v);
