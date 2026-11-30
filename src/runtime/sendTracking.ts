@@ -163,7 +163,12 @@ export function installSendTracking(client: any): void {
       typeof request === 'object' &&
       sentRequests.has(request)
     ) {
-      sentErrors.add(error);
+      // A transport failure proven pre-send (ECONNREFUSED, ENOTFOUND, ...) never reached the
+      // broker, unless an earlier attempt of the same call already had an unknown outcome.
+      const sig = requestSignals.get(request);
+      if (!isRequestNotSentError(error) || (sig !== undefined && uncertainSignals.has(sig))) {
+        sentErrors.add(error);
+      }
     }
     return error;
   });

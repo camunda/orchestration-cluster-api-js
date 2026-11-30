@@ -486,6 +486,11 @@ export class JobWorker {
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
     e: any
   ) {
+    // Log the handler failure first: a stalled in-flight terminal command must not delay
+    // reporting it. Only the automatic-fail decision below depends on settlement.
+    const cmd = classifyJobCommandFailure(e, raw.jobKey);
+    if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, e);
+    else this._log.error('job.handler.error', e);
     // Terminal actions are serialized per activation: wait for any the handler left in
     // flight (e.g. a complete racing a handler timeout) to settle before deciding, so a
     // command that turns out unsent still gets the automatic failJob.
@@ -494,9 +499,6 @@ export class JobWorker {
     // command ledger, outcome known or not): never follow it with an automatic failJob.
     const sent = terminalCommandSent(job);
     if (sent) {
-      const cmd = classifyJobCommandFailure(e, raw.jobKey);
-      if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, e);
-      else this._log.error('job.handler.error', e);
       this._log.debug(() => [
         'job.autoFail.skipped: handler already sent a terminal command',
         { jobKey: raw.jobKey, command: sent },
@@ -506,12 +508,7 @@ export class JobWorker {
     // A job command (complete/fail/error) issued by the handler failed. Do not follow
     // it up with failJob when the outcome is unknown (the command may have been
     // applied) or the job no longer exists — see classifyJobCommandFailure.
-    const cmd = classifyJobCommandFailure(e, raw.jobKey);
-    if (cmd) {
-      logJobCommandFailure(this._log, raw.jobKey, cmd, e);
-      return JobActionReceipt;
-    }
-    this._log.error('job.handler.error', e);
+    if (cmd) return JobActionReceipt;
     try {
       const retries = raw.retries;
       // Through the ledger: the first terminal action wins, so a command the handler

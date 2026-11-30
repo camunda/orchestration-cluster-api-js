@@ -123,3 +123,47 @@ describe('runTerminalAction skipIfAttempted', () => {
     expect(out).toBe('sent');
   });
 });
+
+describe('pre-send transport failures are not marked sent', () => {
+  async function attempt(errHook: any, reqHook: any, signal: object, err: unknown) {
+    const req = {};
+    reqHook(req, { signal });
+    try {
+      await trackSend(() => Promise.reject(err))(req as any);
+    } catch (e) {
+      return errHook(e, undefined, req);
+    }
+    throw new Error('unreachable');
+  }
+  function hooks() {
+    const h: any = {};
+    installSendTracking({
+      interceptors: {
+        request: { use: (f: any) => (h.req = f) },
+        error: { use: (f: any) => (h.err = f) },
+      },
+    });
+    return h;
+  }
+  const preSend = (code: string, syscall: string) =>
+    Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error(code), { code, syscall }),
+    });
+
+  it.each([
+    ['ECONNREFUSED', 'connect'],
+    ['ENOTFOUND', 'getaddrinfo'],
+  ])('%s is provably unsent', async (code, syscall) => {
+    const h = hooks();
+    const e = await attempt(h.err, h.req, {}, preSend(code, syscall));
+    expect(isProvablyUnsent(e)).toBe(true);
+  });
+
+  it('keeps retry-wide evidence of an earlier unknown outcome', async () => {
+    const h = hooks();
+    const signal = {};
+    await attempt(h.err, h.req, signal, new TypeError('socket reset'));
+    const e = await attempt(h.err, h.req, signal, preSend('ECONNREFUSED', 'connect'));
+    expect(isProvablyUnsent(e)).toBe(false);
+  });
+});

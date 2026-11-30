@@ -313,14 +313,29 @@ describe('JobWorker: a stalled terminal command does not hold the slot (#753)', 
           throw new Error('boom while command stalls');
         },
       });
+      const logged: string[] = [];
+      const log = (worker as any)._log;
+      const origError = log.error.bind(log);
+      log.error = (m: string, ...rest: any[]) => {
+        logged.push(m);
+        return origError(m, ...rest);
+      };
       const deadline = Date.now() + 5000;
       while (
-        !(threw && sent.length === 1 && worker.activeJobs === 0 && activations > 1) &&
+        !(
+          threw &&
+          logged.includes('job.handler.error') &&
+          sent.length === 1 &&
+          worker.activeJobs === 0 &&
+          activations > 1
+        ) &&
         Date.now() < deadline
       )
         await new Promise((r) => setTimeout(r, 5));
       expect(worker.activeJobs).toBe(0);
       expect(activations).toBeGreaterThan(1);
+      // The handler failure is reported before the stalled command settles.
+      expect(logged).toContain('job.handler.error');
       release();
       await worker.stopGracefully({ waitUpToMs: 2000 });
       await new Promise((r) => setTimeout(r, 50));
