@@ -447,7 +447,7 @@ export class ThreadedJobWorker {
         callOptions: () => jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
         onTimeoutChanged: () => markJobDeadlineStale(raw),
       },
-      onComplete: (completionAction) => {
+      onComplete: (completionAction, handlerError) => {
         this._log.trace(() => [
           'dispatch.onComplete',
           {
@@ -457,42 +457,58 @@ export class ThreadedJobWorker {
             active: this._activeJobs,
           },
         ]);
+        if (!completionAction) {
+          this._log.trace(() => ['dispatch.onComplete.noAction', { jobKey: raw.jobKey }]);
+          settleComplete();
+          return;
+        }
         // Execute the completion API call on the main thread's event loop —
         // this runs concurrently without blocking any worker thread.
-        if (completionAction) {
-          const { method, args } = completionAction;
-          const fn = (this._client as any)[method];
-          if (typeof fn === 'function') {
-            this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
-            // Job commands get the job's lease deadline and this worker's retry override.
-            const callArgs = isJobCommandOperation(method)
-              ? [args?.[0], jobCommandCallOptions(raw, this._cfg.jobCommandRetry)]
-              : args;
-            fn.apply(this._client, callArgs)
-              .then(() => {
-                this._log.trace(() => ['dispatch.completion.ok', { jobKey: raw.jobKey, method }]);
-              })
-              .catch((err: any) => {
-                // Completion failures never trigger a follow-up failJob here; an unknown
-                // outcome or a 404 is logged as a warning without a stack trace.
-                const cmd = classifyJobCommandFailure(err, raw.jobKey);
-                if (cmd) {
-                  logJobCommandFailure(this._log, raw.jobKey, cmd, err);
-                  return;
-                }
-                this._log.error('job.completion.error', {
-                  jobKey: raw.jobKey,
-                  method,
-                  err: err?.message,
-                });
-              });
-          } else {
-            this._log.error('job.completion.noMethod', { jobKey: raw.jobKey, method });
-          }
-        } else {
-          this._log.trace(() => ['dispatch.onComplete.noAction', { jobKey: raw.jobKey }]);
+        const { method, args } = completionAction;
+        // The handler threw after issuing this command, so the automatic failJob was
+        // skipped on the assumption the command is sent. If it is rejected without being
+        // applied (local validation, a non-404 broker rejection), restore that failJob —
+        // otherwise the job would wait for its lease to expire. An unknown outcome or a
+        // 404 never triggers a follow-up failJob (same rule as JobWorker).
+        const onUnsent = (detail: Record<string, unknown>) => {
+          this._log.error('job.completion.error', { jobKey: raw.jobKey, method, ...detail });
+          if (handlerError !== undefined) settleFailure(handlerError);
+        };
+        const fn = (this._client as any)[method];
+        if (typeof fn !== 'function') {
+          this._log.error('job.completion.noMethod', { jobKey: raw.jobKey, method });
+          if (handlerError !== undefined) settleFailure(handlerError);
+          else settleComplete();
+          return;
         }
-        settleComplete();
+        this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
+        const sent = Promise.resolve()
+          .then(() =>
+            fn.apply(
+              this._client,
+              // Job commands get the job's lease deadline and this worker's retry override.
+              isJobCommandOperation(method)
+                ? [args?.[0], jobCommandCallOptions(raw, this._cfg.jobCommandRetry)]
+                : args
+            )
+          )
+          .then(
+            () => {
+              this._log.trace(() => ['dispatch.completion.ok', { jobKey: raw.jobKey, method }]);
+            },
+            (err: any) => {
+              const cmd = classifyJobCommandFailure(err, raw.jobKey);
+              if (cmd) {
+                logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+                return;
+              }
+              onUnsent({ err: err?.message });
+            }
+          );
+        // Without a handler error, the permit is released as soon as the command is fired.
+        // With one, settlement waits for the command so a rejection can still fail the job.
+        if (handlerError === undefined) settleComplete();
+        else void sent.then(settleComplete);
       },
       onError: (err) => {
         // A job command the handler awaited through the client proxy failed with an

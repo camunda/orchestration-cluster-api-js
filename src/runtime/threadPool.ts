@@ -40,7 +40,11 @@ export interface PoolWorker {
 }
 
 export interface PendingJob {
-  resolve: (ok: boolean, completionAction?: { method: string; args: unknown[] }) => void;
+  resolve: (
+    ok: boolean,
+    completionAction?: { method: string; args: unknown[] },
+    handlerError?: string
+  ) => void;
   reject: (err: Error) => void;
   /** Job-command metadata to attach when the thread running this task is lost. */
   lostThreadMeta?: () => JobCommandErrorMeta | undefined;
@@ -116,7 +120,11 @@ export class ThreadPool {
     jobData: Record<string, unknown>,
     handlerModule: string,
     callbacks: {
-      onComplete: (completionAction?: { method: string; args: unknown[] }) => void;
+      /** `handlerError` is set when the handler threw after issuing `completionAction`. */
+      onComplete: (
+        completionAction?: { method: string; args: unknown[] },
+        handlerError?: string
+      ) => void;
       onError: (err: Error) => void;
       /** Retry context for the job's own commands awaited through the client proxy. */
       jobContext?: Omit<import('./clientProxy').ClientCallJobContext, 'jobKey'>;
@@ -149,14 +157,18 @@ export class ThreadPool {
       });
 
       this._pending.set(taskId, {
-        resolve: (_ok: boolean, completionAction?: { method: string; args: unknown[] }) => {
+        resolve: (
+          _ok: boolean,
+          completionAction?: { method: string; args: unknown[] },
+          handlerError?: string
+        ) => {
           this._log.trace(() => [
             'pool.resolve',
             { taskId, hasAction: !!completionAction, method: completionAction?.method },
           ]);
           this._pending.delete(taskId);
           main.close();
-          callbacks.onComplete(completionAction);
+          callbacks.onComplete(completionAction, handlerError);
         },
         lostThreadMeta: () =>
           tracker.lostThreadMeta(
@@ -287,7 +299,7 @@ export class ThreadPool {
                 { taskId: msg.taskId, method: msg.completionAction?.method },
               ]);
             }
-            pending.resolve(true, msg.completionAction);
+            pending.resolve(true, msg.completionAction, msg.autoFailSkipped);
           } else {
             pending.reject(errorWithJobCommandMeta(msg.error || 'Handler failed', msg.errorMeta));
           }

@@ -463,7 +463,7 @@ export class JobWorker {
       // command ledger, outcome known or not): never follow it with an automatic failJob.
       const sent = terminalCommandSent(job);
       if (sent) {
-        const cmd = classifyJobCommandFailure(e);
+        const cmd = classifyJobCommandFailure(e, raw.jobKey);
         if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, e);
         else this._log.error('job.handler.error', e);
         this._log.debug(() => [

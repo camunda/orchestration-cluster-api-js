@@ -19930,7 +19930,7 @@ export class ThreadPool {
         onComplete: (completionAction?: {
             method: string;
             args: unknown[];
-        }) => void;
+        }, handlerError?: string) => void;
         onError: (err: Error) => void;
         jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;

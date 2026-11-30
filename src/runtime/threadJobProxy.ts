@@ -19,6 +19,22 @@ import type { JobResult as ApiJobResult } from '../gen/types.gen';
 // chain (jobWorker.ts → ../gen/CamundaClient → entire SDK) into the worker thread.
 const JobActionReceipt = 'JOB_ACTION_RECEIPT' as const;
 
+/**
+ * True when a job command's arguments can reach the main thread and be serialized there:
+ * they must survive structured cloning (postMessage) and the SDK's JSON body serializer,
+ * which turns BigInt into a string (see `jsonBodySerializer`). A command that fails either
+ * is provably never sent.
+ */
+export function isSendable(action: { args: unknown[] }): boolean {
+  try {
+    JSON.stringify(action.args, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+    if (typeof structuredClone === 'function') structuredClone(action.args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const isTerminal = (a: any): boolean =>
   !!a && (a.method === 'completeJob' || a.method === 'failJob' || a.method === 'throwJobError');
 
@@ -32,6 +48,24 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
   const job: any = { ...jobData };
 
   /**
+   * Make `pending` the activation's terminal command. Only a sendable command can win:
+   * one that provably cannot be sent (circular, uncloneable payload) is kept as the
+   * completion action — so the entry point still reports it and fails the job — but does
+   * not shadow a later valid complete/fail/error.
+   */
+  let pending: { method: string; args: unknown[] } | undefined;
+  const recordTerminal = () => {
+    const action = pending!;
+    pending = undefined;
+    if (isSendable(action)) {
+      job._completionAction = action;
+      job._terminalAction = action;
+    } else if (!isTerminal(job._completionAction)) {
+      job._completionAction = action;
+    }
+  };
+
+  /**
    * Completion actions (complete/fail/error/cancelWorkflow) are stored as intent
    * rather than proxied through the MessagePort. The thread returns immediately,
    * and the main thread executes the API call asynchronously. This keeps threads
@@ -42,7 +76,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
     ack();
     // First terminal command wins: the ledger records one per activation.
     if (isTerminal(job._terminalAction)) return JobActionReceipt;
-    job._completionAction = {
+    pending = {
       method: 'completeJob',
       args: [
         {
@@ -53,7 +87,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
         },
       ],
     };
-    job._terminalAction = job._completionAction;
+    recordTerminal();
     return JobActionReceipt;
   };
 
@@ -61,7 +95,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
     ack();
     // First terminal command wins: the ledger records one per activation.
     if (isTerminal(job._terminalAction)) return JobActionReceipt;
-    job._completionAction = {
+    pending = {
       method: 'failJob',
       args: [
         {
@@ -71,7 +105,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
         },
       ],
     };
-    job._terminalAction = job._completionAction;
+    recordTerminal();
     return JobActionReceipt;
   };
 
@@ -79,7 +113,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
     ack();
     // First terminal command wins: the ledger records one per activation.
     if (isTerminal(job._terminalAction)) return JobActionReceipt;
-    job._completionAction = {
+    pending = {
       method: 'throwJobError',
       args: [
         {
@@ -89,7 +123,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
         },
       ],
     };
-    job._terminalAction = job._completionAction;
+    recordTerminal();
     return JobActionReceipt;
   };
 
