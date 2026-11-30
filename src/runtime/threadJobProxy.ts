@@ -36,7 +36,11 @@ export function isSendable(action: { args: unknown[] }): boolean {
 }
 
 const isTerminal = (a: any): boolean =>
-  !!a && (a.method === 'completeJob' || a.method === 'failJob' || a.method === 'throwJobError');
+  !!a &&
+  (a.method === 'completeJob' ||
+    a.method === 'failJob' ||
+    a.method === 'throwJobError' ||
+    a.method === 'cancelProcessInstance');
 
 export function createJobProxy(jobData: Record<string, unknown>, client: any): any {
   const acknowledged = { value: false };
@@ -129,10 +133,14 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
 
   job.cancelWorkflow = async () => {
     ack();
-    job._completionAction = {
+    // Serialized with the terminal commands: first one wins, so a cancellation never
+    // replaces an earlier complete/fail/error (and a later one never replaces it).
+    if (isTerminal(job._terminalAction)) return JobActionReceipt;
+    pending = {
       method: 'cancelProcessInstance',
       args: [{ processInstanceKey: jobData.processInstanceKey }],
     };
+    recordTerminal();
     return JobActionReceipt;
   };
 

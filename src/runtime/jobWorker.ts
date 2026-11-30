@@ -2,7 +2,12 @@ import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
-import { type EnrichedActivatedJob, terminalCommandSent } from './jobActions';
+import {
+  type EnrichedActivatedJob,
+  runTerminalAction,
+  terminalActionsSettled,
+  terminalCommandSent,
+} from './jobActions';
 import {
   DEFAULT_POLL_BACKOFF_MAX_MS,
   DEFAULT_POLL_BACKOFF_MIN_MS,
@@ -443,6 +448,10 @@ export class JobWorker {
       }
       return receipt;
     } catch (e: any) {
+      // Terminal actions are serialized per activation: wait for any the handler left in
+      // flight (e.g. a complete racing a handler timeout) to settle before deciding, so a
+      // command that turns out unsent still gets the automatic failJob.
+      await terminalActionsSettled(job);
       // The handler already sent a terminal command for this activation (recorded in the
       // command ledger, outcome known or not): never follow it with an automatic failJob.
       const sent = terminalCommandSent(job);
@@ -467,13 +476,23 @@ export class JobWorker {
       this._log.error('job.handler.error', e);
       try {
         const retries = raw.retries;
-        await this._client.failJob({
-          jobKey: raw.jobKey,
-          errorMessage: e?.message || 'Handler error',
-          retries: typeof retries === 'number' ? Math.max(0, retries - 1) : 0,
-          // Fence the failure against a superseded activation when leased.
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        });
+        // Through the ledger: the first terminal action wins, so a command the handler
+        // issues after this point (a stray un-awaited call) is not sent as well.
+        const outcome = await runTerminalAction(job, 'fail', () =>
+          this._client.failJob({
+            jobKey: raw.jobKey,
+            errorMessage: e?.message || 'Handler error',
+            retries: typeof retries === 'number' ? Math.max(0, retries - 1) : 0,
+            // Fence the failure against a superseded activation when leased.
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          })
+        );
+        if (outcome === 'skipped') {
+          this._log.debug(() => [
+            'job.autoFail.skipped: handler already sent a terminal command',
+            { jobKey: raw.jobKey, command: terminalCommandSent(job) },
+          ]);
+        }
       } catch (failErr) {
         this._log.error('job.fail.error', failErr);
       }
