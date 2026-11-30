@@ -399,7 +399,25 @@ export class ThreadedJobWorker {
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
     errorMessage: string
   ): void {
-    this._client
+    this._failJob(raw, errorMessage).finally(() => {
+      this._decrementOnce();
+      this._drainQueue();
+    });
+  }
+
+  /** Fail a job through the broker without touching the concurrency permit. */
+  private _failJobDetached(
+    raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
+    errorMessage: string
+  ): void {
+    void this._failJob(raw, errorMessage);
+  }
+
+  private _failJob(
+    raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
+    errorMessage: string
+  ): Promise<void> {
+    return this._client
       .failJob({
         jobKey: raw.jobKey!,
         errorMessage,
@@ -407,13 +425,12 @@ export class ThreadedJobWorker {
         // Fence the failure against a superseded activation when leased.
         ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
       })
-      .catch((failErr: any) => {
-        this._log.error('job.fail.error', failErr);
-      })
-      .finally(() => {
-        this._decrementOnce();
-        this._drainQueue();
-      });
+      .then(
+        () => undefined,
+        (failErr: any) => {
+          this._log.error('job.fail.error', failErr);
+        }
+      );
   }
 
   private _dispatchToThreadUnguarded(
@@ -457,7 +474,7 @@ export class ThreadedJobWorker {
         // failJob (same rule as JobWorker's command ledger).
         const onUnsent = (detail: Record<string, unknown>) => {
           this._log.error('job.completion.error', { jobKey: raw.jobKey, method, ...detail });
-          if (handlerError !== undefined) settleFailure(handlerError);
+          if (handlerError !== undefined) this._failJobDetached(raw, handlerError);
         };
         const fn = (this._client as any)[method];
         if (typeof fn !== 'function') {
@@ -467,7 +484,7 @@ export class ThreadedJobWorker {
           return;
         }
         this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
-        const sent = Promise.resolve()
+        void Promise.resolve()
           .then(() => fn.apply(this._client, args))
           .then(
             () => {
@@ -491,10 +508,10 @@ export class ThreadedJobWorker {
               onUnsent({ err: err?.message });
             }
           );
-        // Without a handler error, the permit is released as soon as the command is fired.
-        // With one, settlement waits for the command so a rejection can still fail the job.
-        if (handlerError === undefined) settleComplete();
-        else void sent.then(settleComplete);
+        // The permit is released as soon as the command is fired: a stalled request must not
+        // hold a slot. If the command turns out provably unsent after a handler error,
+        // onUnsent fails the job in the background (outside the permit).
+        settleComplete();
       },
       onError: (err) => {
         // A job command the handler awaited through the client proxy failed with an

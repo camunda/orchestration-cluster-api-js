@@ -501,6 +501,53 @@ describeIf('ThreadedJobWorker', () => {
     });
   }
 
+  it('a stalled completion after a handler error does not hold the permit (#753)', async () => {
+    let release!: () => void;
+    const stalled = new Promise<void>((r) => {
+      release = r;
+    });
+    let activateCallCount = 0;
+    let completions = 0;
+    const client = createCamundaClient({
+      config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080' },
+      fetch: (async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/v2/jobs/activation')) {
+          activateCallCount++;
+          const jobs =
+            activateCallCount === 1
+              ? [{ ...createMockJob(), variables: { mode: 'bigint-complete-then-throw' } }]
+              : [];
+          return new Response(JSON.stringify({ jobs }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/v2/jobs/test-job-1/completion')) {
+          completions++;
+          await stalled;
+          return new Response(null, { status: 204 });
+        }
+        return new Response(null, { status: 204 });
+      }) as any,
+    });
+
+    worker = client.createThreadedJobWorker({
+      jobType: 'test-task',
+      handlerModule: path.join(__dirname, 'fixtures/threaded-handler-terminal-modes.js'),
+      maxParallelJobs: 1,
+      jobTimeoutMs: 30000,
+      autoStart: true,
+      threadPoolSize: 1,
+    });
+
+    await waitFor(() => completions === 1 && worker!.activeJobs === 0, 10000);
+    expect(worker!.activeJobs).toBe(0);
+    release();
+    await worker.stopGracefully({ waitUpToMs: 2000 });
+  });
+
   it('graceful stop waits for active jobs', async () => {
     let activateCallCount = 0;
     let completeCount = 0;

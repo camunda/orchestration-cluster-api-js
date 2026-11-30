@@ -265,3 +265,66 @@ describe('threaded job proxy: first terminal command wins', () => {
     });
   }
 });
+
+describe('JobWorker: a stalled terminal command does not hold the slot (#753)', () => {
+  for (const c of COMMANDS) {
+    it(`${c} stalls, then the handler throws: the slot is released before the command settles`, async () => {
+      let release!: () => void;
+      const stalled = new Promise<void>((r) => {
+        release = r;
+      });
+      let activations = 0;
+      const sent: string[] = [];
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (/\/jobs\/activation\b/.test(url)) {
+          activations++;
+          return new Response(JSON.stringify({ jobs: activations === 1 ? [job] : [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        for (const k of COMMANDS) {
+          if (PATHS[k].test(url)) {
+            sent.push(k);
+            await stalled;
+            return new Response(null, { status: 204 });
+          }
+        }
+        return new Response(null, { status: 204 });
+      });
+      const client = createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+          CAMUNDA_AUTH_STRATEGY: 'NONE',
+          CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+        } as any,
+        fetch: fetchMock as unknown as typeof fetch,
+      } as any);
+      let threw = false;
+      const worker = client.createJobWorker({
+        jobType: 'test-task',
+        maxParallelJobs: 1,
+        pollIntervalMs: 5,
+        jobHandler: async (j: any) => {
+          void send(j, c).catch(() => {});
+          threw = true;
+          throw new Error('boom while command stalls');
+        },
+      });
+      const deadline = Date.now() + 5000;
+      while (
+        !(threw && sent.length === 1 && worker.activeJobs === 0 && activations > 1) &&
+        Date.now() < deadline
+      )
+        await new Promise((r) => setTimeout(r, 5));
+      expect(worker.activeJobs).toBe(0);
+      expect(activations).toBeGreaterThan(1);
+      release();
+      await worker.stopGracefully({ waitUpToMs: 2000 });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(sent).toEqual([c]);
+    });
+  }
+});
