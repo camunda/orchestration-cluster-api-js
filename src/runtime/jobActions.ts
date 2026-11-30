@@ -2,6 +2,7 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, JobResult, ThrowJobErrorData } from '../gen/types.gen';
 import type { HandlerClock } from './clock';
 import { JobActionReceipt } from './jobWorker';
+import { wasSendAttempted } from './sendTracking';
 
 type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 type JobErrorRequest = ThrowJobErrorData['body'];
@@ -85,6 +86,22 @@ export interface JobFailureConfiguration {
   variables?: { [key: string]: any };
 }
 
+/** A terminal job command a handler sent itself. */
+export type TerminalJobCommand = 'complete' | 'fail' | 'error';
+
+/**
+ * Per-activation command ledger: the terminal command (complete / fail / throwError) the
+ * handler sent for this activation, recorded when the command is issued, so a command whose
+ * outcome is still unknown (in flight, timed out, failed after send) counts as sent.
+ * Internal: the worker consults it before any automatic terminal command.
+ */
+const terminalCommandLedger = new WeakMap<object, TerminalJobCommand>();
+
+/** The terminal command the handler already sent for this activation, if any. */
+export function terminalCommandSent(job: object): TerminalJobCommand | undefined {
+  return terminalCommandLedger.get(job);
+}
+
 /** Create an enriched job object with action methods (no worker bookkeeping). */
 export function enrichActivatedJob(
   raw: ActivatedJobResult,
@@ -106,10 +123,24 @@ export function enrichActivatedJob(
     log,
     clock: { now: () => clock.now(), sleep: (ms, signal) => clock.sleep(ms, signal) },
   };
+  // Record the command before it is sent, so an in-flight or outcome-unknown command counts.
+  // Only the first terminal command is recorded; it is removed again if it provably never
+  // left the client (e.g. the request could not be serialized).
+  const record = (command: TerminalJobCommand): boolean => {
+    if (terminalCommandLedger.has(job)) return false;
+    terminalCommandLedger.set(job, command);
+    return true;
+  };
+  const unrecord = (recorded: boolean, e: unknown) => {
+    // An error carrying an HTTP status got a response, so the command was sent.
+    const responded = !!e && typeof e === 'object' && typeof (e as any).status === 'number';
+    if (recorded && !responded && !wasSendAttempted(e)) terminalCommandLedger.delete(job);
+  };
   job.complete = async (
     variables: { [k: string]: any } = {},
     result?: JobResult
   ): Promise<JobActionReceipt> => {
+    const recorded = record('complete');
     try {
       await client.completeJob({
         variables,
@@ -117,30 +148,41 @@ export function enrichActivatedJob(
         ...(result !== undefined && { result }),
         ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
       });
+    } catch (e) {
+      unrecord(recorded, e);
+      throw e;
     } finally {
       ack();
     }
     return JobActionReceipt;
   };
   job.fail = async (reason: JobFailureConfiguration): Promise<JobActionReceipt> => {
+    const recorded = record('fail');
     try {
       await client.failJob({
         ...reason,
         jobKey: raw.jobKey,
         ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
       });
+    } catch (e) {
+      unrecord(recorded, e);
+      throw e;
     } finally {
       ack();
     }
     return JobActionReceipt;
   };
   job.error = async (error: JobErrorRequest): Promise<JobActionReceipt> => {
+    const recorded = record('error');
     try {
       await client.throwJobError({
         ...error,
         jobKey: raw.jobKey,
         ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
       });
+    } catch (e) {
+      unrecord(recorded, e);
+      throw e;
     } finally {
       ack();
     }

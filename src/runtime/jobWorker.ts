@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
-import type { EnrichedActivatedJob } from './jobActions';
+import { type EnrichedActivatedJob, terminalCommandSent } from './jobActions';
 import {
   DEFAULT_POLL_BACKOFF_MAX_MS,
   DEFAULT_POLL_BACKOFF_MIN_MS,
@@ -443,6 +443,19 @@ export class JobWorker {
       }
       return receipt;
     } catch (e: any) {
+      // The handler already sent a terminal command for this activation (recorded in the
+      // command ledger, outcome known or not): never follow it with an automatic failJob.
+      const sent = terminalCommandSent(job);
+      if (sent) {
+        const cmd = classifyJobCommandFailure(e);
+        if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, e);
+        else this._log.error('job.handler.error', e);
+        this._log.debug(() => [
+          'job.autoFail.skipped: handler already sent a terminal command',
+          { jobKey: raw.jobKey, command: sent },
+        ]);
+        return JobActionReceipt;
+      }
       // A job command (complete/fail/error) issued by the handler failed. Do not follow
       // it up with failJob when the outcome is unknown (the command may have been
       // applied) or the job no longer exists — see classifyJobCommandFailure.

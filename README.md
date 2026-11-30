@@ -347,7 +347,11 @@ Job commands (`completeJob`, `failJob`, `throwJobError`, and the `job.complete()
 - When a job command's outcome is unknown, the job worker **does not send a follow-up `failJob`**. It logs a warning (`outcome unknown; the job may have completed, otherwise it will time out and be re-activated`) and frees the slot. If the command was not applied, the job timeout makes the job available again.
 - A `404` on a job command is logged at warn level as `job not found (already completed, failed or timed out)`, without a stack trace, and no `failJob` follows.
 
-An error thrown by your handler itself still fails the job (`failJob` with `retries - 1`). All other operations keep the retry policy described above.
+An error thrown by your handler itself still fails the job (`failJob` with `retries - 1`).
+
+**Behaviour change:** the worker never sends an automatic terminal command after your handler sent one itself. Each activation keeps a command ledger: once the handler has sent `job.complete()`, `job.fail()` or `job.error()` (whether the outcome is known or unknown), the worker sends no automatic `failJob` if the handler then throws (it logs the error, and `job.autoFail.skipped` at debug level). This applies to the threaded worker too, where the first terminal command a handler issues is the one sent. Only the first terminal command per activation is recorded; a command that provably never left the client (for example, its body could not be serialized) is not.
+
+All other operations keep the retry policy described above.
 
 ## Advanced HTTP Retry: Cockatiel Adapter (Optional)
 

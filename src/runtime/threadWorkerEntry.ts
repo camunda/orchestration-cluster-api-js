@@ -43,7 +43,12 @@ interface JobResult {
     method: string;
     args: unknown[];
   };
+  /** Set when the handler threw after sending a terminal command: the error message. */
+  autoFailSkipped?: string;
 }
+
+/** Terminal job commands: once one is sent, the worker sends no automatic one. */
+const TERMINAL_METHODS = new Set(['completeJob', 'failJob', 'throwJobError']);
 
 /** Cache of loaded handlers keyed by module path. Each thread loads a handler once per unique path. */
 const handlerCache = new Map<string, (job: any, client: any) => Promise<any>>();
@@ -72,6 +77,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     clientPort: import('node:worker_threads').MessagePort;
   };
 
+  let job: any;
   try {
     const handlerFn = await loadHandler(handlerModule);
 
@@ -79,7 +85,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     const clientProxy = createClientProxy(clientPort);
 
     // Build a job-like object with proxied action methods
-    const job = createJobProxy(jobData, clientProxy);
+    job = createJobProxy(jobData, clientProxy);
 
     await handlerFn(job, clientProxy);
 
@@ -106,6 +112,20 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     };
     parentPort!.postMessage(result);
   } catch (err: any) {
+    // The handler already issued a terminal command (complete/fail/throwError) for this
+    // activation before throwing: send that command and never an automatic failJob.
+    const action = job?._completionAction;
+    if (action && TERMINAL_METHODS.has(action.method)) {
+      const result: JobResult = {
+        type: 'job-result',
+        taskId,
+        ok: true,
+        completionAction: action,
+        autoFailSkipped: err?.message || String(err),
+      };
+      parentPort!.postMessage(result);
+      return;
+    }
     const result: JobResult = {
       type: 'job-result',
       taskId,
