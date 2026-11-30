@@ -328,3 +328,30 @@ describe('JobWorker: a stalled terminal command does not hold the slot (#753)', 
     });
   }
 });
+
+describe('JobWorker: stopGracefully waits for background settlements', () => {
+  for (const c of COMMANDS) {
+    it(`${c} in flight when the handler throws: stopGracefully resolves after it settles`, async () => {
+      const { client, sent } = makeServer(204, 300);
+      let settled = false;
+      const worker = client.createJobWorker({
+        jobType: 'test-task',
+        maxParallelJobs: 1,
+        pollIntervalMs: 5,
+        jobHandler: async (j: any) => {
+          try {
+            void send(j, c).catch(() => {});
+            throw new Error('boom after command');
+          } finally {
+            settled = true;
+          }
+        },
+      });
+      const deadline = Date.now() + 5000;
+      while (!settled && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+      const { timedOut } = await worker.stopGracefully({ waitUpToMs: 5000 });
+      expect(timedOut).toBe(false);
+      expect(sent).toContain(c);
+    });
+  }
+});

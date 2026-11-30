@@ -178,6 +178,8 @@ export class JobWorker {
   private _jobTimeoutMs: number;
   private _name: string;
   private _activeJobs = 0;
+  /** Handler-error settlements running after their slot was released (awaited by stopGracefully). */
+  private readonly _backgroundSettlements = new Set<Promise<unknown>>();
   private _stopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null; // CancelablePromise-like
@@ -297,6 +299,7 @@ export class JobWorker {
           this._pollWait = null;
         },
         activeJobs: () => this._activeJobs,
+        backgroundSettlements: () => this._backgroundSettlements.size,
         inFlightActivation: () => this._inFlightActivation,
         log: this._log,
       },
@@ -453,9 +456,10 @@ export class JobWorker {
         // The handler issued a terminal command before throwing. Its HTTP outcome decides
         // whether the automatic failJob follows, but a stalled request must not hold this
         // worker's slot: release it now (finally) and settle the command in the background.
-        void this._afterHandlerError(job, raw, e).catch((err) =>
-          this._log.error('job.handler.unexpected', err)
-        );
+        const settling: Promise<unknown> = this._afterHandlerError(job, raw, e)
+          .catch((err) => this._log.error('job.handler.unexpected', err))
+          .finally(() => this._backgroundSettlements.delete(settling));
+        this._backgroundSettlements.add(settling);
         return JobActionReceipt;
       }
       return await this._afterHandlerError(job, raw, e);

@@ -148,3 +148,42 @@ describe('JobWorker.stopGracefully', () => {
     expect(activations).toBe(settled);
   });
 });
+
+describe('stopWorkerGracefully: background settlements', () => {
+  it('waits for background settlements after active jobs drain', async () => {
+    const { stopWorkerGracefully } = await import('../src/runtime/workerGracefulStop');
+    let background = 1;
+    setTimeout(() => {
+      background = 0;
+    }, 100);
+    const noop = () => {};
+    const res = await stopWorkerGracefully(
+      {
+        haltPolling: noop,
+        activeJobs: () => 0,
+        backgroundSettlements: () => background,
+        inFlightActivation: () => null as any,
+        log: { debug: noop } as any,
+      },
+      { waitUpToMs: 2000, checkIntervalMs: 5 }
+    );
+    expect(background).toBe(0);
+    expect(res.timedOut).toBe(false);
+  });
+
+  it('times out when a background settlement outlives the budget', async () => {
+    const { stopWorkerGracefully } = await import('../src/runtime/workerGracefulStop');
+    const noop = () => {};
+    const res = await stopWorkerGracefully(
+      {
+        haltPolling: noop,
+        activeJobs: () => 0,
+        backgroundSettlements: () => 1,
+        inFlightActivation: () => null as any,
+        log: { debug: noop } as any,
+      },
+      { waitUpToMs: 50, checkIntervalMs: 5 }
+    );
+    expect(res.timedOut).toBe(true);
+  });
+});
