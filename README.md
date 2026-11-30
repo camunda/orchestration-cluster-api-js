@@ -390,6 +390,8 @@ When a job command's outcome stays unknown, or its retries are exhausted, the jo
 
 Any other error from the job's own command (for example a `400`, or a `409` on the first attempt) is not turned into a `failJob` either: it is logged at warn level (`job.command.failed`) and the job times out and is re-activated. Handlers must therefore be idempotent. An error thrown by your handler itself, including a failed command for a _different_ job, still fails the job (`failJob` with `retries - 1`). All other operations keep the retry policy described above.
 
+**Behaviour change:** the worker never sends an automatic terminal command after your handler sent one itself. Each activation keeps a command ledger: once the handler has sent `job.complete()`, `job.fail()` or `job.error()` (whether the outcome is known or unknown), the worker sends no automatic `failJob` if the handler then throws (it logs the error, and `job.autoFail.skipped` at debug level). This applies to the threaded worker too, where the first terminal command a handler issues is the one sent. Only the first terminal command per activation is recorded; a command that provably never left the client (for example, its body could not be serialized) is not.
+
 ## Advanced HTTP Retry: Cockatiel Adapter (Optional)
 
 For advanced resilience patterns beyond per-method overrides — circuit breakers, timeouts, custom classification, combining policies — you can integrate [cockatiel](https://github.com/connor4312/cockatiel).

@@ -7,6 +7,7 @@ import {
   type JobCommandRetryConfig,
   type OperationOptions,
 } from './retry';
+import { isProvablyUnsent } from './sendTracking';
 
 /**
  * Key under which a job worker attaches its per-worker `jobCommandRetry` option to an
@@ -145,6 +146,103 @@ export interface JobFailureConfiguration {
   variables?: { [key: string]: any };
 }
 
+/** A terminal job action sent for an activation (by the handler or automatically). */
+export type TerminalJobCommand = 'complete' | 'fail' | 'error' | 'cancelWorkflow';
+
+/**
+ * Per-activation terminal-action ledger. Terminal actions (complete / fail / throwError /
+ * cancelWorkflow, and the worker's automatic failJob) are serialized per activation: each
+ * waits for the previous one to settle, and the first one that may have been applied wins
+ * — every later one is skipped. `attempts` records every command that may have reached the
+ * broker (in flight, applied, rejected with a response, or outcome unknown); an attempt is
+ * removed only when it provably never left the client.
+ */
+interface TerminalLedger {
+  attempts: Array<{ command: TerminalJobCommand }>;
+  /** Settles when every terminal action issued so far has settled. Never rejects. */
+  tail: Promise<void>;
+  /** A terminal action that may have been applied (sent OK, outcome unknown, job gone). */
+  winner?: TerminalJobCommand;
+}
+
+const terminalLedgers = new WeakMap<object, TerminalLedger>();
+
+function ledgerOf(job: object): TerminalLedger {
+  let l = terminalLedgers.get(job);
+  if (!l) {
+    l = { attempts: [], tail: Promise.resolve() };
+    terminalLedgers.set(job, l);
+  }
+  return l;
+}
+
+/** The terminal command already sent for this activation, if any (outcome known or not). */
+export function terminalCommandSent(job: object): TerminalJobCommand | undefined {
+  return terminalLedgers.get(job)?.attempts[0]?.command;
+}
+
+/**
+ * True once the handler (or the worker) issued any terminal action for this activation,
+ * whether or not it has been sent or settled yet. Synchronous: the ledger is created when
+ * the action is issued, before it is queued.
+ */
+export function terminalActionIssued(job: object): boolean {
+  return terminalLedgers.has(job);
+}
+
+/** Resolves once every terminal action issued for this activation so far has settled. */
+export function terminalActionsSettled(job: object): Promise<void> {
+  return terminalLedgers.get(job)?.tail ?? Promise.resolve();
+}
+
+/** True when a failed terminal action may have been applied, so no later one may follow. */
+function mayHaveApplied(e: unknown): boolean {
+  const err = e && typeof e === 'object' ? (e as any) : undefined;
+  if (err?.status === 404) return true; // the job is gone: nothing left to act on
+  if (err?.outcomeUnknown === true) return true;
+  if (typeof err?.status === 'number') return false; // definitively rejected
+  return !isProvablyUnsent(e);
+}
+
+/**
+ * Run a terminal action for this activation, serialized behind any earlier one. When an
+ * earlier action may have been applied, `send` is not called and `undefined` is returned
+ * (`'skipped'`); otherwise the action is recorded in the ledger and sent.
+ */
+export function runTerminalAction(
+  job: object,
+  command: TerminalJobCommand,
+  send: () => Promise<unknown>,
+  opts?: { skipIfAttempted?: boolean }
+): Promise<'sent' | 'skipped'> {
+  const ledger = ledgerOf(job);
+  const run = ledger.tail.then(async (): Promise<'sent' | 'skipped'> => {
+    if (ledger.winner) return 'skipped';
+    // The worker's automatic failJob is re-checked when dequeued: a command queued after it
+    // was decided on (and rejected with a response) was sent, so no failJob may follow it.
+    if (opts?.skipIfAttempted && ledger.attempts.length > 0) return 'skipped';
+    const attempt = { command };
+    ledger.attempts.push(attempt);
+    try {
+      await send();
+    } catch (e) {
+      if (isProvablyUnsent(e)) {
+        const i = ledger.attempts.indexOf(attempt);
+        if (i >= 0) ledger.attempts.splice(i, 1);
+      }
+      if (mayHaveApplied(e)) ledger.winner = command;
+      throw e;
+    }
+    ledger.winner = command;
+    return 'sent';
+  });
+  ledger.tail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 /** Create an enriched job object with action methods (no worker bookkeeping). */
 export function enrichActivatedJob(
   raw: ActivatedJobResult,
@@ -171,14 +269,16 @@ export function enrichActivatedJob(
     result?: JobResult
   ): Promise<JobActionReceipt> => {
     try {
-      await client.completeJob(
-        {
-          variables,
-          jobKey: raw.jobKey,
-          ...(result !== undefined && { result }),
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        },
-        jobCommandCallOptions(job)
+      await runTerminalAction(job, 'complete', () =>
+        client.completeJob(
+          {
+            variables,
+            jobKey: raw.jobKey,
+            ...(result !== undefined && { result }),
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          },
+          jobCommandCallOptions(job)
+        )
       );
     } finally {
       ack();
@@ -187,13 +287,15 @@ export function enrichActivatedJob(
   };
   job.fail = async (reason: JobFailureConfiguration): Promise<JobActionReceipt> => {
     try {
-      await client.failJob(
-        {
-          ...reason,
-          jobKey: raw.jobKey,
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        },
-        jobCommandCallOptions(job)
+      await runTerminalAction(job, 'fail', () =>
+        client.failJob(
+          {
+            ...reason,
+            jobKey: raw.jobKey,
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          },
+          jobCommandCallOptions(job)
+        )
       );
     } finally {
       ack();
@@ -202,13 +304,15 @@ export function enrichActivatedJob(
   };
   job.error = async (error: JobErrorRequest): Promise<JobActionReceipt> => {
     try {
-      await client.throwJobError(
-        {
-          ...error,
-          jobKey: raw.jobKey,
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        },
-        jobCommandCallOptions(job)
+      await runTerminalAction(job, 'error', () =>
+        client.throwJobError(
+          {
+            ...error,
+            jobKey: raw.jobKey,
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          },
+          jobCommandCallOptions(job)
+        )
       );
     } finally {
       ack();
@@ -217,9 +321,13 @@ export function enrichActivatedJob(
   };
   job.cancelWorkflow = async (): Promise<JobActionReceipt> => {
     try {
-      await client.cancelProcessInstance({
-        processInstanceKey: raw.processInstanceKey,
-      });
+      // Serialized with the job's terminal commands: never sent once a command may have
+      // been applied (e.g. a fail still in flight), so it cannot replace the intended one.
+      await runTerminalAction(job, 'cancelWorkflow', () =>
+        client.cancelProcessInstance({
+          processInstanceKey: raw.processInstanceKey,
+        })
+      );
     } finally {
       ack();
     }
