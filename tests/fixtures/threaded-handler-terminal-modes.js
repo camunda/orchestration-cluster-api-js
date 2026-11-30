@@ -22,6 +22,20 @@ const handler = async (job, _client) => {
     await job.fail({ errorMessage: 'handler fail after unsendable complete', retries: 0 });
     return;
   }
+  // Each terminal command is answered with HTTP 400 by the test: it was sent (rejected), so
+  // no automatic failJob may follow the throw.
+  if (mode === 'rejected-complete-then-throw') {
+    await job.complete({ a: 1 }).catch(() => {});
+    throw new Error('thrown after rejected complete');
+  }
+  if (mode === 'rejected-fail-then-throw') {
+    await job.fail({ errorMessage: 'rejected fail', retries: 0 }).catch(() => {});
+    throw new Error('thrown after rejected fail');
+  }
+  if (mode === 'rejected-error-then-throw') {
+    await job.error({ errorCode: 'E', errorMessage: 'rejected error' }).catch(() => {});
+    throw new Error('thrown after rejected error');
+  }
   throw new Error(`unknown mode ${mode}`);
 };
 export default handler;
