@@ -50,6 +50,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
   };
 
   const job: any = { ...jobData };
+  job._terminalActions = [] as Array<{ method: string; args: unknown[] }>;
 
   /**
    * Make `pending` the activation's terminal command. Only a sendable command can win:
@@ -62,6 +63,11 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
     const action = pending!;
     pending = undefined;
     if (isSendable(action)) {
+      // Every sendable terminal command is kept, in order: the main thread runs them
+      // through the activation's terminal state machine, so one rejected unsent there
+      // (e.g. local request validation) does not discard a later valid one.
+      job._terminalActions.push(action);
+      if (isTerminal(job._terminalAction)) return;
       job._completionAction = action;
       job._terminalAction = action;
     } else if (!isTerminal(job._completionAction)) {
@@ -78,8 +84,6 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
 
   job.complete = async (variables: Record<string, unknown> = {}, result?: ApiJobResult) => {
     ack();
-    // First terminal command wins: the ledger records one per activation.
-    if (isTerminal(job._terminalAction)) return JobActionReceipt;
     pending = {
       method: 'completeJob',
       args: [
@@ -97,8 +101,6 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
 
   job.fail = async (reason: any) => {
     ack();
-    // First terminal command wins: the ledger records one per activation.
-    if (isTerminal(job._terminalAction)) return JobActionReceipt;
     pending = {
       method: 'failJob',
       args: [
@@ -115,8 +117,6 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
 
   job.error = async (error: any) => {
     ack();
-    // First terminal command wins: the ledger records one per activation.
-    if (isTerminal(job._terminalAction)) return JobActionReceipt;
     pending = {
       method: 'throwJobError',
       args: [
@@ -133,9 +133,8 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
 
   job.cancelWorkflow = async () => {
     ack();
-    // Serialized with the terminal commands: first one wins, so a cancellation never
-    // replaces an earlier complete/fail/error (and a later one never replaces it).
-    if (isTerminal(job._terminalAction)) return JobActionReceipt;
+    // Recorded with the terminal commands, in order: the main thread's state machine never
+    // sends it after an earlier complete/fail/error that may have been applied.
     pending = {
       method: 'cancelProcessInstance',
       args: [{ processInstanceKey: jobData.processInstanceKey }],

@@ -43,7 +43,8 @@ export interface PendingJob {
   resolve: (
     ok: boolean,
     completionAction?: { method: string; args: unknown[] },
-    handlerError?: string
+    handlerError?: string,
+    terminalActions?: Array<{ method: string; args: unknown[] }>
   ) => void;
   reject: (err: Error) => void;
   /** Job-command metadata to attach when the thread running this task is lost. */
@@ -120,10 +121,14 @@ export class ThreadPool {
     jobData: Record<string, unknown>,
     handlerModule: string,
     callbacks: {
-      /** `handlerError` is set when the handler threw after issuing `completionAction`. */
+      /**
+       * `handlerError` is set when the handler threw after issuing a terminal command.
+       * `terminalActions` lists every sendable terminal command the handler issued, in order.
+       */
       onComplete: (
         completionAction?: { method: string; args: unknown[] },
-        handlerError?: string
+        handlerError?: string,
+        terminalActions?: Array<{ method: string; args: unknown[] }>
       ) => void;
       onError: (err: Error) => void;
       /** Retry context for the job's own commands awaited through the client proxy. */
@@ -160,7 +165,8 @@ export class ThreadPool {
         resolve: (
           _ok: boolean,
           completionAction?: { method: string; args: unknown[] },
-          handlerError?: string
+          handlerError?: string,
+          terminalActions?: Array<{ method: string; args: unknown[] }>
         ) => {
           this._log.trace(() => [
             'pool.resolve',
@@ -168,7 +174,7 @@ export class ThreadPool {
           ]);
           this._pending.delete(taskId);
           main.close();
-          callbacks.onComplete(completionAction, handlerError);
+          callbacks.onComplete(completionAction, handlerError, terminalActions);
         },
         lostThreadMeta: () =>
           tracker.lostThreadMeta(
@@ -289,17 +295,15 @@ export class ThreadPool {
         const pending = this._pending.get(msg.taskId);
         if (pending) {
           if (msg.ok) {
+            // Logged as soon as the handler settles: the worker decides on the automatic
+            // failJob later, once the handler's terminal commands have settled.
             if (msg.autoFailSkipped) {
               this._log.error('job.handler.error', {
                 taskId: msg.taskId,
                 err: msg.autoFailSkipped,
               });
-              this._log.debug(() => [
-                'job.autoFail.skipped: handler already sent a terminal command',
-                { taskId: msg.taskId, method: msg.completionAction?.method },
-              ]);
             }
-            pending.resolve(true, msg.completionAction, msg.autoFailSkipped);
+            pending.resolve(true, msg.completionAction, msg.autoFailSkipped, msg.terminalActions);
           } else {
             pending.reject(errorWithJobCommandMeta(msg.error || 'Handler failed', msg.errorMeta));
           }

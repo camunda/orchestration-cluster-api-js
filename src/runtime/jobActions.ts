@@ -150,19 +150,29 @@ export interface JobFailureConfiguration {
 export type TerminalJobCommand = 'complete' | 'fail' | 'error' | 'cancelWorkflow';
 
 /**
- * Per-activation terminal-action ledger. Terminal actions (complete / fail / throwError /
+ * State of an activation's terminal commands:
+ *
+ * - `idle` — no terminal command reached (or is on its way to) the broker.
+ * - `terminal-sent` — a command was sent (or is in flight) but was definitively rejected
+ *   (an HTTP error response such as `400`): the handler may still send another one, but
+ *   the worker sends no automatic failJob.
+ * - `settled` — a command may have been applied (succeeded, outcome unknown, or the job is
+ *   gone). Nothing follows it: every later terminal command is skipped.
+ */
+export type TerminalState = 'idle' | 'terminal-sent' | 'settled';
+
+/**
+ * Per-activation terminal state machine. Terminal actions (complete / fail / throwError /
  * cancelWorkflow, and the worker's automatic failJob) are serialized per activation: each
- * waits for the previous one to settle, and the first one that may have been applied wins
- * — every later one is skipped. `attempts` records every command that may have reached the
- * broker (in flight, applied, rejected with a response, or outcome unknown); an attempt is
- * removed only when it provably never left the client.
+ * waits for the previous one to settle and decides in its own turn, from the state the
+ * earlier ones left. `attempts` records every command that may have reached the broker; an
+ * attempt is removed only when it provably never left the client.
  */
 interface TerminalLedger {
+  state: TerminalState;
   attempts: Array<{ command: TerminalJobCommand }>;
   /** Settles when every terminal action issued so far has settled. Never rejects. */
   tail: Promise<void>;
-  /** A terminal action that may have been applied (sent OK, outcome unknown, job gone). */
-  winner?: TerminalJobCommand;
 }
 
 const terminalLedgers = new WeakMap<object, TerminalLedger>();
@@ -170,10 +180,15 @@ const terminalLedgers = new WeakMap<object, TerminalLedger>();
 function ledgerOf(job: object): TerminalLedger {
   let l = terminalLedgers.get(job);
   if (!l) {
-    l = { attempts: [], tail: Promise.resolve() };
+    l = { state: 'idle', attempts: [], tail: Promise.resolve() };
     terminalLedgers.set(job, l);
   }
   return l;
+}
+
+/** The activation's terminal state (`idle` when nothing was issued). */
+export function terminalState(job: object): TerminalState {
+  return terminalLedgers.get(job)?.state ?? 'idle';
 }
 
 /** The terminal command already sent for this activation, if any (outcome known or not). */
@@ -205,31 +220,39 @@ function mayHaveApplied(e: unknown): boolean {
 }
 
 /**
- * Run a terminal action for this activation, serialized behind any earlier one. When an
- * earlier action may have been applied, `send` is not called and `undefined` is returned
- * (`'skipped'`); otherwise the action is recorded in the ledger and sent.
+ * Run a terminal action for this activation, serialized behind any earlier one. In its
+ * turn it is skipped (`'skipped'`, `send` not called) when the activation is `settled`,
+ * or — for the worker's `automatic` failJob — when any command was already sent
+ * (`terminal-sent`). Otherwise it is recorded and sent, and the state advances by its
+ * outcome. The decision is made in the action's own turn, so it holds however the
+ * handler's commands and the automatic one interleave.
  */
 export function runTerminalAction(
   job: object,
   command: TerminalJobCommand,
-  send: () => Promise<unknown>
+  send: () => Promise<unknown>,
+  opts: { automatic?: boolean } = {}
 ): Promise<'sent' | 'skipped'> {
   const ledger = ledgerOf(job);
   const run = ledger.tail.then(async (): Promise<'sent' | 'skipped'> => {
-    if (ledger.winner) return 'skipped';
+    if (ledger.state === 'settled') return 'skipped';
+    if (opts.automatic && ledger.state !== 'idle') return 'skipped';
     const attempt = { command };
     ledger.attempts.push(attempt);
+    const before = ledger.state;
+    ledger.state = 'terminal-sent';
     try {
       await send();
     } catch (e) {
-      if (isProvablyUnsent(e)) {
+      if (mayHaveApplied(e)) ledger.state = 'settled';
+      else if (isProvablyUnsent(e)) {
         const i = ledger.attempts.indexOf(attempt);
         if (i >= 0) ledger.attempts.splice(i, 1);
+        ledger.state = before;
       }
-      if (mayHaveApplied(e)) ledger.winner = command;
       throw e;
     }
-    ledger.winner = command;
+    ledger.state = 'settled';
     return 'sent';
   });
   ledger.tail = run.then(

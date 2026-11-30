@@ -46,6 +46,8 @@ interface JobResult {
   /** Set when the handler threw after sending a terminal command: the error message.
    *  The main thread fails the job with it if that command is rejected unsent. */
   autoFailSkipped?: string;
+  /** Every sendable terminal command the handler issued, in order (see threadJobProxy). */
+  terminalActions?: Array<{ method: string; args: unknown[] }>;
 }
 
 /** Terminal job commands: once one is sent, the worker sends no automatic one. */
@@ -130,6 +132,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       taskId,
       ok: true,
       completionAction: job._completionAction || undefined,
+      ...(job._terminalActions?.length ? { terminalActions: job._terminalActions } : {}),
     };
     // An uncloneable payload never reaches the main thread: report it as a handler error.
     if (!tryPost(result)) {
@@ -147,6 +150,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
         ok: true,
         completionAction: action,
         autoFailSkipped: err?.message || String(err),
+        ...(job._terminalActions?.length ? { terminalActions: job._terminalActions } : {}),
       };
       if (tryPost(result)) return;
     }
