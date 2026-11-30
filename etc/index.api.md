@@ -3570,6 +3570,10 @@ export interface CamundaConfig {
         baseDelayMs: number;
         maxDelayMs: number;
     };
+    jobCommandRetry: {
+        unfencedFailAndError: 'off' | 'within-lease';
+        leaseMarginMs: number;
+    };
     // (undocumented)
     logLevel: 'silent' | 'error' | 'warn' | 'info' | 'debug' | 'trace';
     // (undocumented)
@@ -3697,6 +3701,11 @@ class CamundaCore {
             reason: string;
         };
         retryOverride?: Partial<HttpRetryPolicy> | false;
+        jobCommand?: {
+            body?: any;
+            signal?: AbortSignal;
+            retry?: JobCommandRetryOptions;
+        };
     }): Promise<T>;
     // (undocumented)
     protected _log: Logger;
@@ -3735,6 +3744,8 @@ export interface CamundaOptions {
     env?: Record<string, string | undefined>;
     // (undocumented)
     fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    // Warning: (ae-forgotten-export) The symbol "JobCommandRetryConfig" needs to be exported by the entry point index.d.ts
+    jobCommandRetry?: Partial<JobCommandRetryConfig>;
     // (undocumented)
     log?: {
         level?: LogLevel;
@@ -4197,6 +4208,13 @@ type Client$1<RequestFn = never, Config = unknown, MethodFn = never, BuildUrlFn 
 type Client = Client$1<RequestFn, Config, MethodFn, BuildUrlFn, SseFn> & {
     interceptors: Middleware<Request, Response, unknown, ResolvedRequestOptions>;
 };
+
+// @public
+interface ClientCallJobContext {
+    callOptions?: () => OperationOptions;
+    jobKey?: string;
+    onTimeoutChanged?: () => void;
+}
 
 // @public
 export type ClientId = CamundaKey<'ClientId'>;
@@ -12164,6 +12182,18 @@ export type JobChangeset = {
     priority?: number | null;
 };
 
+// @public
+interface JobCommandRetryConfig {
+    leaseMarginMs: number;
+    // Warning: (ae-forgotten-export) The symbol "UnfencedFailAndErrorRetry" needs to be exported by the entry point index.d.ts
+    unfencedFailAndError: UnfencedFailAndErrorRetry;
+}
+
+// @public
+interface JobCommandRetryOptions extends Partial<JobCommandRetryConfig> {
+    deadline?: number | string | null;
+}
+
 // @public (undocumented)
 export type JobCompletionRequest = {
     variables?: {
@@ -12552,6 +12582,7 @@ export interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.Zo
     customHeadersSchema?: Headers;
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
     inputSchema?: In;
+    jobCommandRetry?: Partial<JobCommandRetryConfig>;
     // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "validateSchemas"
     // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "inputSchema"
     jobHandler: (job: Job<In, Headers>) => Promise<JobActionReceipt> | JobActionReceipt;
@@ -13557,6 +13588,7 @@ type OmitKeys<T, K> = Pick<T, Exclude<keyof T, K>>;
 
 // @public
 export interface OperationOptions {
+    jobCommandRetry?: JobCommandRetryOptions;
     retry?: Partial<HttpRetryPolicy> | false;
 }
 
@@ -15897,6 +15929,17 @@ const SCHEMA: {
         readonly type: "boolean";
         readonly default: false;
         readonly doc: "Alias for CAMUNDA_SUPPORT_LOG_ENABLED (deprecated).";
+    };
+    readonly CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
+        readonly type: "enum";
+        readonly choices: readonly ["off", "within-lease"];
+        readonly default: "off";
+        readonly doc: "Retry of failJob/throwJobError without a job lease token after an unknown outcome (504, timeout, reset after send). \"off\" (default): never. \"within-lease\": only until the job deadline minus CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS. A JobWorkerConfig.jobCommandRetry option overrides this per worker.";
+    };
+    readonly CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS: {
+        readonly type: "int";
+        readonly default: 2000;
+        readonly doc: "Margin in ms before the job deadline at which \"within-lease\" job-command retries stop.";
     };
     readonly CAMUNDA_WORKER_TIMEOUT: {
         readonly type: "int";
@@ -19861,6 +19904,7 @@ export interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out exte
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
     handlerModule: string;
     inputSchema?: In;
+    jobCommandRetry?: Partial<JobCommandRetryConfig>;
     jobTimeoutMs?: number;
     jobType: string;
     maxParallelJobs?: number;
@@ -19888,6 +19932,7 @@ export class ThreadPool {
             args: unknown[];
         }) => void;
         onError: (err: Error) => void;
+        jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;
     // Warning: (ae-forgotten-export) The symbol "PoolWorker" needs to be exported by the entry point index.d.ts
     getIdleWorker(): PoolWorker | undefined;
@@ -20812,6 +20857,9 @@ export type UnassignUserTaskResponse = UnassignUserTaskResponses[keyof UnassignU
 export type UnassignUserTaskResponses = {
     204: void;
 };
+
+// @public
+type UnfencedFailAndErrorRetry = 'off' | 'within-lease';
 
 // @public
 const updateAgentInstance$1: <ThrowOnError extends boolean = true>(options: Options<UpdateAgentInstanceData, ThrowOnError>) => RequestResult<UpdateAgentInstanceResponses, UpdateAgentInstanceErrors, ThrowOnError>;
@@ -22356,7 +22404,9 @@ interface WorkerHandle {
 // (ae-forgotten-export) The symbol "ClientMeta" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "ClientCallJobContext" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "VariableConsistencyOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "CollectClock" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "activateAdHocSubProcessActivitiesPathParam_adHocSubProcessInstanceKey" needs to be exported by the entry point index.d.ts

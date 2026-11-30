@@ -2,6 +2,66 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, JobResult, ThrowJobErrorData } from '../gen/types.gen';
 import type { HandlerClock } from './clock';
 import { JobActionReceipt } from './jobWorker';
+import {
+  JOB_DEADLINE_STALE_PROBE,
+  type JobCommandRetryConfig,
+  type OperationOptions,
+} from './retry';
+
+/**
+ * Key under which a job worker attaches its per-worker `jobCommandRetry` option to an
+ * activated job, so the job's own action methods apply it.
+ * @internal
+ */
+export const JOB_COMMAND_RETRY_OVERRIDE: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobCommandRetry'
+);
+
+/**
+ * Marker set on an activated job once its timeout was changed (`modifyJobTimeout`): the
+ * `deadline` from activation is then stale, so it is no longer passed to job commands and
+ * an unfenced fail/error is not retried after an unknown outcome.
+ * @internal
+ */
+export const JOB_DEADLINE_STALE: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobDeadlineStale'
+);
+
+/** Mark a job's activation deadline as stale (its timeout was changed). @internal */
+export function markJobDeadlineStale(job: unknown): void {
+  if (job && typeof job === 'object') {
+    try {
+      (job as any)[JOB_DEADLINE_STALE] = true;
+    } catch {
+      /* frozen job object */
+    }
+  }
+}
+
+/**
+ * Per-call options for a job command on an activated job: the job's lease `deadline`
+ * (for `within-lease` retries) and the worker's `jobCommandRetry` override, if any.
+ * @internal
+ */
+export function jobCommandCallOptions(
+  job: {
+    deadline?: unknown;
+    [JOB_COMMAND_RETRY_OVERRIDE]?: Partial<JobCommandRetryConfig>;
+    [JOB_DEADLINE_STALE]?: boolean;
+  },
+  override?: Partial<JobCommandRetryConfig>
+): OperationOptions {
+  const d = job?.[JOB_DEADLINE_STALE] ? undefined : job?.deadline;
+  return {
+    jobCommandRetry: {
+      ...(job?.[JOB_COMMAND_RETRY_OVERRIDE] ?? {}),
+      ...(override ?? {}),
+      ...(typeof d === 'number' || typeof d === 'string' ? { deadline: d } : {}),
+      // Live: a timeout change while this command backs off stops its within-lease retries.
+      [JOB_DEADLINE_STALE_PROBE]: () => !!job?.[JOB_DEADLINE_STALE],
+    } as OperationOptions['jobCommandRetry'],
+  };
+}
 
 type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 type JobErrorRequest = ThrowJobErrorData['body'];
@@ -111,12 +171,15 @@ export function enrichActivatedJob(
     result?: JobResult
   ): Promise<JobActionReceipt> => {
     try {
-      await client.completeJob({
-        variables,
-        jobKey: raw.jobKey,
-        ...(result !== undefined && { result }),
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      });
+      await client.completeJob(
+        {
+          variables,
+          jobKey: raw.jobKey,
+          ...(result !== undefined && { result }),
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(job)
+      );
     } finally {
       ack();
     }
@@ -124,11 +187,14 @@ export function enrichActivatedJob(
   };
   job.fail = async (reason: JobFailureConfiguration): Promise<JobActionReceipt> => {
     try {
-      await client.failJob({
-        ...reason,
-        jobKey: raw.jobKey,
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      });
+      await client.failJob(
+        {
+          ...reason,
+          jobKey: raw.jobKey,
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(job)
+      );
     } finally {
       ack();
     }
@@ -136,11 +202,14 @@ export function enrichActivatedJob(
   };
   job.error = async (error: JobErrorRequest): Promise<JobActionReceipt> => {
     try {
-      await client.throwJobError({
-        ...error,
-        jobKey: raw.jobKey,
-        ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-      });
+      await client.throwJobError(
+        {
+          ...error,
+          jobKey: raw.jobKey,
+          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+        },
+        jobCommandCallOptions(job)
+      );
     } finally {
       ack();
     }
@@ -160,12 +229,17 @@ export function enrichActivatedJob(
     ack();
     return JobActionReceipt;
   };
-  job.modifyJobTimeout = ({ newTimeoutMs }: { newTimeoutMs: number }) =>
-    client.updateJob({
+  job.modifyJobTimeout = ({ newTimeoutMs }: { newTimeoutMs: number }) => {
+    // The activation deadline no longer bounds the lease (even if this call's outcome is
+    // unknown), so within-lease retries stop using it.
+    markJobDeadlineStale(job);
+    markJobDeadlineStale(raw);
+    return client.updateJob({
       changeset: { timeout: newTimeoutMs },
       jobKey: raw.jobKey,
       ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
     });
+  };
   job.modifyRetries = ({ retries }: { retries: number }) =>
     client.updateJob({
       changeset: { retries },
