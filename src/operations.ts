@@ -93,7 +93,8 @@ export interface BuildOperationUrlOptions {
  * Build the full request URL of an operation from the client's REST base URL (e.g.
  * `http://host:8080/v2`), resolving the operation's `server` the same way the client
  * does: for `server: 'root'` a trailing `/v2` is stripped from the base, unless
- * `restAddressExact` is set.
+ * `restAddressExact` is set. The base is otherwise joined verbatim, exactly as the
+ * client joins it, so a trailing slash is preserved.
  */
 export function buildOperationUrl<Op extends OperationId>(
   op: Op,
@@ -107,5 +108,7 @@ export function buildOperationUrl<Op extends OperationId>(
   if (meta.server === 'root' && !options.restAddressExact) {
     base = base.replace(/\/v2\/?$/i, '');
   }
-  return base.replace(/\/+$/, '') + path;
+  // Join exactly as the client does (base + path, no slash normalisation), so the
+  // preview matches the real request even for a base with a trailing slash.
+  return base + path;
 }

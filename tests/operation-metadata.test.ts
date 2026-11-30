@@ -94,6 +94,21 @@ describe('operation metadata map (./operations)', () => {
       })
     ).toBe(`https://gw.example/api/v2${p}`);
   });
+
+  it('buildOperationUrl joins the base verbatim like the client (trailing slash preserved)', () => {
+    // The client joins baseUrl + path without trimming (src/gen/core/utils.gen.ts),
+    // and configuration keeps a trailing slash on a non-exact `/v2/` address.
+    for (const base of ['http://cluster:8080/v2/', 'http://cluster:8080/v2']) {
+      for (const op of Object.keys(operations) as OperationId[]) {
+        const meta = operations[op];
+        if (meta.server === 'root' || meta.pathParams.length > 0) continue;
+        expect(buildOperationUrl(op, {} as never, base)).toBe(base + meta.path);
+      }
+    }
+    expect(
+      buildOperationUrl('getTopology', {}, 'https://gw.example/api/', { restAddressExact: true })
+    ).toBe('https://gw.example/api//topology');
+  });
 });
 
 // Compile-time: every operation key is a CamundaClient method name.
