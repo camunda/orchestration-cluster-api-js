@@ -3,12 +3,14 @@
 
 /**
  * HTTP metadata for every SDK operation, keyed by `CamundaClient` method name (the
- * operationId, with `XML` spelled `Xml`). `path` is relative to the REST base URL (no `/v2`).
+ * operationId, with `XML` spelled `Xml`). `path` is relative to the operation `server`:
+ * `rest` = the REST base URL (…/v2), `root` = that base without its `/v2` suffix.
  */
 export const operations = {
   activateAdHocSubProcessActivities: {
     operationId: "activateAdHocSubProcessActivities",
     method: "POST",
+    server: "rest",
     path: "/element-instances/ad-hoc-activities/{adHocSubProcessInstanceKey}/activation",
     pathParams: ["adHocSubProcessInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -17,6 +19,7 @@ export const operations = {
   activateJobs: {
     operationId: "activateJobs",
     method: "POST",
+    server: "rest",
     path: "/jobs/activation",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -25,6 +28,7 @@ export const operations = {
   activateProbes: {
     operationId: "activateProbes",
     method: "POST",
+    server: "rest",
     path: "/probes/activation",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -33,6 +37,7 @@ export const operations = {
   addClock: {
     operationId: "addClock",
     method: "POST",
+    server: "rest",
     path: "/clock/add",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -41,6 +46,7 @@ export const operations = {
   answerProbe: {
     operationId: "answerProbe",
     method: "POST",
+    server: "rest",
     path: "/probes/{probeKey}/answer",
     pathParams: ["probeKey"],
     requestBodyContentTypes: ["application/json"],
@@ -49,6 +55,7 @@ export const operations = {
   assignClientToGroup: {
     operationId: "assignClientToGroup",
     method: "PUT",
+    server: "rest",
     path: "/groups/{groupId}/clients/{clientId}",
     pathParams: ["groupId","clientId"],
     requestBodyContentTypes: [],
@@ -57,6 +64,7 @@ export const operations = {
   assignClientToTenant: {
     operationId: "assignClientToTenant",
     method: "PUT",
+    server: "rest",
     path: "/tenants/{tenantId}/clients/{clientId}",
     pathParams: ["tenantId","clientId"],
     requestBodyContentTypes: [],
@@ -65,6 +73,7 @@ export const operations = {
   assignGroupToTenant: {
     operationId: "assignGroupToTenant",
     method: "PUT",
+    server: "rest",
     path: "/tenants/{tenantId}/groups/{groupId}",
     pathParams: ["tenantId","groupId"],
     requestBodyContentTypes: [],
@@ -73,6 +82,7 @@ export const operations = {
   assignMappingRuleToGroup: {
     operationId: "assignMappingRuleToGroup",
     method: "PUT",
+    server: "rest",
     path: "/groups/{groupId}/mapping-rules/{mappingRuleId}",
     pathParams: ["groupId","mappingRuleId"],
     requestBodyContentTypes: [],
@@ -81,6 +91,7 @@ export const operations = {
   assignMappingRuleToTenant: {
     operationId: "assignMappingRuleToTenant",
     method: "PUT",
+    server: "rest",
     path: "/tenants/{tenantId}/mapping-rules/{mappingRuleId}",
     pathParams: ["tenantId","mappingRuleId"],
     requestBodyContentTypes: [],
@@ -89,6 +100,7 @@ export const operations = {
   assignProcessInstanceBusinessId: {
     operationId: "assignProcessInstanceBusinessId",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/business-id-assignment",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -97,6 +109,7 @@ export const operations = {
   assignRoleToClient: {
     operationId: "assignRoleToClient",
     method: "PUT",
+    server: "rest",
     path: "/roles/{roleId}/clients/{clientId}",
     pathParams: ["roleId","clientId"],
     requestBodyContentTypes: [],
@@ -105,6 +118,7 @@ export const operations = {
   assignRoleToGroup: {
     operationId: "assignRoleToGroup",
     method: "PUT",
+    server: "rest",
     path: "/roles/{roleId}/groups/{groupId}",
     pathParams: ["roleId","groupId"],
     requestBodyContentTypes: [],
@@ -113,6 +127,7 @@ export const operations = {
   assignRoleToMappingRule: {
     operationId: "assignRoleToMappingRule",
     method: "PUT",
+    server: "rest",
     path: "/roles/{roleId}/mapping-rules/{mappingRuleId}",
     pathParams: ["roleId","mappingRuleId"],
     requestBodyContentTypes: [],
@@ -121,6 +136,7 @@ export const operations = {
   assignRoleToTenant: {
     operationId: "assignRoleToTenant",
     method: "PUT",
+    server: "rest",
     path: "/tenants/{tenantId}/roles/{roleId}",
     pathParams: ["tenantId","roleId"],
     requestBodyContentTypes: [],
@@ -129,6 +145,7 @@ export const operations = {
   assignRoleToUser: {
     operationId: "assignRoleToUser",
     method: "PUT",
+    server: "rest",
     path: "/roles/{roleId}/users/{username}",
     pathParams: ["roleId","username"],
     requestBodyContentTypes: [],
@@ -137,6 +154,7 @@ export const operations = {
   assignUserTask: {
     operationId: "assignUserTask",
     method: "POST",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}/assignment",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: ["application/json"],
@@ -145,6 +163,7 @@ export const operations = {
   assignUserToGroup: {
     operationId: "assignUserToGroup",
     method: "PUT",
+    server: "rest",
     path: "/groups/{groupId}/users/{username}",
     pathParams: ["groupId","username"],
     requestBodyContentTypes: [],
@@ -153,6 +172,7 @@ export const operations = {
   assignUserToTenant: {
     operationId: "assignUserToTenant",
     method: "PUT",
+    server: "rest",
     path: "/tenants/{tenantId}/users/{username}",
     pathParams: ["tenantId","username"],
     requestBodyContentTypes: [],
@@ -161,6 +181,7 @@ export const operations = {
   broadcastSignal: {
     operationId: "broadcastSignal",
     method: "POST",
+    server: "rest",
     path: "/signals/broadcast",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -169,6 +190,7 @@ export const operations = {
   cancelBatchOperation: {
     operationId: "cancelBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/batch-operations/{batchOperationKey}/cancellation",
     pathParams: ["batchOperationKey"],
     requestBodyContentTypes: ["application/json"],
@@ -177,6 +199,7 @@ export const operations = {
   cancelClusterRebalance: {
     operationId: "cancelClusterRebalance",
     method: "DELETE",
+    server: "root",
     path: "/cluster/v2/rebalance",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -185,6 +208,7 @@ export const operations = {
   cancelProcessInstance: {
     operationId: "cancelProcessInstance",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/cancellation",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -193,6 +217,7 @@ export const operations = {
   cancelProcessInstancesBatchOperation: {
     operationId: "cancelProcessInstancesBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/process-instances/cancellation",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -201,6 +226,7 @@ export const operations = {
   changeClusterMode: {
     operationId: "changeClusterMode",
     method: "PATCH",
+    server: "rest",
     path: "/mode",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -209,6 +235,7 @@ export const operations = {
   changeClusterModeAsClusterAdmin: {
     operationId: "changeClusterModeAsClusterAdmin",
     method: "PATCH",
+    server: "root",
     path: "/cluster/v2/mode",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -217,6 +244,7 @@ export const operations = {
   completeJob: {
     operationId: "completeJob",
     method: "POST",
+    server: "rest",
     path: "/jobs/{jobKey}/completion",
     pathParams: ["jobKey"],
     requestBodyContentTypes: ["application/json"],
@@ -225,6 +253,7 @@ export const operations = {
   completeUserTask: {
     operationId: "completeUserTask",
     method: "POST",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}/completion",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: ["application/json"],
@@ -233,6 +262,7 @@ export const operations = {
   correlateMessage: {
     operationId: "correlateMessage",
     method: "POST",
+    server: "rest",
     path: "/messages/correlation",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -241,6 +271,7 @@ export const operations = {
   createAdminUser: {
     operationId: "createAdminUser",
     method: "POST",
+    server: "rest",
     path: "/setup/user",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -249,6 +280,7 @@ export const operations = {
   createAgentInstance: {
     operationId: "createAgentInstance",
     method: "POST",
+    server: "rest",
     path: "/agent-instances",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -257,6 +289,7 @@ export const operations = {
   createAuthorization: {
     operationId: "createAuthorization",
     method: "POST",
+    server: "rest",
     path: "/authorizations",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -265,6 +298,7 @@ export const operations = {
   createDeployment: {
     operationId: "createDeployment",
     method: "POST",
+    server: "rest",
     path: "/deployments",
     pathParams: [],
     requestBodyContentTypes: ["multipart/form-data"],
@@ -273,6 +307,7 @@ export const operations = {
   createDocument: {
     operationId: "createDocument",
     method: "POST",
+    server: "rest",
     path: "/documents",
     pathParams: [],
     requestBodyContentTypes: ["multipart/form-data"],
@@ -281,6 +316,7 @@ export const operations = {
   createDocumentLink: {
     operationId: "createDocumentLink",
     method: "POST",
+    server: "rest",
     path: "/documents/{documentId}/links",
     pathParams: ["documentId"],
     requestBodyContentTypes: ["application/json"],
@@ -289,6 +325,7 @@ export const operations = {
   createDocuments: {
     operationId: "createDocuments",
     method: "POST",
+    server: "rest",
     path: "/documents/batch",
     pathParams: [],
     requestBodyContentTypes: ["multipart/form-data"],
@@ -297,6 +334,7 @@ export const operations = {
   createElementInstanceVariables: {
     operationId: "createElementInstanceVariables",
     method: "PUT",
+    server: "rest",
     path: "/element-instances/{elementInstanceKey}/variables",
     pathParams: ["elementInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -305,6 +343,7 @@ export const operations = {
   createGlobalClusterVariable: {
     operationId: "createGlobalClusterVariable",
     method: "POST",
+    server: "rest",
     path: "/cluster-variables/global",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -313,6 +352,7 @@ export const operations = {
   createGlobalTaskListener: {
     operationId: "createGlobalTaskListener",
     method: "POST",
+    server: "rest",
     path: "/global-task-listeners",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -321,6 +361,7 @@ export const operations = {
   createGroup: {
     operationId: "createGroup",
     method: "POST",
+    server: "rest",
     path: "/groups",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -329,6 +370,7 @@ export const operations = {
   createMappingRule: {
     operationId: "createMappingRule",
     method: "POST",
+    server: "rest",
     path: "/mapping-rules",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -337,6 +379,7 @@ export const operations = {
   createProbe: {
     operationId: "createProbe",
     method: "POST",
+    server: "rest",
     path: "/probes",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -345,6 +388,7 @@ export const operations = {
   createProcessInstance: {
     operationId: "createProcessInstance",
     method: "POST",
+    server: "rest",
     path: "/process-instances",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -353,6 +397,7 @@ export const operations = {
   createRole: {
     operationId: "createRole",
     method: "POST",
+    server: "rest",
     path: "/roles",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -361,6 +406,7 @@ export const operations = {
   createTenant: {
     operationId: "createTenant",
     method: "POST",
+    server: "rest",
     path: "/tenants",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -369,6 +415,7 @@ export const operations = {
   createTenantClusterVariable: {
     operationId: "createTenantClusterVariable",
     method: "POST",
+    server: "rest",
     path: "/cluster-variables/tenants/{tenantId}",
     pathParams: ["tenantId"],
     requestBodyContentTypes: ["application/json"],
@@ -377,6 +424,7 @@ export const operations = {
   createUser: {
     operationId: "createUser",
     method: "POST",
+    server: "rest",
     path: "/users",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -385,6 +433,7 @@ export const operations = {
   deleteAuthorization: {
     operationId: "deleteAuthorization",
     method: "DELETE",
+    server: "rest",
     path: "/authorizations/{authorizationKey}",
     pathParams: ["authorizationKey"],
     requestBodyContentTypes: [],
@@ -393,6 +442,7 @@ export const operations = {
   deleteDecisionInstance: {
     operationId: "deleteDecisionInstance",
     method: "POST",
+    server: "rest",
     path: "/decision-instances/{decisionEvaluationKey}/deletion",
     pathParams: ["decisionEvaluationKey"],
     requestBodyContentTypes: ["application/json"],
@@ -401,6 +451,7 @@ export const operations = {
   deleteDecisionInstancesBatchOperation: {
     operationId: "deleteDecisionInstancesBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/decision-instances/deletion",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -409,6 +460,7 @@ export const operations = {
   deleteDocument: {
     operationId: "deleteDocument",
     method: "DELETE",
+    server: "rest",
     path: "/documents/{documentId}",
     pathParams: ["documentId"],
     requestBodyContentTypes: [],
@@ -417,6 +469,7 @@ export const operations = {
   deleteGlobalClusterVariable: {
     operationId: "deleteGlobalClusterVariable",
     method: "DELETE",
+    server: "rest",
     path: "/cluster-variables/global/{name}",
     pathParams: ["name"],
     requestBodyContentTypes: [],
@@ -425,6 +478,7 @@ export const operations = {
   deleteGlobalTaskListener: {
     operationId: "deleteGlobalTaskListener",
     method: "DELETE",
+    server: "rest",
     path: "/global-task-listeners/{id}",
     pathParams: ["id"],
     requestBodyContentTypes: [],
@@ -433,6 +487,7 @@ export const operations = {
   deleteGroup: {
     operationId: "deleteGroup",
     method: "DELETE",
+    server: "rest",
     path: "/groups/{groupId}",
     pathParams: ["groupId"],
     requestBodyContentTypes: [],
@@ -441,6 +496,7 @@ export const operations = {
   deleteHistoryBackup: {
     operationId: "deleteHistoryBackup",
     method: "DELETE",
+    server: "rest",
     path: "/backups/history/{backupId}",
     pathParams: ["backupId"],
     requestBodyContentTypes: [],
@@ -449,6 +505,7 @@ export const operations = {
   deleteHistoryBackupAsClusterAdmin: {
     operationId: "deleteHistoryBackupAsClusterAdmin",
     method: "DELETE",
+    server: "root",
     path: "/cluster/v2/backups/history/{backupId}",
     pathParams: ["backupId"],
     requestBodyContentTypes: [],
@@ -457,6 +514,7 @@ export const operations = {
   deleteMappingRule: {
     operationId: "deleteMappingRule",
     method: "DELETE",
+    server: "rest",
     path: "/mapping-rules/{mappingRuleId}",
     pathParams: ["mappingRuleId"],
     requestBodyContentTypes: [],
@@ -465,6 +523,7 @@ export const operations = {
   deleteProcessInstance: {
     operationId: "deleteProcessInstance",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/deletion",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -473,6 +532,7 @@ export const operations = {
   deleteProcessInstancesBatchOperation: {
     operationId: "deleteProcessInstancesBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/process-instances/deletion",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -481,6 +541,7 @@ export const operations = {
   deleteResource: {
     operationId: "deleteResource",
     method: "POST",
+    server: "rest",
     path: "/resources/{resourceKey}/deletion",
     pathParams: ["resourceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -489,6 +550,7 @@ export const operations = {
   deleteRole: {
     operationId: "deleteRole",
     method: "DELETE",
+    server: "rest",
     path: "/roles/{roleId}",
     pathParams: ["roleId"],
     requestBodyContentTypes: [],
@@ -497,6 +559,7 @@ export const operations = {
   deleteRuntimeBackup: {
     operationId: "deleteRuntimeBackup",
     method: "DELETE",
+    server: "rest",
     path: "/backups/runtime/{backupId}",
     pathParams: ["backupId"],
     requestBodyContentTypes: [],
@@ -505,6 +568,7 @@ export const operations = {
   deleteRuntimeBackupAsClusterAdmin: {
     operationId: "deleteRuntimeBackupAsClusterAdmin",
     method: "DELETE",
+    server: "root",
     path: "/cluster/v2/backups/runtime/{backupId}",
     pathParams: ["backupId"],
     requestBodyContentTypes: [],
@@ -513,6 +577,7 @@ export const operations = {
   deleteRuntimeBackupState: {
     operationId: "deleteRuntimeBackupState",
     method: "DELETE",
+    server: "rest",
     path: "/backups/runtime/state",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -521,6 +586,7 @@ export const operations = {
   deleteRuntimeBackupStateAsClusterAdmin: {
     operationId: "deleteRuntimeBackupStateAsClusterAdmin",
     method: "DELETE",
+    server: "root",
     path: "/cluster/v2/backups/runtime/state",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -529,6 +595,7 @@ export const operations = {
   deleteTenant: {
     operationId: "deleteTenant",
     method: "DELETE",
+    server: "rest",
     path: "/tenants/{tenantId}",
     pathParams: ["tenantId"],
     requestBodyContentTypes: [],
@@ -537,6 +604,7 @@ export const operations = {
   deleteTenantClusterVariable: {
     operationId: "deleteTenantClusterVariable",
     method: "DELETE",
+    server: "rest",
     path: "/cluster-variables/tenants/{tenantId}/{name}",
     pathParams: ["tenantId","name"],
     requestBodyContentTypes: [],
@@ -545,6 +613,7 @@ export const operations = {
   deleteUser: {
     operationId: "deleteUser",
     method: "DELETE",
+    server: "rest",
     path: "/users/{username}",
     pathParams: ["username"],
     requestBodyContentTypes: [],
@@ -553,6 +622,7 @@ export const operations = {
   evaluateConditionals: {
     operationId: "evaluateConditionals",
     method: "POST",
+    server: "rest",
     path: "/conditionals/evaluation",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -561,6 +631,7 @@ export const operations = {
   evaluateDecision: {
     operationId: "evaluateDecision",
     method: "POST",
+    server: "rest",
     path: "/decision-definitions/evaluation",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -569,6 +640,7 @@ export const operations = {
   evaluateExpression: {
     operationId: "evaluateExpression",
     method: "POST",
+    server: "rest",
     path: "/expression/evaluation",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -577,6 +649,7 @@ export const operations = {
   failJob: {
     operationId: "failJob",
     method: "POST",
+    server: "rest",
     path: "/jobs/{jobKey}/failure",
     pathParams: ["jobKey"],
     requestBodyContentTypes: ["application/json"],
@@ -585,6 +658,7 @@ export const operations = {
   getAgentDefinition: {
     operationId: "getAgentDefinition",
     method: "GET",
+    server: "rest",
     path: "/agent-definitions/{agentDefinitionKey}",
     pathParams: ["agentDefinitionKey"],
     requestBodyContentTypes: [],
@@ -593,6 +667,7 @@ export const operations = {
   getAgentInstance: {
     operationId: "getAgentInstance",
     method: "GET",
+    server: "rest",
     path: "/agent-instances/{agentInstanceKey}",
     pathParams: ["agentInstanceKey"],
     requestBodyContentTypes: [],
@@ -601,6 +676,7 @@ export const operations = {
   getAuditLog: {
     operationId: "getAuditLog",
     method: "GET",
+    server: "rest",
     path: "/audit-logs/{auditLogKey}",
     pathParams: ["auditLogKey"],
     requestBodyContentTypes: [],
@@ -609,6 +685,7 @@ export const operations = {
   getAuthentication: {
     operationId: "getAuthentication",
     method: "GET",
+    server: "rest",
     path: "/authentication/me",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -617,6 +694,7 @@ export const operations = {
   getAuthorization: {
     operationId: "getAuthorization",
     method: "GET",
+    server: "rest",
     path: "/authorizations/{authorizationKey}",
     pathParams: ["authorizationKey"],
     requestBodyContentTypes: [],
@@ -625,6 +703,7 @@ export const operations = {
   getBatchOperation: {
     operationId: "getBatchOperation",
     method: "GET",
+    server: "rest",
     path: "/batch-operations/{batchOperationKey}",
     pathParams: ["batchOperationKey"],
     requestBodyContentTypes: [],
@@ -633,6 +712,7 @@ export const operations = {
   getClock: {
     operationId: "getClock",
     method: "GET",
+    server: "rest",
     path: "/clock",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -641,6 +721,7 @@ export const operations = {
   getClusterExportingStatus: {
     operationId: "getClusterExportingStatus",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/exporting",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -649,6 +730,7 @@ export const operations = {
   getClusterRebalance: {
     operationId: "getClusterRebalance",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/rebalance",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -657,6 +739,7 @@ export const operations = {
   getClusterStatus: {
     operationId: "getClusterStatus",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/status",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -665,6 +748,7 @@ export const operations = {
   getClusterTopology: {
     operationId: "getClusterTopology",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/topology",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -673,6 +757,7 @@ export const operations = {
   getClusterUpgradeStatus: {
     operationId: "getClusterUpgradeStatus",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/status/upgrade",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -681,6 +766,7 @@ export const operations = {
   getDecisionDefinition: {
     operationId: "getDecisionDefinition",
     method: "GET",
+    server: "rest",
     path: "/decision-definitions/{decisionDefinitionKey}",
     pathParams: ["decisionDefinitionKey"],
     requestBodyContentTypes: [],
@@ -689,6 +775,7 @@ export const operations = {
   getDecisionDefinitionXml: {
     operationId: "getDecisionDefinitionXML",
     method: "GET",
+    server: "rest",
     path: "/decision-definitions/{decisionDefinitionKey}/xml",
     pathParams: ["decisionDefinitionKey"],
     requestBodyContentTypes: [],
@@ -697,6 +784,7 @@ export const operations = {
   getDecisionInstance: {
     operationId: "getDecisionInstance",
     method: "GET",
+    server: "rest",
     path: "/decision-instances/{decisionEvaluationInstanceKey}",
     pathParams: ["decisionEvaluationInstanceKey"],
     requestBodyContentTypes: [],
@@ -705,6 +793,7 @@ export const operations = {
   getDecisionRequirements: {
     operationId: "getDecisionRequirements",
     method: "GET",
+    server: "rest",
     path: "/decision-requirements/{decisionRequirementsKey}",
     pathParams: ["decisionRequirementsKey"],
     requestBodyContentTypes: [],
@@ -713,6 +802,7 @@ export const operations = {
   getDecisionRequirementsXml: {
     operationId: "getDecisionRequirementsXML",
     method: "GET",
+    server: "rest",
     path: "/decision-requirements/{decisionRequirementsKey}/xml",
     pathParams: ["decisionRequirementsKey"],
     requestBodyContentTypes: [],
@@ -721,6 +811,7 @@ export const operations = {
   getDocument: {
     operationId: "getDocument",
     method: "GET",
+    server: "rest",
     path: "/documents/{documentId}",
     pathParams: ["documentId"],
     requestBodyContentTypes: [],
@@ -729,6 +820,7 @@ export const operations = {
   getElementInstance: {
     operationId: "getElementInstance",
     method: "GET",
+    server: "rest",
     path: "/element-instances/{elementInstanceKey}",
     pathParams: ["elementInstanceKey"],
     requestBodyContentTypes: [],
@@ -737,6 +829,7 @@ export const operations = {
   getExportingStatus: {
     operationId: "getExportingStatus",
     method: "GET",
+    server: "rest",
     path: "/exporting",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -745,6 +838,7 @@ export const operations = {
   getFormByKey: {
     operationId: "getFormByKey",
     method: "GET",
+    server: "rest",
     path: "/forms/{formKey}",
     pathParams: ["formKey"],
     requestBodyContentTypes: [],
@@ -753,6 +847,7 @@ export const operations = {
   getGlobalClusterVariable: {
     operationId: "getGlobalClusterVariable",
     method: "GET",
+    server: "rest",
     path: "/cluster-variables/global/{name}",
     pathParams: ["name"],
     requestBodyContentTypes: [],
@@ -761,6 +856,7 @@ export const operations = {
   getGlobalJobStatistics: {
     operationId: "getGlobalJobStatistics",
     method: "GET",
+    server: "rest",
     path: "/jobs/statistics/global",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -769,6 +865,7 @@ export const operations = {
   getGlobalTaskListener: {
     operationId: "getGlobalTaskListener",
     method: "GET",
+    server: "rest",
     path: "/global-task-listeners/{id}",
     pathParams: ["id"],
     requestBodyContentTypes: [],
@@ -777,6 +874,7 @@ export const operations = {
   getGroup: {
     operationId: "getGroup",
     method: "GET",
+    server: "rest",
     path: "/groups/{groupId}",
     pathParams: ["groupId"],
     requestBodyContentTypes: [],
@@ -785,6 +883,7 @@ export const operations = {
   getHistoryBackup: {
     operationId: "getHistoryBackup",
     method: "GET",
+    server: "rest",
     path: "/backups/history/{backupId}",
     pathParams: ["backupId"],
     requestBodyContentTypes: [],
@@ -793,6 +892,7 @@ export const operations = {
   getHistoryBackupAsClusterAdmin: {
     operationId: "getHistoryBackupAsClusterAdmin",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/backups/history/{backupId}",
     pathParams: ["backupId"],
     requestBodyContentTypes: [],
@@ -801,6 +901,7 @@ export const operations = {
   getIncident: {
     operationId: "getIncident",
     method: "GET",
+    server: "rest",
     path: "/incidents/{incidentKey}",
     pathParams: ["incidentKey"],
     requestBodyContentTypes: [],
@@ -809,6 +910,7 @@ export const operations = {
   getJobErrorStatistics: {
     operationId: "getJobErrorStatistics",
     method: "POST",
+    server: "rest",
     path: "/jobs/statistics/errors",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -817,6 +919,7 @@ export const operations = {
   getJobTimeSeriesStatistics: {
     operationId: "getJobTimeSeriesStatistics",
     method: "POST",
+    server: "rest",
     path: "/jobs/statistics/time-series",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -825,6 +928,7 @@ export const operations = {
   getJobTypeStatistics: {
     operationId: "getJobTypeStatistics",
     method: "POST",
+    server: "rest",
     path: "/jobs/statistics/by-types",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -833,6 +937,7 @@ export const operations = {
   getJobWorkerStatistics: {
     operationId: "getJobWorkerStatistics",
     method: "POST",
+    server: "rest",
     path: "/jobs/statistics/by-workers",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -841,6 +946,7 @@ export const operations = {
   getLicense: {
     operationId: "getLicense",
     method: "GET",
+    server: "rest",
     path: "/license",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -849,6 +955,7 @@ export const operations = {
   getMappingRule: {
     operationId: "getMappingRule",
     method: "GET",
+    server: "rest",
     path: "/mapping-rules/{mappingRuleId}",
     pathParams: ["mappingRuleId"],
     requestBodyContentTypes: [],
@@ -857,6 +964,7 @@ export const operations = {
   getProcessDefinition: {
     operationId: "getProcessDefinition",
     method: "GET",
+    server: "rest",
     path: "/process-definitions/{processDefinitionKey}",
     pathParams: ["processDefinitionKey"],
     requestBodyContentTypes: [],
@@ -865,6 +973,7 @@ export const operations = {
   getProcessDefinitionInstanceStatistics: {
     operationId: "getProcessDefinitionInstanceStatistics",
     method: "POST",
+    server: "rest",
     path: "/process-definitions/statistics/process-instances",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -873,6 +982,7 @@ export const operations = {
   getProcessDefinitionInstanceVersionStatistics: {
     operationId: "getProcessDefinitionInstanceVersionStatistics",
     method: "POST",
+    server: "rest",
     path: "/process-definitions/statistics/process-instances-by-version",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -881,6 +991,7 @@ export const operations = {
   getProcessDefinitionMessageSubscriptionStatistics: {
     operationId: "getProcessDefinitionMessageSubscriptionStatistics",
     method: "POST",
+    server: "rest",
     path: "/process-definitions/statistics/message-subscriptions",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -889,6 +1000,7 @@ export const operations = {
   getProcessDefinitionStatistics: {
     operationId: "getProcessDefinitionStatistics",
     method: "POST",
+    server: "rest",
     path: "/process-definitions/{processDefinitionKey}/statistics/element-instances",
     pathParams: ["processDefinitionKey"],
     requestBodyContentTypes: ["application/json"],
@@ -897,6 +1009,7 @@ export const operations = {
   getProcessDefinitionXml: {
     operationId: "getProcessDefinitionXML",
     method: "GET",
+    server: "rest",
     path: "/process-definitions/{processDefinitionKey}/xml",
     pathParams: ["processDefinitionKey"],
     requestBodyContentTypes: [],
@@ -905,6 +1018,7 @@ export const operations = {
   getProcessInstance: {
     operationId: "getProcessInstance",
     method: "GET",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: [],
@@ -913,6 +1027,7 @@ export const operations = {
   getProcessInstanceCallHierarchy: {
     operationId: "getProcessInstanceCallHierarchy",
     method: "GET",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/call-hierarchy",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: [],
@@ -921,6 +1036,7 @@ export const operations = {
   getProcessInstanceSequenceFlows: {
     operationId: "getProcessInstanceSequenceFlows",
     method: "GET",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/sequence-flows",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: [],
@@ -929,6 +1045,7 @@ export const operations = {
   getProcessInstanceStatistics: {
     operationId: "getProcessInstanceStatistics",
     method: "GET",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/statistics/element-instances",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: [],
@@ -937,6 +1054,7 @@ export const operations = {
   getProcessInstanceStatisticsByDefinition: {
     operationId: "getProcessInstanceStatisticsByDefinition",
     method: "POST",
+    server: "rest",
     path: "/incidents/statistics/process-instances-by-definition",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -945,6 +1063,7 @@ export const operations = {
   getProcessInstanceStatisticsByError: {
     operationId: "getProcessInstanceStatisticsByError",
     method: "POST",
+    server: "rest",
     path: "/incidents/statistics/process-instances-by-error",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -953,6 +1072,7 @@ export const operations = {
   getProcessInstanceWaitStateStatistics: {
     operationId: "getProcessInstanceWaitStateStatistics",
     method: "GET",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/statistics/wait-states",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: [],
@@ -961,6 +1081,7 @@ export const operations = {
   getResource: {
     operationId: "getResource",
     method: "GET",
+    server: "rest",
     path: "/resources/{resourceKey}",
     pathParams: ["resourceKey"],
     requestBodyContentTypes: [],
@@ -969,6 +1090,7 @@ export const operations = {
   getResourceContent: {
     operationId: "getResourceContent",
     method: "GET",
+    server: "rest",
     path: "/resources/{resourceKey}/content",
     pathParams: ["resourceKey"],
     requestBodyContentTypes: [],
@@ -977,6 +1099,7 @@ export const operations = {
   getResourceContentBinary: {
     operationId: "getResourceContentBinary",
     method: "GET",
+    server: "rest",
     path: "/resources/{resourceKey}/content/binary",
     pathParams: ["resourceKey"],
     requestBodyContentTypes: [],
@@ -985,6 +1108,7 @@ export const operations = {
   getRestoreStatus: {
     operationId: "getRestoreStatus",
     method: "GET",
+    server: "rest",
     path: "/restore",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -993,6 +1117,7 @@ export const operations = {
   getRole: {
     operationId: "getRole",
     method: "GET",
+    server: "rest",
     path: "/roles/{roleId}",
     pathParams: ["roleId"],
     requestBodyContentTypes: [],
@@ -1001,6 +1126,7 @@ export const operations = {
   getRuntimeBackup: {
     operationId: "getRuntimeBackup",
     method: "GET",
+    server: "rest",
     path: "/backups/runtime/{backupId}",
     pathParams: ["backupId"],
     requestBodyContentTypes: [],
@@ -1009,6 +1135,7 @@ export const operations = {
   getRuntimeBackupAsClusterAdmin: {
     operationId: "getRuntimeBackupAsClusterAdmin",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/backups/runtime/{backupId}",
     pathParams: ["backupId"],
     requestBodyContentTypes: [],
@@ -1017,6 +1144,7 @@ export const operations = {
   getRuntimeBackupState: {
     operationId: "getRuntimeBackupState",
     method: "GET",
+    server: "rest",
     path: "/backups/runtime/state",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1025,6 +1153,7 @@ export const operations = {
   getRuntimeBackupStateAsClusterAdmin: {
     operationId: "getRuntimeBackupStateAsClusterAdmin",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/backups/runtime/state",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1033,6 +1162,7 @@ export const operations = {
   getStartProcessForm: {
     operationId: "getStartProcessForm",
     method: "GET",
+    server: "rest",
     path: "/process-definitions/{processDefinitionKey}/form",
     pathParams: ["processDefinitionKey"],
     requestBodyContentTypes: [],
@@ -1041,6 +1171,7 @@ export const operations = {
   getStatus: {
     operationId: "getStatus",
     method: "GET",
+    server: "rest",
     path: "/status",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1049,6 +1180,7 @@ export const operations = {
   getSystemConfiguration: {
     operationId: "getSystemConfiguration",
     method: "GET",
+    server: "rest",
     path: "/system/configuration",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1057,6 +1189,7 @@ export const operations = {
   getTenant: {
     operationId: "getTenant",
     method: "GET",
+    server: "rest",
     path: "/tenants/{tenantId}",
     pathParams: ["tenantId"],
     requestBodyContentTypes: [],
@@ -1065,6 +1198,7 @@ export const operations = {
   getTenantClusterVariable: {
     operationId: "getTenantClusterVariable",
     method: "GET",
+    server: "rest",
     path: "/cluster-variables/tenants/{tenantId}/{name}",
     pathParams: ["tenantId","name"],
     requestBodyContentTypes: [],
@@ -1073,6 +1207,7 @@ export const operations = {
   getTopology: {
     operationId: "getTopology",
     method: "GET",
+    server: "rest",
     path: "/topology",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1081,6 +1216,7 @@ export const operations = {
   getUsageMetrics: {
     operationId: "getUsageMetrics",
     method: "GET",
+    server: "rest",
     path: "/system/usage-metrics",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1089,6 +1225,7 @@ export const operations = {
   getUser: {
     operationId: "getUser",
     method: "GET",
+    server: "rest",
     path: "/users/{username}",
     pathParams: ["username"],
     requestBodyContentTypes: [],
@@ -1097,6 +1234,7 @@ export const operations = {
   getUserTask: {
     operationId: "getUserTask",
     method: "GET",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: [],
@@ -1105,6 +1243,7 @@ export const operations = {
   getUserTaskForm: {
     operationId: "getUserTaskForm",
     method: "GET",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}/form",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: [],
@@ -1113,6 +1252,7 @@ export const operations = {
   getVariable: {
     operationId: "getVariable",
     method: "GET",
+    server: "rest",
     path: "/variables/{variableKey}",
     pathParams: ["variableKey"],
     requestBodyContentTypes: [],
@@ -1121,6 +1261,7 @@ export const operations = {
   getVariableHistoryItem: {
     operationId: "getVariableHistoryItem",
     method: "GET",
+    server: "rest",
     path: "/variables/history/{variableHistoryItemKey}",
     pathParams: ["variableHistoryItemKey"],
     requestBodyContentTypes: [],
@@ -1129,6 +1270,7 @@ export const operations = {
   listHistoryBackups: {
     operationId: "listHistoryBackups",
     method: "GET",
+    server: "rest",
     path: "/backups/history",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1137,6 +1279,7 @@ export const operations = {
   listHistoryBackupsAsClusterAdmin: {
     operationId: "listHistoryBackupsAsClusterAdmin",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/backups/history",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1145,6 +1288,7 @@ export const operations = {
   listRuntimeBackups: {
     operationId: "listRuntimeBackups",
     method: "GET",
+    server: "rest",
     path: "/backups/runtime",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1153,6 +1297,7 @@ export const operations = {
   listRuntimeBackupsAsClusterAdmin: {
     operationId: "listRuntimeBackupsAsClusterAdmin",
     method: "GET",
+    server: "root",
     path: "/cluster/v2/backups/runtime",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1161,6 +1306,7 @@ export const operations = {
   listSecrets: {
     operationId: "listSecrets",
     method: "POST",
+    server: "rest",
     path: "/secrets/list",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1169,6 +1315,7 @@ export const operations = {
   lookupUserTask: {
     operationId: "lookupUserTask",
     method: "POST",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}/lookup",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1177,6 +1324,7 @@ export const operations = {
   migrateProcessInstance: {
     operationId: "migrateProcessInstance",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/migration",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1185,6 +1333,7 @@ export const operations = {
   migrateProcessInstancesBatchOperation: {
     operationId: "migrateProcessInstancesBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/process-instances/migration",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1193,6 +1342,7 @@ export const operations = {
   modifyProcessInstance: {
     operationId: "modifyProcessInstance",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/modification",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1201,6 +1351,7 @@ export const operations = {
   modifyProcessInstancesBatchOperation: {
     operationId: "modifyProcessInstancesBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/process-instances/modification",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1209,6 +1360,7 @@ export const operations = {
   pauseClusterExporting: {
     operationId: "pauseClusterExporting",
     method: "POST",
+    server: "root",
     path: "/cluster/v2/exporting/pause",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1217,6 +1369,7 @@ export const operations = {
   pauseExporting: {
     operationId: "pauseExporting",
     method: "POST",
+    server: "rest",
     path: "/exporting/pause",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1225,6 +1378,7 @@ export const operations = {
   pinClock: {
     operationId: "pinClock",
     method: "PUT",
+    server: "rest",
     path: "/clock",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1233,6 +1387,7 @@ export const operations = {
   publishMessage: {
     operationId: "publishMessage",
     method: "POST",
+    server: "rest",
     path: "/messages/publication",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1241,6 +1396,7 @@ export const operations = {
   resetClock: {
     operationId: "resetClock",
     method: "POST",
+    server: "rest",
     path: "/clock/reset",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1249,6 +1405,7 @@ export const operations = {
   resolveIncident: {
     operationId: "resolveIncident",
     method: "POST",
+    server: "rest",
     path: "/incidents/{incidentKey}/resolution",
     pathParams: ["incidentKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1257,6 +1414,7 @@ export const operations = {
   resolveIncidentsBatchOperation: {
     operationId: "resolveIncidentsBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/process-instances/incident-resolution",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1265,6 +1423,7 @@ export const operations = {
   resolveProcessInstanceIncidents: {
     operationId: "resolveProcessInstanceIncidents",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/incident-resolution",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: [],
@@ -1273,6 +1432,7 @@ export const operations = {
   resolveSecrets: {
     operationId: "resolveSecrets",
     method: "POST",
+    server: "rest",
     path: "/secrets/resolve",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1281,6 +1441,7 @@ export const operations = {
   restore: {
     operationId: "restore",
     method: "POST",
+    server: "rest",
     path: "/restore",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1289,6 +1450,7 @@ export const operations = {
   restoreAsClusterAdmin: {
     operationId: "restoreAsClusterAdmin",
     method: "POST",
+    server: "root",
     path: "/cluster/v2/restore",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1297,6 +1459,7 @@ export const operations = {
   resumeBatchOperation: {
     operationId: "resumeBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/batch-operations/{batchOperationKey}/resumption",
     pathParams: ["batchOperationKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1305,6 +1468,7 @@ export const operations = {
   resumeClusterExporting: {
     operationId: "resumeClusterExporting",
     method: "POST",
+    server: "root",
     path: "/cluster/v2/exporting/resume",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1313,6 +1477,7 @@ export const operations = {
   resumeExporting: {
     operationId: "resumeExporting",
     method: "POST",
+    server: "rest",
     path: "/exporting/resume",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1321,6 +1486,7 @@ export const operations = {
   resumeProcessDefinitions: {
     operationId: "resumeProcessDefinitions",
     method: "POST",
+    server: "rest",
     path: "/process-definitions/resumption",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1329,6 +1495,7 @@ export const operations = {
   resumeProcessInstance: {
     operationId: "resumeProcessInstance",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/resumption",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1337,6 +1504,7 @@ export const operations = {
   resumeProcessInstancesBatchOperation: {
     operationId: "resumeProcessInstancesBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/process-instances/resumption",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1345,6 +1513,7 @@ export const operations = {
   searchAgentDefinitions: {
     operationId: "searchAgentDefinitions",
     method: "POST",
+    server: "rest",
     path: "/agent-definitions/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1353,6 +1522,7 @@ export const operations = {
   searchAgentInstanceHistory: {
     operationId: "searchAgentInstanceHistory",
     method: "POST",
+    server: "rest",
     path: "/agent-instances/{agentInstanceKey}/history/search",
     pathParams: ["agentInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1361,6 +1531,7 @@ export const operations = {
   searchAgentInstances: {
     operationId: "searchAgentInstances",
     method: "POST",
+    server: "rest",
     path: "/agent-instances/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1369,6 +1540,7 @@ export const operations = {
   searchAuditLogs: {
     operationId: "searchAuditLogs",
     method: "POST",
+    server: "rest",
     path: "/audit-logs/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1377,6 +1549,7 @@ export const operations = {
   searchAuthorizations: {
     operationId: "searchAuthorizations",
     method: "POST",
+    server: "rest",
     path: "/authorizations/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1385,6 +1558,7 @@ export const operations = {
   searchBatchOperationItems: {
     operationId: "searchBatchOperationItems",
     method: "POST",
+    server: "rest",
     path: "/batch-operation-items/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1393,6 +1567,7 @@ export const operations = {
   searchBatchOperations: {
     operationId: "searchBatchOperations",
     method: "POST",
+    server: "rest",
     path: "/batch-operations/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1401,6 +1576,7 @@ export const operations = {
   searchClientsForGroup: {
     operationId: "searchClientsForGroup",
     method: "POST",
+    server: "rest",
     path: "/groups/{groupId}/clients/search",
     pathParams: ["groupId"],
     requestBodyContentTypes: ["application/json"],
@@ -1409,6 +1585,7 @@ export const operations = {
   searchClientsForRole: {
     operationId: "searchClientsForRole",
     method: "POST",
+    server: "rest",
     path: "/roles/{roleId}/clients/search",
     pathParams: ["roleId"],
     requestBodyContentTypes: ["application/json"],
@@ -1417,6 +1594,7 @@ export const operations = {
   searchClientsForTenant: {
     operationId: "searchClientsForTenant",
     method: "POST",
+    server: "rest",
     path: "/tenants/{tenantId}/clients/search",
     pathParams: ["tenantId"],
     requestBodyContentTypes: ["application/json"],
@@ -1425,6 +1603,7 @@ export const operations = {
   searchClusterVariables: {
     operationId: "searchClusterVariables",
     method: "POST",
+    server: "rest",
     path: "/cluster-variables/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1433,6 +1612,7 @@ export const operations = {
   searchCorrelatedMessageSubscriptions: {
     operationId: "searchCorrelatedMessageSubscriptions",
     method: "POST",
+    server: "rest",
     path: "/correlated-message-subscriptions/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1441,6 +1621,7 @@ export const operations = {
   searchDecisionDefinitions: {
     operationId: "searchDecisionDefinitions",
     method: "POST",
+    server: "rest",
     path: "/decision-definitions/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1449,6 +1630,7 @@ export const operations = {
   searchDecisionInstances: {
     operationId: "searchDecisionInstances",
     method: "POST",
+    server: "rest",
     path: "/decision-instances/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1457,6 +1639,7 @@ export const operations = {
   searchDecisionRequirements: {
     operationId: "searchDecisionRequirements",
     method: "POST",
+    server: "rest",
     path: "/decision-requirements/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1465,6 +1648,7 @@ export const operations = {
   searchElementInstanceIncidents: {
     operationId: "searchElementInstanceIncidents",
     method: "POST",
+    server: "rest",
     path: "/element-instances/{elementInstanceKey}/incidents/search",
     pathParams: ["elementInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1473,6 +1657,7 @@ export const operations = {
   searchElementInstances: {
     operationId: "searchElementInstances",
     method: "POST",
+    server: "rest",
     path: "/element-instances/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1481,6 +1666,7 @@ export const operations = {
   searchElementInstanceWaitStates: {
     operationId: "searchElementInstanceWaitStates",
     method: "POST",
+    server: "rest",
     path: "/element-instances/wait-states/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1489,6 +1675,7 @@ export const operations = {
   searchGlobalTaskListeners: {
     operationId: "searchGlobalTaskListeners",
     method: "POST",
+    server: "rest",
     path: "/global-task-listeners/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1497,6 +1684,7 @@ export const operations = {
   searchGroupIdsForTenant: {
     operationId: "searchGroupIdsForTenant",
     method: "POST",
+    server: "rest",
     path: "/tenants/{tenantId}/groups/search",
     pathParams: ["tenantId"],
     requestBodyContentTypes: ["application/json"],
@@ -1505,6 +1693,7 @@ export const operations = {
   searchGroups: {
     operationId: "searchGroups",
     method: "POST",
+    server: "rest",
     path: "/groups/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1513,6 +1702,7 @@ export const operations = {
   searchGroupsForRole: {
     operationId: "searchGroupsForRole",
     method: "POST",
+    server: "rest",
     path: "/roles/{roleId}/groups/search",
     pathParams: ["roleId"],
     requestBodyContentTypes: ["application/json"],
@@ -1521,6 +1711,7 @@ export const operations = {
   searchIncidents: {
     operationId: "searchIncidents",
     method: "POST",
+    server: "rest",
     path: "/incidents/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1529,6 +1720,7 @@ export const operations = {
   searchJobs: {
     operationId: "searchJobs",
     method: "POST",
+    server: "rest",
     path: "/jobs/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1537,6 +1729,7 @@ export const operations = {
   searchMappingRule: {
     operationId: "searchMappingRule",
     method: "POST",
+    server: "rest",
     path: "/mapping-rules/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1545,6 +1738,7 @@ export const operations = {
   searchMappingRulesForGroup: {
     operationId: "searchMappingRulesForGroup",
     method: "POST",
+    server: "rest",
     path: "/groups/{groupId}/mapping-rules/search",
     pathParams: ["groupId"],
     requestBodyContentTypes: ["application/json"],
@@ -1553,6 +1747,7 @@ export const operations = {
   searchMappingRulesForRole: {
     operationId: "searchMappingRulesForRole",
     method: "POST",
+    server: "rest",
     path: "/roles/{roleId}/mapping-rules/search",
     pathParams: ["roleId"],
     requestBodyContentTypes: ["application/json"],
@@ -1561,6 +1756,7 @@ export const operations = {
   searchMappingRulesForTenant: {
     operationId: "searchMappingRulesForTenant",
     method: "POST",
+    server: "rest",
     path: "/tenants/{tenantId}/mapping-rules/search",
     pathParams: ["tenantId"],
     requestBodyContentTypes: ["application/json"],
@@ -1569,6 +1765,7 @@ export const operations = {
   searchMessageSubscriptions: {
     operationId: "searchMessageSubscriptions",
     method: "POST",
+    server: "rest",
     path: "/message-subscriptions/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1577,6 +1774,7 @@ export const operations = {
   searchOwnAuthorizations: {
     operationId: "searchOwnAuthorizations",
     method: "POST",
+    server: "rest",
     path: "/authentication/me/authorizations/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1585,6 +1783,7 @@ export const operations = {
   searchProcessDefinitions: {
     operationId: "searchProcessDefinitions",
     method: "POST",
+    server: "rest",
     path: "/process-definitions/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1593,6 +1792,7 @@ export const operations = {
   searchProcessDefinitionVariableNames: {
     operationId: "searchProcessDefinitionVariableNames",
     method: "POST",
+    server: "rest",
     path: "/process-definitions/{processDefinitionKey}/variable-names/search",
     pathParams: ["processDefinitionKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1601,6 +1801,7 @@ export const operations = {
   searchProcessInstanceIncidents: {
     operationId: "searchProcessInstanceIncidents",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/incidents/search",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1609,6 +1810,7 @@ export const operations = {
   searchProcessInstances: {
     operationId: "searchProcessInstances",
     method: "POST",
+    server: "rest",
     path: "/process-instances/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1617,6 +1819,7 @@ export const operations = {
   searchResources: {
     operationId: "searchResources",
     method: "POST",
+    server: "rest",
     path: "/resources/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1625,6 +1828,7 @@ export const operations = {
   searchRoles: {
     operationId: "searchRoles",
     method: "POST",
+    server: "rest",
     path: "/roles/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1633,6 +1837,7 @@ export const operations = {
   searchRolesForGroup: {
     operationId: "searchRolesForGroup",
     method: "POST",
+    server: "rest",
     path: "/groups/{groupId}/roles/search",
     pathParams: ["groupId"],
     requestBodyContentTypes: ["application/json"],
@@ -1641,6 +1846,7 @@ export const operations = {
   searchRolesForTenant: {
     operationId: "searchRolesForTenant",
     method: "POST",
+    server: "rest",
     path: "/tenants/{tenantId}/roles/search",
     pathParams: ["tenantId"],
     requestBodyContentTypes: ["application/json"],
@@ -1649,6 +1855,7 @@ export const operations = {
   searchTenants: {
     operationId: "searchTenants",
     method: "POST",
+    server: "rest",
     path: "/tenants/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1657,6 +1864,7 @@ export const operations = {
   searchUsers: {
     operationId: "searchUsers",
     method: "POST",
+    server: "rest",
     path: "/users/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1665,6 +1873,7 @@ export const operations = {
   searchUsersForGroup: {
     operationId: "searchUsersForGroup",
     method: "POST",
+    server: "rest",
     path: "/groups/{groupId}/users/search",
     pathParams: ["groupId"],
     requestBodyContentTypes: ["application/json"],
@@ -1673,6 +1882,7 @@ export const operations = {
   searchUsersForRole: {
     operationId: "searchUsersForRole",
     method: "POST",
+    server: "rest",
     path: "/roles/{roleId}/users/search",
     pathParams: ["roleId"],
     requestBodyContentTypes: ["application/json"],
@@ -1681,6 +1891,7 @@ export const operations = {
   searchUsersForTenant: {
     operationId: "searchUsersForTenant",
     method: "POST",
+    server: "rest",
     path: "/tenants/{tenantId}/users/search",
     pathParams: ["tenantId"],
     requestBodyContentTypes: ["application/json"],
@@ -1689,6 +1900,7 @@ export const operations = {
   searchUserTaskAuditLogs: {
     operationId: "searchUserTaskAuditLogs",
     method: "POST",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}/audit-logs/search",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1697,6 +1909,7 @@ export const operations = {
   searchUserTaskEffectiveVariables: {
     operationId: "searchUserTaskEffectiveVariables",
     method: "POST",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}/effective-variables/search",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1705,6 +1918,7 @@ export const operations = {
   searchUserTasks: {
     operationId: "searchUserTasks",
     method: "POST",
+    server: "rest",
     path: "/user-tasks/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1713,6 +1927,7 @@ export const operations = {
   searchUserTaskVariables: {
     operationId: "searchUserTaskVariables",
     method: "POST",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}/variables/search",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1721,6 +1936,7 @@ export const operations = {
   searchVariableHistory: {
     operationId: "searchVariableHistory",
     method: "POST",
+    server: "rest",
     path: "/variables/history/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1729,6 +1945,7 @@ export const operations = {
   searchVariables: {
     operationId: "searchVariables",
     method: "POST",
+    server: "rest",
     path: "/variables/search",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1737,6 +1954,7 @@ export const operations = {
   suspendBatchOperation: {
     operationId: "suspendBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/batch-operations/{batchOperationKey}/suspension",
     pathParams: ["batchOperationKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1745,6 +1963,7 @@ export const operations = {
   suspendProcessDefinitions: {
     operationId: "suspendProcessDefinitions",
     method: "POST",
+    server: "rest",
     path: "/process-definitions/suspension",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1753,6 +1972,7 @@ export const operations = {
   suspendProcessInstance: {
     operationId: "suspendProcessInstance",
     method: "POST",
+    server: "rest",
     path: "/process-instances/{processInstanceKey}/suspension",
     pathParams: ["processInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1761,6 +1981,7 @@ export const operations = {
   suspendProcessInstancesBatchOperation: {
     operationId: "suspendProcessInstancesBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/process-instances/suspension",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1769,6 +1990,7 @@ export const operations = {
   syncRuntimeBackupState: {
     operationId: "syncRuntimeBackupState",
     method: "POST",
+    server: "rest",
     path: "/backups/runtime/state/sync",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1777,6 +1999,7 @@ export const operations = {
   syncRuntimeBackupStateAsClusterAdmin: {
     operationId: "syncRuntimeBackupStateAsClusterAdmin",
     method: "POST",
+    server: "root",
     path: "/cluster/v2/backups/runtime/state/sync",
     pathParams: [],
     requestBodyContentTypes: [],
@@ -1785,6 +2008,7 @@ export const operations = {
   takeHistoryBackup: {
     operationId: "takeHistoryBackup",
     method: "POST",
+    server: "rest",
     path: "/backups/history",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1793,6 +2017,7 @@ export const operations = {
   takeHistoryBackupAsClusterAdmin: {
     operationId: "takeHistoryBackupAsClusterAdmin",
     method: "POST",
+    server: "root",
     path: "/cluster/v2/backups/history",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1801,6 +2026,7 @@ export const operations = {
   takeRuntimeBackup: {
     operationId: "takeRuntimeBackup",
     method: "POST",
+    server: "rest",
     path: "/backups/runtime",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1809,6 +2035,7 @@ export const operations = {
   takeRuntimeBackupAsClusterAdmin: {
     operationId: "takeRuntimeBackupAsClusterAdmin",
     method: "POST",
+    server: "root",
     path: "/cluster/v2/backups/runtime",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1817,6 +2044,7 @@ export const operations = {
   throwJobError: {
     operationId: "throwJobError",
     method: "POST",
+    server: "rest",
     path: "/jobs/{jobKey}/error",
     pathParams: ["jobKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1825,6 +2053,7 @@ export const operations = {
   triggerClusterRebalance: {
     operationId: "triggerClusterRebalance",
     method: "POST",
+    server: "root",
     path: "/cluster/v2/rebalance",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1833,6 +2062,7 @@ export const operations = {
   unassignClientFromGroup: {
     operationId: "unassignClientFromGroup",
     method: "DELETE",
+    server: "rest",
     path: "/groups/{groupId}/clients/{clientId}",
     pathParams: ["groupId","clientId"],
     requestBodyContentTypes: [],
@@ -1841,6 +2071,7 @@ export const operations = {
   unassignClientFromTenant: {
     operationId: "unassignClientFromTenant",
     method: "DELETE",
+    server: "rest",
     path: "/tenants/{tenantId}/clients/{clientId}",
     pathParams: ["tenantId","clientId"],
     requestBodyContentTypes: [],
@@ -1849,6 +2080,7 @@ export const operations = {
   unassignGroupFromTenant: {
     operationId: "unassignGroupFromTenant",
     method: "DELETE",
+    server: "rest",
     path: "/tenants/{tenantId}/groups/{groupId}",
     pathParams: ["tenantId","groupId"],
     requestBodyContentTypes: [],
@@ -1857,6 +2089,7 @@ export const operations = {
   unassignMappingRuleFromGroup: {
     operationId: "unassignMappingRuleFromGroup",
     method: "DELETE",
+    server: "rest",
     path: "/groups/{groupId}/mapping-rules/{mappingRuleId}",
     pathParams: ["groupId","mappingRuleId"],
     requestBodyContentTypes: [],
@@ -1865,6 +2098,7 @@ export const operations = {
   unassignMappingRuleFromTenant: {
     operationId: "unassignMappingRuleFromTenant",
     method: "DELETE",
+    server: "rest",
     path: "/tenants/{tenantId}/mapping-rules/{mappingRuleId}",
     pathParams: ["tenantId","mappingRuleId"],
     requestBodyContentTypes: [],
@@ -1873,6 +2107,7 @@ export const operations = {
   unassignRoleFromClient: {
     operationId: "unassignRoleFromClient",
     method: "DELETE",
+    server: "rest",
     path: "/roles/{roleId}/clients/{clientId}",
     pathParams: ["roleId","clientId"],
     requestBodyContentTypes: [],
@@ -1881,6 +2116,7 @@ export const operations = {
   unassignRoleFromGroup: {
     operationId: "unassignRoleFromGroup",
     method: "DELETE",
+    server: "rest",
     path: "/roles/{roleId}/groups/{groupId}",
     pathParams: ["roleId","groupId"],
     requestBodyContentTypes: [],
@@ -1889,6 +2125,7 @@ export const operations = {
   unassignRoleFromMappingRule: {
     operationId: "unassignRoleFromMappingRule",
     method: "DELETE",
+    server: "rest",
     path: "/roles/{roleId}/mapping-rules/{mappingRuleId}",
     pathParams: ["roleId","mappingRuleId"],
     requestBodyContentTypes: [],
@@ -1897,6 +2134,7 @@ export const operations = {
   unassignRoleFromTenant: {
     operationId: "unassignRoleFromTenant",
     method: "DELETE",
+    server: "rest",
     path: "/tenants/{tenantId}/roles/{roleId}",
     pathParams: ["tenantId","roleId"],
     requestBodyContentTypes: [],
@@ -1905,6 +2143,7 @@ export const operations = {
   unassignRoleFromUser: {
     operationId: "unassignRoleFromUser",
     method: "DELETE",
+    server: "rest",
     path: "/roles/{roleId}/users/{username}",
     pathParams: ["roleId","username"],
     requestBodyContentTypes: [],
@@ -1913,6 +2152,7 @@ export const operations = {
   unassignUserFromGroup: {
     operationId: "unassignUserFromGroup",
     method: "DELETE",
+    server: "rest",
     path: "/groups/{groupId}/users/{username}",
     pathParams: ["groupId","username"],
     requestBodyContentTypes: [],
@@ -1921,6 +2161,7 @@ export const operations = {
   unassignUserFromTenant: {
     operationId: "unassignUserFromTenant",
     method: "DELETE",
+    server: "rest",
     path: "/tenants/{tenantId}/users/{username}",
     pathParams: ["tenantId","username"],
     requestBodyContentTypes: [],
@@ -1929,6 +2170,7 @@ export const operations = {
   unassignUserTask: {
     operationId: "unassignUserTask",
     method: "DELETE",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}/assignee",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: [],
@@ -1937,6 +2179,7 @@ export const operations = {
   updateAgentInstance: {
     operationId: "updateAgentInstance",
     method: "PATCH",
+    server: "rest",
     path: "/agent-instances/{agentInstanceKey}",
     pathParams: ["agentInstanceKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1945,6 +2188,7 @@ export const operations = {
   updateAuthorization: {
     operationId: "updateAuthorization",
     method: "PUT",
+    server: "rest",
     path: "/authorizations/{authorizationKey}",
     pathParams: ["authorizationKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1953,6 +2197,7 @@ export const operations = {
   updateGlobalClusterVariable: {
     operationId: "updateGlobalClusterVariable",
     method: "PUT",
+    server: "rest",
     path: "/cluster-variables/global/{name}",
     pathParams: ["name"],
     requestBodyContentTypes: ["application/json"],
@@ -1961,6 +2206,7 @@ export const operations = {
   updateGlobalTaskListener: {
     operationId: "updateGlobalTaskListener",
     method: "PUT",
+    server: "rest",
     path: "/global-task-listeners/{id}",
     pathParams: ["id"],
     requestBodyContentTypes: ["application/json"],
@@ -1969,6 +2215,7 @@ export const operations = {
   updateGroup: {
     operationId: "updateGroup",
     method: "PUT",
+    server: "rest",
     path: "/groups/{groupId}",
     pathParams: ["groupId"],
     requestBodyContentTypes: ["application/json"],
@@ -1977,6 +2224,7 @@ export const operations = {
   updateJob: {
     operationId: "updateJob",
     method: "PATCH",
+    server: "rest",
     path: "/jobs/{jobKey}",
     pathParams: ["jobKey"],
     requestBodyContentTypes: ["application/json"],
@@ -1985,6 +2233,7 @@ export const operations = {
   updateJobsBatchOperation: {
     operationId: "updateJobsBatchOperation",
     method: "POST",
+    server: "rest",
     path: "/jobs/batch-update",
     pathParams: [],
     requestBodyContentTypes: ["application/json"],
@@ -1993,6 +2242,7 @@ export const operations = {
   updateMappingRule: {
     operationId: "updateMappingRule",
     method: "PUT",
+    server: "rest",
     path: "/mapping-rules/{mappingRuleId}",
     pathParams: ["mappingRuleId"],
     requestBodyContentTypes: ["application/json"],
@@ -2001,6 +2251,7 @@ export const operations = {
   updateRole: {
     operationId: "updateRole",
     method: "PUT",
+    server: "rest",
     path: "/roles/{roleId}",
     pathParams: ["roleId"],
     requestBodyContentTypes: ["application/json"],
@@ -2009,6 +2260,7 @@ export const operations = {
   updateTenant: {
     operationId: "updateTenant",
     method: "PUT",
+    server: "rest",
     path: "/tenants/{tenantId}",
     pathParams: ["tenantId"],
     requestBodyContentTypes: ["application/json"],
@@ -2017,6 +2269,7 @@ export const operations = {
   updateTenantClusterVariable: {
     operationId: "updateTenantClusterVariable",
     method: "PUT",
+    server: "rest",
     path: "/cluster-variables/tenants/{tenantId}/{name}",
     pathParams: ["tenantId","name"],
     requestBodyContentTypes: ["application/json"],
@@ -2025,6 +2278,7 @@ export const operations = {
   updateUser: {
     operationId: "updateUser",
     method: "PUT",
+    server: "rest",
     path: "/users/{username}",
     pathParams: ["username"],
     requestBodyContentTypes: ["application/json"],
@@ -2033,6 +2287,7 @@ export const operations = {
   updateUserTask: {
     operationId: "updateUserTask",
     method: "PATCH",
+    server: "rest",
     path: "/user-tasks/{userTaskKey}",
     pathParams: ["userTaskKey"],
     requestBodyContentTypes: ["application/json"],
