@@ -1,0 +1,244 @@
+import { inspect } from 'node:util';
+import { describe, expect, it } from 'vitest';
+import { createCamundaClient } from '../src';
+import { createAuthFacade } from '../src/runtime/auth';
+import { createTestClock } from '../src/runtime/clock';
+import type { Logger } from '../src/runtime/logger';
+import { MAX_JSON_ESCAPE_DEPTH, redactSecrets } from '../src/runtime/secretRedaction';
+import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
+
+/**
+ * Follow-up to #756 (#774): the client secret must not escape through HTTP telemetry,
+ * through repeated JSON escaping, and redaction must never throw for an accepted secret.
+ */
+
+const SECRET = 'S3cr3t+/=&"q\\b-774';
+
+/** Every form of `s` a leak check must look for: raw, encoded, and JSON-escaped layers. */
+function leakForms(s: string): string[] {
+  const forms = new Set<string>();
+  const bases = [s, new URLSearchParams({ x: s }).toString().slice(2)];
+  try {
+    bases.push(encodeURIComponent(s));
+  } catch {
+    /* unencodable */
+  }
+  for (const b of bases) {
+    let cur = b;
+    forms.add(cur);
+    for (let i = 0; i < 8; i++) {
+      cur = JSON.stringify(cur).slice(1, -1);
+      forms.add(cur);
+    }
+  }
+  return [...forms];
+}
+
+/** Decode up to `depth` layers of JSON string escaping, returning every intermediate view. */
+function decodedViews(text: string, depth = 8): string[] {
+  const views = [text];
+  let cur = text;
+  for (let i = 0; i < depth; i++) {
+    try {
+      const next = JSON.parse(`"${cur}"`);
+      if (typeof next !== 'string' || next === cur) break;
+      views.push(next);
+      cur = next;
+    } catch {
+      break;
+    }
+  }
+  return views;
+}
+
+function assertNoSecret(value: unknown, secret = SECRET) {
+  const text = inspect(value, { depth: Infinity, showHidden: true, getters: true });
+  // inspect quotes strings; also check the JSON serialization, and decode escaping layers.
+  const raw: string[] = [text];
+  try {
+    raw.push(JSON.stringify(value));
+  } catch {
+    /* circular */
+  }
+  for (const r of raw)
+    for (const view of decodedViews(r))
+      for (const f of leakForms(secret)) expect(view.includes(f), `leaked form ${f}`).toBe(false);
+}
+
+const baseConfig = (secret = SECRET) => ({
+  CAMUNDA_REST_ADDRESS: 'https://api.test',
+  CAMUNDA_TOKEN_AUDIENCE: 'api.test',
+  CAMUNDA_OAUTH_URL: 'https://auth.test/oauth/token',
+  CAMUNDA_OAUTH_RETRY_MAX: 2,
+  CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: 1,
+  CAMUNDA_CLIENT_ID: 'id',
+  CAMUNDA_CLIENT_SECRET: secret,
+  CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+});
+
+/** A fetch whose rejection echoes the request init (as got/axios wrappers and proxies do). */
+const echoingFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  throw new Error(
+    `request to ${String(input)} failed: init=${JSON.stringify(init)} body=${String(init?.body)}`
+  );
+};
+
+describe('token request secret never reaches HTTP telemetry or log sinks (#774)', () => {
+  function sinks() {
+    const captured: unknown[] = [];
+    const push = (e: unknown) => {
+      captured.push(e);
+    };
+    return {
+      captured,
+      hooks: {
+        beforeRequest: push,
+        afterResponse: push,
+        requestError: push,
+        authStart: push,
+        authSuccess: push,
+        authError: push,
+        retry: push,
+      },
+      transport: push,
+    };
+  }
+
+  it('constructor path: hooks, mirrorToLog and the logger never see the secret', async () => {
+    const s = sinks();
+    const client = createCamundaClient({
+      fetch: echoingFetch as any,
+      config: { ...baseConfig(), CAMUNDA_SDK_LOG_LEVEL: 'silly' } as any,
+      log: { level: 'silly', transport: s.transport },
+      telemetry: { hooks: s.hooks, mirrorToLog: true, correlation: true },
+    });
+    let err: unknown;
+    try {
+      await (client as any)._auth.getAuthHeaders();
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeTruthy();
+    expect(s.captured.some((e: any) => e?.type === 'http.error')).toBe(true);
+    assertNoSecret(s.captured);
+    assertNoSecret(err);
+  });
+
+  it('configure() path: re-wrapped fetch never leaks the secret either', async () => {
+    const s = sinks();
+    const client = createCamundaClient({
+      config: { ...baseConfig(), CAMUNDA_SDK_LOG_LEVEL: 'silent' } as any,
+    });
+    client.configure({
+      fetch: echoingFetch as any,
+      config: { ...baseConfig(), CAMUNDA_SDK_LOG_LEVEL: 'silly' } as any,
+      log: { level: 'silly', transport: s.transport },
+      telemetry: { hooks: s.hooks, mirrorToLog: true, correlation: true },
+    });
+    let err: unknown;
+    try {
+      await (client as any)._auth.getAuthHeaders();
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeTruthy();
+    expect(s.captured.some((e: any) => e?.type === 'http.error')).toBe(true);
+    assertNoSecret(s.captured);
+    assertNoSecret(err);
+  });
+});
+
+function facade(
+  secret: string,
+  fetchImpl: (i: RequestInfo, init?: RequestInit) => Promise<Response>
+) {
+  const config = hydrateConfig({
+    env: {
+      CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+      CAMUNDA_CLIENT_ID: 'id',
+      CAMUNDA_CLIENT_SECRET: secret,
+      CAMUNDA_OAUTH_RETRY_MAX: '2',
+      CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
+    },
+  }).config;
+  const captured: unknown[] = [];
+  const rec = (...a: unknown[]) => {
+    captured.push(a);
+  };
+  const logger = {
+    level: () => 'silly',
+    setLevel: () => {},
+    setTransport: () => {},
+    error: rec,
+    warn: rec,
+    info: rec,
+    debug: rec,
+    trace: rec,
+    silly: rec,
+    code: rec,
+  } as unknown as Logger;
+  (logger as any).scope = () => logger;
+  const hook = (e: unknown) => {
+    captured.push(e);
+  };
+  const auth = createAuthFacade(config, {
+    fetch: fetchImpl,
+    logger,
+    clock: createTestClock({ start: 1_700_000_000_000 }),
+    telemetryHooks: { authStart: hook, authSuccess: hook, authError: hook, retry: hook },
+  });
+  return { auth, captured };
+}
+
+describe('repeated JSON escaping is redacted (#774)', () => {
+  for (let depth = 1; depth <= MAX_JSON_ESCAPE_DEPTH; depth++) {
+    it(`secret JSON-escaped ${depth} time(s) does not survive`, async () => {
+      const { auth, captured } = facade(SECRET, async () => {
+        let msg: unknown = { client_secret: SECRET };
+        for (let i = 0; i < depth; i++) msg = JSON.stringify(msg);
+        throw new Error(String(msg));
+      });
+      const err = await auth.getAuthHeaders().catch((e) => e);
+      expect(err?.name).toBe('CamundaAuthError');
+      assertNoSecret(err);
+      assertNoSecret(captured);
+    });
+  }
+
+  it('redactSecrets covers every escaping depth up to the limit, for each base encoding', () => {
+    const bases = [
+      SECRET,
+      new URLSearchParams({ x: SECRET }).toString().slice(2),
+      encodeURIComponent(SECRET),
+    ];
+    for (const f of bases) {
+      let cur = f;
+      for (let i = 0; i <= MAX_JSON_ESCAPE_DEPTH; i++) {
+        expect(redactSecrets(`x ${cur} y`, [SECRET])).not.toContain(cur);
+        cur = JSON.stringify(cur).slice(1, -1);
+      }
+    }
+  });
+});
+
+describe('an unencodable secret never makes redaction throw (#774)', () => {
+  const LONE = 'abc\uD800def';
+
+  it('redactSecrets does not throw for an unpaired surrogate', () => {
+    expect(() => redactSecrets(`boom ${LONE}`, [LONE])).not.toThrow();
+    expect(redactSecrets(`boom ${LONE}`, [LONE])).not.toContain(LONE);
+  });
+
+  it('a failing fetch still retries, emits auth.error and throws CamundaAuthError', async () => {
+    let calls = 0;
+    const { auth, captured } = facade(LONE, async (_i, init) => {
+      calls++;
+      throw new Error(`failed with body ${String(init?.body)} secret ${LONE}`);
+    });
+    const err = await auth.getAuthHeaders().catch((e) => e);
+    expect(err?.name).toBe('CamundaAuthError');
+    expect(calls).toBe(2);
+    expect(captured.some((e: any) => e?.type === 'auth.error')).toBe(true);
+    expect(inspect(err, { depth: Infinity })).not.toContain(LONE);
+  });
+});

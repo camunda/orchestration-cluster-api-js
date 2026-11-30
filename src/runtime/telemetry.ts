@@ -1,6 +1,8 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
+
 import type { Logger } from './logger';
 import { redactProbeSecrets } from './probeSecrets';
+import { redactSecrets } from './secretRedaction';
 import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
@@ -318,6 +320,49 @@ function headerValue(headers: unknown, name: string): string | undefined {
 
 let globalRequestCounter = 0;
 
+/** Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body. */
+function requestBodySecrets(init: RequestInit | undefined): string[] {
+  const out: string[] = [];
+  try {
+    const body: unknown = init?.body;
+    let params: URLSearchParams | undefined;
+    if (body instanceof URLSearchParams) params = body;
+    else if (typeof body === 'string') {
+      const t = body.trim();
+      if (t.startsWith('{')) {
+        try {
+          const obj = JSON.parse(t);
+          if (obj && typeof obj === 'object')
+            for (const [k, v] of Object.entries(obj))
+              if (typeof v === 'string' && isSecretBodyField(k)) out.push(v);
+        } catch {
+          /* not JSON */
+        }
+      } else params = new URLSearchParams(t);
+    }
+    if (params) for (const [k, v] of params) if (isSecretBodyField(k) && v) out.push(v);
+  } catch {
+    /* unreadable body: fall back to the field-name patterns */
+  }
+  return out;
+}
+
+/**
+ * The error message reported to telemetry hooks and log sinks. A user-supplied fetch can echo
+ * the request (including a token request's `client_secret`) into its rejection, so secret body
+ * values are redacted here, before any hook or sink sees the message. Never throws.
+ */
+function safeErrorMessage(e: any, init: RequestInit | undefined): string {
+  let msg: string;
+  try {
+    const m: unknown = e?.message;
+    msg = typeof m === 'string' && m ? m : String(e);
+  } catch {
+    msg = 'unreadable error thrown';
+  }
+  return redactSecrets(msg, requestBodySecrets(init));
+}
+
 // No-op fast path wrapper
 export function wrapFetch(
   orig: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
@@ -541,7 +586,7 @@ export function wrapFetch(
         url: redactedUrl,
         attempt,
         errorKind: e?.name === 'AbortError' ? 'abort' : 'network',
-        message: e?.message || String(e),
+        message: safeErrorMessage(e, init),
         durationMs: end - start,
         requestId,
         correlationId,

@@ -1,6 +1,7 @@
 import { type Clock, liveClock } from './clock';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
+import { redactSecrets } from './secretRedaction';
 import { prepareCacheDir, readSecureFile, writeSecureFile } from './secureFileCache';
 import type {
   TelemetryAuthErrorEvent,
@@ -114,24 +115,8 @@ function sanitizeTokenRequestError(
   } else {
     message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
   }
-  // Every retained string (message, name, code) gets the same redaction.
-  const redact = (v: string): string => {
-    for (const s of secrets) {
-      if (!s) continue;
-      const forms = new Set([
-        s,
-        new URLSearchParams({ x: s }).toString().slice(2),
-        encodeURIComponent(s),
-        // JSON-escaped (e.g. a serialized request body or error echoed into a message).
-        JSON.stringify(s).slice(1, -1),
-      ]);
-      for (const f of forms) v = v.split(f).join('[REDACTED]');
-    }
-    // Any client_secret form field that survived (e.g. a differently encoded value) is cut too.
-    return v
-      .replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]')
-      .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, '$1[REDACTED]"');
-  };
+  // Every retained string (message, name, code) gets the same redaction, which never throws.
+  const redact = (v: string): string => redactSecrets(v, secrets);
   message = redact(message);
   name = redact(name);
   if (code !== undefined) code = redact(code);
