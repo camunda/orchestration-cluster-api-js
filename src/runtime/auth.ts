@@ -73,7 +73,6 @@ function sanitizeTokenRequestError(
   // fetch can throw or re-throw its own CamundaAuthError/TokenRequestError carrying the body.
   if (e && typeof e === 'object' && own.has(e)) return e as TokenRequestError | CamundaAuthError;
   const raw: any = e && typeof e === 'object' ? e : undefined;
-  const isErr = e instanceof Error;
   const pick = (v: unknown, max = 100) =>
     typeof v === 'string' && v.length <= max ? v : undefined;
   let name = 'Error';
@@ -81,7 +80,10 @@ function sanitizeTokenRequestError(
   let status: number | undefined;
   let message: string;
   if (raw) {
+    // Every access to a foreign object (including `instanceof`, which runs a Proxy's
+    // getPrototypeOf trap) happens inside this try, so a hostile error cannot escape.
     try {
+      const isErr = e instanceof Error;
       name = pick(raw.name) || 'Error';
       code = pick(raw.code) ?? (typeof raw.code === 'number' ? String(raw.code) : undefined);
       const st = raw.status ?? raw.statusCode ?? raw.response?.status;

@@ -114,6 +114,20 @@ const throwers: Record<string, (init?: RequestInit) => unknown> = {
       name: new URLSearchParams({ s: SECRET }).toString().slice(2),
       code: `client_secret=${encodeURIComponent(SECRET)}`,
     }),
+  // Hostile Proxies: every trap the sanitizer could trigger throws a credential-bearing error.
+  ...Object.fromEntries(
+    (['getPrototypeOf', 'get', 'has', 'ownKeys', 'getOwnPropertyDescriptor'] as const).map(
+      (trap) => [
+        `a Proxy whose ${trap} trap throws the request`,
+        (init?: RequestInit) =>
+          new Proxy(new Error('proxied'), {
+            [trap]: () => {
+              throw Object.assign(new Error(`trap body=${init?.body}`), { request: init });
+            },
+          }),
+      ]
+    )
+  ),
 };
 
 describe('token fetch error boundary (#756)', () => {
