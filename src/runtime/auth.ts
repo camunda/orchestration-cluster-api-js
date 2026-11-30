@@ -54,14 +54,32 @@ type HeadersHook = (
 /** Internal singleflight & state */
 class OAuthManager {
   private refreshing: Promise<string> | null = null;
-  private token: AuthTokenCacheEntry | null = null;
+  private _token: AuthTokenCacheEntry | null = null;
+  /** Recently held access tokens, so a token replaced or cleared mid-request is still redacted (#762). */
+  private readonly recentTokens: string[] = [];
+  /** Other configured credentials (mTLS key/passphrase, …) cut from token-fetch errors too (#762). */
+  private redactionSecrets: string[] = [];
+  private get token(): AuthTokenCacheEntry | null {
+    return this._token;
+  }
+  private set token(t: AuthTokenCacheEntry | null) {
+    this._token = t;
+    const v = t?.access_token;
+    if (typeof v === 'string' && v && !this.recentTokens.includes(v)) {
+      this.recentTokens.push(v);
+      if (this.recentTokens.length > 8) this.recentTokens.shift();
+    }
+  }
+  setRedactionSecrets(secrets: string[]) {
+    this.redactionSecrets = [...secrets];
+  }
+  /** Every access token held recently, for value-based redaction of errors (#762). */
+  knownAccessTokens(): string[] {
+    return [...this.recentTokens];
+  }
   private readonly storageKey: string;
   private readonly isBrowser = typeof window !== 'undefined';
   private readonly session: Storage | null;
-  /** Current access token (for value-based redaction of errors, #762). */
-  currentAccessToken(): string | undefined {
-    return this.token?.access_token;
-  }
   constructor(
     private cfg: CamundaConfig,
     private logger: Logger,
@@ -247,7 +265,10 @@ class OAuthManager {
     body.set('client_secret', clientSecret);
     // Value-based redaction (#762): every encoding of the secret is cut from anything a
     // foreign fetch error carries, before it reaches retry telemetry, the logger or the caller.
-    const redactor = createSecretRedactor([clientSecret, this.token?.access_token]);
+    const redactor = createSecretRedactor(
+      [clientSecret, ...this.redactionSecrets, ...this.recentTokens],
+      { trustedErrorPrototypes: [CamundaAuthError.prototype] }
+    );
     body.set('audience', this.cfg.tokenAudience);
     if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
@@ -466,6 +487,7 @@ export function createAuthFacade(
     opts?.fetch ? opts.fetch(input, init) : fetch(input, init);
   // mTLS: if in Node and mtls config present, create https.Agent and augment fetch with agent option.
   let nodeAgent: any = null;
+  let mtlsKeyMaterial: string | undefined;
   if (cfg.mtls && node && typeof process !== 'undefined' && process.versions?.node) {
     try {
       const { fs, https } = node;
@@ -476,6 +498,7 @@ export function createAuthFacade(
       if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
       if (cfg.mtls.key || cfg.mtls.keyPath)
         material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
+      if (typeof material.key === 'string') mtlsKeyMaterial = material.key;
       if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
       if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
       nodeAgent = new https.Agent(material);
@@ -490,6 +513,25 @@ export function createAuthFacade(
       );
     }
   }
+  // Every configured credential, by value. Errors leaving the facade are redacted against all
+  // of them in every encoding (raw, URL/form-encoded, JSON-escaped, base64) (#762).
+  const staticSecrets: string[] = [];
+  const addSecret = (read: () => string | undefined) => {
+    try {
+      const v = read();
+      if (typeof v === 'string' && v) staticSecrets.push(v);
+    } catch {
+      /* a foreign secret holder that cannot be read has nothing to redact */
+    }
+  };
+  addSecret(() => cfg.oauth.clientSecret?.reveal());
+  addSecret(() => cfg.auth.basic?.password?.reveal());
+  addSecret(() => cfg.mtls?.keyPassphrase?.reveal());
+  addSecret(() => cfg.mtls?.key?.reveal());
+  // A key loaded from CAMUNDA_MTLS_KEY_PATH only exists as agent material.
+  addSecret(() => mtlsKeyMaterial);
+  if (basic) staticSecrets.push(...basic.secretValues);
+  oauth?.setRedactionSecrets(staticSecrets);
   const withAgent = async (input: RequestInfo, init?: RequestInit) => {
     if (nodeAgent) {
       // @ts-ignore Node fetch agent injection
@@ -497,33 +539,29 @@ export function createAuthFacade(
     }
     return fetcher(input, init);
   };
-  // Every configured credential, by value. Errors leaving the facade are redacted against all
-  // of them in every encoding (raw, URL/form-encoded, JSON-escaped, base64) (#762).
-  const staticSecrets: string[] = [];
-  try {
-    if (cfg.oauth.clientSecret) staticSecrets.push(cfg.oauth.clientSecret.reveal());
-    if (cfg.auth.basic?.password) staticSecrets.push(cfg.auth.basic.password.reveal());
-    if (cfg.mtls?.keyPassphrase) staticSecrets.push(cfg.mtls.keyPassphrase.reveal());
-    if (cfg.mtls?.key) staticSecrets.push(cfg.mtls.key.reveal());
-  } catch {
-    /* a foreign secret holder that cannot be read has nothing to redact */
-  }
-  if (basic) staticSecrets.push(...basic.secretValues);
-  const redactError = (e: unknown): unknown =>
-    createSecretRedactor([...staticSecrets, oauth?.currentAccessToken()]).deep(e);
-  const guarded = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const redactError = (e: unknown, extra: string[]): unknown =>
+    createSecretRedactor([...staticSecrets, ...extra, ...(oauth?.knownAccessTokens() ?? [])], {
+      trustedErrorPrototypes: [CamundaAuthError.prototype],
+    }).deep(e);
+  // `issued` collects tokens handed to this invocation, so they stay redacted even if a hook
+  // clears the cache or a concurrent refresh replaces them before the error surfaces.
+  const guarded = async <T>(fn: (issued: string[]) => Promise<T>): Promise<T> => {
+    const issued: string[] = [];
     try {
-      return await fn();
+      return await fn(issued);
     } catch (e) {
-      throw redactError(e);
+      throw redactError(e, issued);
     }
   };
   return {
     getAuthHeaders: () =>
-      guarded(async () => {
+      guarded(async (issued) => {
         const h: Record<string, string> = {};
-        if (oauth) h.Authorization = `Bearer ${await oauth.getToken(withAgent)}`;
-        else if (basic) h.Authorization = basic.getHeader();
+        if (oauth) {
+          const t = await oauth.getToken(withAgent);
+          issued.push(t);
+          h.Authorization = `Bearer ${t}`;
+        } else if (basic) h.Authorization = basic.getHeader();
         let acc = h;
         for (const hook of hooks) {
           acc = await hook(acc);

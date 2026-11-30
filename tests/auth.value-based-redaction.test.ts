@@ -176,4 +176,111 @@ describe('value-based auth error redaction (#762)', () => {
       'Missing basic auth username or password'
     );
   });
+
+  it('cuts short base64 composites (Basic of a short password)', () => {
+    const r = createSecretRedactor(['foo']);
+    expect(r.string('Basic dTpmb28=')).not.toContain('dTpmb28');
+    expect(r.string(`x ${b64('u:foo')} y`)).not.toContain(b64('u:foo').replace(/=+$/, ''));
+  });
+
+  it('matches percent escapes in any hex case', () => {
+    const r = createSecretRedactor(['a+/b']);
+    for (const v of ['a%2b%2fb', 'a%2B%2fb', 'a%2b%2Fb', 'a%2B%2Fb'])
+      expect(r.string(`q=${v}`)).toBe('q=[REDACTED]');
+    // literal characters keep their case
+    expect(r.string('A%2b%2fb')).toBe('A%2b%2fb');
+  });
+
+  it('redacts symbol descriptions', () => {
+    const r = createSecretRedactor([PASSWORD]);
+    expect(views(r.deep(Symbol(PASSWORD)))).not.toContain(PASSWORD);
+    expect(views(r.deep({ detail: Symbol(PASSWORD) }))).not.toContain(PASSWORD);
+  });
+
+  it('redacts Headers names as well as values', () => {
+    const r = createSecretRedactor(['credential-canary-762']);
+    const out = r.deep(new Headers({ 'credential-canary-762': 'public' }));
+    expect(views(out)).not.toContain('credential-canary-762');
+  });
+
+  it('drops foreign error prototypes (inherited toJSON, inspect hooks, getters)', () => {
+    const r = createSecretRedactor([PASSWORD]);
+    class Leaky extends Error {
+      get leak() {
+        return PASSWORD;
+      }
+      toJSON() {
+        return { p: PASSWORD };
+      }
+      [inspect.custom]() {
+        return PASSWORD;
+      }
+    }
+    const out: any = r.deep(new Leaky('x'));
+    expect(out).toBeInstanceOf(Error);
+    expect(out).not.toBeInstanceOf(Leaky);
+    expect(String(out.leak ?? '')).not.toContain(PASSWORD);
+    expect(views(out)).not.toContain(PASSWORD);
+    const trusted = createSecretRedactor([PASSWORD], {
+      trustedErrorPrototypes: [CamundaAuthError.prototype],
+    }).deep(new CamundaAuthError('TOKEN_FETCH_FAILED' as any, 'm'));
+    expect(trusted).toBeInstanceOf(CamundaAuthError);
+  });
+
+  it('redacts a token cleared by a hook before it throws', async () => {
+    const auth = oauthFacade(
+      async () =>
+        new Response(JSON.stringify({ access_token: TOKEN, expires_in: 3600 }), { status: 200 })
+    );
+    auth.registerHeadersHook((h) => {
+      auth.clearCache({ memory: true, disk: true } as any);
+      throw new Error(`hook saw ${h.Authorization}`);
+    });
+    assertClean(await caught(auth.getAuthHeaders()), TOKEN);
+  });
+
+  it('redacts mTLS credentials from token-fetch telemetry and errors (inline and key path)', async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'redact-762-'));
+    const KEY = '-----BEGIN PRIVATE KEY-----\nKEYMATERIAL762abc\n-----END PRIVATE KEY-----';
+    const PASS = 'mtls-pass-phrase-762';
+    try {
+      const keyPath = join(dir, 'key.pem');
+      writeFileSync(keyPath, KEY);
+      for (const keyEnv of [{ CAMUNDA_MTLS_KEY: KEY }, { CAMUNDA_MTLS_KEY_PATH: keyPath }]) {
+        const { config } = hydrateConfig({
+          env: {
+            CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+            CAMUNDA_CLIENT_ID: 'id',
+            CAMUNDA_CLIENT_SECRET: CLIENT_SECRET,
+            CAMUNDA_OAUTH_RETRY_MAX: '2',
+            CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
+            CAMUNDA_MTLS_KEY_PASSPHRASE: PASS,
+            CAMUNDA_MTLS_CERT: '-----BEGIN CERTIFICATE-----\nX\n-----END CERTIFICATE-----',
+            ...keyEnv,
+          } as any,
+        });
+        const events: unknown[] = [];
+        const auth = createAuthFacade(config, {
+          fetch: async () => {
+            throw new Error(`tls fail ${KEY} ${PASS}`);
+          },
+          clock: createTestClock({ start: 1_700_000_000_000 }),
+          telemetryHooks: {
+            authError: (e: unknown) => events.push(e),
+            retry: (e: unknown) => events.push(e),
+          },
+        } as any);
+        const err = await caught(auth.getAuthHeaders());
+        for (const s of [KEY, PASS, 'KEYMATERIAL762abc']) {
+          expect(views(err)).not.toContain(s);
+          expect(views(events)).not.toContain(s);
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

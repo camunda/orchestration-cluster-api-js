@@ -38,7 +38,44 @@ function fromBase64(s: string): string | undefined {
   }
 }
 
-const BASE64_RUN = /[A-Za-z0-9+/_-]{8,}={0,2}/g;
+// Short runs matter too: `Basic dTpmb28=` is `u:foo`. A run is cut only if it decodes to text
+// that contains a secret, so a low minimum fails safe.
+const BASE64_RUN = /[A-Za-z0-9+/_-]{2,}={0,2}/g;
+
+const BUILTIN_ERROR_PROTOTYPES: ReadonlySet<object> = new Set(
+  [
+    Error,
+    TypeError,
+    RangeError,
+    SyntaxError,
+    ReferenceError,
+    EvalError,
+    URIError,
+    (globalThis as any).AggregateError,
+  ]
+    .filter((c): c is ErrorConstructor => typeof c === 'function')
+    .map((c) => c.prototype)
+);
+
+/**
+ * A regex source matching `form` literally, except that percent escapes (`%2B`) also match
+ * in any hex case (`%2b`), since decoders accept both.
+ */
+function formPattern(form: string): string {
+  let out = '';
+  for (let i = 0; i < form.length; i++) {
+    const esc = form.slice(i, i + 3);
+    if (/^%[0-9A-Fa-f]{2}$/.test(esc)) {
+      out += '%';
+      for (const c of esc.slice(1))
+        out += /[0-9]/.test(c) ? c : `[${c.toUpperCase()}${c.toLowerCase()}]`;
+      i += 2;
+    } else {
+      out += form[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+  }
+  return out;
+}
 
 /** Every textual encoding under which `secret` can appear in an error. */
 export function secretEncodings(secret: string): string[] {
@@ -71,14 +108,30 @@ export interface SecretRedactor {
   deep<T>(value: T): T;
 }
 
-export function createSecretRedactor(secrets: Iterable<string | undefined | null>): SecretRedactor {
+export interface SecretRedactorOptions {
+  /**
+   * Error prototypes whose class may be kept on a redacted copy (e.g. CamundaAuthError).
+   * Any other non-built-in error prototype is replaced with Error.prototype, so inherited
+   * toJSON/inspect hooks or getters of a foreign class cannot re-expose a credential.
+   */
+  trustedErrorPrototypes?: object[];
+}
+
+export function createSecretRedactor(
+  secrets: Iterable<string | undefined | null>,
+  opts: SecretRedactorOptions = {}
+): SecretRedactor {
+  const trustedProtos = new Set<object>([
+    ...BUILTIN_ERROR_PROTOTYPES,
+    ...(opts.trustedErrorPrototypes ?? []),
+  ]);
   const raws = [...secrets].filter((s): s is string => typeof s === 'string' && s.length > 0);
   const forms = new Set<string>();
   for (const s of raws) for (const f of secretEncodings(s)) forms.add(f);
   const ordered = [...forms].sort((a, b) => b.length - a.length);
+  const formsRe = ordered.length ? new RegExp(ordered.map(formPattern).join('|'), 'g') : null;
   const redactString = (v: string): string => {
-    let out = v;
-    for (const f of ordered) if (out.includes(f)) out = out.split(f).join(REDACTED);
+    let out = formsRe ? v.replace(formsRe, REDACTED) : v;
     // A secret embedded in a larger base64 value (e.g. `Basic base64(user:password)`) is not a
     // substring of any encoding of the secret alone: decode base64 runs and cut any that hold one.
     if (raws.length)
@@ -99,7 +152,9 @@ export function createSecretRedactor(secrets: Iterable<string | undefined | null
     if (typeof value === 'string') return redactString(value);
     if (value === null || value === undefined) return value;
     if (typeof value === 'number' || typeof value === 'boolean') return value;
-    if (typeof value === 'bigint' || typeof value === 'symbol') return value;
+    if (typeof value === 'bigint') return value;
+    // A symbol's description can carry a credential: return a redacted textual form.
+    if (typeof value === 'symbol') return redactString(value.toString());
     if (typeof value === 'function') return undefined;
     const obj = value as object;
     if (seen.has(obj)) return seen.get(obj);
@@ -112,7 +167,7 @@ export function createSecretRedactor(secrets: Iterable<string | undefined | null
         const h: Record<string, string> = {};
         seen.set(obj, h);
         obj.forEach((v, k) => {
-          h[k] = redactString(v);
+          h[redactString(k)] = redactString(v);
         });
         return h;
       }
@@ -135,9 +190,13 @@ export function createSecretRedactor(secrets: Iterable<string | undefined | null
       const isErr = obj instanceof Error;
       if (isErr) {
         const proto = Object.getPrototypeOf(obj);
-        // Keep the class (e.g. CamundaAuthError) for instanceof checks, but never run its
-        // constructor: properties are copied, redacted, below.
-        out = Object.create(proto) as Record<string, unknown>;
+        // Keep a trusted class (e.g. CamundaAuthError) for instanceof checks, but never run its
+        // constructor: properties are copied, redacted, below. A foreign class is dropped, so its
+        // inherited toJSON/inspect hooks or getters cannot run on the copy.
+        out = Object.create(trustedProtos.has(proto) ? proto : Error.prototype) as Record<
+          string,
+          unknown
+        >;
       } else {
         out = {};
       }
