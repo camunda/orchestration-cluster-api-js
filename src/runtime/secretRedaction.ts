@@ -31,6 +31,9 @@ export function secretForms(s: string): string[] {
     s,
     attempt(() => new URLSearchParams({ x: s }).toString().slice(2)),
     attempt(() => encodeURIComponent(s)),
+    // The decoded, form-normalized value (a lone surrogate becomes U+FFFD), as a fetch wrapper
+    // that reports the parsed form field would show it.
+    attempt(() => new URLSearchParams(new URLSearchParams({ x: s }).toString()).get('x') ?? ''),
   ].filter((v): v is string => typeof v === 'string' && v.length > 0);
   for (const b of base) {
     forms.add(b);
@@ -57,11 +60,25 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
     if (typeof s !== 'string' || !s) continue;
     for (const f of secretForms(s)) v = v.split(f).join(REDACTED);
   }
-  return v
+  v = v
     .replace(/(client_secret=)[^&\s]*/gi, `$1${REDACTED}`)
-    .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, `$1${REDACTED}"`)
-    .replace(
-      /((\\+)"client_?secret\2"\s*:\s*\2")(?:(?!\2").)*\2"/gi,
-      (_m, prefix: string, bs: string) => `${prefix}${REDACTED}${bs}"`
-    );
+    .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, `$1${REDACTED}"`);
+  return cutEscapedSecretMembers(v);
+}
+
+/**
+ * Escaped (`\"client_secret\"`) members: the closing delimiter of an escaped value cannot be
+ * found reliably (an embedded quote at a deeper escape depth looks like it), so everything after
+ * the key is discarded. Linear scan, no backtracking.
+ */
+function cutEscapedSecretMembers(v: string): string {
+  const key = /"client_?secret/gi;
+  let m: RegExpExecArray | null = key.exec(v);
+  while (m) {
+    if (m.index > 0 && v[m.index - 1] === '\\') {
+      return `${v.slice(0, m.index + m[0].length)}${REDACTED}`;
+    }
+    m = key.exec(v);
+  }
+  return v;
 }

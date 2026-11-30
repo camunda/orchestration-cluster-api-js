@@ -242,3 +242,28 @@ describe('an unencodable secret never makes redaction throw (#774)', () => {
     expect(inspect(err, { depth: Infinity })).not.toContain(LONE);
   });
 });
+
+describe('redaction fallback edge cases (#774)', () => {
+  it('redacts the form-normalized value of a lone-surrogate secret', () => {
+    const secret = 'abc\uD800def';
+    const normalized = new URLSearchParams(new URLSearchParams({ x: secret }).toString()).get('x');
+    expect(redactSecrets(`invalid credential ${normalized}`, [secret])).not.toContain('def');
+  });
+
+  it('cuts an escaped member past the escape depth even with an embedded quote', () => {
+    const secret = 'prefix"TAIL_SENTINEL_774';
+    let s: string = JSON.stringify({ client_secret: secret });
+    for (let i = 0; i < MAX_JSON_ESCAPE_DEPTH + 1; i++) s = JSON.stringify(s);
+    // unknown secret list: rely on the field-name fallback only
+    const out = redactSecrets(`error: ${s}`, []);
+    expect(out).not.toContain('TAIL_SENTINEL_774');
+    expect(redactSecrets(`error: ${s}`, [secret])).not.toContain('TAIL_SENTINEL_774');
+  });
+
+  it('stays linear on long nonmatching backslash runs', () => {
+    const text = `${'\\'.repeat(200_000)}x "client_secret" junk`;
+    const t0 = performance.now();
+    redactSecrets(text, ['s3cr3t']);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+});
