@@ -65,10 +65,12 @@ export function secretForms(s: string): string[] {
  */
 export function redactSecrets(text: string, secrets: readonly (string | undefined)[]): string {
   let v = typeof text === 'string' ? text : '';
-  for (const s of secrets) {
-    if (typeof s !== 'string' || !s) continue;
-    for (const f of secretForms(s)) v = v.split(f).join(REDACTED);
-  }
+  // Forms of all secrets, longest first across secrets, so a short secret cannot partially
+  // consume a longer one that contains it.
+  const forms = new Set<string>();
+  for (const s of secrets)
+    if (typeof s === 'string' && s) for (const f of secretForms(s)) forms.add(f);
+  for (const f of [...forms].sort((a, b) => b.length - a.length)) v = v.split(f).join(REDACTED);
   v = v
     .replace(/(client_secret=)[^&\s]*/gi, `$1${REDACTED}`)
     .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, `$1${REDACTED}"`);

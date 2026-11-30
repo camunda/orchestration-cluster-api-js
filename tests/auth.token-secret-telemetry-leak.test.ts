@@ -285,3 +285,64 @@ describe('redaction fallback edge cases (#774)', () => {
     expect(performance.now() - t0).toBeLessThan(500);
   });
 });
+
+describe('round-4 redaction gaps (#774)', () => {
+  function capture() {
+    const captured: unknown[] = [];
+    const push = (e: unknown) => {
+      captured.push(e);
+    };
+    return { captured, hooks: { requestError: push, beforeRequest: push, afterResponse: push } };
+  }
+
+  it('redacts secrets longest-first across all secrets, not per secret', () => {
+    const out = redactSecrets('rejected abcPRIVATE_SUFFIX', ['abc', 'abcPRIVATE_SUFFIX']);
+    expect(out).not.toContain('PRIVATE_SUFFIX');
+  });
+
+  it('redacts secret fields read from a Request body (no init) when fetch fails', async () => {
+    const { wrapFetch } = await import('../src/runtime/telemetry');
+    const s = capture();
+    const password = 'Req-Pa55word-774';
+    const failing = async (input: RequestInfo | URL) => {
+      const body = await (input as Request).text();
+      throw new Error(`failed with body ${body} pw=${password}`);
+    };
+    const wrapped = wrapFetch(failing as any, { hooks: s.hooks as any });
+    const req = new Request('https://api.test/v2/users', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'u', password }),
+    });
+    await expect(wrapped(req)).rejects.toThrow();
+    expect(s.captured.some((e: any) => e?.type === 'http.error')).toBe(true);
+    assertNoSecret(s.captured, password);
+  });
+
+  for (const path of ['constructor', 'configure'] as const) {
+    it(`${path} path: the original lone-surrogate secret is redacted from HTTP errors`, async () => {
+      const secret = 'abc\uD800def-774';
+      const s = capture();
+      const fetchImpl = async () => {
+        throw new Error(`rejected secret ${secret}`);
+      };
+      const opts = {
+        fetch: fetchImpl as any,
+        config: { ...baseConfig(secret), CAMUNDA_SDK_LOG_LEVEL: 'silent' } as any,
+        telemetry: { hooks: s.hooks, mirrorToLog: true },
+      };
+      const client =
+        path === 'constructor'
+          ? createCamundaClient(opts)
+          : createCamundaClient({
+              config: { ...baseConfig(), CAMUNDA_SDK_LOG_LEVEL: 'silent' } as any,
+            });
+      if (path === 'configure') client.configure(opts);
+      await expect((client as any)._auth.getAuthHeaders()).rejects.toBeTruthy();
+      const errs = s.captured.filter((e: any) => e?.type === 'http.error');
+      expect(errs.length).toBeGreaterThan(0);
+      for (const e of errs) expect(JSON.stringify(e)).not.toContain('abc\\ud800def');
+      for (const e of errs) expect((e as any).message).not.toContain(secret);
+    });
+  }
+});

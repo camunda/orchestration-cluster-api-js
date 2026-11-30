@@ -507,6 +507,18 @@ export interface AuthFacade {
   debug__setTokenExpiry?(epochMs: number): void;
 }
 
+/**
+ * The configured credentials (OAuth client secret, Basic password), for redaction from HTTP
+ * error messages only. Lives here because auth.ts is the only module allowed to `reveal()`.
+ */
+export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
+  try {
+    return [cfg.oauth?.clientSecret?.reveal(), cfg.auth?.basic?.password?.reveal()];
+  } catch {
+    return [];
+  }
+}
+
 export function createAuthFacade(
   config: CamundaConfig,
   opts?: {

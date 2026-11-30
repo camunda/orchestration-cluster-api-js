@@ -21,6 +21,8 @@ export interface TelemetryOptionsInternal {
   logger?: Logger; // optional, only used for trace mirroring
   mirrorToLog?: boolean; // if true, emit trace level log.code events
   supportLogger?: SupportLogger; // unconditional sink (even when main log level filters)
+  /** Configured credentials (e.g. the OAuth client secret) redacted from error messages. */
+  knownSecrets?: () => (string | undefined)[];
 }
 
 interface BaseEvt {
@@ -321,10 +323,9 @@ function headerValue(headers: unknown, name: string): string | undefined {
 let globalRequestCounter = 0;
 
 /** Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body. */
-function requestBodySecrets(init: RequestInit | undefined): string[] {
+function requestBodySecrets(body: unknown): string[] {
   const out: string[] = [];
   try {
-    const body: unknown = init?.body;
     let params: URLSearchParams | undefined;
     if (body instanceof URLSearchParams) params = body;
     else if (typeof body === 'string') {
@@ -352,7 +353,7 @@ function requestBodySecrets(init: RequestInit | undefined): string[] {
  * the request (including a token request's `client_secret`) into its rejection, so secret body
  * values are redacted here, before any hook or sink sees the message. Never throws.
  */
-function safeErrorMessage(e: any, init: RequestInit | undefined): string {
+function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): string {
   let msg: string;
   try {
     const m: unknown = e?.message;
@@ -360,7 +361,7 @@ function safeErrorMessage(e: any, init: RequestInit | undefined): string {
   } catch {
     msg = 'unreadable error thrown';
   }
-  return redactSecrets(msg, requestBodySecrets(init));
+  return redactSecrets(msg, secrets);
 }
 
 // No-op fast path wrapper
@@ -498,6 +499,28 @@ export function wrapFetch(
     } catch {
       /* swallow */
     }
+    // Secrets the request carries, captured before the underlying fetch consumes a Request body.
+    // An init body overrides the Request's own body, as in fetch().
+    let secrets: (string | undefined)[] = [];
+    try {
+      let reqBody: unknown = init?.body;
+      if (
+        (reqBody === undefined || reqBody === null) &&
+        typeof Request !== 'undefined' &&
+        input instanceof Request &&
+        input.body
+      ) {
+        reqBody = await input.clone().text();
+      }
+      secrets = requestBodySecrets(reqBody);
+    } catch {
+      /* unreadable body: fall back to the field-name patterns */
+    }
+    try {
+      secrets.push(...(opts.knownSecrets?.() ?? []));
+    } catch {
+      /* no configured secrets available */
+    }
     try {
       const res = await orig(input, init);
       // biome-ignore lint/plugin: HTTP span end: paired with the start read above, same source
@@ -586,7 +609,7 @@ export function wrapFetch(
         url: redactedUrl,
         attempt,
         errorKind: e?.name === 'AbortError' ? 'abort' : 'network',
-        message: safeErrorMessage(e, init),
+        message: safeErrorMessage(e, secrets),
         durationMs: end - start,
         requestId,
         correlationId,
