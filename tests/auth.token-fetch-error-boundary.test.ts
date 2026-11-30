@@ -114,6 +114,26 @@ const throwers: Record<string, (init?: RequestInit) => unknown> = {
       name: new URLSearchParams({ s: SECRET }).toString().slice(2),
       code: `client_secret=${encodeURIComponent(SECRET)}`,
     }),
+  // Getters that pass the type check on the first read, then return an object whose string
+  // methods throw a credential-bearing error: each property must be read exactly once.
+  ...Object.fromEntries(
+    (['message', 'name', 'code'] as const).map((prop) => [
+      `an error whose ${prop} getter changes between reads`,
+      (init?: RequestInit) => {
+        const err = new Error('boom');
+        let reads = 0;
+        const hostile = () => {
+          throw Object.assign(new Error(`getter body=${init?.body}`), { request: init });
+        };
+        Object.defineProperty(err, prop, {
+          configurable: true,
+          get: () =>
+            reads++ === 0 ? 'ok' : { split: hostile, replace: hostile, slice: hostile, length: 1 },
+        });
+        return err;
+      },
+    ])
+  ),
   // Hostile Proxies: every trap the sanitizer could trigger throws a credential-bearing error.
   ...Object.fromEntries(
     (['getPrototypeOf', 'get', 'has', 'ownKeys', 'getOwnPropertyDescriptor'] as const).map(

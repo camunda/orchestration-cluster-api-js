@@ -84,11 +84,15 @@ function sanitizeTokenRequestError(
     // getPrototypeOf trap) happens inside this try, so a hostile error cannot escape.
     try {
       const isErr = e instanceof Error;
+      // Read each foreign property exactly once: a getter can return a different value
+      // (e.g. a non-string whose methods throw) on a second read, after the type check.
       name = pick(raw.name) || 'Error';
-      code = pick(raw.code) ?? (typeof raw.code === 'number' ? String(raw.code) : undefined);
+      const rawCode: unknown = raw.code;
+      code = pick(rawCode) ?? (typeof rawCode === 'number' ? String(rawCode) : undefined);
       const st = raw.status ?? raw.statusCode ?? raw.response?.status;
       if (typeof st === 'number' && Number.isInteger(st)) status = st;
-      message = isErr && typeof raw.message === 'string' ? raw.message : 'non-Error value thrown';
+      const rawMessage: unknown = isErr ? raw.message : undefined;
+      message = typeof rawMessage === 'string' ? rawMessage : 'non-Error value thrown';
     } catch {
       message = 'unreadable error thrown';
     }
