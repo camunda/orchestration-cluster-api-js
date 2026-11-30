@@ -5614,6 +5614,19 @@ export function getVariable(options: Parameters<typeof _getVariable>[0] | undefi
  * search, this endpoint returns the full value of the variable after the change and doesn't
  * truncate it.
   *
+ * @example Get a variable history item
+ * ```ts
+ * async function getVariableHistoryItemExample(variableHistoryItemKey: VariableHistoryItemKey) {
+ *   const camunda = createCamundaClient();
+ * 
+ *   const item = await camunda.getVariableHistoryItem(
+ *     { variableHistoryItemKey },
+ *     { consistency: { waitUpToMs: 0 } }
+ *   );
+ * 
+ *   console.log(`${item.name} changed at ${item.timestamp}: ${item.value}`);
+ * }
+ * ```
  * @operationId getVariableHistoryItem
  * @tags Variable
   *
