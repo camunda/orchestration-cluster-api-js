@@ -8,6 +8,7 @@ import {
   jobCommandCallOptions,
   runTerminalAction,
   terminalActionIssued,
+  terminalActionsSettled,
   terminalCommandSent,
 } from './jobActions';
 import {
@@ -459,6 +460,7 @@ export class JobWorker {
     >;
     try {
       const receipt = await this._cfg.jobHandler(job);
+      this._trackTerminalActions(job);
       if (!job.acknowledged) {
         this._log.warn('job.handler.noAction', { jobKey: raw.jobKey });
       }
@@ -473,6 +475,7 @@ export class JobWorker {
       const cmd = classifyJobCommandFailure(e, raw.jobKey);
       if (cmd) {
         logJobCommandFailure(this._log, raw.jobKey, cmd, e);
+        this._trackTerminalActions(job);
         return JobActionReceipt;
       }
       this._log.error('job.handler.error', e);
@@ -495,6 +498,19 @@ export class JobWorker {
     } finally {
       this._decrementOnce();
     }
+  }
+
+  /**
+   * A handler may return (or throw) while a terminal command it started without awaiting
+   * is still pending. Its slot is released, so track the activation's terminal actions as
+   * background work: stopGracefully waits for them instead of abandoning them.
+   */
+  private _trackTerminalActions(job: Job<any, any>): void {
+    if (!terminalActionIssued(job)) return;
+    const settling: Promise<unknown> = terminalActionsSettled(job).finally(() =>
+      this._backgroundSettlements.delete(settling)
+    );
+    this._backgroundSettlements.add(settling);
   }
 
   /**

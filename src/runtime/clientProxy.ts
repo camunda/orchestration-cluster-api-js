@@ -8,6 +8,7 @@
 
 import type { MessagePort } from 'node:worker_threads';
 import type { CamundaClient } from '../gen/CamundaClient';
+import { runTerminalAction, type TerminalJobCommand } from './jobActions';
 import {
   errorWithJobCommandMeta,
   type JobCommandErrorMeta,
@@ -100,7 +101,21 @@ export interface ClientCallJobContext {
   callOptions?: () => OperationOptions;
   /** Called when the handler changes this job's timeout (its activation deadline is stale). */
   onTimeoutChanged?: () => void;
+  /**
+   * The activation's terminal state-machine key (see runTerminalAction). When set, the
+   * handler's direct terminal job commands for this job run through the same per-activation
+   * ledger as its queued actions and the automatic failJob, so nothing conflicting follows.
+   */
+  terminalLedger?: object;
 }
+
+/** Client method of a terminal job command → its terminal-state command. */
+export const TERMINAL_COMMAND: Record<string, TerminalJobCommand> = {
+  completeJob: 'complete',
+  failJob: 'fail',
+  throwJobError: 'error',
+  cancelProcessInstance: 'cancelWorkflow',
+};
 
 export function installClientCallHandler(
   port: MessagePort,
@@ -147,7 +162,19 @@ export function installClientCallHandler(
       ) {
         jobContext?.onTimeoutChanged?.();
       }
-      const result = await fn.apply(client, args);
+      const terminal = TERMINAL_COMMAND[msg.method];
+      const ledger = jobContext?.terminalLedger;
+      let result: unknown;
+      if (forThisJob && cmdMeta && terminal && ledger) {
+        const callArgs = args;
+        // Serialized with the activation's other terminal actions; skipped (no request,
+        // resolves undefined) once an earlier one may have been applied.
+        await runTerminalAction(ledger, terminal, async () => {
+          result = await fn.apply(client, callArgs);
+        });
+      } else {
+        result = await fn.apply(client, args);
+      }
       // Applied: a later failJob for the same job must not follow if the thread is lost.
       if (cmdMeta) settled.set(jobKey ?? '', cmdMeta);
       const reply: ClientCallResult = { type: 'client-call-result', callId: msg.callId, result };

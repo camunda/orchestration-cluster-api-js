@@ -1,13 +1,13 @@
 import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
+import { TERMINAL_COMMAND } from './clientProxy';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
   type EnrichedActivatedJob,
   jobCommandCallOptions,
   markJobDeadlineStale,
   runTerminalAction,
-  type TerminalJobCommand,
   terminalCommandSent,
 } from './jobActions';
 import type { JobActionReceipt } from './jobWorker';
@@ -25,14 +25,6 @@ import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
 
 type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
-
-/** Client method of a threaded handler's terminal command → its terminal-state command. */
-const TERMINAL_COMMAND: Record<string, TerminalJobCommand> = {
-  completeJob: 'complete',
-  failJob: 'fail',
-  throwJobError: 'error',
-  cancelProcessInstance: 'cancelWorkflow',
-};
 
 /**
  * The job object received by a threaded handler.
@@ -478,6 +470,7 @@ export class ThreadedJobWorker {
       jobContext: {
         callOptions: () => jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
         onTimeoutChanged: () => markJobDeadlineStale(raw),
+        terminalLedger: raw,
       },
       onComplete: (completionAction, handlerError, terminalActions) => {
         this._log.trace(() => [
