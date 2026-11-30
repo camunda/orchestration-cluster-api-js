@@ -34,7 +34,7 @@ import {
   type JobCommandRetryOptions,
   jobCommandHttpClassifier,
 } from './retry';
-import { installSendTracking, trackSend } from './sendTracking';
+import { attemptMayHaveApplied, installSendTracking, trackSend } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
@@ -591,9 +591,20 @@ export class CamundaCore {
       classify ?? (jobCommand ? jobCommandHttpClassifier : defaultHttpClassifier);
     const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
     const permit = exempt ? undefined : await this._bp.acquire(signal);
+    // An attempt that failed without an HTTP response after it may have been sent leaves the
+    // operation's outcome unknown, even if a later retry is answered (e.g. 400/503): the
+    // generic retry executor surfaces only the last error, so record it here.
+    let earlierAttemptMayHaveApplied = false;
     try {
       const result = await executeWithHttpRetry(
-        async () => op(),
+        async () => {
+          try {
+            return await op();
+          } catch (attemptErr) {
+            if (attemptMayHaveApplied(attemptErr)) earlierAttemptMayHaveApplied = true;
+            throw attemptErr;
+          }
+        },
         policy,
         this._log.scope(opId),
         (err) => {
@@ -617,6 +628,13 @@ export class CamundaCore {
         try {
           (normalized as any).operationId ??= opId;
           if (isJobCommandOutcomeUnknown(e)) (normalized as any).outcomeUnknown = true;
+        } catch {
+          /* frozen error object */
+        }
+      }
+      if (earlierAttemptMayHaveApplied && normalized && typeof normalized === 'object') {
+        try {
+          (normalized as any).outcomeUnknown = true;
         } catch {
           /* frozen error object */
         }

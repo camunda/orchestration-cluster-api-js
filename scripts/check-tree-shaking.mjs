@@ -48,6 +48,12 @@ const HEAVY = {
   '. createCamundaResultClient': CLIENT_BUDGET,
   './effect layer': CLIENT_BUDGET,
   './effect createCamundaEffectClient': CLIENT_BUDGET,
+  // The operation metadata map (issue #777) is one object literal with an entry
+  // per REST operation (~254); it is the payload of `./operations`, so it cannot
+  // shrink below its own size. Measured ~48 KB min on introduction.
+  './operations operations': 64 * 1024,
+  './operations buildOperationPath': 64 * 1024,
+  './operations buildOperationUrl': 64 * 1024,
 };
 
 /**

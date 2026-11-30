@@ -255,7 +255,8 @@ export const zAuditLogEntityTypeEnum = /*#__PURE__*/ (() => z.enum([
     'USER',
     'USER_TASK',
     'VARIABLE',
-    'CLIENT'
+    'CLIENT',
+    'PROBE'
 ]).register(z.globalRegistry, {
     description: 'The type of entity affected by the operation.'
 }))();
@@ -8593,6 +8594,17 @@ export const zVariableHistoryItemSearchQueryResult = /*#__PURE__*/ (() => zSearc
 }))();
 
 /**
+ * Variable history item response.
+ */
+export const zVariableHistoryItemResult = /*#__PURE__*/ (() => zVariableHistoryItemResultBase.and(z.object({
+    value: z.string().register(z.globalRegistry, {
+        description: 'Full value of this variable after the change.'
+    })
+})).register(z.globalRegistry, {
+    description: 'Variable history item response.'
+}))();
+
+/**
  * Advanced filter
  *
  * Advanced VariableHistoryItemOperationTypeEnum filter.
@@ -13541,6 +13553,15 @@ export const zSearchVariableHistoryQuery = /*#__PURE__*/ (() => z.object({
  * The variable history search result.
  */
 export const zSearchVariableHistoryResponse = zVariableHistoryItemSearchQueryResult;
+
+export const zGetVariableHistoryItemPath = /*#__PURE__*/ (() => z.object({
+    variableHistoryItemKey: zVariableHistoryItemKeyWritable
+}))();
+
+/**
+ * The variable history item is successfully returned.
+ */
+export const zGetVariableHistoryItemResponse = zVariableHistoryItemResult;
 
 export const zSearchVariablesBody = zVariableSearchQuery;
 

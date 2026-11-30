@@ -1444,6 +1444,7 @@ export const AuditLogEntityTypeEnum = {
   USER_TASK: 'USER_TASK',
   VARIABLE: 'VARIABLE',
   CLIENT: 'CLIENT',
+  PROBE: 'PROBE',
 } as const;
 export type AuditLogEntityTypeEnum = (typeof AuditLogEntityTypeEnum)[keyof typeof AuditLogEntityTypeEnum];
 /**
@@ -13144,6 +13145,16 @@ export type VariableHistoryItemSearchResult = VariableHistoryItemResultBase & {
      * Indicates if the value is truncated.
      */
     isTruncated: boolean;
+};
+
+/**
+ * Variable history item response.
+ */
+export type VariableHistoryItemResult = VariableHistoryItemResultBase & {
+    /**
+     * Full value of this variable after the change.
+     */
+    value: string;
 };
 
 /**
@@ -25453,6 +25464,52 @@ export type SearchVariableHistoryResponses = {
 
 export type SearchVariableHistoryResponse = SearchVariableHistoryResponses[keyof SearchVariableHistoryResponses];
 
+export type GetVariableHistoryItemData = {
+    body?: never;
+    path: {
+        /**
+         * The key of the variable history item.
+         */
+        variableHistoryItemKey: VariableHistoryItemKeyWritable;
+    };
+    query?: never;
+    url: '/variables/history/{variableHistoryItemKey}';
+};
+
+export type GetVariableHistoryItemErrors = {
+    /**
+     * The provided data is not valid.
+     */
+    400: ProblemDetail;
+    /**
+     * The request lacks valid authentication credentials.
+     */
+    401: ProblemDetail;
+    /**
+     * Forbidden. The request is not allowed.
+     */
+    403: ProblemDetail;
+    /**
+     * The variable history item with the given key was not found.
+     */
+    404: ProblemDetail;
+    /**
+     * An internal error occurred while processing the request.
+     */
+    500: ProblemDetail;
+};
+
+export type GetVariableHistoryItemError = GetVariableHistoryItemErrors[keyof GetVariableHistoryItemErrors];
+
+export type GetVariableHistoryItemResponses = {
+    /**
+     * The variable history item is successfully returned.
+     */
+    200: VariableHistoryItemResult;
+};
+
+export type GetVariableHistoryItemResponse = GetVariableHistoryItemResponses[keyof GetVariableHistoryItemResponses];
+
 export type SearchVariablesData = {
     body?: VariableSearchQuery;
     path?: never;
@@ -25544,7 +25601,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.0.0
-// specHash=sha256:a6633f08edb59cae9ee42085e0dd5d933876850f6a4a87f3bdfa66f7dbaf4f1c
+// specHash=sha256:5438922d8d7dbda939a594eb4dff6e0b1bf14bac10072af18a3df7fd48a47106
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

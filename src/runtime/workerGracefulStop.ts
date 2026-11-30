@@ -36,6 +36,8 @@ export interface GracefulStopDeps {
   /** Mark the worker stopped and cancel any scheduled poll. Runs before anything is awaited. */
   haltPolling: () => void;
   activeJobs: () => number;
+  /** Terminal commands / automatic failJobs still settling after their slot was released. */
+  backgroundSettlements?: () => number;
   inFlightActivation: () => InFlightActivation;
   log: GracefulStopLogger;
 }
@@ -75,11 +77,14 @@ export async function stopWorkerGracefully(
     }
   }
 
-  while (deps.activeJobs() > 0 && liveClock.now() - start < waitUpToMs) {
+  // Background settlements (a terminal command still in flight after its slot was released,
+  // or the automatic failJob that may follow it) count as undrained work too.
+  const undrained = () => deps.activeJobs() + (deps.backgroundSettlements?.() ?? 0);
+  while (undrained() > 0 && liveClock.now() - start < waitUpToMs) {
     await liveClock.sleep(checkIntervalMs);
   }
 
-  const timedOut = deps.activeJobs() > 0;
+  const timedOut = undrained() > 0;
   if (timedOut) {
     const pending = deps.inFlightActivation();
     if (pending?.cancel) {
@@ -89,7 +94,10 @@ export async function stopWorkerGracefully(
         /* ignore */
       }
     }
-    deps.log.debug('worker.gracefulStop.timeout', { remaining: deps.activeJobs() });
+    deps.log.debug('worker.gracefulStop.timeout', {
+      remaining: deps.activeJobs(),
+      background: deps.backgroundSettlements?.() ?? 0,
+    });
   } else {
     deps.log.debug('worker.gracefulStop.done');
   }

@@ -1,3 +1,24 @@
+# [11.0.0-alpha.21](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.20...v11.0.0-alpha.21) (2026-11-30)
+
+
+### Bug Fixes
+
+* **worker:** per-activation terminal state machine for job commands ([#766](https://github.com/camunda/orchestration-cluster-api-js/issues/766)) ([5fe5433](https://github.com/camunda/orchestration-cluster-api-js/commit/5fe54335492899ad24663d4741f9df2f60daaa8f)), closes [#753](https://github.com/camunda/orchestration-cluster-api-js/issues/753)
+
+# [11.0.0-alpha.20](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.19...v11.0.0-alpha.20) (2026-11-30)
+
+
+### Features
+
+* export operation metadata map via ./operations subpath ([#779](https://github.com/camunda/orchestration-cluster-api-js/issues/779)) ([ab96afe](https://github.com/camunda/orchestration-cluster-api-js/commit/ab96afea6a04fdbc3288b40d45e2836e5a43dd2f)), closes [#777](https://github.com/camunda/orchestration-cluster-api-js/issues/777)
+
+# [11.0.0-alpha.19](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.18...v11.0.0-alpha.19) (2026-11-30)
+
+
+### Features
+
+* **worker:** skip automatic failJob when the handler already sent a terminal command ([#754](https://github.com/camunda/orchestration-cluster-api-js/issues/754)) ([5435dfe](https://github.com/camunda/orchestration-cluster-api-js/commit/5435dfe53392804cceb787d1aa7e3f1e369bcec3)), closes [#753](https://github.com/camunda/orchestration-cluster-api-js/issues/753)
+
 # [11.0.0-alpha.18](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.17...v11.0.0-alpha.18) (2026-11-30)
 
 
