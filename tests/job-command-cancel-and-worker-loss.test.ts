@@ -98,12 +98,45 @@ describe('ThreadedJobWorker stop with queued jobs', () => {
         worker.stop();
       } else {
         worker._stopped = true;
+        worker._hardStopped = true;
         worker._drainQueue();
       }
       expect(worker._jobQueue.length).toBe(0);
       expect(worker.activeJobs).toBe(0);
     });
   }
+
+  it('graceful stop keeps dispatching queued jobs to threads that become idle', async () => {
+    const { worker } = makeWorker();
+    worker._activeJobs = 2;
+    for (const k of ['1', '2']) {
+      worker._handleJob({ jobKey: k, retries: 1, variables: {}, customHeaders: {} });
+    }
+    expect(worker._jobQueue.length).toBe(2);
+    const dispatched: string[] = [];
+    worker._pool.getIdleWorker = () => ({});
+    worker._dispatchToThread = (_t: any, raw: any) => {
+      dispatched.push(raw.jobKey);
+      setTimeout(() => worker._decrementOnce(), 5);
+    };
+    const pending = worker.stopGracefully({ waitUpToMs: 2000, checkIntervalMs: 1 });
+    worker._drainQueue(); // a thread became idle after polling halted
+    const result = await pending;
+    expect(dispatched).toEqual(['1', '2']);
+    expect(result).toEqual({ remainingJobs: 0, timedOut: false });
+  });
+
+  it('graceful stop releases still-queued permits only once it times out', async () => {
+    const { worker } = makeWorker();
+    worker._activeJobs = 2;
+    for (const k of ['1', '2']) {
+      worker._handleJob({ jobKey: k, retries: 1, variables: {}, customHeaders: {} });
+    }
+    const result = await worker.stopGracefully({ waitUpToMs: 20, checkIntervalMs: 1 });
+    expect(result).toEqual({ remainingJobs: 2, timedOut: true });
+    expect(worker._jobQueue.length).toBe(0);
+    expect(worker.activeJobs).toBe(0);
+  });
 
   it('releases the permit when preparing a job throws', async () => {
     const { worker, failed } = makeWorker();

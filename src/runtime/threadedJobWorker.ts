@@ -197,6 +197,8 @@ export class ThreadedJobWorker {
   private _name: string;
   private _activeJobs = 0;
   private _stopped = false;
+  /** Set by stop() (not stopGracefully): queued jobs are dropped instead of dispatched. */
+  private _hardStopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null;
   /** Consecutive failed activation requests; drives the retry backoff, reset on success. */
@@ -300,6 +302,7 @@ export class ThreadedJobWorker {
 
   stop() {
     this._stopped = true;
+    this._hardStopped = true;
     this._pollWait?.abort();
     this._pollWait = null;
     if (this._inFlightActivation?.cancel) {
@@ -315,8 +318,9 @@ export class ThreadedJobWorker {
 
   /**
    * Drop every job still queued for a thread and release its concurrency permit. Called on
-   * stop: the pool may be terminated, so no thread would ever become idle to take them. The
-   * jobs are not failed; each times out on the broker and is re-activated.
+   * hard stop and when a graceful stop times out: the pool may be terminated, so no thread
+   * would ever become idle to take them. The jobs are not failed; each times out on the
+   * broker and is re-activated. A graceful stop keeps dispatching queued jobs until then.
    */
   private _releaseQueuedJobs() {
     const dropped = this._jobQueue.splice(0, this._jobQueue.length);
@@ -330,13 +334,14 @@ export class ThreadedJobWorker {
   }
 
   async stopGracefully(opts?: { waitUpToMs?: number; checkIntervalMs?: number }) {
-    return stopWorkerGracefully(
+    // Already-activated jobs waiting for a thread keep draining while polling is halted; they
+    // count in activeJobs, so the wait covers them. Only on timeout are the leftovers released.
+    const result = await stopWorkerGracefully(
       {
         haltPolling: () => {
           this._stopped = true;
           this._pollWait?.abort();
           this._pollWait = null;
-          this._releaseQueuedJobs();
         },
         activeJobs: () => this._activeJobs,
         inFlightActivation: () => this._inFlightActivation,
@@ -344,6 +349,11 @@ export class ThreadedJobWorker {
       },
       opts
     );
+    if (result.timedOut) {
+      this._hardStopped = true;
+      this._releaseQueuedJobs();
+    }
+    return result;
   }
 
   // ─── Job dispatch ───
@@ -353,7 +363,7 @@ export class ThreadedJobWorker {
       'drain.start',
       { queued: this._jobQueue.length, idle: this._pool.idleCount, active: this._activeJobs },
     ]);
-    if (this._stopped) {
+    if (this._hardStopped) {
       this._releaseQueuedJobs();
       return;
     }
