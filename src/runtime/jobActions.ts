@@ -265,6 +265,34 @@ export function runTerminalAction(
   return run;
 }
 
+/**
+ * Copy and freeze a terminal command's request when it is issued, so mutating the caller's
+ * payload while the command is queued behind earlier ones cannot change what is sent.
+ * A payload that cannot be cloned is sent as a shallow frozen copy (the send rejects it).
+ */
+function snapshotRequest<T extends object>(req: T): T {
+  const toJson = (v: unknown) =>
+    JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+  let copy: T;
+  try {
+    const wire = toJson(req);
+    copy = structuredClone(req);
+    // Cloning drops prototypes (a class's toJSON): keep what would have been sent.
+    if (toJson(copy) !== wire) copy = JSON.parse(wire);
+  } catch {
+    return Object.freeze({ ...req });
+  }
+  const seen = new Set<unknown>();
+  const freeze = (v: unknown) => {
+    if (!v || typeof v !== 'object' || seen.has(v)) return;
+    seen.add(v);
+    for (const k of Object.keys(v)) freeze((v as any)[k]);
+    Object.freeze(v);
+  };
+  freeze(copy);
+  return copy;
+}
+
 /** Create an enriched job object with action methods (no worker bookkeeping). */
 export function enrichActivatedJob(
   raw: ActivatedJobResult,
@@ -272,6 +300,13 @@ export function enrichActivatedJob(
   log: ReturnType<CamundaClient['logger']>,
   clock: HandlerClock = client.clock
 ): EnrichedActivatedJob {
+  // Snapshot the activation identity once: commands queued behind earlier ones must still
+  // target this job, whatever happens to `raw` meanwhile.
+  const id = Object.freeze({
+    jobKey: raw.jobKey,
+    processInstanceKey: raw.processInstanceKey,
+    jobLeaseToken: raw.jobLeaseToken,
+  });
   let acknowledged = false;
   const ack = () => {
     if (!acknowledged) {
@@ -291,16 +326,14 @@ export function enrichActivatedJob(
     result?: JobResult
   ): Promise<JobActionReceipt> => {
     try {
+      const request = snapshotRequest({
+        variables,
+        jobKey: id.jobKey,
+        ...(result !== undefined && { result }),
+        ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
+      });
       await runTerminalAction(job, 'complete', () =>
-        client.completeJob(
-          {
-            variables,
-            jobKey: raw.jobKey,
-            ...(result !== undefined && { result }),
-            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-          },
-          jobCommandCallOptions(job)
-        )
+        client.completeJob(request, jobCommandCallOptions(job))
       );
     } finally {
       ack();
@@ -309,15 +342,13 @@ export function enrichActivatedJob(
   };
   job.fail = async (reason: JobFailureConfiguration): Promise<JobActionReceipt> => {
     try {
+      const request = snapshotRequest({
+        ...reason,
+        jobKey: id.jobKey,
+        ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
+      });
       await runTerminalAction(job, 'fail', () =>
-        client.failJob(
-          {
-            ...reason,
-            jobKey: raw.jobKey,
-            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-          },
-          jobCommandCallOptions(job)
-        )
+        client.failJob(request, jobCommandCallOptions(job))
       );
     } finally {
       ack();
@@ -326,15 +357,13 @@ export function enrichActivatedJob(
   };
   job.error = async (error: JobErrorRequest): Promise<JobActionReceipt> => {
     try {
+      const request = snapshotRequest({
+        ...error,
+        jobKey: id.jobKey,
+        ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
+      });
       await runTerminalAction(job, 'error', () =>
-        client.throwJobError(
-          {
-            ...error,
-            jobKey: raw.jobKey,
-            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-          },
-          jobCommandCallOptions(job)
-        )
+        client.throwJobError(request, jobCommandCallOptions(job))
       );
     } finally {
       ack();
@@ -345,11 +374,8 @@ export function enrichActivatedJob(
     try {
       // Serialized with the job's terminal commands: never sent once a command may have
       // been applied (e.g. a fail still in flight), so it cannot replace the intended one.
-      await runTerminalAction(job, 'cancelWorkflow', () =>
-        client.cancelProcessInstance({
-          processInstanceKey: raw.processInstanceKey,
-        })
-      );
+      const request = snapshotRequest({ processInstanceKey: id.processInstanceKey });
+      await runTerminalAction(job, 'cancelWorkflow', () => client.cancelProcessInstance(request));
     } finally {
       ack();
     }
@@ -366,15 +392,15 @@ export function enrichActivatedJob(
     markJobDeadlineStale(raw);
     return client.updateJob({
       changeset: { timeout: newTimeoutMs },
-      jobKey: raw.jobKey,
-      ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+      jobKey: id.jobKey,
+      ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
     });
   };
   job.modifyRetries = ({ retries }: { retries: number }) =>
     client.updateJob({
       changeset: { retries },
-      jobKey: raw.jobKey,
-      ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+      jobKey: id.jobKey,
+      ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
     });
   return job as EnrichedActivatedJob;
 }

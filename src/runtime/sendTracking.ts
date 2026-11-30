@@ -206,3 +206,22 @@ export function isProvablyUnsent(e: unknown): boolean {
   }
   return !wasSendAttempted(e);
 }
+
+/**
+ * True when one failed attempt of an operation may have been applied by the broker: its
+ * outcome is already unknown, it failed after it may have been sent without an HTTP
+ * response, or it was answered with a 5xx other than 503 (which does not prove rejection).
+ * Retry layers fold this into the final error so the uncertainty is never lost.
+ */
+export function attemptMayHaveApplied(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (cur.outcomeUnknown === true) return true;
+    const status = cur.status ?? cur.response?.status;
+    if (typeof status === 'number') return status >= 500 && status !== 503;
+    seen.add(cur);
+    cur = cur.cause;
+  }
+  return !isProvablyUnsent(e);
+}

@@ -34,7 +34,7 @@ import {
   type JobCommandRetryOptions,
   jobCommandHttpClassifier,
 } from './retry';
-import { installSendTracking, isProvablyUnsent, trackSend } from './sendTracking';
+import { attemptMayHaveApplied, installSendTracking, trackSend } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
@@ -595,10 +595,7 @@ export class CamundaCore {
           try {
             return await op();
           } catch (attemptErr) {
-            const status = (attemptErr as any)?.status ?? (attemptErr as any)?.response?.status;
-            if (typeof status !== 'number' && !isProvablyUnsent(attemptErr)) {
-              earlierAttemptMayHaveApplied = true;
-            }
+            if (attemptMayHaveApplied(attemptErr)) earlierAttemptMayHaveApplied = true;
             throw attemptErr;
           }
         },

@@ -43,10 +43,29 @@ function snapshotIfSendable<A extends { args: unknown[] }>(action: A): A | undef
     // Cloning can drop what made the original serializable (a class's toJSON): the snapshot
     // is what gets sent, so it must serialize too.
     toJson(args);
-    return { ...action, args };
+    return deepFreeze({ ...action, args });
   } catch {
     return undefined;
   }
+}
+
+/** Freeze a plain-data snapshot so nothing can retarget or alter it while it is queued. */
+function deepFreeze<T>(v: T, seen = new Set<unknown>()): T {
+  if (v && typeof v === 'object' && !seen.has(v)) {
+    seen.add(v);
+    for (const k of Object.keys(v)) deepFreeze((v as any)[k], seen);
+    Object.freeze(v);
+  }
+  return v;
+}
+
+/** The activation identity, captured once: handler mutation of `job` cannot change it. */
+function identityOf(jobData: Record<string, unknown>) {
+  return Object.freeze({
+    jobKey: jobData.jobKey,
+    processInstanceKey: jobData.processInstanceKey,
+    jobLeaseToken: jobData.jobLeaseToken,
+  });
 }
 
 const isTerminal = (a: any): boolean =>
@@ -64,6 +83,9 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
   };
 
   const job: any = { ...jobData };
+  // Snapshot the key and lease token at creation: every command targets this activation.
+  const id = identityOf(jobData);
+  Object.defineProperty(job, '_identity', { value: id, enumerable: false });
   job._terminalActions = [] as Array<{ method: string; args: unknown[] }>;
 
   /**
@@ -104,9 +126,9 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
       args: [
         {
           variables,
-          jobKey: jobData.jobKey,
+          jobKey: id.jobKey,
           ...(result !== undefined && { result }),
-          ...(jobData.jobLeaseToken != null ? { jobLeaseToken: jobData.jobLeaseToken } : {}),
+          ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
         },
       ],
     };
@@ -121,8 +143,8 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
       args: [
         {
           ...reason,
-          jobKey: jobData.jobKey,
-          ...(jobData.jobLeaseToken != null ? { jobLeaseToken: jobData.jobLeaseToken } : {}),
+          jobKey: id.jobKey,
+          ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
         },
       ],
     };
@@ -137,8 +159,8 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
       args: [
         {
           ...error,
-          jobKey: jobData.jobKey,
-          ...(jobData.jobLeaseToken != null ? { jobLeaseToken: jobData.jobLeaseToken } : {}),
+          jobKey: id.jobKey,
+          ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
         },
       ],
     };
@@ -152,7 +174,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
     // sends it after an earlier complete/fail/error that may have been applied.
     pending = {
       method: 'cancelProcessInstance',
-      args: [{ processInstanceKey: jobData.processInstanceKey }],
+      args: [{ processInstanceKey: id.processInstanceKey }],
     };
     recordTerminal();
     return JobActionReceipt;
@@ -167,22 +189,26 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
   job.modifyJobTimeout = ({ newTimeoutMs }: { newTimeoutMs: number }) =>
     client.updateJob({
       changeset: { timeout: newTimeoutMs },
-      jobKey: jobData.jobKey,
-      ...(jobData.jobLeaseToken != null ? { jobLeaseToken: jobData.jobLeaseToken } : {}),
+      jobKey: id.jobKey,
+      ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
     });
 
   job.modifyRetries = ({ retries }: { retries: number }) =>
     client.updateJob({
       changeset: { retries },
-      jobKey: jobData.jobKey,
-      ...(jobData.jobLeaseToken != null ? { jobLeaseToken: jobData.jobLeaseToken } : {}),
+      jobKey: id.jobKey,
+      ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
     });
 
   return job;
 }
 
 /** Terminal client methods whose direct call for this job must follow its queued actions. */
-function isOwnTerminalCall(jobData: Record<string, unknown>, method: string, arg: any): boolean {
+function isOwnTerminalCall(
+  jobData: { jobKey?: unknown; processInstanceKey?: unknown },
+  method: string,
+  arg: any
+): boolean {
   if (!isTerminal({ method })) return false;
   if (method === 'cancelProcessInstance') {
     return (
@@ -203,6 +229,8 @@ function isOwnTerminalCall(jobData: Record<string, unknown>, method: string, arg
  * entry point never reports (and the main thread never re-sends) them.
  */
 export function createOrderedClient(job: any, client: any): any {
+  // The identity is fixed when the activation starts, not read from the (handler-mutable) job.
+  const id = job._identity ?? identityOf(job);
   let chain: Promise<unknown> = Promise.resolve();
   // The entry point awaits this before reporting the result and closing the client channel,
   // so an un-awaited direct terminal call is still delivered after the handler exits.
@@ -212,7 +240,11 @@ export function createOrderedClient(job: any, client: any): any {
       const fn = target[method];
       if (typeof method !== 'string' || typeof fn !== 'function') return fn;
       return (...args: unknown[]) => {
-        if (!isOwnTerminalCall(job, method, args[0])) return fn.apply(target, args);
+        if (!isOwnTerminalCall(id, method, args[0])) return fn.apply(target, args);
+        // Freeze the call's arguments now: mutating them while the call waits behind the
+        // queued actions must not retarget it to another job and bypass the ledger.
+        const frozen = snapshotIfSendable({ args });
+        const callArgs = frozen ? frozen.args : args;
         // Capture the helper actions issued BEFORE this call, synchronously: helpers queued
         // after it (while the flush is pending) must follow it, not overtake it.
         const batch: Array<{ method: string; args: unknown[] }> = job._terminalActions.splice(0);
@@ -222,7 +254,7 @@ export function createOrderedClient(job: any, client: any): any {
             // Outcome is the main thread's ledger's concern; the handler did not await it.
             await Promise.resolve(target[queued.method](...queued.args)).catch(() => undefined);
           }
-          return fn.apply(target, args);
+          return fn.apply(target, callArgs);
         });
         chain = run.catch(() => undefined);
         return run;
