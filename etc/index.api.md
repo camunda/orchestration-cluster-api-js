@@ -4217,6 +4217,8 @@ interface ClientCallJobContext {
     callOptions?: () => OperationOptions;
     jobKey?: string;
     onTimeoutChanged?: () => void;
+    processInstanceKey?: string;
+    terminalLedger?: object;
 }
 
 // @public
@@ -19988,7 +19990,10 @@ export class ThreadPool {
         onComplete: (completionAction?: {
             method: string;
             args: unknown[];
-        }, handlerError?: string) => void;
+        }, handlerError?: string, terminalActions?: Array<{
+            method: string;
+            args: unknown[];
+        }>) => void;
         onError: (err: Error) => void;
         jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;

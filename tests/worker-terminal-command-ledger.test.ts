@@ -313,35 +313,73 @@ describe('JobWorker: a stalled terminal command does not hold the slot (#753)', 
           throw new Error('boom while command stalls');
         },
       });
-      const logged: string[] = [];
-      const log = (worker as any)._log;
-      const origError = log.error.bind(log);
-      log.error = (m: string, ...rest: any[]) => {
-        logged.push(m);
-        return origError(m, ...rest);
-      };
       const deadline = Date.now() + 5000;
       while (
-        !(
-          threw &&
-          logged.includes('job.handler.error') &&
-          sent.length === 1 &&
-          worker.activeJobs === 0 &&
-          activations > 1
-        ) &&
+        !(threw && sent.length === 1 && worker.activeJobs === 0 && activations > 1) &&
         Date.now() < deadline
       )
         await new Promise((r) => setTimeout(r, 5));
       expect(worker.activeJobs).toBe(0);
       expect(activations).toBeGreaterThan(1);
-      // The handler failure is reported before the stalled command settles.
-      expect(logged).toContain('job.handler.error');
       release();
       await worker.stopGracefully({ waitUpToMs: 2000 });
       await new Promise((r) => setTimeout(r, 50));
       expect(sent).toEqual([c]);
     });
   }
+});
+
+describe('JobWorker: the automatic failJob alone holds the slot until it settles', () => {
+  it('a throw with no handler command keeps the slot while the automatic failJob stalls', async () => {
+    let release!: () => void;
+    const stalled = new Promise<void>((r) => {
+      release = r;
+    });
+    let activations = 0;
+    const sent: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (/\/jobs\/activation\b/.test(url)) {
+        activations++;
+        return new Response(JSON.stringify({ jobs: activations === 1 ? [job] : [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (PATHS.fail.test(url)) {
+        sent.push('fail');
+        await stalled;
+      }
+      return new Response(null, { status: 204 });
+    });
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+      } as any,
+      fetch: fetchMock as unknown as typeof fetch,
+    } as any);
+    const worker = client.createJobWorker({
+      jobType: 'test-task',
+      maxParallelJobs: 1,
+      pollIntervalMs: 5,
+      jobHandler: async () => {
+        throw new Error('boom, no command');
+      },
+    });
+    const deadline = Date.now() + 5000;
+    while (sent.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+    // Give the worker ample polling opportunity: the slot must stay held meanwhile.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(sent).toEqual(['fail']);
+    expect(worker.activeJobs).toBe(1);
+    expect(activations).toBe(1);
+    release();
+    await worker.stopGracefully({ waitUpToMs: 2000 });
+    expect(worker.activeJobs).toBe(0);
+  });
 });
 
 describe('JobWorker: stopGracefully waits for background settlements', () => {

@@ -22,6 +22,17 @@ const handler = async (job, _client) => {
     await job.fail({ errorMessage: 'handler fail after unsendable complete', retries: 0 });
     return;
   }
+  // #763: a command the main thread rejects unsent must not discard a later valid one.
+  if (mode === 'invalid-fail-then-complete') {
+    await job.fail({ errorMessage: 'x', retries: 0.5 });
+    await job.complete({ done: true });
+    return;
+  }
+  if (mode === 'invalid-fail-then-complete-then-throw') {
+    await job.fail({ errorMessage: 'x', retries: 0.5 });
+    await job.complete({ done: true });
+    throw new Error('thrown after valid complete');
+  }
   // Each terminal command is answered with HTTP 400 by the test: it was sent (rejected), so
   // no automatic failJob may follow the throw.
   if (mode === 'rejected-complete-then-throw') {
