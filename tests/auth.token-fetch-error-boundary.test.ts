@@ -174,6 +174,64 @@ describe('token fetch error boundary (#756)', () => {
     });
   }
 
+  /** Responses whose properties change between reads or carry the request (#761 review). */
+  const responses: Record<string, (init?: RequestInit) => unknown> = {
+    'a response whose status getter changes between reads': (init) => {
+      let reads = 0;
+      return {
+        ok: false,
+        get status() {
+          return reads++ === 0 ? 503 : `body=${init?.body}`;
+        },
+      };
+    },
+    'a response whose ok getter changes between reads': (init) => {
+      let reads = 0;
+      return {
+        get ok() {
+          return reads++ !== 0;
+        },
+        status: 500,
+        json: async () => ({ error: `body=${init?.body}` }),
+      };
+    },
+    'a response whose status is a credential-bearing string': (init) => ({
+      ok: false,
+      status: `body=${init?.body}`,
+    }),
+    'a response whose status getter throws the request': (init) => ({
+      ok: false,
+      get status() {
+        throw Object.assign(new Error(`status body=${init?.body}`), { request: init });
+      },
+    }),
+    'a Proxy response whose get trap throws the request': (init) =>
+      new Proxy(
+        {},
+        {
+          get: () => {
+            throw Object.assign(new Error(`trap body=${init?.body}`), { request: init });
+          },
+        }
+      ),
+  };
+  for (const [name, make] of Object.entries(responses)) {
+    it(`does not leak client_secret: ${name}`, async () => {
+      const fetchImpl = vi.fn(async (_i: RequestInfo, init?: RequestInit) => make(init));
+      const { auth, logged, events } = setup(fetchImpl as any);
+      const caught: unknown = await auth.getAuthHeaders().then(
+        () => undefined,
+        (e) => e
+      );
+      expect(fetchImpl).toHaveBeenCalled();
+      expect(caught).toBeInstanceOf(CamundaAuthError);
+      for (const link of causeChain(caught)) assertNoSecret(link);
+      assertNoSecret((caught as Error).message);
+      assertNoSecret(events);
+      assertNoSecret(logged);
+    });
+  }
+
   it('keeps name, code and HTTP status on the sanitized cause', async () => {
     const { auth } = setup(
       vi.fn(async () => {

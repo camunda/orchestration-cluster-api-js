@@ -63,6 +63,21 @@ class TokenRequestError extends Error {
   }
 }
 
+/**
+ * Plain snapshot of a token response. Each foreign property is read exactly once; `status`
+ * is kept only if it is an integer, so nothing credential-bearing can flow into the message.
+ */
+async function snapshotTokenResponse(
+  res: any
+): Promise<{ ok: boolean; status: number | undefined; json?: unknown }> {
+  const ok = res?.ok === true;
+  const rawStatus: unknown = res?.status;
+  const status =
+    typeof rawStatus === 'number' && Number.isInteger(rawStatus) ? rawStatus : undefined;
+  if (!ok) return { ok, status };
+  return { ok, status, json: await res.json() };
+}
+
 /** Replace a raw token-request failure with a sanitized error. `secrets` are redacted from the message. */
 function sanitizeTokenRequestError(
   e: unknown,
@@ -361,10 +376,22 @@ class OAuthManager {
           signal: controller.signal,
         });
         timeout.dispose();
-        if (!res.ok) {
-          throw mark(new TokenRequestError('Error', `HTTP ${res.status}`, undefined, res.status));
+        // Snapshot the foreign response once into plain, validated values before any error
+        // handling: a getter that changes between reads (or a non-numeric status) must never
+        // reach the trusted, unsanitized error path below. Any throw here is sanitized.
+        const snap = await snapshotTokenResponse(res);
+        if (!snap.ok) {
+          const st = snap.status;
+          throw mark(
+            new TokenRequestError(
+              'Error',
+              st === undefined ? 'HTTP error' : `HTTP ${st}`,
+              undefined,
+              st
+            )
+          );
         }
-        const json: any = await res.json();
+        const json: any = snap.json;
         if (!json.access_token || !json.expires_in)
           throw mark(
             new CamundaAuthError(
