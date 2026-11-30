@@ -1,5 +1,7 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
+
 import type { Logger } from './logger';
+import { redactSecrets } from './secretRedaction';
 import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
@@ -18,6 +20,8 @@ export interface TelemetryOptionsInternal {
   logger?: Logger; // optional, only used for trace mirroring
   mirrorToLog?: boolean; // if true, emit trace level log.code events
   supportLogger?: SupportLogger; // unconditional sink (even when main log level filters)
+  /** Configured credentials (e.g. the OAuth client secret) redacted from error messages. */
+  knownSecrets?: () => (string | undefined)[];
 }
 
 interface BaseEvt {
@@ -101,6 +105,9 @@ export type TelemetryRetryDomainEvent = TelemetryRetryEvent;
 function redactUrl(u: string): string {
   try {
     const url = new URL(u);
+    // Userinfo (`https://user:password@host`) is a credential: never report it.
+    url.username = '';
+    url.password = '';
     if (url.searchParams && Array.from(url.searchParams.keys()).length) {
       const keys = Array.from(new Set(Array.from(url.searchParams.keys())));
       url.search = keys.length ? `?${keys.map((k) => k).join('&')}` : '';
@@ -317,6 +324,162 @@ function headerValue(headers: unknown, name: string): string | undefined {
 
 let globalRequestCounter = 0;
 
+/** Credential-bearing request headers whose values must never reach telemetry or logs. */
+const CREDENTIAL_HEADERS = ['authorization', 'proxy-authorization', 'cookie', 'x-api-key'];
+
+/**
+ * Credentials carried in request headers (init headers and a Request's own headers): each full
+ * value, the token after an auth scheme, and for Basic auth the decoded `user:pass` and password.
+ */
+function headerSecrets(input: unknown, init: RequestInit | undefined): string[] {
+  const out: string[] = [];
+  const sources: unknown[] = [init?.headers];
+  if (typeof Request !== 'undefined' && input instanceof Request) sources.push(input.headers);
+  for (const src of sources) {
+    for (const name of CREDENTIAL_HEADERS) {
+      const v = headerValue(src, name);
+      if (!v) continue;
+      out.push(v);
+      const m = /^\s*(\S+)\s+(.+?)\s*$/.exec(v);
+      if (!m) continue;
+      out.push(m[2]);
+      if (m[1].toLowerCase() === 'basic') {
+        try {
+          const decoded = typeof atob === 'function' ? atob(m[2]) : '';
+          if (decoded) {
+            out.push(decoded);
+            const i = decoded.indexOf(':');
+            if (i >= 0 && i < decoded.length - 1) out.push(decoded.slice(i + 1));
+          }
+        } catch {
+          /* not base64 */
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body, found at
+ * any depth: nested objects, arrays, and strings that are themselves JSON or form encodings.
+ * A secret-named field whose value is a structure contributes every string inside it.
+ */
+function requestBodySecrets(body: unknown): string[] {
+  const out: string[] = [];
+  const all = (v: unknown, depth: number): void => {
+    if (depth > 100) return;
+    if (typeof v === 'string') {
+      if (v) out.push(v);
+    } else if (Array.isArray(v)) for (const x of v) all(x, depth + 1);
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) all(x, depth + 1);
+  };
+  const walk = (v: unknown, depth: number): void => {
+    if (depth > 100) return;
+    if (typeof v === 'string') {
+      const t = v.trim();
+      if (t[0] === '{' || t[0] === '[') {
+        const parsed = tryParseJson(t);
+        if (parsed !== undefined) walk(parsed, depth + 1);
+      } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
+        try {
+          walk(new URLSearchParams(t), depth + 1);
+        } catch {
+          /* not a form */
+        }
+      }
+    } else if (
+      v instanceof URLSearchParams ||
+      (typeof FormData !== 'undefined' && v instanceof FormData)
+    ) {
+      for (const [k, x] of (v as any).entries()) {
+        if (typeof x !== 'string') continue;
+        if (isSecretBodyField(String(k))) {
+          if (x) out.push(x);
+        } else walk(x, depth + 1);
+      }
+    } else if (Array.isArray(v)) {
+      for (const x of v) walk(x, depth + 1);
+    } else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (isSecretBodyField(k)) all(x, depth + 1);
+        else walk(x, depth + 1);
+      }
+    }
+  };
+  try {
+    if (typeof body === 'string') {
+      const t = body.trim();
+      if (t[0] === '{' || t[0] === '[') walk(t, 0);
+      else walk(new URLSearchParams(t), 0);
+    } else walk(body, 0);
+  } catch {
+    /* unreadable body: fall back to the field-name patterns */
+  }
+  return out;
+}
+
+/** Reported instead of the error message when the request's body was not inspected for secrets. */
+const UNINSPECTED_BODY_MESSAGE =
+  'request failed (error message withheld: request body could not be inspected for secrets)';
+
+/**
+ * The error message reported to telemetry hooks and log sinks. A user-supplied fetch can echo
+ * the request (including a token request's `client_secret`) into its rejection, so secret body
+ * values are redacted here, before any hook or sink sees the message. Never throws.
+ */
+function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): string {
+  // The message and its cause chain (undici reports the real reason in `cause`), each redacted.
+  // Error text is only ever taken from the error, never from the request body.
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  for (let i = 0; i < 4 && cur !== undefined && cur !== null && !seen.has(cur); i++) {
+    seen.add(cur);
+    let msg: string;
+    try {
+      const m: unknown = cur?.message;
+      msg = typeof m === 'string' && m ? m : String(cur);
+    } catch {
+      msg = 'unreadable error thrown';
+    }
+    parts.push(redactSecrets(msg, secrets));
+    try {
+      cur = typeof cur === 'object' ? cur.cause : undefined;
+    } catch {
+      cur = undefined;
+    }
+  }
+  return parts.join(' <- cause: ');
+}
+
+/**
+ * Credentials a URL carries: userinfo and the values of query parameters whose names denote a
+ * credential (same rule as body fields). Other query values (`page=1`, `sort=true`) are not
+ * secrets, and redacting them would mangle unrelated text such as `127.0.0.1` in the error.
+ * Never throws.
+ */
+function urlSecrets(u: string): string[] {
+  const out: string[] = [];
+  try {
+    const url = new URL(u);
+    for (const v of [url.username, url.password]) {
+      if (v) {
+        out.push(v);
+        try {
+          out.push(decodeURIComponent(v));
+        } catch {
+          /* raw form already added */
+        }
+      }
+    }
+    for (const [k, v] of url.searchParams.entries()) if (v && isSecretBodyField(k)) out.push(v);
+  } catch {
+    /* not a parseable URL */
+  }
+  return out;
+}
+
 // No-op fast path wrapper
 export function wrapFetch(
   orig: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
@@ -451,6 +614,34 @@ export function wrapFetch(
     } catch {
       /* swallow */
     }
+    // Secrets the request carries. An init body is already in memory and is inspected now.
+    // A Request's own body is a stream: it is never cloned or buffered for inspection (an
+    // upload would be held in memory), so if such a request fails its secrets are unknown
+    // and the error message is withheld. An init body overrides the Request's body, as in fetch().
+    let secrets: (string | undefined)[] = [];
+    let bodyUninspected = false;
+    try {
+      const reqBody: unknown = init?.body;
+      if (reqBody === undefined || reqBody === null) {
+        bodyUninspected =
+          typeof Request !== 'undefined' && input instanceof Request && input.body !== null;
+      } else {
+        secrets = requestBodySecrets(reqBody);
+      }
+    } catch {
+      bodyUninspected = true;
+    }
+    secrets.push(...urlSecrets(origUrl));
+    try {
+      secrets.push(...headerSecrets(input, init));
+    } catch {
+      bodyUninspected = true;
+    }
+    try {
+      secrets.push(...(opts.knownSecrets?.() ?? []));
+    } catch {
+      /* no configured secrets available */
+    }
     try {
       const res = await orig(input, init);
       const end = Date.now();
@@ -537,7 +728,7 @@ export function wrapFetch(
         url: redactedUrl,
         attempt,
         errorKind: e?.name === 'AbortError' ? 'abort' : 'network',
-        message: e?.message || String(e),
+        message: bodyUninspected ? UNINSPECTED_BODY_MESSAGE : safeErrorMessage(e, secrets),
         durationMs: end - start,
         requestId,
         correlationId,

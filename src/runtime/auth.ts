@@ -1,4 +1,5 @@
 import type { Logger } from './logger';
+import { redactSecrets } from './secretRedaction';
 import {
   type NodeBuiltins,
   prepareCacheDir,
@@ -134,24 +135,8 @@ function sanitizeTokenRequestError(
   } else {
     message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
   }
-  // Every retained string (message, name, code) gets the same redaction.
-  const redact = (v: string): string => {
-    for (const s of secrets) {
-      if (!s) continue;
-      const forms = new Set([
-        s,
-        new URLSearchParams({ x: s }).toString().slice(2),
-        encodeURIComponent(s),
-        // JSON-escaped (e.g. a serialized request body or error echoed into a message).
-        JSON.stringify(s).slice(1, -1),
-      ]);
-      for (const f of forms) v = v.split(f).join('[REDACTED]');
-    }
-    // Any client_secret form field that survived (e.g. a differently encoded value) is cut too.
-    return v
-      .replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]')
-      .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, '$1[REDACTED]"');
-  };
+  // Every retained string (message, name, code) gets the same redaction, which never throws.
+  const redact = (v: string): string => redactSecrets(v, secrets);
   message = redact(message);
   name = redact(name);
   if (code !== undefined) code = redact(code);
@@ -530,6 +515,18 @@ export interface AuthFacade {
   registerHeadersHook(h: HeadersHook): void;
   /** test-only helper */
   debug__setTokenExpiry?(epochMs: number): void;
+}
+
+/**
+ * The configured credentials (OAuth client secret, Basic password), for redaction from HTTP
+ * error messages only. Lives here because auth.ts is the only module allowed to `reveal()`.
+ */
+export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
+  try {
+    return [cfg.oauth?.clientSecret?.reveal(), cfg.auth?.basic?.password?.reveal()];
+  } catch {
+    return [];
+  }
 }
 
 export function createAuthFacade(
