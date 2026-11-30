@@ -1,3 +1,10 @@
+# [11.0.0-alpha.20](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.19...v11.0.0-alpha.20) (2026-11-30)
+
+
+### Features
+
+* export operation metadata map via ./operations subpath ([#779](https://github.com/camunda/orchestration-cluster-api-js/issues/779)) ([ab96afe](https://github.com/camunda/orchestration-cluster-api-js/commit/ab96afea6a04fdbc3288b40d45e2836e5a43dd2f)), closes [#777](https://github.com/camunda/orchestration-cluster-api-js/issues/777)
+
 # [11.0.0-alpha.19](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.18...v11.0.0-alpha.19) (2026-11-30)
 
 
