@@ -499,20 +499,29 @@ export function wrapFetch(
     } catch {
       /* swallow */
     }
-    // Secrets the request carries, captured before the underlying fetch consumes a Request body.
+    // Secrets the request carries. A Request body is cloned (not read) before the underlying
+    // fetch consumes it, and read only on the error path, and only when its content type can
+    // carry secret fields (form or JSON) — multipart/binary uploads are never buffered.
     // An init body overrides the Request's own body, as in fetch().
     let secrets: (string | undefined)[] = [];
+    let pendingBody: Request | undefined;
     try {
-      let reqBody: unknown = init?.body;
+      const reqBody: unknown = init?.body;
       if (
         (reqBody === undefined || reqBody === null) &&
         typeof Request !== 'undefined' &&
         input instanceof Request &&
         input.body
       ) {
-        reqBody = await input.clone().text();
+        if (
+          /^\s*application\/(x-www-form-urlencoded|json)\b/i.test(
+            input.headers.get('content-type') || ''
+          )
+        )
+          pendingBody = input.clone();
+      } else {
+        secrets = requestBodySecrets(reqBody);
       }
-      secrets = requestBodySecrets(reqBody);
     } catch {
       /* unreadable body: fall back to the field-name patterns */
     }
@@ -598,8 +607,17 @@ export function wrapFetch(
       } catch {
         /* ignore */
       }
+      if (pendingBody) void pendingBody.body?.cancel().catch(() => {});
       return res;
     } catch (e: any) {
+      if (pendingBody) {
+        try {
+          const text = await pendingBody.text();
+          if (text.length <= 64 * 1024) secrets.push(...requestBodySecrets(text));
+        } catch {
+          /* unreadable body: fall back to the field-name patterns */
+        }
+      }
       // biome-ignore lint/plugin: HTTP span end on the error path: paired with the start read above, same source
       const end = Date.now();
       const errEvt: TelemetryHttpErrorEvent = {

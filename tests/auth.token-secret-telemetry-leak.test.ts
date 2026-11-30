@@ -1,5 +1,5 @@
 import { inspect } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import { createAuthFacade } from '../src/runtime/auth';
 import { createTestClock } from '../src/runtime/clock';
@@ -317,6 +317,45 @@ describe('round-4 redaction gaps (#774)', () => {
     await expect(wrapped(req)).rejects.toThrow();
     expect(s.captured.some((e: any) => e?.type === 'http.error')).toBe(true);
     assertNoSecret(s.captured, password);
+  });
+
+  it('does not clone or read multipart/binary Request bodies', async () => {
+    const { wrapFetch } = await import('../src/runtime/telemetry');
+    for (const ctype of ['multipart/form-data; boundary=x', 'application/octet-stream']) {
+      const req = new Request('https://api.test/v2/deployments', {
+        method: 'POST',
+        headers: { 'content-type': ctype },
+        body: 'binary-payload',
+      });
+      const clone = vi.spyOn(req, 'clone');
+      const text = vi.spyOn(req, 'text');
+      const wrapped = wrapFetch((async () => new Response('{}')) as any, { hooks: {} as any });
+      await wrapped(req);
+      expect(clone).not.toHaveBeenCalled();
+      expect(text).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not read a JSON Request body when the fetch succeeds', async () => {
+    const { wrapFetch } = await import('../src/runtime/telemetry');
+    const req = new Request('https://api.test/v2/users', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'x' }),
+    });
+    const origClone = req.clone.bind(req);
+    const reads: unknown[] = [];
+    vi.spyOn(req, 'clone').mockImplementation(() => {
+      const c = origClone();
+      vi.spyOn(c, 'text').mockImplementation(async () => {
+        reads.push(1);
+        return '';
+      });
+      return c;
+    });
+    const wrapped = wrapFetch((async () => new Response('{}')) as any, { hooks: {} as any });
+    await wrapped(req);
+    expect(reads).toHaveLength(0);
   });
 
   for (const path of ['constructor', 'configure'] as const) {
