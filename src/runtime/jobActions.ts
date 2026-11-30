@@ -266,12 +266,15 @@ export function enrichActivatedJob(
   ): Promise<JobActionReceipt> => {
     try {
       await runTerminalAction(job, 'complete', () =>
-        client.completeJob({
-          variables,
-          jobKey: raw.jobKey,
-          ...(result !== undefined && { result }),
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        }, jobCommandCallOptions(job))
+        client.completeJob(
+          {
+            variables,
+            jobKey: raw.jobKey,
+            ...(result !== undefined && { result }),
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          },
+          jobCommandCallOptions(job)
+        )
       );
     } finally {
       ack();
@@ -281,11 +284,14 @@ export function enrichActivatedJob(
   job.fail = async (reason: JobFailureConfiguration): Promise<JobActionReceipt> => {
     try {
       await runTerminalAction(job, 'fail', () =>
-        client.failJob({
-          ...reason,
-          jobKey: raw.jobKey,
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        }, jobCommandCallOptions(job))
+        client.failJob(
+          {
+            ...reason,
+            jobKey: raw.jobKey,
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          },
+          jobCommandCallOptions(job)
+        )
       );
     } finally {
       ack();
@@ -295,11 +301,14 @@ export function enrichActivatedJob(
   job.error = async (error: JobErrorRequest): Promise<JobActionReceipt> => {
     try {
       await runTerminalAction(job, 'error', () =>
-        client.throwJobError({
-          ...error,
-          jobKey: raw.jobKey,
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        }, jobCommandCallOptions(job))
+        client.throwJobError(
+          {
+            ...error,
+            jobKey: raw.jobKey,
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          },
+          jobCommandCallOptions(job)
+        )
       );
     } finally {
       ack();
