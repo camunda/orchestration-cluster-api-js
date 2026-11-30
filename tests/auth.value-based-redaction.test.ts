@@ -376,3 +376,38 @@ describe('value-based auth error redaction (#762)', () => {
     expect(views(events)).not.toContain(TOKEN2);
   });
 });
+
+describe('secret redaction across delimiters and composite encodings (#762)', () => {
+  const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
+  const cases: Array<[string, string, string]> = [
+    ['escape spanning whitespace', 'p/ass word', 'err "p\\/ass word" x'],
+    ['escape spanning ampersand', 'p&ass', 'body=p&\\u0061ss;'],
+    ['unicode-escaped backslash', 'p\\q-762', '{"password":"p\\u005cq-762"}'],
+    [
+      'form-encoded Basic header',
+      'foo-762',
+      `Authorization=Basic+${encodeURIComponent(b64('demo-user:foo-762'))}`,
+    ],
+    [
+      'URLSearchParams Basic header',
+      'foo-762',
+      new URLSearchParams({ Authorization: `Basic ${b64('u:foo-762')}` }).toString(),
+    ],
+    ['form-encoded secret inside Basic', 'p+a b', `Basic ${b64('id:p%2Ba+b')}`],
+    ['JSON-escaped secret inside Basic', 'p"q', `Basic ${b64('id:p\\"q')}`],
+  ];
+  for (const [name, secret, text] of cases) {
+    it(`redacts ${name}`, () => {
+      const out = createSecretRedactor([secret]).string(text);
+      expect(out).toContain('[REDACTED]');
+      // nothing left that decodes back to the secret
+      expect(createSecretRedactor([secret]).string(out)).toBe(out);
+      expect(out).not.toContain(secret);
+    });
+  }
+  it('leaves unrelated text intact', () => {
+    expect(createSecretRedactor(['s3cr3t-762']).string('hello world & a=b %41 \\n')).toBe(
+      'hello world & a=b %41 \\n'
+    );
+  });
+});
