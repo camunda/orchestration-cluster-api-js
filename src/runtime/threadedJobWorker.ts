@@ -197,6 +197,8 @@ export class ThreadedJobWorker {
   private _jobTimeoutMs: number;
   private _name: string;
   private _activeJobs = 0;
+  /** Commands / failJobs still settling after their permit was released (awaited by stopGracefully). */
+  private readonly _backgroundSettlements = new Set<Promise<unknown>>();
   private _stopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null;
@@ -322,6 +324,7 @@ export class ThreadedJobWorker {
           this._pollWait = null;
         },
         activeJobs: () => this._activeJobs,
+        backgroundSettlements: () => this._backgroundSettlements.size,
         inFlightActivation: () => this._inFlightActivation,
         log: this._log,
       },
@@ -420,7 +423,15 @@ export class ThreadedJobWorker {
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
     errorMessage: string
   ): void {
-    void this._failJob(raw, errorMessage);
+    this._trackBackground(this._failJob(raw, errorMessage));
+  }
+
+  /** Track work that runs after its permit was released, so stopGracefully waits for it. */
+  private _trackBackground(p: Promise<unknown>): void {
+    const settling: Promise<unknown> = p
+      .catch((err) => this._log.error('job.background.unexpected', err))
+      .finally(() => this._backgroundSettlements.delete(settling));
+    this._backgroundSettlements.add(settling);
   }
 
   private _failJob(
@@ -501,7 +512,7 @@ export class ThreadedJobWorker {
           return;
         }
         this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
-        void Promise.resolve()
+        const fired = Promise.resolve()
           .then(() =>
             fn.apply(
               this._client,
@@ -533,6 +544,10 @@ export class ThreadedJobWorker {
               onUnsent({ err: err?.message });
             }
           );
+        // Registered before settleComplete() releases the permit, so a graceful stop never
+        // observes the gap between the two. onUnsent's failJob registers itself before this
+        // chain settles.
+        this._trackBackground(fired);
         // The permit is released as soon as the command is fired: a stalled request must not
         // hold a slot. If the command turns out provably unsent after a handler error,
         // onUnsent fails the job in the background (outside the permit).
