@@ -418,7 +418,12 @@ function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): str
   return parts.join(' <- cause: ');
 }
 
-/** Credentials a URL carries: userinfo and every query value. Never throws. */
+/**
+ * Credentials a URL carries: userinfo and the values of query parameters whose names denote a
+ * credential (same rule as body fields). Other query values (`page=1`, `sort=true`) are not
+ * secrets, and redacting them would mangle unrelated text such as `127.0.0.1` in the error.
+ * Never throws.
+ */
 function urlSecrets(u: string): string[] {
   const out: string[] = [];
   try {
@@ -433,7 +438,7 @@ function urlSecrets(u: string): string[] {
         }
       }
     }
-    for (const v of url.searchParams.values()) if (v) out.push(v);
+    for (const [k, v] of url.searchParams.entries()) if (v && isSecretBodyField(k)) out.push(v);
   } catch {
     /* not a parseable URL */
   }

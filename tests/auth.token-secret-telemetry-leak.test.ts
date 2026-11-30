@@ -369,6 +369,25 @@ describe('round-4 redaction gaps (#774)', () => {
     expect(err.message).toMatch(/withheld/);
   });
 
+  it('keeps a fetch error readable when the URL has ordinary query values, but redacts credential ones', async () => {
+    const { wrapFetch } = await import('../src/runtime/telemetry');
+    const s = capture();
+    const msg = 'connect ECONNREFUSED 127.0.0.1:8080 (true)';
+    const failing = async () => {
+      throw new Error(`${msg} tok=Qry-T0ken-774 pw=Usr-Pa55-774`);
+    };
+    const wrapped = wrapFetch(failing as any, { hooks: s.hooks as any });
+    await expect(
+      wrapped(
+        'https://user:Usr-Pa55-774@api.test/v2/jobs?page=1&sort=true&access_token=Qry-T0ken-774'
+      )
+    ).rejects.toThrow();
+    const err: any = s.captured.find((e: any) => e?.type === 'http.error');
+    expect(err.message).toContain(msg);
+    assertNoSecret(s.captured, 'Qry-T0ken-774');
+    assertNoSecret(s.captured, 'Usr-Pa55-774');
+  });
+
   describe('nested and array credentials in an init body are redacted', () => {
     const secret = 'Nested-S3cret-774';
     const bodies: Array<[string, unknown]> = [
