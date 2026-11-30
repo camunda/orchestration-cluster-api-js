@@ -1,5 +1,6 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
 
+import { liveClock } from './clock';
 import type { Logger } from './logger';
 import { redactProbeSecrets } from './probeSecrets';
 import { redactSecrets } from './secretRedaction';
@@ -353,6 +354,63 @@ function requestBodySecrets(body: unknown): string[] {
  * the request (including a token request's `client_secret`) into its rejection, so secret body
  * values are redacted here, before any hook or sink sees the message. Never throws.
  */
+const MAX_INSPECT_BYTES = 64 * 1024;
+const MAX_INSPECT_MS = 1000;
+const UNINSPECTED_BODY_MESSAGE =
+  'request failed (error message withheld: request body could not be inspected for secrets)';
+
+/**
+ * Read a Request body with byte and time limits. Returns undefined when the read cannot
+ * finish within the limits or fails; the stream is then cancelled without awaiting the
+ * cancellation, so a stalled stream can never block error reporting.
+ */
+async function readBodyBounded(
+  req: Request,
+  maxBytes: number,
+  timeoutMs: number
+): Promise<string | undefined> {
+  const stream = req.body;
+  if (!stream) return '';
+  let reader: ReadableStreamDefaultReader<Uint8Array>;
+  try {
+    reader = stream.getReader();
+  } catch {
+    return undefined;
+  }
+  const giveUp = () => {
+    reader.cancel().catch(() => {});
+    return undefined;
+  };
+  const dl = liveClock.deadline(timeoutMs);
+  const timeout = new Promise<'timeout'>((resolve) => {
+    if (dl.signal.aborted) resolve('timeout');
+    else dl.signal.addEventListener('abort', () => resolve('timeout'), { once: true });
+  });
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const r = await Promise.race([reader.read(), timeout]);
+      if (r === 'timeout') return giveUp();
+      if (r.done) break;
+      total += r.value.byteLength;
+      if (total > maxBytes) return giveUp();
+      chunks.push(r.value);
+    }
+  } catch {
+    return giveUp();
+  } finally {
+    dl.dispose();
+  }
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    buf.set(c, off);
+    off += c.byteLength;
+  }
+  return new TextDecoder().decode(buf);
+}
+
 function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): string {
   let msg: string;
   try {
@@ -610,13 +668,13 @@ export function wrapFetch(
       if (pendingBody) void pendingBody.body?.cancel().catch(() => {});
       return res;
     } catch (e: any) {
+      // When the cloned body cannot be fully inspected (too large, still streaming, read error),
+      // its secrets are unknown, so the error message is withheld rather than risk a leak.
+      let bodyUninspected = false;
       if (pendingBody) {
-        try {
-          const text = await pendingBody.text();
-          if (text.length <= 64 * 1024) secrets.push(...requestBodySecrets(text));
-        } catch {
-          /* unreadable body: fall back to the field-name patterns */
-        }
+        const text = await readBodyBounded(pendingBody, MAX_INSPECT_BYTES, MAX_INSPECT_MS);
+        if (text === undefined) bodyUninspected = true;
+        else secrets.push(...requestBodySecrets(text));
       }
       // biome-ignore lint/plugin: HTTP span end on the error path: paired with the start read above, same source
       const end = Date.now();
@@ -627,7 +685,7 @@ export function wrapFetch(
         url: redactedUrl,
         attempt,
         errorKind: e?.name === 'AbortError' ? 'abort' : 'network',
-        message: safeErrorMessage(e, secrets),
+        message: bodyUninspected ? UNINSPECTED_BODY_MESSAGE : safeErrorMessage(e, secrets),
         durationMs: end - start,
         requestId,
         correlationId,

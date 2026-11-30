@@ -319,6 +319,47 @@ describe('round-4 redaction gaps (#774)', () => {
     assertNoSecret(s.captured, password);
   });
 
+  it('bounds Request-body inspection: a stalled or oversized body never hangs or leaks', async () => {
+    const { wrapFetch } = await import('../src/runtime/telemetry');
+    const password = 'Stall-Pa55word-774';
+    const enc = new TextEncoder();
+    const bodies: Array<() => ReadableStream<Uint8Array>> = [
+      // never closes
+      () =>
+        new ReadableStream({
+          start(c) {
+            c.enqueue(enc.encode(`{"password":"${password}"`));
+          },
+        }),
+      // larger than the inspection limit
+      () =>
+        new ReadableStream({
+          start(c) {
+            c.enqueue(enc.encode(`{"password":"${password}","pad":"${'x'.repeat(70 * 1024)}"}`));
+            c.close();
+          },
+        }),
+    ];
+    for (const make of bodies) {
+      const s = capture();
+      const failing = async () => {
+        throw new Error(`failed pw=${password}`);
+      };
+      const wrapped = wrapFetch(failing as any, { hooks: s.hooks as any });
+      const req = new Request('https://api.test/v2/users', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: make(),
+        duplex: 'half',
+      } as any);
+      const t0 = Date.now();
+      await expect(wrapped(req)).rejects.toThrow();
+      expect(Date.now() - t0).toBeLessThan(5000); // safety net only; limit is 1s
+      expect(s.captured.some((e: any) => e?.type === 'http.error')).toBe(true);
+      assertNoSecret(s.captured, password);
+    }
+  });
+
   it('does not clone or read multipart/binary Request bodies', async () => {
     const { wrapFetch } = await import('../src/runtime/telemetry');
     for (const ctype of ['multipart/form-data; boundary=x', 'application/octet-stream']) {
