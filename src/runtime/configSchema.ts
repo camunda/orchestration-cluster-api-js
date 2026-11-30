@@ -220,6 +220,17 @@ export const SCHEMA = {
     default: false,
     doc: 'Alias for CAMUNDA_SUPPORT_LOG_ENABLED (deprecated).',
   },
+  CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
+    type: 'enum',
+    choices: ['off', 'within-lease'] as const,
+    default: 'off',
+    doc: 'Retry of failJob/throwJobError without a job lease token after an unknown outcome (504, timeout, reset after send). "off" (default): never. "within-lease": only until the job deadline minus CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS. A JobWorkerConfig.jobCommandRetry option overrides this per worker.',
+  },
+  CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS: {
+    type: 'int',
+    default: 2000,
+    doc: 'Margin in ms before the job deadline at which "within-lease" job-command retries stop.',
+  },
   // Worker defaults (heritable to all workers created via createJobWorker/createThreadedJobWorker)
   CAMUNDA_WORKER_TIMEOUT: {
     type: 'int',

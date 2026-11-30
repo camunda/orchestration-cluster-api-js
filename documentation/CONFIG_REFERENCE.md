@@ -49,6 +49,8 @@
 | `CAMUNDA_SUPPORT_LOG_ENABLED` | boolean | `false` | Optional |  | Enable creation of a support log file with environment & configuration diagnostics (Node-only). |
 | `CAMUNDA_SUPPORT_LOG_FILE_PATH` | string | — | No default |  | Override support log output file path (default: ./camunda-support.log in current working directory). |
 | `CAMUNDA_SUPPORT_LOGGER` | boolean | `false` | Optional |  | Alias for CAMUNDA_SUPPORT_LOG_ENABLED (deprecated). |
+| `CAMUNDA_JOB_COMMAND_RETRY_UNFENCED` | enum(off \| within-lease) | `off` | Optional |  | Retry of failJob/throwJobError without a job lease token after an unknown outcome (504, timeout, reset after send). "off" (default): never. "within-lease": only until the job deadline minus CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS. A JobWorkerConfig.jobCommandRetry option overrides this per worker. |
+| `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS` | int | `2000` | Optional |  | Margin in ms before the job deadline at which "within-lease" job-command retries stop. |
 | `CAMUNDA_WORKER_TIMEOUT` | int | — | No default |  | Default job timeout in ms for all workers. Individual JobWorkerConfig.jobTimeoutMs overrides this. |
 | `CAMUNDA_WORKER_MAX_CONCURRENT_JOBS` | int | — | No default |  | Default max parallel jobs for all workers. Individual JobWorkerConfig.maxParallelJobs overrides this. |
 | `CAMUNDA_WORKER_REQUEST_TIMEOUT` | signedInt | — | No default |  | Default long-poll timeout in ms for all workers. Negative values cause activation to complete immediately when no jobs are available. Individual JobWorkerConfig.pollTimeoutMs overrides this. |
