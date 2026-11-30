@@ -5,12 +5,12 @@ import { isPresentWhenUnsupportedError } from './errors';
 import type { EnrichedActivatedJob } from './jobActions';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
-import { isProvablyUnsent } from './sendTracking';
 import {
   DEFAULT_POLL_BACKOFF_MAX_MS,
   DEFAULT_POLL_BACKOFF_MIN_MS,
   nextActivationRetryDelayMs,
 } from './pollBackoff';
+import { isProvablyUnsent } from './sendTracking';
 import type { ThreadPool } from './threadPool';
 import { projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
