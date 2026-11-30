@@ -23,6 +23,12 @@
       "import": "./dist/effect/index.js",
       "require": "./dist/effect/index.cjs",
       "default": "./dist/effect/index.js"
+    },
+    "./operations": {
+      "types": "./dist/operations.d.ts",
+      "import": "./dist/operations.js",
+      "require": "./dist/operations.cjs",
+      "default": "./dist/operations.js"
     }
   },
   "imports": {

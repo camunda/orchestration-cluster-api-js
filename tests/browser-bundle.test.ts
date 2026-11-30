@@ -25,6 +25,7 @@ const ENTRIES: Record<string, string> = {
   './logger': 'src/logger.ts',
   './fn': 'src/fn/index.ts',
   './effect': 'src/effect/index.ts',
+  './operations': 'src/operations.ts',
 };
 
 /** Resolve a `#subpath` import the way a bundler would under the browser condition. */
