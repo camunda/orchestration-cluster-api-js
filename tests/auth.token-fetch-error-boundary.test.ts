@@ -1,6 +1,6 @@
 import { inspect } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
-import { CamundaAuthError, createAuthFacade } from '../src/runtime/auth';
+import { CamundaAuthError, CamundaAuthErrorCode, createAuthFacade } from '../src/runtime/auth';
 import { createTestClock } from '../src/runtime/clock';
 import type { Logger } from '../src/runtime/logger';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
@@ -100,6 +100,20 @@ const throwers: Record<string, (init?: RequestInit) => unknown> = {
     new Error('outer', { cause: Object.assign(new Error('inner'), { init }) }),
   'a non-Error value carrying the body': (init) => ({ body: init?.body }),
   'a string containing the body': (init) => `boom ${init?.body}`,
+  'a foreign causeless CamundaAuthError carrying the body': (init) =>
+    Object.assign(new CamundaAuthError(CamundaAuthErrorCode.TOKEN_PARSE_FAILED, 'x'), {
+      request: init,
+      body: init?.body,
+    }),
+  'a foreign CamundaAuthError whose message embeds the secret': () =>
+    new CamundaAuthError(CamundaAuthErrorCode.TOKEN_FETCH_FAILED, `secret=${SECRET}`),
+  'an error whose name and code carry the secret': () =>
+    Object.assign(new Error('boom'), { name: SECRET, code: SECRET }),
+  'an error whose name and code carry the form-encoded secret': () =>
+    Object.assign(new Error('boom'), {
+      name: new URLSearchParams({ s: SECRET }).toString().slice(2),
+      code: `client_secret=${encodeURIComponent(SECRET)}`,
+    }),
 };
 
 describe('token fetch error boundary (#756)', () => {

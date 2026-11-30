@@ -66,11 +66,12 @@ class TokenRequestError extends Error {
 /** Replace a raw token-request failure with a sanitized error. `secrets` are redacted from the message. */
 function sanitizeTokenRequestError(
   e: unknown,
-  secrets: string[]
+  secrets: string[],
+  own: WeakSet<object>
 ): TokenRequestError | CamundaAuthError {
-  if (e instanceof TokenRequestError) return e;
-  // Our own causeless auth errors (e.g. TOKEN_PARSE_FAILED) hold nothing from the request.
-  if (e instanceof CamundaAuthError && e.cause === undefined) return e;
+  // Pass through only errors this request constructed itself (identity, not class): a custom
+  // fetch can throw or re-throw its own CamundaAuthError/TokenRequestError carrying the body.
+  if (e && typeof e === 'object' && own.has(e)) return e as TokenRequestError | CamundaAuthError;
   const raw: any = e && typeof e === 'object' ? e : undefined;
   const isErr = e instanceof Error;
   const pick = (v: unknown, max = 100) =>
@@ -92,18 +93,23 @@ function sanitizeTokenRequestError(
   } else {
     message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
   }
-  // Redact every credential form that could have been embedded (raw, form-encoded, URI-encoded).
-  for (const s of secrets) {
-    if (!s) continue;
-    const forms = new Set([
-      s,
-      new URLSearchParams({ x: s }).toString().slice(2),
-      encodeURIComponent(s),
-    ]);
-    for (const f of forms) message = message.split(f).join('[REDACTED]');
-  }
-  // Any client_secret form field that survived (e.g. a differently encoded value) is cut too.
-  message = message.replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]');
+  // Every retained string (message, name, code) gets the same redaction.
+  const redact = (v: string): string => {
+    for (const s of secrets) {
+      if (!s) continue;
+      const forms = new Set([
+        s,
+        new URLSearchParams({ x: s }).toString().slice(2),
+        encodeURIComponent(s),
+      ]);
+      for (const f of forms) v = v.split(f).join('[REDACTED]');
+    }
+    // Any client_secret form field that survived (e.g. a differently encoded value) is cut too.
+    return v.replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]');
+  };
+  message = redact(message);
+  name = redact(name);
+  if (code !== undefined) code = redact(code);
   if (message.length > 500) message = `${message.slice(0, 500)}…`;
   return new TokenRequestError(name, message, code, status);
 }
@@ -308,6 +314,12 @@ class OAuthManager {
     const base = this.cfg.oauth.retry.baseDelayMs || 1000;
     let attempt = 0;
     let lastErr: TokenRequestError | CamundaAuthError | undefined;
+    // Errors constructed by this request (safe to pass through the boundary unchanged).
+    const own = new WeakSet<object>();
+    const mark = <T extends object>(err: T): T => {
+      own.add(err);
+      return err;
+    };
     // Durations are measured, not derived from the token clock: `now` below is the injected
     // clock and may be pinned, which would make an elapsed time meaningless or negative.
     const startedAt = liveClock.now();
@@ -344,13 +356,15 @@ class OAuthManager {
         });
         timeout.dispose();
         if (!res.ok) {
-          throw new TokenRequestError('Error', `HTTP ${res.status}`, undefined, res.status);
+          throw mark(new TokenRequestError('Error', `HTTP ${res.status}`, undefined, res.status));
         }
         const json: any = await res.json();
         if (!json.access_token || !json.expires_in)
-          throw new CamundaAuthError(
-            CamundaAuthErrorCode.TOKEN_PARSE_FAILED,
-            'Missing access_token or expires_in in response'
+          throw mark(
+            new CamundaAuthError(
+              CamundaAuthErrorCode.TOKEN_PARSE_FAILED,
+              'Missing access_token or expires_in in response'
+            )
           );
         const now = this.now();
         const lifetimeMs = json.expires_in * 1000;
@@ -392,7 +406,7 @@ class OAuthManager {
       } catch (e: any) {
         timeout.dispose();
         // Boundary: never keep the raw error — it may hold the request body (#756).
-        lastErr = sanitizeTokenRequestError(e, [secret]);
+        lastErr = sanitizeTokenRequestError(e, [secret], own);
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
