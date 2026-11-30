@@ -34,6 +34,14 @@ function base64(s: string): string | undefined {
   }
 }
 
+/** Standard and URL-safe base64 of `s`, padded and unpadded. Never throws. */
+function base64Forms(s: string): string[] {
+  const b64 = base64(s);
+  if (!b64) return [];
+  const url = b64.replace(/\+/g, '-').replace(/\//g, '_');
+  return [b64, b64.replace(/=+$/, ''), url, url.replace(/=+$/, '')].filter((f) => f.length > 0);
+}
+
 /** Regex source for a form; percent escapes (`%2B`) match in either case (`%2b`). */
 function formPattern(f: string): string {
   return f
@@ -89,6 +97,26 @@ function charForms(cp: string): CharForms {
   } catch {
     /* unencodable: literal and escape forms still apply */
   }
+  // Nested JSON escaping: each layer re-serializes the previous layer's forms (canonically, and
+  // with `/` also written as `\\/`), so `\\u00fc` and `\\/` match at every supported depth.
+  // Bounded by MAX_JSON_ESCAPE_DEPTH and a per-layer doubling, so the set stays small.
+  const nest = (layer: Set<string>, into: Set<string>) => {
+    let cur = [...layer];
+    for (let d = 0; d < MAX_JSON_ESCAPE_DEPTH; d++) {
+      const next = new Set<string>();
+      for (const f of cur) {
+        const j = attempt(() => JSON.stringify(f).slice(1, -1));
+        if (j === undefined || j === f) continue;
+        next.add(j);
+        if (j.includes('/')) next.add(j.replace(/\//g, '\\/'));
+      }
+      for (const n of next) into.add(n);
+      cur = [...next];
+      if (!cur.length) break;
+    }
+  };
+  nest(new Set(exact), exact);
+  nest(new Set(ci), ci);
   return { exact: [...exact], ci: [...ci] };
 }
 
@@ -167,11 +195,7 @@ export function secretForms(s: string): string[] {
       cur = next;
     }
   }
-  const b64 = base64(s);
-  if (b64) {
-    const url = b64.replace(/\+/g, '-').replace(/\//g, '_');
-    for (const f of [b64, b64.replace(/=+$/, ''), url, url.replace(/=+$/, '')]) if (f) forms.add(f);
-  }
+  for (const f of base64Forms(s)) forms.add(f);
   // Longest first, so a longer form is not partially consumed by a shorter one it contains.
   return [...forms].sort((a, b) => b.length - a.length);
 }
@@ -210,9 +234,12 @@ function redactUnsafe(
   const forms = new Set<string>();
   for (const v of values) for (const f of secretForms(v)) forms.add(f);
   const res = [...forms].map((f) => new RegExp(formPattern(f), 'g'));
+  // Escape-aware matching covers the base64 forms too (JSON may write `/` as `\/` or `\u002f`).
+  const escValues = new Set<string>(values);
+  for (const v of values) for (const b of base64Forms(v)) escValues.add(b);
   const collides = (m: string) =>
     res.some((re) => new RegExp(re.source).test(m)) ||
-    [...values].some((v) => escapeSpans(m, v).length > 0);
+    [...escValues].some((v) => escapeSpans(m, v).length > 0);
   // A marker that contains a configured form would itself leak it; fall back to removal.
   const marker = [REDACTED, '[***]', '[secret removed]', '#'].find((m) => !collides(m)) ?? '';
   const pass = (text: string, marker: string): string => {
@@ -227,7 +254,7 @@ function redactUnsafe(
       }
     }
     // \uXXXX, short and percent-UTF-8 escapes of any code unit, mixed with literal chars.
-    for (const v of values) for (const sp of escapeSpans(text, v)) spans.push(sp);
+    for (const v of escValues) for (const sp of escapeSpans(text, v)) spans.push(sp);
     let out = text;
     if (spans.length) {
       spans.sort((a, b) => a[0] - b[0]);
