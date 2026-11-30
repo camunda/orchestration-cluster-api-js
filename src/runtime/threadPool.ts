@@ -118,6 +118,8 @@ export class ThreadPool {
     callbacks: {
       onComplete: (completionAction?: { method: string; args: unknown[] }) => void;
       onError: (err: Error) => void;
+      /** Retry context for the job's own commands awaited through the client proxy. */
+      jobContext?: Omit<import('./clientProxy').ClientCallJobContext, 'jobKey'>;
     }
   ): Promise<void> {
     const { randomUUID, MessageChannel } = this._node;
@@ -138,7 +140,13 @@ export class ThreadPool {
       mainPort = channel.port1;
       workerPort = channel.port2;
       const main = mainPort;
-      const tracker = installClientCallHandler(main, this._client);
+      const tracker = installClientCallHandler(main, this._client, {
+        ...(callbacks.jobContext ?? {}),
+        jobKey:
+          jobData?.jobKey === undefined || jobData?.jobKey === null
+            ? undefined
+            : String(jobData.jobKey),
+      });
 
       this._pending.set(taskId, {
         resolve: (_ok: boolean, completionAction?: { method: string; args: unknown[] }) => {

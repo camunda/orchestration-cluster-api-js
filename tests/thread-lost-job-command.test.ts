@@ -1,6 +1,7 @@
 import { MessageChannel } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import { installClientCallHandler } from '../src/runtime/clientProxy';
+import { errorWithJobCommandMeta } from '../src/runtime/jobCommandMeta';
 import { classifyJobCommandFailure } from '../src/runtime/jobWorker';
 import { ThreadPool } from '../src/runtime/threadPool';
 
@@ -73,7 +74,7 @@ describe('client call tracker: outcome of job commands when the thread is lost',
       expect(meta?.operationId).toBe(op);
     });
 
-    it(`${op}: failed with a known not-applied status -> normal failJob path`, async () => {
+    it(`${op}: failed with a known not-applied status -> no failJob (job-command error)`, async () => {
       const { port1, port2 } = new MessageChannel();
       let ran = false;
       const tracker = installClientCallHandler(
@@ -91,7 +92,9 @@ describe('client call tracker: outcome of job commands when the thread is lost',
       expect(ran).toBe(true);
       const meta = tracker.lostThreadMeta();
       port1.close();
-      expect(meta).toBeUndefined();
+      expect(meta?.operationId).toBe(op);
+      expect(meta?.status).toBe(400);
+      expect(classifyJobCommandFailure(errorWithJobCommandMeta('lost', meta))).toBe('rejected');
     });
   }
 

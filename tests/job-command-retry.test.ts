@@ -53,7 +53,7 @@ type Reply =
 /** Resolved by a `hang` reply once its abort listener is registered (the command is in flight). */
 let markInFlight: () => void = () => {};
 
-function makeServer(command: Command, replies: Reply[]) {
+function makeServer(command: Command, replies: Reply[], logEvents?: any[]) {
   const counts = { command: 0, failJob: 0 };
   let activated = false;
   const json = (status: number, body: unknown) =>
@@ -128,11 +128,19 @@ function makeServer(command: Command, replies: Reply[]) {
       CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
     } as any,
     fetch: fetchMock as unknown as typeof fetch,
-  });
+    ...(logEvents ? { log: { level: 'debug', transport: (e: any) => logEvents.push(e) } } : {}),
+  } as any);
   return { client, counts };
 }
 
 type Handler = (j: any, client: any) => Promise<any>;
+
+/**
+ * Issue #744: completeJob is retried after an unknown outcome (with or without a lease
+ * token); unfenced failJob/throwJobError are not (default switch `off`). `max` is the
+ * attempt count when every attempt fails (CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS = 4).
+ */
+const unknownSends = (command: Command, max = 4) => (command === 'complete' ? max : 1);
 
 const defaultHandler =
   (command: Command): Handler =>
@@ -142,8 +150,8 @@ const defaultHandler =
     return await j.error({ errorCode: 'E' });
   };
 
-async function runWorker(command: Command, replies: Reply[], handler?: Handler) {
-  const { client, counts } = makeServer(command, replies);
+async function runWorker(command: Command, replies: Reply[], handler?: Handler, logEvents?: any[]) {
+  const { client, counts } = makeServer(command, replies, logEvents);
   let settled = false;
   const run = handler ?? defaultHandler(command);
   const worker = client.createJobWorker({
@@ -196,15 +204,15 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
   const commands: Command[] = ['complete', 'fail', 'error'];
   for (const command of commands) {
     for (const status of [504, 502, 500]) {
-      it(`${command}: ${status} is sent exactly once and no failJob follows`, async () => {
+      it(`${command}: ${status} is sent once (complete: retried) and no failJob follows`, async () => {
         const counts = await runWorker(command, [{ status }]);
-        expect(counts.command).toBe(1);
+        expect(counts.command).toBe(unknownSends(command));
         if (command !== 'fail') expect(counts.failJob).toBe(0);
       });
     }
-    it(`${command}: connection reset after send is not retried and no failJob follows`, async () => {
+    it(`${command}: connection reset after send: complete retried, fail/error not; no failJob follows`, async () => {
       const counts = await runWorker(command, [{ throw: connErr('ECONNRESET') }]);
-      expect(counts.command).toBe(1);
+      expect(counts.command).toBe(unknownSends(command));
       if (command !== 'fail') expect(counts.failJob).toBe(0);
     });
     it(`${command}: 404 is not retried and no failJob follows`, async () => {
@@ -223,10 +231,10 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       const counts = await runWorker(command, [
         { throw: connErr('ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC') },
       ]);
-      expect(counts.command).toBe(1);
+      expect(counts.command).toBe(unknownSends(command));
       if (command !== 'fail') expect(counts.failJob).toBe(0);
     });
-    it(`${command}: request serialization failure keeps the normal failJob path`, async () => {
+    it(`${command}: request serialization failure sends no follow-up failJob`, async () => {
       const circular: any = {};
       circular.self = circular;
       const counts = await runWorker(command, [{ status: 204 }], async (j) => {
@@ -234,12 +242,10 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
         if (command === 'fail') return await j.fail({ errorMessage: 'x', variables: circular });
         return await j.error({ errorCode: 'E', variables: circular });
       });
-      // The command never reached fetch; the worker reports the failure with failJob.
-      if (command === 'fail') expect(counts.command).toBe(1);
-      else {
-        expect(counts.command).toBe(0);
-        expect(counts.failJob).toBe(1);
-      }
+      // The command never reached fetch, but a job-command error is never turned into a
+      // failJob for that job (issue #744): the job times out and is re-activated.
+      expect(counts.command).toBe(0);
+      if (command !== 'fail') expect(counts.failJob).toBe(0);
     });
     it(`${command}: cancelling an in-flight command sends no follow-up failJob`, async () => {
       const inFlight = new Promise<void>((resolve) => {
@@ -262,6 +268,44 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
       });
       expect(counts.command).toBe(1);
       expect(counts.failJob).toBe(0);
+    });
+    it(`${command}: aborting mid-command sends no failJob, and a later 404 is not surfaced as a failure`, async () => {
+      // Issue #739: an interruption while the command is in flight leaves its outcome
+      // unknown (it may have been applied). No compensating failJob follows; a later
+      // NOT_FOUND for the same job means "already applied", not an error.
+      const inFlight = new Promise<void>((resolve) => {
+        markInFlight = resolve;
+      });
+      const events: any[] = [];
+      const send = (client: any, jobKey: any) =>
+        command === 'complete'
+          ? client.completeJob({ jobKey })
+          : command === 'fail'
+            ? client.failJob({ jobKey, errorMessage: 'x' })
+            : client.throwJobError({ jobKey, errorCode: 'E' });
+      const counts = await runWorker(
+        command,
+        [{ hang: true }, { status: 404 }],
+        async (j, client) => {
+          const p = send(client, j.jobKey);
+          await inFlight;
+          p.cancel();
+          const first: any = await p.catch((x: any) => x);
+          expect(classifyJobCommandFailure(first)).toBe('unknown');
+          // Re-issue the command (e.g. after re-activation): the job is gone.
+          const second: any = await send(client, j.jobKey).catch((x: any) => x);
+          expect(second?.status).toBe(404);
+          expect(classifyJobCommandFailure(second)).toBe('not-found');
+          throw second;
+        },
+        events
+      );
+      expect(counts.command).toBe(2);
+      expect(counts.failJob).toBe(0);
+      const tags = events.map((e) => String(e.args?.[0] ?? ''));
+      expect(tags.some((t) => t.startsWith('job.command.notFound'))).toBe(true);
+      expect(tags).not.toContain('job.handler.error');
+      expect(tags).not.toContain('job.fail.error');
     });
     it(`${command}: cancelling before the request is sent is not outcome-unknown`, async () => {
       const { client } = makeServer(command, [{ status: 204 }]);
@@ -320,7 +364,8 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
         const e: any = await p.catch((x: any) => x);
         expect(e?.name).toBe('CancelSdkError');
         expect(e?.outcomeUnknown).toBeUndefined();
-        expect(classifyJobCommandFailure(e)).toBeUndefined();
+        // Not outcome-unknown, but still a job-command error: no follow-up failJob.
+        expect(classifyJobCommandFailure(e)).toBe('rejected');
         expect(fetchMock).toHaveBeenCalledTimes(1);
       });
     }
@@ -408,7 +453,7 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
         { throw: aggErr(['ECONNREFUSED', 'ECONNRESET']) },
         { status: 204 },
       ]);
-      expect(counts.command).toBe(1);
+      expect(counts.command).toBe(unknownSends(command, 2));
       if (command !== 'fail') expect(counts.failJob).toBe(0);
     });
     it(`${command}: mixed aggregate carrying its own pre-send code (Node shape) is not retried`, async () => {
@@ -416,7 +461,7 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
         { throw: aggErr(['ECONNREFUSED', 'ECONNRESET'], true) },
         { status: 204 },
       ]);
-      expect(counts.command).toBe(1);
+      expect(counts.command).toBe(unknownSends(command, 2));
       if (command !== 'fail') expect(counts.failJob).toBe(0);
     });
     it(`${command}: Node-shaped aggregate of only pre-send errors is retried`, async () => {
@@ -428,7 +473,7 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
     });
     it(`${command}: empty aggregate is not retried`, async () => {
       const counts = await runWorker(command, [{ throw: aggErr([]) }, { status: 204 }]);
-      expect(counts.command).toBe(1);
+      expect(counts.command).toBe(unknownSends(command, 2));
       if (command !== 'fail') expect(counts.failJob).toBe(0);
     });
     it(`${command}: aggregate of only pre-send errors is retried`, async () => {
@@ -440,7 +485,7 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
     });
   }
 
-  it('flags the thrown error as outcome-unknown for 504 and not for 503', async () => {
+  it('flags outcome-unknown for 504; 503 exhaustion is not unknown but exhausted (#744)', async () => {
     const { client } = makeServer('complete', [{ status: 504 }]);
     const e504: any = await client.completeJob({ jobKey: job.jobKey as any }).catch((e) => e);
     expect(e504.status).toBe(504);
@@ -450,7 +495,10 @@ describe('job commands: retry only when not applied; no failJob after unknown ou
     const e503: any = await s2.client.completeJob({ jobKey: job.jobKey as any }).catch((e) => e);
     expect(e503.status).toBe(503);
     expect(s2.counts.command).toBe(4);
-    expect(classifyJobCommandFailure(e503)).toBeUndefined();
+    expect(e503.outcomeUnknown).toBeUndefined();
+    expect(e503.retriesExhausted).toBe(true);
+    // Retries exhausted: no failJob follows (the engine is unreachable).
+    expect(classifyJobCommandFailure(e503)).toBe('unknown');
   });
 });
 
@@ -502,7 +550,7 @@ describe('job commands: review follow-ups (#737)', () => {
         );
         expect(err).toBeInstanceOf(Error);
         expect(classifyJobCommandFailure(err, job.jobKey)).toBe('unknown');
-        expect(counts.command).toBe(1);
+        expect(counts.command).toBe(unknownSends(command));
         if (command !== 'fail') expect(counts.failJob).toBe(0);
       });
     }
@@ -520,7 +568,7 @@ describe('job commands: review follow-ups (#737)', () => {
         });
         expect(err).toBeInstanceOf(Error);
         expect(classifyJobCommandFailure(err, job.jobKey)).toBe('unknown');
-        expect(counts.command).toBe(1);
+        expect(counts.command).toBe(unknownSends(command));
         if (command !== 'fail') expect(counts.failJob).toBe(0);
       });
     }

@@ -73,6 +73,15 @@ export interface CamundaConfig {
   tokenAudience: string;
   defaultTenantId: string; // branded at usage sites as TenantId
   httpRetry: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number }; // generic HTTP operation retry policy
+  /**
+   * Job-command retry rule for unfenced failJob/throwJobError (issue #744).
+   * Always populated by hydration; optional in the type so the 10.x API stays compatible
+   * with code that builds or assigns a `CamundaConfig` without it.
+   */
+  jobCommandRetry?: {
+    unfencedFailAndError: 'off' | 'within-lease';
+    leaseMarginMs: number;
+  };
   backpressure: {
     enabled: boolean;
     profile: string; // BALANCED | CONSERVATIVE | AGGRESSIVE | LEGACY
@@ -786,6 +795,11 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
       maxAttempts: reqInt('CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS'),
       baseDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS'),
       maxDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS'),
+    },
+    jobCommandRetry: {
+      unfencedFailAndError:
+        reqStr('CAMUNDA_JOB_COMMAND_RETRY_UNFENCED') === 'within-lease' ? 'within-lease' : 'off',
+      leaseMarginMs: reqInt('CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS'),
     },
     backpressure: {
       enabled: profile !== 'LEGACY',
