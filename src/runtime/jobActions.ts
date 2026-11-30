@@ -181,6 +181,15 @@ export function terminalCommandSent(job: object): TerminalJobCommand | undefined
   return terminalLedgers.get(job)?.attempts[0]?.command;
 }
 
+/**
+ * True once the handler (or the worker) issued any terminal action for this activation,
+ * whether or not it has been sent or settled yet. Synchronous: the ledger is created when
+ * the action is issued, before it is queued.
+ */
+export function terminalActionIssued(job: object): boolean {
+  return terminalLedgers.has(job);
+}
+
 /** Resolves once every terminal action issued for this activation so far has settled. */
 export function terminalActionsSettled(job: object): Promise<void> {
   return terminalLedgers.get(job)?.tail ?? Promise.resolve();
