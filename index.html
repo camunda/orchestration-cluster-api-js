@@ -266,14 +266,76 @@
 </tbody>
 </table>
 <h2 id="job-command-retries-complete-fail--error" class="tsd-anchor-link">Job Command Retries (complete / fail / error)<a href="#job-command-retries-complete-fail--error" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
-<p>Job commands (<code>completeJob</code>, <code>failJob</code>, <code>throwJobError</code>, and the <code>job.complete()</code> / <code>job.fail()</code> / <code>job.error()</code> helpers) are <strong>not idempotent</strong>: if a command was applied but its response was lost, a retry gets <code>404 Job not found</code>. The SDK therefore applies a stricter rule to job commands than to other operations:</p>
+<p>Job commands (<code>completeJob</code>, <code>failJob</code>, <code>throwJobError</code>, and the <code>job.complete()</code> / <code>job.fail()</code> / <code>job.error()</code> helpers) are not idempotent: if a command was applied but its response was lost, a retry gets <code>404 Job not found</code>. Whether a job command is retried depends on whether it carries a <strong>job lease token</strong> (<code>jobLeaseToken</code>). A job activated with a lease (<code>withLease: true</code> on the worker or on <code>activateJobs</code>, Camunda 8.10+) gets a token. Job workers and the activated job's helpers (<code>job.complete()</code>, <code>job.fail()</code>, <code>job.error()</code>, <code>job.modifyJobTimeout()</code>) send it automatically; direct client calls (<code>client.completeJob(...)</code>, <code>client.failJob(...)</code>, <code>client.throwJobError(...)</code>, <code>client.updateJob(...)</code>) send only the body you pass, so include the activated job's <code>jobLeaseToken</code> yourself. The engine rejects a command with a stale token with <code>409 INVALID_STATE</code>, so a fenced command cannot act on a newer activation of the same job.</p>
+<p>Outcomes:</p>
 <ul>
-<li><strong>Retried</strong> only when the command was not applied: HTTP <code>429</code>, HTTP <code>503</code>, or a connection failure <em>before</em> the request was sent (connection refused, DNS failure, TLS handshake failure).</li>
-<li><strong>Never retried</strong> on <code>504</code>, <code>502</code>, <code>500</code>, a read timeout, or a connection reset after the request was sent — the outcome is unknown and the command may have been applied.</li>
-<li>When a job command's outcome is unknown, the job worker <strong>does not send a follow-up <code>failJob</code></strong>. It logs a warning (<code>outcome unknown; the job may have completed, otherwise it will time out and be re-activated</code>) and frees the slot. If the command was not applied, the job timeout makes the job available again.</li>
-<li>A <code>404</code> on a job command is logged at warn level as <code>job not found (already completed, failed or timed out)</code>, without a stack trace, and no <code>failJob</code> follows.</li>
+<li><strong>Not applied</strong> — HTTP <code>429</code>, HTTP <code>503</code>, or a connection failure <em>before</em> the request was sent (connection refused, DNS failure, TLS handshake failure).</li>
+<li><strong>Unknown</strong> — <code>504</code>, <code>502</code>, <code>500</code>, a read timeout, or a connection reset after the request was sent. The command may have been applied.</li>
 </ul>
-<p>An error thrown by your handler itself still fails the job (<code>failJob</code> with <code>retries - 1</code>). All other operations keep the retry policy described above.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>With a lease token</th>
+<th>Without a lease token</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>completeJob</code></td>
+<td>Retry on not applied and on unknown</td>
+<td>Retry on not applied and on unknown</td>
+</tr>
+<tr>
+<td><code>failJob</code></td>
+<td>Retry on not applied and on unknown</td>
+<td>Retry on not applied; on unknown only if the switch allows</td>
+</tr>
+<tr>
+<td><code>throwJobError</code></td>
+<td>Retry on not applied and on unknown</td>
+<td>Same as <code>failJob</code></td>
+</tr>
+</tbody>
+</table>
+<p>Retries use the HTTP retry policy (<code>CAMUNDA_SDK_HTTP_RETRY_*</code>, or the per-call <code>retry</code> option). After a retry:</p>
+<ul>
+<li><code>404</code> means the command already landed or the job is gone. It counts as done and is logged at debug level.</li>
+<li><code>409</code> on a leased command means the job was re-activated (superseded). It counts as done and is logged at info level.</li>
+</ul>
+<p><strong>Switch for unfenced <code>failJob</code> / <code>throwJobError</code>.</strong> A repeated unfenced failure can decrement the job's retries twice or act on a newer activation, so an unknown outcome is not retried by default:</p>
+<ul>
+<li><code>off</code> (default) — never retry them on an unknown outcome.</li>
+<li><code>within-lease</code> — retry until the job deadline minus a margin (<code>leaseMarginMs</code>, default <code>2000</code>). If the job deadline is unknown, no retry. The cutoff is checked again right before each retry is sent. A negative or non-finite margin disables these retries. After <code>job.modifyJobTimeout()</code> the activation deadline is stale, so that job's commands are no longer retried within the lease.</li>
+</ul>
+<p>Precedence: per-worker option &gt; client config &gt; environment &gt; default.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Worker / client option</th>
+<th>Environment variable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Switch (<code>off</code>, <code>within-lease</code>)</td>
+<td><code>jobCommandRetry: { unfencedFailAndError }</code></td>
+<td><code>CAMUNDA_JOB_COMMAND_RETRY_UNFENCED</code></td>
+</tr>
+<tr>
+<td>Margin before deadline (ms)</td>
+<td><code>jobCommandRetry: { leaseMarginMs }</code></td>
+<td><code>CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS</code></td>
+</tr>
+</tbody>
+</table>
+<!-- snippet-source: examples/readme.ts | regions: ReadmeJobCommandRetry -->
+<pre><code class="ts"><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">client</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-5">jobCommandRetry:</span><span class="hl-1"> { </span><span class="hl-5">unfencedFailAndError:</span><span class="hl-1"> </span><span class="hl-2">&#39;within-lease&#39;</span><span class="hl-1">, </span><span class="hl-5">leaseMarginMs:</span><span class="hl-1"> </span><span class="hl-8">5000</span><span class="hl-1"> },</span><br/><span class="hl-1">});</span><br/><span class="hl-5">client</span><span class="hl-1">.</span><span class="hl-0">createJobWorker</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-5">jobType:</span><span class="hl-1"> </span><span class="hl-2">&#39;payment&#39;</span><span class="hl-1">,</span><br/><span class="hl-1">  </span><span class="hl-5">withLease:</span><span class="hl-1"> </span><span class="hl-6">true</span><span class="hl-1">,</span><br/><span class="hl-1">  </span><span class="hl-5">jobCommandRetry:</span><span class="hl-1"> { </span><span class="hl-5">unfencedFailAndError:</span><span class="hl-1"> </span><span class="hl-2">&#39;off&#39;</span><span class="hl-1"> }, </span><span class="hl-3">// overrides the client setting</span><br/><span class="hl-1">  </span><span class="hl-0">jobHandler</span><span class="hl-5">:</span><span class="hl-1"> </span><span class="hl-6">async</span><span class="hl-1"> (</span><span class="hl-5">job</span><span class="hl-1">) </span><span class="hl-6">=&gt;</span><span class="hl-1"> </span><span class="hl-5">job</span><span class="hl-1">.</span><span class="hl-0">complete</span><span class="hl-1">(),</span><br/><span class="hl-1">});</span><br/><span class="hl-3">// Direct calls: pass the job deadline so `within-lease` can apply.</span><br/><span class="hl-4">await</span><span class="hl-1"> </span><span class="hl-5">client</span><span class="hl-1">.</span><span class="hl-0">failJob</span><span class="hl-1">({ </span><span class="hl-5">jobKey</span><span class="hl-1">, </span><span class="hl-5">errorMessage:</span><span class="hl-1"> </span><span class="hl-2">&#39;x&#39;</span><span class="hl-1"> }, { </span><span class="hl-5">jobCommandRetry:</span><span class="hl-1"> { </span><span class="hl-5">deadline</span><span class="hl-1"> } });</span>
+</code><button type="button">Copy</button></pre>
+
+<p>When a job command's outcome stays unknown, or its retries are exhausted, the job worker <strong>does not send a follow-up <code>failJob</code></strong>. It logs one warning (<code>job &lt;key&gt;: &lt;command&gt; outcome unknown after &lt;n&gt; attempts; the job will time out and be re-activated</code>) and frees the slot. A <code>404</code> on the first attempt is logged at warn level as <code>job not found (already completed, failed or timed out)</code>, and no <code>failJob</code> follows.</p>
+<p>Any other error from the job's own command (for example a <code>400</code>, or a <code>409</code> on the first attempt) is not turned into a <code>failJob</code> either: it is logged at warn level (<code>job.command.failed</code>) and the job times out and is re-activated. Handlers must therefore be idempotent. An error thrown by your handler itself, including a failed command for a <em>different</em> job, still fails the job (<code>failJob</code> with <code>retries - 1</code>). All other operations keep the retry policy described above.</p>
 <h2 id="advanced-http-retry-cockatiel-adapter-optional" class="tsd-anchor-link">Advanced HTTP Retry: Cockatiel Adapter (Optional)<a href="#advanced-http-retry-cockatiel-adapter-optional" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>For advanced resilience patterns beyond per-method overrides — circuit breakers, timeouts, custom classification, combining policies — you can integrate <a href="https://github.com/connor4312/cockatiel">cockatiel</a>.</p>
 <blockquote>
