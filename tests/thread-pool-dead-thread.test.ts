@@ -132,3 +132,46 @@ describe('ThreadPool: a dead thread strands nothing', () => {
     worker.stop?.();
   });
 });
+
+describe('ThreadPool: a failed respawn is retried', () => {
+  let pool: ThreadPool | undefined;
+
+  afterEach(() => {
+    pool?.terminate();
+    pool = undefined;
+  });
+
+  it('recovers a one-thread pool whose first respawn attempts throw, and runs queued jobs', async () => {
+    const { client, failed, completed } = stubClient();
+    pool = new ThreadPool(client, 1);
+    const p: any = pool;
+    await waitAllReady(p);
+    const realSpawn = p._spawnWorker.bind(p);
+    let failures = 2;
+    p._spawnWorker = () => {
+      if (failures > 0) {
+        failures--;
+        throw new Error('spawn failed');
+      }
+      return realSpawn();
+    };
+    const worker = new ThreadedJobWorker(client, pool, {
+      jobType: 'dead-thread-test',
+      handlerModule: dieHandler,
+      maxParallelJobs: 2,
+      pollIntervalMs: 10_000,
+      autoStart: false,
+    } as any) as any;
+
+    worker._activeJobs = 2;
+    worker._handleJob(job('die', { die: true }));
+    worker._handleJob(job('a'));
+
+    await vi.waitFor(() => expect(worker.activeJobs).toBe(0), { timeout: 10_000 });
+    expect(failures, 'every failing spawn attempt was retried').toBe(0);
+    expect(failed.map((f) => f.jobKey)).toEqual(['die']);
+    expect(completed.map((c) => c.jobKey)).toEqual(['a']);
+    expect(pool.size).toBe(1);
+    worker.stop?.();
+  });
+});

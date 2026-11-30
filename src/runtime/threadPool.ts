@@ -65,6 +65,8 @@ export class ThreadPool {
   private _entryPath = '';
   private _Worker!: typeof import('node:worker_threads').Worker;
   private _onThreadReady?: () => void;
+  private _respawnAbort = new AbortController();
+  private static readonly RESPAWN_MAX_DELAY_MS = 5_000;
 
   constructor(client: CamundaClient, size?: number) {
     // Synchronous platform guard: threaded workers are Node-only. This must
@@ -219,6 +221,7 @@ export class ThreadPool {
   /** Terminate all threads and reject any in-flight tasks. */
   terminate(): void {
     this._terminated = true;
+    this._respawnAbort.abort();
     for (const pw of this._pool) {
       pw.worker.terminate().catch(() => {});
     }
@@ -261,21 +264,32 @@ export class ThreadPool {
     }
   }
 
-  /** Replace a dead worker in the pool with a freshly spawned one. */
-  private _respawn(deadPw: PoolWorker): void {
+  /**
+   * Replace a dead worker in the pool with a freshly spawned one. If spawning fails the
+   * dead thread keeps its slot (it is in `_dead`, so it is never dispatched to) and the
+   * replacement is retried with capped exponential backoff, so a pool can never be left
+   * permanently empty with queued jobs holding their permits.
+   */
+  private _respawn(deadPw: PoolWorker, attempt = 0): void {
+    if (this._terminated) return;
     const idx = this._pool.indexOf(deadPw);
     if (idx === -1) return;
     let newPw: PoolWorker;
     try {
       newPw = this._spawnWorker();
     } catch (err) {
-      // Could not replace it: drop the dead thread so it is never dispatched to.
-      this._pool.splice(idx, 1);
-      this._log.error('thread.respawn.error', err);
+      const delay = Math.min(ThreadPool.RESPAWN_MAX_DELAY_MS, 100 * 2 ** attempt);
+      this._log.error('thread.respawn.error', { attempt, retryInMs: delay, err });
+      // terminate() aborts the wait, so a stopped pool schedules nothing further.
+      void this._client.clock.sleep(delay, this._respawnAbort.signal).then(
+        () => this._respawn(deadPw, attempt + 1),
+        () => {}
+      );
       return;
     }
     this._pool[idx] = newPw;
-    this._log.info(() => ['thread.respawn', { index: idx }]);
+    this._dead.delete(deadPw);
+    this._log.info(() => ['thread.respawn', { index: idx, attempt }]);
   }
 
   /** Create a single worker thread and wire up its event handlers. */
