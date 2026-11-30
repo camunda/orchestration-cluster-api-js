@@ -200,3 +200,63 @@ describe('job-command retry fencing: activation 1 never affects activation 2 (#7
     }
   }
 });
+
+describe('job-command retry fencing: the cutoff is re-checked after telemetry preprocessing (#755)', () => {
+  // Telemetry (silly level) awaits a request-body preview before calling the transport.
+  // Time passing in that gap must not let an unfenced retry cross activation 1's lease.
+  for (const command of ['fail', 'error'] as const) {
+    for (const firstStatus of [503, 504]) {
+      it(`${command} without a token, first ${firstStatus}: lease ends during the body preview`, async () => {
+        const state = { t: 0 };
+        let starts = 0;
+        const clock: Clock = {
+          now: () => state.t,
+          // A short backoff: the retry passes the cutoff check at the tracked fetch.
+          sleep: async (ms: number) => {
+            await Promise.resolve();
+            state.t += Math.min(ms, 10);
+          },
+          deadline: (ms: number) => {
+            const ac = new AbortController();
+            const h = setTimeout(() => ac.abort(), ms);
+            return { signal: ac.signal, dispose: () => clearTimeout(h) };
+          },
+        };
+        const broker = makeBroker(command, firstStatus, () => state.t);
+        const c = createCamundaClient({
+          config: {
+            CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+            CAMUNDA_AUTH_STRATEGY: 'NONE',
+            CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 4,
+            CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: BACKOFF,
+            CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: BACKOFF,
+          } as any,
+          env: {},
+          fetch: broker.fetch,
+          clock,
+          random: { next: () => 0.999 },
+          jobCommandRetry: { unfencedFailAndError: 'within-lease', leaseMarginMs: 0 },
+          log: { level: 'silly', transport: () => {} },
+          telemetry: {
+            hooks: {
+              // Runs after the body preview, before the transport: the retry's wait in
+              // telemetry preprocessing crosses activation 1's lease.
+              beforeRequest: () => {
+                if (++starts > 1) state.t = Math.max(state.t, DEADLINE_1 + 1);
+              },
+            },
+          },
+        } as any);
+        const r = await send(c, command, undefined).then(
+          (v: unknown) => ({ ok: true as const, v }),
+          (e: any) => ({ ok: false as const, e })
+        );
+        expect(starts).toBeGreaterThan(1);
+        expect(broker.log.requests.filter((q) => q.t >= DEADLINE_1)).toEqual([]);
+        expect(broker.log.applied).toEqual([]);
+        expect(r.ok).toBe(false);
+        if (!r.ok) expect(r.e.status).toBe(firstStatus);
+      });
+    }
+  }
+});
