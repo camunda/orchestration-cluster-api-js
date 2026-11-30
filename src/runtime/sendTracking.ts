@@ -176,7 +176,16 @@ export function installSendTracking(client: any): void {
 
 /** True when the error was raised after the request was handed to fetch. */
 export function wasSendAttempted(err: unknown): boolean {
-  return !!err && typeof err === 'object' && sentErrors.has(err);
+  // Follow the `cause` chain: error normalization and retries wrap the original error, and
+  // the send evidence recorded on it must survive the wrapping.
+  const seen = new Set<unknown>();
+  let cur: unknown = err;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (sentErrors.has(cur)) return true;
+    seen.add(cur);
+    cur = (cur as any).cause;
+  }
+  return false;
 }
 
 /**
@@ -186,17 +195,33 @@ export function wasSendAttempted(err: unknown): boolean {
  * failJob.
  */
 export function isProvablyUnsent(e: unknown): boolean {
-  // Walk the cause chain: a retry layer may wrap a post-send transport error (which carries
-  // the send marker) in a new error without copying its status or outcome flags.
-  const seen = new Set<object>();
-  let cur: unknown = e;
-  while (cur && typeof cur === 'object' && !seen.has(cur) && seen.size < 16) {
+  // Evidence on any wrapped `cause` counts: normalization must not erase it.
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (typeof cur.status === 'number') return false;
+    if (cur.outcomeUnknown === true) return false;
     seen.add(cur);
-    const err = cur as any;
-    if (typeof err.status === 'number') return false;
-    if (err.outcomeUnknown === true) return false;
-    if (wasSendAttempted(cur)) return false;
-    cur = err.cause;
+    cur = cur.cause;
   }
-  return true;
+  return !wasSendAttempted(e);
+}
+
+/**
+ * True when one failed attempt of an operation may have been applied by the broker: its
+ * outcome is already unknown, it failed after it may have been sent without an HTTP
+ * response, or it was answered with a 5xx other than 503 (which does not prove rejection).
+ * Retry layers fold this into the final error so the uncertainty is never lost.
+ */
+export function attemptMayHaveApplied(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (cur.outcomeUnknown === true) return true;
+    const status = cur.status ?? cur.response?.status;
+    if (typeof status === 'number') return status >= 500 && status !== 503;
+    seen.add(cur);
+    cur = cur.cause;
+  }
+  return !isProvablyUnsent(e);
 }
