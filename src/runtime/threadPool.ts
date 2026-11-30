@@ -55,6 +55,8 @@ interface NodeModules {
 export class ThreadPool {
   private _pool: PoolWorker[] = [];
   private _pending: Map<string, PendingJob> = new Map();
+  /** Threads that errored or exited. They never receive another task. */
+  private _dead: WeakSet<PoolWorker> = new WeakSet();
   private _node!: NodeModules;
   private _log: ReturnType<CamundaClient['logger']>;
   private _client: CamundaClient;
@@ -104,7 +106,7 @@ export class ThreadPool {
 
   /** Find the first ready & idle thread. */
   getIdleWorker(): PoolWorker | undefined {
-    return this._pool.find((pw) => pw.ready && !pw.busy);
+    return this._pool.find((pw) => pw.ready && !pw.busy && !this._dead.has(pw));
   }
 
   /**
@@ -122,6 +124,12 @@ export class ThreadPool {
       jobContext?: Omit<import('./clientProxy').ClientCallJobContext, 'jobKey'>;
     }
   ): Promise<void> {
+    // A caller may hold a thread it picked as idle before that thread died. Posting to a
+    // dead thread is silently dropped, so the task would wait forever with its permit
+    // held. Refuse it before any bookkeeping: the caller fails the job and frees the permit.
+    if (this._dead.has(pw) || !this._pool.includes(pw)) {
+      throw new Error('Worker thread is dead or no longer part of the pool');
+    }
     const { randomUUID, MessageChannel } = this._node;
     const taskId = randomUUID();
     pw.busy = true;
@@ -222,8 +230,15 @@ export class ThreadPool {
     this._pending.clear();
   }
 
-  /** Reject the pending task for a worker that errored/exited and reset its state. */
+  /**
+   * Take a thread that errored/exited out of dispatch at once, reject its in-flight task
+   * (so its permit is released) and wake the queue so jobs waiting behind it go to live
+   * threads instead of waiting for a respawn.
+   */
   private _rejectWorkerTask(pw: PoolWorker, message: string): void {
+    const firstDeath = !this._dead.has(pw);
+    this._dead.add(pw);
+    pw.ready = false;
     pw.busy = false;
     if (pw.currentTaskId) {
       const pending = this._pending.get(pw.currentTaskId);
@@ -235,13 +250,30 @@ export class ThreadPool {
       }
       pw.currentTaskId = undefined;
     }
+    if (firstDeath && !this._terminated) {
+      queueMicrotask(() => {
+        try {
+          this._onThreadReady?.();
+        } catch (notifyErr) {
+          this._log.error('thread.ready.callback.error', notifyErr);
+        }
+      });
+    }
   }
 
   /** Replace a dead worker in the pool with a freshly spawned one. */
   private _respawn(deadPw: PoolWorker): void {
     const idx = this._pool.indexOf(deadPw);
     if (idx === -1) return;
-    const newPw = this._spawnWorker();
+    let newPw: PoolWorker;
+    try {
+      newPw = this._spawnWorker();
+    } catch (err) {
+      // Could not replace it: drop the dead thread so it is never dispatched to.
+      this._pool.splice(idx, 1);
+      this._log.error('thread.respawn.error', err);
+      return;
+    }
     this._pool[idx] = newPw;
     this._log.info(() => ['thread.respawn', { index: idx }]);
   }
