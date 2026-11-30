@@ -324,8 +324,20 @@ describe('job-command retry: lease-token fencing (#744)', () => {
         log: { level: 'silent' },
       } as any);
 
+    for (const first of [503, 504]) {
+      it(`complete without a token: a ${first} retry still runs after the lease expired`, async () => {
+        const { clock, state } = fakeClock();
+        const server = makeServer('complete', [first, 204], baseJob(), () => state.t);
+        const c = fakeClient(server, clock);
+        await expect(
+          send(c, 'complete', {}, { jobCommandRetry: { deadline: 3000 } })
+        ).resolves.toBeUndefined();
+        expect(server.sent).toHaveLength(2);
+      });
+    }
+
     for (const command of ALL) {
-      for (const first of command === 'complete' ? [503, 504] : [503]) {
+      for (const first of command === 'complete' ? [] : [503]) {
         it(`${command} without a token: a ${first} retry is dropped once the lease expired`, async () => {
           const { clock, state } = fakeClock();
           // 503 then 204: the newer activation would accept the retried command.

@@ -405,7 +405,9 @@ export async function executeJobCommandWithRetry<T>(
   // once this activation's lease has (nearly) expired, since the job may by then be
   // re-activated. Checked after each backoff and again right before the retry is sent.
   const retryFenceBroken = (): boolean => {
-    if (fenced) return false;
+    // completeJob is exempt: issue #744 allows completion retries after activation expiry
+    // (at-least-once; a late complete only finishes the job early).
+    if (fenced || exec.opId === 'completeJob') return false;
     if (deadline === undefined || exec.deadlineStale?.()) return false;
     return clock.now() >= deadline - (marginValid ? margin : 0);
   };
