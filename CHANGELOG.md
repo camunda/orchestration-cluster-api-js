@@ -1,3 +1,10 @@
+# [11.0.0-alpha.21](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.20...v11.0.0-alpha.21) (2026-11-30)
+
+
+### Bug Fixes
+
+* **worker:** per-activation terminal state machine for job commands ([#766](https://github.com/camunda/orchestration-cluster-api-js/issues/766)) ([5fe5433](https://github.com/camunda/orchestration-cluster-api-js/commit/5fe54335492899ad24663d4741f9df2f60daaa8f)), closes [#753](https://github.com/camunda/orchestration-cluster-api-js/issues/753)
+
 # [11.0.0-alpha.20](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.19...v11.0.0-alpha.20) (2026-11-30)
 
 
