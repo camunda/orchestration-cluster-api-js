@@ -19,6 +19,9 @@ import type { JobResult as ApiJobResult } from '../gen/types.gen';
 // chain (jobWorker.ts → ../gen/CamundaClient → entire SDK) into the worker thread.
 const JobActionReceipt = 'JOB_ACTION_RECEIPT' as const;
 
+const isTerminal = (a: any): boolean =>
+  !!a && (a.method === 'completeJob' || a.method === 'failJob' || a.method === 'throwJobError');
+
 export function createJobProxy(jobData: Record<string, unknown>, client: any): any {
   const acknowledged = { value: false };
   const ack = () => {
@@ -37,6 +40,8 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
 
   job.complete = async (variables: Record<string, unknown> = {}, result?: ApiJobResult) => {
     ack();
+    // First terminal command wins: the ledger records one per activation.
+    if (isTerminal(job._completionAction)) return JobActionReceipt;
     job._completionAction = {
       method: 'completeJob',
       args: [
@@ -53,6 +58,8 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
 
   job.fail = async (reason: any) => {
     ack();
+    // First terminal command wins: the ledger records one per activation.
+    if (isTerminal(job._completionAction)) return JobActionReceipt;
     job._completionAction = {
       method: 'failJob',
       args: [
@@ -68,6 +75,8 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
 
   job.error = async (error: any) => {
     ack();
+    // First terminal command wins: the ledger records one per activation.
+    if (isTerminal(job._completionAction)) return JobActionReceipt;
     job._completionAction = {
       method: 'throwJobError',
       args: [

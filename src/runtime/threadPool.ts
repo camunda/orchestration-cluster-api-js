@@ -277,6 +277,16 @@ export class ThreadPool {
         const pending = this._pending.get(msg.taskId);
         if (pending) {
           if (msg.ok) {
+            if (msg.autoFailSkipped) {
+              this._log.error('job.handler.error', {
+                taskId: msg.taskId,
+                err: msg.autoFailSkipped,
+              });
+              this._log.debug(() => [
+                'job.autoFail.skipped: handler already sent a terminal command',
+                { taskId: msg.taskId, method: msg.completionAction?.method },
+              ]);
+            }
             pending.resolve(true, msg.completionAction);
           } else {
             pending.reject(errorWithJobCommandMeta(msg.error || 'Handler failed', msg.errorMeta));
