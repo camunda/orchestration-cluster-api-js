@@ -30,40 +30,49 @@ const raw = {
 const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() } as any;
 
 describe('cancellation uncertainty survives retries', () => {
-  for (const finalStatus of [400, 503]) {
-    it(`network error then ${finalStatus}: later complete() is skipped`, async () => {
-      const sent: string[] = [];
-      let cancelAttempts = 0;
-      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-        const url =
-          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-        if (/\/cancellation$/.test(url)) {
-          cancelAttempts++;
-          sent.push('cancel');
-          if (cancelAttempts === 1) throw new TypeError('fetch failed');
-          return new Response(JSON.stringify({ title: 'x', status: finalStatus }), {
-            status: finalStatus,
-            headers: { 'Content-Type': 'application/problem+json' },
-          });
-        }
-        if (/\/completion$/.test(url)) sent.push('complete');
-        return new Response(null, { status: 204 });
+  const firsts: Array<number | 'network'> = ['network', 500, 502, 504];
+  for (const first of firsts)
+    for (const finalStatus of [400, 503]) {
+      it(`${first} then ${finalStatus}: later complete() is skipped`, async () => {
+        const sent: string[] = [];
+        let cancelAttempts = 0;
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (/\/cancellation$/.test(url)) {
+            cancelAttempts++;
+            sent.push('cancel');
+            if (cancelAttempts === 1) {
+              if (first === 'network') throw new TypeError('fetch failed');
+              return new Response(JSON.stringify({ title: 'x', status: first }), {
+                status: first,
+                headers: { 'Content-Type': 'application/problem+json' },
+              });
+            }
+            return new Response(JSON.stringify({ title: 'x', status: finalStatus }), {
+              status: finalStatus,
+              headers: { 'Content-Type': 'application/problem+json' },
+            });
+          }
+          if (/\/completion$/.test(url)) sent.push('complete');
+          return new Response(null, { status: 204 });
+        });
+        const client = createCamundaClient({
+          config: {
+            CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+            CAMUNDA_AUTH_STRATEGY: 'NONE',
+            CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: finalStatus === 503 ? 2 : 3,
+            CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
+            CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
+          } as any,
+          fetch: fetchMock as any,
+        });
+        const job = enrichActivatedJob(raw, client, log);
+        await expect(job.cancelWorkflow()).rejects.toBeTruthy();
+        // A plain 5xx is not retried (only 429/503/backpressure are), so it is the final error.
+        expect(cancelAttempts).toBe(first === 'network' ? 2 : 1);
+        await job.complete().catch(() => undefined);
+        expect(sent).toEqual(first === 'network' ? ['cancel', 'cancel'] : ['cancel']);
       });
-      const client = createCamundaClient({
-        config: {
-          CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
-          CAMUNDA_AUTH_STRATEGY: 'NONE',
-          CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: finalStatus === 503 ? 2 : 3,
-          CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
-          CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
-        } as any,
-        fetch: fetchMock as any,
-      });
-      const job = enrichActivatedJob(raw, client, log);
-      await expect(job.cancelWorkflow()).rejects.toBeTruthy();
-      expect(cancelAttempts).toBe(2);
-      await job.complete().catch(() => undefined);
-      expect(sent).toEqual(['cancel', 'cancel']);
-    });
-  }
+    }
 });
