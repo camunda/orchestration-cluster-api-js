@@ -131,6 +131,24 @@ describe('JobWorker: no automatic terminal command after the handler sent one', 
       expect(sent).toEqual([c]);
     });
   }
+  it('overlapping attempts: an unsent complete does not clear a sent fail', async () => {
+    const { sent } = await runWorker(async (j) => {
+      const circular: any = {};
+      circular.self = circular;
+      await Promise.allSettled([j.complete(circular), j.fail({ errorMessage: 'x' })]);
+      throw new Error('boom after commands');
+    });
+    expect(sent).toEqual(['fail']);
+  });
+  it('an unsent command alone still lets the automatic failJob through', async () => {
+    const { sent } = await runWorker(async (j) => {
+      const circular: any = {};
+      circular.self = circular;
+      await j.complete(circular).catch(() => {});
+      throw new Error('boom after unsent command');
+    });
+    expect(sent).toEqual(['fail']);
+  });
   it('a throw without any command still sends the automatic failJob', async () => {
     const { sent } = await runWorker(async () => {
       throw new Error('boom');
@@ -147,6 +165,13 @@ describe('threaded job proxy: first terminal command wins', () => {
       for (const other of COMMANDS) await send(j, other);
       const method = { complete: 'completeJob', fail: 'failJob', error: 'throwJobError' }[c];
       expect(j._completionAction.method).toBe(method);
+    });
+    it(`${c} is kept as the terminal action when cancelWorkflow follows`, async () => {
+      const j = createJobProxy({ ...job }, {});
+      await send(j, c);
+      await j.cancelWorkflow();
+      const method = { complete: 'completeJob', fail: 'failJob', error: 'throwJobError' }[c];
+      expect(j._terminalAction.method).toBe(method);
     });
   }
 });

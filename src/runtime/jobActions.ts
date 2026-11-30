@@ -155,11 +155,11 @@ export type TerminalJobCommand = 'complete' | 'fail' | 'error';
  * outcome is still unknown (in flight, timed out, failed after send) counts as sent.
  * Internal: the worker consults it before any automatic terminal command.
  */
-const terminalCommandLedger = new WeakMap<object, TerminalJobCommand>();
+const terminalCommandLedger = new WeakMap<object, Array<{ command: TerminalJobCommand }>>();
 
 /** The terminal command the handler already sent for this activation, if any. */
 export function terminalCommandSent(job: object): TerminalJobCommand | undefined {
-  return terminalCommandLedger.get(job);
+  return terminalCommandLedger.get(job)?.[0]?.command;
 }
 
 /** Create an enriched job object with action methods (no worker bookkeeping). */
@@ -183,24 +183,31 @@ export function enrichActivatedJob(
     log,
     clock: { now: () => clock.now(), sleep: (ms, signal) => clock.sleep(ms, signal) },
   };
-  // Record the command before it is sent, so an in-flight or outcome-unknown command counts.
-  // Only the first terminal command is recorded; it is removed again if it provably never
-  // left the client (e.g. the request could not be serialized).
-  const record = (command: TerminalJobCommand): boolean => {
-    if (terminalCommandLedger.has(job)) return false;
-    terminalCommandLedger.set(job, command);
-    return true;
+  // Record every attempt before it is sent, so an in-flight or outcome-unknown command counts.
+  // Attempts are tracked independently: an attempt is removed only when it provably never
+  // left the client (e.g. the request could not be serialized), leaving any other attempt.
+  const record = (command: TerminalJobCommand): { command: TerminalJobCommand } => {
+    const attempt = { command };
+    const attempts = terminalCommandLedger.get(job) ?? [];
+    attempts.push(attempt);
+    terminalCommandLedger.set(job, attempts);
+    return attempt;
   };
-  const unrecord = (recorded: boolean, e: unknown) => {
-    // An error carrying an HTTP status got a response, so the command was sent.
-    const responded = !!e && typeof e === 'object' && typeof (e as any).status === 'number';
-    if (recorded && !responded && !wasSendAttempted(e)) terminalCommandLedger.delete(job);
+  const unrecord = (attempt: { command: TerminalJobCommand }, e: unknown) => {
+    const err = e && typeof e === 'object' ? (e as any) : undefined;
+    // An error carrying an HTTP status got a response, so the command was sent; an
+    // outcome-unknown error (normalized, so its send marker may be lost) may have been applied.
+    const responded = typeof err?.status === 'number';
+    if (responded || err?.outcomeUnknown === true || wasSendAttempted(e)) return;
+    const attempts = terminalCommandLedger.get(job);
+    const i = attempts ? attempts.indexOf(attempt) : -1;
+    if (attempts && i >= 0) attempts.splice(i, 1);
   };
   job.complete = async (
     variables: { [k: string]: any } = {},
     result?: JobResult
   ): Promise<JobActionReceipt> => {
-    const recorded = record('complete');
+    const attempt = record('complete');
     try {
       await client.completeJob(
         {
@@ -212,7 +219,7 @@ export function enrichActivatedJob(
         jobCommandCallOptions(job)
       );
     } catch (e) {
-      unrecord(recorded, e);
+      unrecord(attempt, e);
       throw e;
     } finally {
       ack();
@@ -220,7 +227,7 @@ export function enrichActivatedJob(
     return JobActionReceipt;
   };
   job.fail = async (reason: JobFailureConfiguration): Promise<JobActionReceipt> => {
-    const recorded = record('fail');
+    const attempt = record('fail');
     try {
       await client.failJob(
         {
@@ -231,7 +238,7 @@ export function enrichActivatedJob(
         jobCommandCallOptions(job)
       );
     } catch (e) {
-      unrecord(recorded, e);
+      unrecord(attempt, e);
       throw e;
     } finally {
       ack();
@@ -239,7 +246,7 @@ export function enrichActivatedJob(
     return JobActionReceipt;
   };
   job.error = async (error: JobErrorRequest): Promise<JobActionReceipt> => {
-    const recorded = record('error');
+    const attempt = record('error');
     try {
       await client.throwJobError(
         {
@@ -250,7 +257,7 @@ export function enrichActivatedJob(
         jobCommandCallOptions(job)
       );
     } catch (e) {
-      unrecord(recorded, e);
+      unrecord(attempt, e);
       throw e;
     } finally {
       ack();

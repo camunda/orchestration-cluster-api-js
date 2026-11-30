@@ -320,6 +320,56 @@ describeIf('ThreadedJobWorker', () => {
     expect(failBodies[0].errorMessage).toBe('handler-sent failure');
   });
 
+  for (const mode of ['circular', 'function']) {
+    it(`unsendable (${mode}) complete then throw: the automatic failJob is still sent (#753)`, async () => {
+      const failBodies: any[] = [];
+      let activateCallCount = 0;
+      const client = createCamundaClient({
+        config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080' },
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/v2/jobs/activation')) {
+            activateCallCount++;
+            const jobs =
+              activateCallCount === 1 ? [{ ...createMockJob(), variables: { mode } }] : [];
+            return new Response(JSON.stringify({ jobs }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (url.includes('/v2/jobs/test-job-1/failure')) {
+            const rawBody = init?.body
+              ? (init.body as string)
+              : input instanceof Request
+                ? await input.text()
+                : '{}';
+            failBodies.push(JSON.parse(rawBody || '{}'));
+            return new Response(null, { status: 204 });
+          }
+          return new Response(JSON.stringify({ error: `No mock for ${url}` }), { status: 500 });
+        }) as any,
+      });
+
+      worker = client.createThreadedJobWorker({
+        jobType: 'test-task',
+        handlerModule: path.join(
+          __dirname,
+          'fixtures/threaded-handler-unsendable-complete-then-throw.js'
+        ),
+        maxParallelJobs: 1,
+        jobTimeoutMs: 30000,
+        autoStart: true,
+        threadPoolSize: 1,
+      });
+
+      await waitFor(() => failBodies.length >= 1, 10000);
+      await worker.stopGracefully({ waitUpToMs: 2000 });
+
+      expect(failBodies).toHaveLength(1);
+    });
+  }
+
   it('graceful stop waits for active jobs', async () => {
     let activateCallCount = 0;
     let completeCount = 0;

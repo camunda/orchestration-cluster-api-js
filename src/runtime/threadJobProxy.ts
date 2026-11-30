@@ -41,7 +41,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
   job.complete = async (variables: Record<string, unknown> = {}, result?: ApiJobResult) => {
     ack();
     // First terminal command wins: the ledger records one per activation.
-    if (isTerminal(job._completionAction)) return JobActionReceipt;
+    if (isTerminal(job._terminalAction)) return JobActionReceipt;
     job._completionAction = {
       method: 'completeJob',
       args: [
@@ -53,13 +53,14 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
         },
       ],
     };
+    job._terminalAction = job._completionAction;
     return JobActionReceipt;
   };
 
   job.fail = async (reason: any) => {
     ack();
     // First terminal command wins: the ledger records one per activation.
-    if (isTerminal(job._completionAction)) return JobActionReceipt;
+    if (isTerminal(job._terminalAction)) return JobActionReceipt;
     job._completionAction = {
       method: 'failJob',
       args: [
@@ -70,13 +71,14 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
         },
       ],
     };
+    job._terminalAction = job._completionAction;
     return JobActionReceipt;
   };
 
   job.error = async (error: any) => {
     ack();
     // First terminal command wins: the ledger records one per activation.
-    if (isTerminal(job._completionAction)) return JobActionReceipt;
+    if (isTerminal(job._terminalAction)) return JobActionReceipt;
     job._completionAction = {
       method: 'throwJobError',
       args: [
@@ -87,6 +89,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
         },
       ],
     };
+    job._terminalAction = job._completionAction;
     return JobActionReceipt;
   };
 
