@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { normalizeError } from '../src/runtime/errors';
 import { runTerminalAction, terminalActionsSettled } from '../src/runtime/jobActions';
 import { installSendTracking, isProvablyUnsent, trackSend } from '../src/runtime/sendTracking';
 
@@ -51,6 +52,45 @@ describe('isProvablyUnsent walks the cause chain', () => {
     const a: any = new Error('a');
     a.cause = a;
     expect(isProvablyUnsent(a)).toBe(true);
+  });
+});
+
+describe('normalizeError preserves send provenance', () => {
+  async function sentErrorOf(make: () => unknown): Promise<unknown> {
+    let errHook: any;
+    let reqHook: any;
+    installSendTracking({
+      interceptors: {
+        request: { use: (f: any) => (reqHook = f) },
+        error: { use: (f: any) => (errHook = f) },
+      },
+    });
+    const req = {};
+    reqHook(req, { signal: {} });
+    try {
+      await trackSend(() => Promise.reject(make()))(req as any);
+    } catch (e) {
+      return errHook(e, undefined, req);
+    }
+    throw new Error('unreachable');
+  }
+  const shapes: Record<string, () => unknown> = {
+    abort: () => Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }),
+    validation: () => Object.assign(new Error('validation failed'), { code: 'VALIDATION_ERROR' }),
+    auth: () => Object.assign(new Error('x'), { name: 'AuthError' }),
+    network: () => new TypeError('socket reset'),
+    unknown: () => new Error('boom'),
+  };
+  for (const [name, make] of Object.entries(shapes)) {
+    it(`keeps a post-send ${name} error classified as possibly sent`, async () => {
+      const raw = await sentErrorOf(make);
+      expect(isProvablyUnsent(raw)).toBe(false);
+      expect(isProvablyUnsent(normalizeError(raw, { opId: 'cancelProcessInstance' }))).toBe(false);
+    });
+  }
+  it('keeps outcomeUnknown on a normalized cancellation', () => {
+    const c = Object.assign(new Error('Cancelled'), { name: 'AbortError', outcomeUnknown: true });
+    expect(isProvablyUnsent(normalizeError(c))).toBe(false);
   });
 });
 
