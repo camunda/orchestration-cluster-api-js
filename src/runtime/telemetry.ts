@@ -325,6 +325,42 @@ function headerValue(headers: unknown, name: string): string | undefined {
 
 let globalRequestCounter = 0;
 
+/** Credential-bearing request headers whose values must never reach telemetry or logs. */
+const CREDENTIAL_HEADERS = ['authorization', 'proxy-authorization', 'cookie', 'x-api-key'];
+
+/**
+ * Credentials carried in request headers (init headers and a Request's own headers): each full
+ * value, the token after an auth scheme, and for Basic auth the decoded `user:pass` and password.
+ */
+function headerSecrets(input: unknown, init: RequestInit | undefined): string[] {
+  const out: string[] = [];
+  const sources: unknown[] = [init?.headers];
+  if (typeof Request !== 'undefined' && input instanceof Request) sources.push(input.headers);
+  for (const src of sources) {
+    for (const name of CREDENTIAL_HEADERS) {
+      const v = headerValue(src, name);
+      if (!v) continue;
+      out.push(v);
+      const m = /^\s*(\S+)\s+(.+?)\s*$/.exec(v);
+      if (!m) continue;
+      out.push(m[2]);
+      if (m[1].toLowerCase() === 'basic') {
+        try {
+          const decoded = typeof atob === 'function' ? atob(m[2]) : '';
+          if (decoded) {
+            out.push(decoded);
+            const i = decoded.indexOf(':');
+            if (i >= 0 && i < decoded.length - 1) out.push(decoded.slice(i + 1));
+          }
+        } catch {
+          /* not base64 */
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body, found at
  * any depth: nested objects, arrays, and strings that are themselves JSON or form encodings.
@@ -598,6 +634,11 @@ export function wrapFetch(
       bodyUninspected = true;
     }
     secrets.push(...urlSecrets(origUrl));
+    try {
+      secrets.push(...headerSecrets(input, init));
+    } catch {
+      bodyUninspected = true;
+    }
     try {
       secrets.push(...(opts.knownSecrets?.() ?? []));
     } catch {

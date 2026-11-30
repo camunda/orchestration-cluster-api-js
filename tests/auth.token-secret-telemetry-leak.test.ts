@@ -300,6 +300,52 @@ describe('round-4 redaction gaps (#774)', () => {
     expect(out).not.toContain('PRIVATE_SUFFIX');
   });
 
+  it('redacts header credentials echoed by a bodyless GET error cause (init and Request headers)', async () => {
+    const { wrapFetch } = await import('../src/runtime/telemetry');
+    const bearer = 'Bearer-Tok3n-774-xyz';
+    const basicPw = 'Basic-Pa55-774';
+    const basic = Buffer.from(`user:${basicPw}`).toString('base64');
+    const cases: Array<[string, (w: any) => Promise<unknown>, string[]]> = [
+      [
+        'init bearer',
+        (w) =>
+          w('https://api.test/v2/topology', { headers: { Authorization: `Bearer ${bearer}` } }),
+        [bearer],
+      ],
+      [
+        'Request bearer',
+        (w) =>
+          w(
+            new Request('https://api.test/v2/topology', {
+              headers: { authorization: `Bearer ${bearer}` },
+            })
+          ),
+        [bearer],
+      ],
+      [
+        'init basic',
+        (w) =>
+          w('https://api.test/v2/topology', { headers: [['Authorization', `Basic ${basic}`]] }),
+        [basic, basicPw],
+      ],
+    ];
+    for (const [name, call, secrets] of cases) {
+      const s = capture();
+      const failing = async () => {
+        const err = new Error('fetch failed');
+        (err as any).cause = new Error(`auth ${bearer} ${basic} user:${basicPw}`);
+        throw err;
+      };
+      const wrapped = wrapFetch(failing as any, { hooks: s.hooks as any });
+      await expect(call(wrapped), name).rejects.toThrow();
+      expect(
+        s.captured.some((e: any) => e?.type === 'http.error'),
+        name
+      ).toBe(true);
+      for (const sec of secrets) assertNoSecret(s.captured, sec);
+    }
+  });
+
   it('redacts secret fields read from a Request body (no init) when fetch fails', async () => {
     const { wrapFetch } = await import('../src/runtime/telemetry');
     const s = capture();
