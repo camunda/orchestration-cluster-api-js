@@ -13,7 +13,7 @@
 // Only the operations you import end up in your bundle.
 import { createClient } from '../gen/client/client.gen';
 import type { Client, Config } from '../gen/client/types.gen';
-import { createAuthFacade } from './auth';
+import { configuredSecretsForRedaction, createAuthFacade } from './auth';
 import { BackpressureManager } from './backpressure';
 import { type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
@@ -267,6 +267,7 @@ export class CamundaCore {
         correlation: opts.telemetry.correlation ? () => getCorrelation() : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
+        knownSecrets: () => configuredSecretsForRedaction(this._config),
         mirrorToLog: opts.telemetry.mirrorToLog,
       });
     } else if (this._config.telemetry?.log) {
@@ -275,6 +276,7 @@ export class CamundaCore {
         correlation: this._config.telemetry.correlation ? () => getCorrelation() : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
+        knownSecrets: () => configuredSecretsForRedaction(this._config),
         mirrorToLog: true,
       });
     } else if (
@@ -293,6 +295,7 @@ export class CamundaCore {
         correlation: this._config.telemetry?.correlation ? () => getCorrelation() : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
+        knownSecrets: () => configuredSecretsForRedaction(this._config),
         mirrorToLog: true,
       });
     }
@@ -426,6 +429,7 @@ export class CamundaCore {
         correlation: next.telemetry.correlation ? () => getCorrelation() : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
+        knownSecrets: () => configuredSecretsForRedaction(this._config),
         mirrorToLog: next.telemetry.mirrorToLog,
       });
     } else if (this._config.telemetry?.log) {
@@ -434,6 +438,7 @@ export class CamundaCore {
         correlation: this._config.telemetry.correlation ? () => getCorrelation() : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
+        knownSecrets: () => configuredSecretsForRedaction(this._config),
         mirrorToLog: true,
       });
     } else if (
@@ -449,6 +454,7 @@ export class CamundaCore {
         correlation: this._config.telemetry?.correlation ? () => getCorrelation() : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
+        knownSecrets: () => configuredSecretsForRedaction(this._config),
         mirrorToLog: true,
       });
     }
