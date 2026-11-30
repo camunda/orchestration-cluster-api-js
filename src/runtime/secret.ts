@@ -8,6 +8,16 @@
  * and the SDK calls it only where the credential is actually sent (token request, Basic
  * header, TLS agent setup). The "reveal() allowlist" test in `tests/secret.test.ts` enforces that.
  *
+ * The class cannot be subclassed (the constructor rejects `new.target !== Secret`), and
+ * the class and its prototype are frozen, so neither a subclass nor a monkey-patch can
+ * replace the redaction hooks. The redaction hooks never read the value, so a `Proxy`
+ * around a `Secret` still redacts; `reveal()` through a Proxy throws, because the
+ * `#private` brand check fails on the proxy. Each instance also carries the hooks and
+ * `reveal` as non-writable, non-configurable own properties, so Proxy invariants stop a
+ * `get` trap from substituting them (e.g. returning a bound `reveal` as `toJSON`). A
+ * handler that holds the target and explicitly calls its public `reveal()` is outside
+ * this guarantee — that is an intentional read, like any other `reveal()` call.
+ *
  * Same design as `Secret` in `@camunda8/sdk` (camunda/camunda-8-js-sdk#917).
  */
 const REDACTED = '[REDACTED]';
@@ -16,10 +26,34 @@ export class Secret {
   readonly #value: string;
 
   constructor(value: string) {
+    if (new.target !== SEALED_SECRET) {
+      throw new TypeError('Secret cannot be subclassed');
+    }
     if (typeof value !== 'string') {
       throw new TypeError('Secret value must be a string');
     }
     this.#value = value;
+    // Pin the redaction hooks and reveal() as non-writable, non-configurable own
+    // properties. Proxy invariants then force any `get` trap to return exactly these
+    // functions, so a Proxy cannot substitute e.g. `toJSON` with a bound `reveal`.
+    const proto = Secret.prototype as unknown as Record<PropertyKey, unknown>;
+    // Built here, not at module level: a top-level `Symbol.toPrimitive` read counts as a
+    // side effect and would keep this module in every bundle (tree-shaking budget).
+    const pinnedKeys: readonly PropertyKey[] = [
+      'reveal',
+      'toString',
+      'toJSON',
+      Symbol.toPrimitive,
+      Symbol.for('nodejs.util.inspect.custom'),
+    ];
+    for (const key of pinnedKeys) {
+      Object.defineProperty(this, key, {
+        value: proto[key],
+        writable: false,
+        configurable: false,
+        enumerable: false,
+      });
+    }
     Object.freeze(this);
   }
 
@@ -40,16 +74,33 @@ export class Secret {
     return REDACTED;
   }
 
-  // Node's util.inspect honours this symbol; elsewhere it is an inert symbol-keyed method.
-  [Symbol.for('nodejs.util.inspect.custom')](): string {
-    return REDACTED;
-  }
-
   /** True for this SDK's `Secret` and for any structurally compatible secret holder. */
   static isSecret(value: unknown): value is SecretLike {
     return isSecretLike(value);
   }
 }
+
+/**
+ * Install the `util.inspect` hook, then freeze the class and its prototype, at module
+ * load. Both happen in this `@__PURE__` call, whose result is referenced only from the
+ * constructor, so bundlers can drop the module when `Secret` is unused. Bare top-level
+ * `Object.freeze` statements, or a `[Symbol.for(...)]` computed method key in the class
+ * body, count as side effects and kept `Secret` in every bundle (tree-shaking budget).
+ */
+function sealSecret(cls: typeof Secret): typeof Secret {
+  // Node's util.inspect honours this symbol; elsewhere it is an inert symbol-keyed method.
+  Object.defineProperty(cls.prototype, Symbol.for('nodejs.util.inspect.custom'), {
+    value: function inspect(): string {
+      return REDACTED;
+    },
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
+  Object.freeze(cls.prototype);
+  return Object.freeze(cls);
+}
+const SEALED_SECRET = /* @__PURE__ */ sealSecret(Secret);
 
 /**
  * Structural shape of a secret holder. Accepting this (rather than only this module's

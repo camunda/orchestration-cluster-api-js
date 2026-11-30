@@ -1,6 +1,7 @@
 import { type Clock, liveClock } from './clock';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
+import { prepareCacheDir, readSecureFile, writeSecureFile } from './secureFileCache';
 import type {
   TelemetryAuthErrorEvent,
   TelemetryAuthStartEvent,
@@ -45,6 +46,99 @@ export interface AuthTokenCacheEntry {
   audience?: string;
 }
 
+/**
+ * Error that crossed the token-request boundary. Carries only `name`, `code`, HTTP `status`
+ * and a credential-free message — never the original error, its properties or its cause,
+ * which a user-supplied `fetch` may have populated with the request (and so the
+ * `client_secret` form body). See #756.
+ */
+class TokenRequestError extends Error {
+  code?: string;
+  status?: number;
+  constructor(name: string, message: string, code?: string, status?: number) {
+    super(message);
+    this.name = name;
+    if (code !== undefined) this.code = code;
+    if (status !== undefined) this.status = status;
+  }
+}
+
+/**
+ * Plain snapshot of a token response. Each foreign property is read exactly once; `status`
+ * is kept only if it is an integer, so nothing credential-bearing can flow into the message.
+ */
+async function snapshotTokenResponse(
+  res: any
+): Promise<{ ok: boolean; status: number | undefined; json?: unknown }> {
+  const ok = res?.ok === true;
+  const rawStatus: unknown = res?.status;
+  const status =
+    typeof rawStatus === 'number' && Number.isInteger(rawStatus) ? rawStatus : undefined;
+  if (!ok) return { ok, status };
+  return { ok, status, json: await res.json() };
+}
+
+/** Replace a raw token-request failure with a sanitized error. `secrets` are redacted from the message. */
+function sanitizeTokenRequestError(
+  e: unknown,
+  secrets: string[],
+  own: WeakSet<object>
+): TokenRequestError | CamundaAuthError {
+  // Pass through only errors this request constructed itself (identity, not class): a custom
+  // fetch can throw or re-throw its own CamundaAuthError/TokenRequestError carrying the body.
+  if (e && typeof e === 'object' && own.has(e)) return e as TokenRequestError | CamundaAuthError;
+  const raw: any = e && typeof e === 'object' ? e : undefined;
+  const pick = (v: unknown, max = 100) =>
+    typeof v === 'string' && v.length <= max ? v : undefined;
+  let name = 'Error';
+  let code: string | undefined;
+  let status: number | undefined;
+  let message: string;
+  if (raw) {
+    // Every access to a foreign object (including `instanceof`, which runs a Proxy's
+    // getPrototypeOf trap) happens inside this try, so a hostile error cannot escape.
+    try {
+      const isErr = e instanceof Error;
+      // Read each foreign property exactly once: a getter can return a different value
+      // (e.g. a non-string whose methods throw) on a second read, after the type check.
+      name = pick(raw.name) || 'Error';
+      const rawCode: unknown = raw.code;
+      code = pick(rawCode) ?? (typeof rawCode === 'number' ? String(rawCode) : undefined);
+      const st = raw.status ?? raw.statusCode ?? raw.response?.status;
+      if (typeof st === 'number' && Number.isInteger(st)) status = st;
+      const rawMessage: unknown = isErr ? raw.message : undefined;
+      message = typeof rawMessage === 'string' ? rawMessage : 'non-Error value thrown';
+    } catch {
+      message = 'unreadable error thrown';
+    }
+  } else {
+    message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
+  }
+  // Every retained string (message, name, code) gets the same redaction.
+  const redact = (v: string): string => {
+    for (const s of secrets) {
+      if (!s) continue;
+      const forms = new Set([
+        s,
+        new URLSearchParams({ x: s }).toString().slice(2),
+        encodeURIComponent(s),
+        // JSON-escaped (e.g. a serialized request body or error echoed into a message).
+        JSON.stringify(s).slice(1, -1),
+      ]);
+      for (const f of forms) v = v.split(f).join('[REDACTED]');
+    }
+    // Any client_secret form field that survived (e.g. a differently encoded value) is cut too.
+    return v
+      .replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]')
+      .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, '$1[REDACTED]"');
+  };
+  message = redact(message);
+  name = redact(name);
+  if (code !== undefined) code = redact(code);
+  if (message.length > 500) message = `${message.slice(0, 500)}…`;
+  return new TokenRequestError(name, message, code, status);
+}
+
 type HeadersHook = (
   headers: Record<string, string>
 ) => Promise<Record<string, string>> | Record<string, string>;
@@ -64,8 +158,21 @@ class OAuthManager {
     private clock: Clock = liveClock,
     private random: RandomSource = liveRandom
   ) {
-    const hashBase = `${cfg.oauth.oauthUrl}|${cfg.oauth.clientId || ''}|${cfg.tokenAudience}|${cfg.oauth.scope || ''}`;
-    this.storageKey = `camunda_oauth_token_cache_${this.simpleHash(hashBase)}`;
+    // JSON array encoding is unambiguous: a '|' (or any char) inside one field
+    // cannot shift into a neighbouring field and collide with another context.
+    const hashBase = JSON.stringify([
+      cfg.oauth.oauthUrl,
+      cfg.oauth.clientId || '',
+      cfg.tokenAudience,
+      cfg.oauth.scope || '',
+    ]);
+    // Disk (Node): SHA-256 so unrelated credential contexts cannot collide (#732).
+    // The secret is deliberately not part of the hash input.
+    this.storageKey = `camunda_oauth_token_cache_${
+      node
+        ? node.crypto.createHash('sha256').update(hashBase).digest('hex')
+        : this.simpleHash(hashBase)
+    }`;
     this.session =
       this.isBrowser && typeof window.sessionStorage !== 'undefined' ? window.sessionStorage : null;
     // Load disk cache (Node) or session cache (browser)
@@ -77,6 +184,30 @@ class OAuthManager {
       h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
     }
     return (h >>> 0).toString(16);
+  }
+  /** Resolved, checked cache dir; null when the disk cache is disabled. */
+  private diskDir: string | null | undefined;
+  private cacheDir(): string | null {
+    if (this.diskDir !== undefined) return this.diskDir;
+    this.diskDir = null;
+    const dir = this.cfg.oauth.cacheDir;
+    if (!dir || !node || !this.isNode() || this.session) return null;
+    try {
+      const check = prepareCacheDir(node, dir);
+      if (check.safe) this.diskDir = check.dir;
+      else
+        this.logger.warn(
+          `OAuth token disk cache disabled: cache directory ${dir} is unsafe because ${check.reason}; using the in-memory cache only`
+        );
+    } catch (e) {
+      this.logger.warn(
+        `OAuth token disk cache disabled: cache directory ${dir} could not be prepared (${(e as any)?.code || (e as any)?.message || e}); using the in-memory cache only`
+      );
+    }
+    return this.diskDir;
+  }
+  private cacheFileName() {
+    return `${this.storageKey}.json`;
   }
   private log(...args: any[]) {
     this.logger.debug(...args);
@@ -95,16 +226,18 @@ class OAuthManager {
         /* ignore */
       }
     }
-    if (!this.session && this.cfg.oauth.cacheDir && node && this.isNode()) {
+    const dir = this.cacheDir();
+    if (dir && node) {
+      const file = node.path.join(dir, this.cacheFileName());
       try {
-        const { fs, path } = node;
-        const file = path.join(this.cfg.oauth.cacheDir, `${this.storageKey}.json`);
-        if (fs.existsSync(file)) {
-          const raw = fs.readFileSync(file, 'utf8');
-          this.token = JSON.parse(raw);
-        }
-      } catch {
-        /* ignore */
+        const res = readSecureFile(node, file);
+        if (res.ok) this.token = JSON.parse(res.data);
+        else if (!res.missing)
+          this.logger.warn(`OAuth token cache file ${file} ignored because ${res.reason}`);
+      } catch (e) {
+        this.logger.warn(
+          `OAuth token cache file ${file} could not be read (${(e as any)?.code || (e as any)?.name || 'error'})`
+        );
       }
     }
   }
@@ -116,17 +249,16 @@ class OAuthManager {
         } catch {
           /* ignore */
         }
-      } else if (this.cfg.oauth.cacheDir && node && this.isNode()) {
-        try {
-          const { fs, path } = node;
-          if (!fs.existsSync(this.cfg.oauth.cacheDir))
-            fs.mkdirSync(this.cfg.oauth.cacheDir, { recursive: true });
-          const file = path.join(this.cfg.oauth.cacheDir, `${this.storageKey}.json`);
-          const tmp = `${file}.tmp`;
-          fs.writeFileSync(tmp, JSON.stringify(this.token), { mode: 0o600 });
-          fs.renameSync(tmp, file);
-        } catch {
-          /* ignore */
+      } else {
+        const dir = this.cacheDir();
+        if (dir && node) {
+          try {
+            writeSecureFile(node, dir, this.cacheFileName(), JSON.stringify(this.token));
+          } catch (e) {
+            this.logger.warn(
+              `OAuth token could not be written to the disk cache in ${dir} (${(e as any)?.code || 'error'})`
+            );
+          }
         }
       }
     }
@@ -177,11 +309,11 @@ class OAuthManager {
     if (opts.disk) {
       if (this.session) {
         this.session.removeItem(this.storageKey);
-      } else if (this.cfg.oauth.cacheDir && node && this.isNode()) {
+      } else {
+        const dir = this.cacheDir();
         try {
-          const { fs, path } = node;
-          const file = path.join(this.cfg.oauth.cacheDir, `${this.storageKey}.json`);
-          if (fs.existsSync(file)) fs.unlinkSync(file);
+          // unlink removes a link itself, never its target.
+          if (dir && node) node.fs.unlinkSync(node.path.join(dir, this.cacheFileName()));
         } catch {
           /*ignore*/
         }
@@ -199,13 +331,20 @@ class OAuthManager {
     const body = new URLSearchParams();
     body.set('grant_type', this.cfg.oauth.grantType || 'client_credentials');
     body.set('client_id', this.cfg.oauth.clientId);
-    body.set('client_secret', this.cfg.oauth.clientSecret.reveal());
+    const secret = this.cfg.oauth.clientSecret.reveal();
+    body.set('client_secret', secret);
     body.set('audience', this.cfg.tokenAudience);
     if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
     const base = this.cfg.oauth.retry.baseDelayMs || 1000;
     let attempt = 0;
-    let lastErr: any;
+    let lastErr: TokenRequestError | CamundaAuthError | undefined;
+    // Errors constructed by this request (safe to pass through the boundary unchanged).
+    const own = new WeakSet<object>();
+    const mark = <T extends object>(err: T): T => {
+      own.add(err);
+      return err;
+    };
     // Durations are measured, not derived from the token clock: `now` below is the injected
     // clock and may be pinned, which would make an elapsed time meaningless or negative.
     const startedAt = liveClock.now();
@@ -241,15 +380,28 @@ class OAuthManager {
           signal: controller.signal,
         });
         timeout.dispose();
-        if (!res.ok) {
-          lastErr = new Error(`HTTP ${res.status}`);
-          throw lastErr;
+        // Snapshot the foreign response once into plain, validated values before any error
+        // handling: a getter that changes between reads (or a non-numeric status) must never
+        // reach the trusted, unsanitized error path below. Any throw here is sanitized.
+        const snap = await snapshotTokenResponse(res);
+        if (!snap.ok) {
+          const st = snap.status;
+          throw mark(
+            new TokenRequestError(
+              'Error',
+              st === undefined ? 'HTTP error' : `HTTP ${st}`,
+              undefined,
+              st
+            )
+          );
         }
-        const json: any = await res.json();
+        const json: any = snap.json;
         if (!json.access_token || !json.expires_in)
-          throw new CamundaAuthError(
-            CamundaAuthErrorCode.TOKEN_PARSE_FAILED,
-            'Missing access_token or expires_in in response'
+          throw mark(
+            new CamundaAuthError(
+              CamundaAuthErrorCode.TOKEN_PARSE_FAILED,
+              'Missing access_token or expires_in in response'
+            )
           );
         const now = this.now();
         const lifetimeMs = json.expires_in * 1000;
@@ -290,7 +442,8 @@ class OAuthManager {
         return entry.access_token;
       } catch (e: any) {
         timeout.dispose();
-        lastErr = e;
+        // Boundary: never keep the raw error — it may hold the request body (#756).
+        lastErr = sanitizeTokenRequestError(e, [secret], own);
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
@@ -322,8 +475,8 @@ class OAuthManager {
         audience: this.cfg.tokenAudience,
         endpoint: this.cfg.oauth.oauthUrl,
         durationMs: liveClock.now() - startedAt,
-        status: lastErr?.message?.match(/HTTP (\d+)/)?.[1] ? parseInt(RegExp.$1, 10) : undefined,
-        message: lastErr?.message || String(lastErr),
+        status: lastErr instanceof TokenRequestError ? lastErr.status : undefined,
+        message: lastErr?.message || 'error',
         correlationId: this.correlationProvider?.(),
       };
       this.tHooks?.authError?.(evt);
@@ -332,7 +485,7 @@ class OAuthManager {
     }
     throw new CamundaAuthError(
       CamundaAuthErrorCode.TOKEN_FETCH_FAILED,
-      `Failed to fetch token after ${max} attempts: ${lastErr?.message || lastErr}`,
+      `Failed to fetch token after ${max} attempts: ${lastErr?.message || 'error'}`,
       lastErr
     );
   }

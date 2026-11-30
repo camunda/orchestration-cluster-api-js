@@ -26,6 +26,30 @@ permissions:
   id-token: write # Required for OIDC
 
 jobs:
+  # Blocks publish while the released ref has open security alerts. No `needs`, so its
+  # wait for CodeQL to analyse this commit runs alongside generate/test. Every run of this
+  # workflow can publish, so it has no `if:`. Default ref/sha: the pushed (or dispatched)
+  # branch and commit, which is what publish checks out and releases.
+  security-gate:
+    name: Security gate
+    permissions:
+      contents: read
+      security-events: read
+      id-token: write   # Vault login in the gate's read-only collect job
+    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@v1
+    with:
+      # Report-only during rollout: findings and gate errors are warnings.
+      # Switch to enforce (remove this line) once existing alerts are triaged and the
+      # camunda-sdk-automation App has Dependabot/secret scanning read access.
+      mode: report
+      override-reason: ${{ vars.SECURITY_GATE_OVERRIDE_REASON }}
+      override-expires: ${{ vars.SECURITY_GATE_OVERRIDE_EXPIRES }}
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
   generate:
     name: Generate & Test (Node ${{ matrix.node }} ${{ matrix.stack }})
     runs-on: ubuntu-latest
@@ -198,9 +222,10 @@ jobs:
 
   publish:
     name: Version & Publish (${{ github.ref_name }})
-    needs: [merge, api-compat-baselines]
+    needs: [security-gate, merge, api-compat-baselines]
     # api-compat-baselines is skipped on main; publish must still run there.
-    if: ${{ !cancelled() && needs.merge.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.api-compat-baselines.result) }}
+    # !cancelled() would also let publish run past a failed or skipped gate, so require it.
+    if: ${{ !cancelled() && needs.security-gate.result == 'success' && needs.merge.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.api-compat-baselines.result) }}
     runs-on: ubuntu-latest
     steps:
       # The release pushes directly to a ruleset-protected branch. GITHUB_TOKEN can never
@@ -462,7 +487,7 @@ jobs:
           artifact-name: post-release-smoke-docker-logs
 
   notify-release-failure:
-    needs: [generate, merge, api-compat-baselines, publish, post-release-smoke]
+    needs: [security-gate, generate, merge, api-compat-baselines, publish, post-release-smoke]
     if: ${{ always() && contains(needs.*.result, 'failure') }}
     permissions: {}
     uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@v1

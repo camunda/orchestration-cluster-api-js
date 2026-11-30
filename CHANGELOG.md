@@ -1,3 +1,25 @@
+# [11.0.0-alpha.18](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.17...v11.0.0-alpha.18) (2026-11-30)
+
+
+### Bug Fixes
+
+* **auth:** keep the raw token-fetch error out of CamundaAuthError.cause ([#761](https://github.com/camunda/orchestration-cluster-api-js/issues/761)) ([de4c630](https://github.com/camunda/orchestration-cluster-api-js/commit/de4c630fe673f9e1c59971619584c5b411b04fec)), closes [#756](https://github.com/camunda/orchestration-cluster-api-js/issues/756)
+
+# [11.0.0-alpha.17](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.16...v11.0.0-alpha.17) (2026-11-30)
+
+
+### Features
+
+* **worker:** fence job-command retries by lease token ([#749](https://github.com/camunda/orchestration-cluster-api-js/issues/749)) ([e683f9c](https://github.com/camunda/orchestration-cluster-api-js/commit/e683f9cd73876f38a8dab102630f3d788739d404)), closes [#744](https://github.com/camunda/orchestration-cluster-api-js/issues/744) [#744](https://github.com/camunda/orchestration-cluster-api-js/issues/744) [#744](https://github.com/camunda/orchestration-cluster-api-js/issues/744)
+
+# [11.0.0-alpha.16](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.15...v11.0.0-alpha.16) (2026-11-29)
+
+
+### Bug Fixes
+
+* **auth:** harden the oauth token disk cache against other local users ([#733](https://github.com/camunda/orchestration-cluster-api-js/issues/733)) ([46e3468](https://github.com/camunda/orchestration-cluster-api-js/commit/46e3468cfb23feec9f9edfa6fb1e8273dc2eab78)), closes [#732](https://github.com/camunda/orchestration-cluster-api-js/issues/732) [#732](https://github.com/camunda/orchestration-cluster-api-js/issues/732)
+* **secret:** prevent subclasses and proxies from bypassing redaction ([#745](https://github.com/camunda/orchestration-cluster-api-js/issues/745)) ([c652f5a](https://github.com/camunda/orchestration-cluster-api-js/commit/c652f5adaab21e2c763925aebeafa21bd2ac9906)), closes [#738](https://github.com/camunda/orchestration-cluster-api-js/issues/738)
+
 # [11.0.0-alpha.15](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.14...v11.0.0-alpha.15) (2026-11-29)
 
 
