@@ -1,10 +1,16 @@
 import type { Logger } from './logger';
+<<<<<<< HEAD
 import {
   type NodeBuiltins,
   prepareCacheDir,
   readSecureFile,
   writeSecureFile,
 } from './secureFileCache';
+=======
+import { liveRandom, type RandomSource } from './random';
+import { redactSecrets } from './secretRedaction';
+import { prepareCacheDir, readSecureFile, writeSecureFile } from './secureFileCache';
+>>>>>>> a5dcafe238 (fix(auth): keep the client secret out of HTTP telemetry and harden redaction (#775))
 import type {
   TelemetryAuthErrorEvent,
   TelemetryAuthStartEvent,
@@ -66,6 +72,86 @@ export interface AuthTokenCacheEntry {
   audience?: string;
 }
 
+<<<<<<< HEAD
+=======
+/**
+ * Error that crossed the token-request boundary. Carries only `name`, `code`, HTTP `status`
+ * and a credential-free message — never the original error, its properties or its cause,
+ * which a user-supplied `fetch` may have populated with the request (and so the
+ * `client_secret` form body). See #756.
+ */
+class TokenRequestError extends Error {
+  code?: string;
+  status?: number;
+  constructor(name: string, message: string, code?: string, status?: number) {
+    super(message);
+    this.name = name;
+    if (code !== undefined) this.code = code;
+    if (status !== undefined) this.status = status;
+  }
+}
+
+/**
+ * Plain snapshot of a token response. Each foreign property is read exactly once; `status`
+ * is kept only if it is an integer, so nothing credential-bearing can flow into the message.
+ */
+async function snapshotTokenResponse(
+  res: any
+): Promise<{ ok: boolean; status: number | undefined; json?: unknown }> {
+  const ok = res?.ok === true;
+  const rawStatus: unknown = res?.status;
+  const status =
+    typeof rawStatus === 'number' && Number.isInteger(rawStatus) ? rawStatus : undefined;
+  if (!ok) return { ok, status };
+  return { ok, status, json: await res.json() };
+}
+
+/** Replace a raw token-request failure with a sanitized error. `secrets` are redacted from the message. */
+function sanitizeTokenRequestError(
+  e: unknown,
+  secrets: string[],
+  own: WeakSet<object>
+): TokenRequestError | CamundaAuthError {
+  // Pass through only errors this request constructed itself (identity, not class): a custom
+  // fetch can throw or re-throw its own CamundaAuthError/TokenRequestError carrying the body.
+  if (e && typeof e === 'object' && own.has(e)) return e as TokenRequestError | CamundaAuthError;
+  const raw: any = e && typeof e === 'object' ? e : undefined;
+  const pick = (v: unknown, max = 100) =>
+    typeof v === 'string' && v.length <= max ? v : undefined;
+  let name = 'Error';
+  let code: string | undefined;
+  let status: number | undefined;
+  let message: string;
+  if (raw) {
+    // Every access to a foreign object (including `instanceof`, which runs a Proxy's
+    // getPrototypeOf trap) happens inside this try, so a hostile error cannot escape.
+    try {
+      const isErr = e instanceof Error;
+      // Read each foreign property exactly once: a getter can return a different value
+      // (e.g. a non-string whose methods throw) on a second read, after the type check.
+      name = pick(raw.name) || 'Error';
+      const rawCode: unknown = raw.code;
+      code = pick(rawCode) ?? (typeof rawCode === 'number' ? String(rawCode) : undefined);
+      const st = raw.status ?? raw.statusCode ?? raw.response?.status;
+      if (typeof st === 'number' && Number.isInteger(st)) status = st;
+      const rawMessage: unknown = isErr ? raw.message : undefined;
+      message = typeof rawMessage === 'string' ? rawMessage : 'non-Error value thrown';
+    } catch {
+      message = 'unreadable error thrown';
+    }
+  } else {
+    message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
+  }
+  // Every retained string (message, name, code) gets the same redaction, which never throws.
+  const redact = (v: string): string => redactSecrets(v, secrets);
+  message = redact(message);
+  name = redact(name);
+  if (code !== undefined) code = redact(code);
+  if (message.length > 500) message = `${message.slice(0, 500)}…`;
+  return new TokenRequestError(name, message, code, status);
+}
+
+>>>>>>> a5dcafe238 (fix(auth): keep the client secret out of HTTP telemetry and harden redaction (#775))
 type HeadersHook = (
   headers: Record<string, string>
 ) => Promise<Record<string, string>> | Record<string, string>;
@@ -416,6 +502,18 @@ export interface AuthFacade {
   registerHeadersHook(h: HeadersHook): void;
   /** test-only helper */
   debug__setTokenExpiry?(epochMs: number): void;
+}
+
+/**
+ * The configured credentials (OAuth client secret, Basic password), for redaction from HTTP
+ * error messages only. Lives here because auth.ts is the only module allowed to `reveal()`.
+ */
+export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
+  try {
+    return [cfg.oauth?.clientSecret?.reveal(), cfg.auth?.basic?.password?.reveal()];
+  } catch {
+    return [];
+  }
 }
 
 export function createAuthFacade(
