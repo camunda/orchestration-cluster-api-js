@@ -4214,6 +4214,8 @@ interface ClientCallJobContext {
     callOptions?: () => OperationOptions;
     jobKey?: string;
     onTimeoutChanged?: () => void;
+    processInstanceKey?: string;
+    terminalLedger?: object;
 }
 
 // @public

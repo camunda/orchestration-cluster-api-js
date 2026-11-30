@@ -97,6 +97,8 @@ export interface ClientCallTracker {
 export interface ClientCallJobContext {
   /** Key of the job being handled. */
   jobKey?: string;
+  /** Process instance of the job being handled (matches a direct cancelProcessInstance). */
+  processInstanceKey?: string;
   /** Retry options (lease deadline, worker override) for job commands targeting this job. */
   callOptions?: () => OperationOptions;
   /** Called when the handler changes this job's timeout (its activation deadline is stale). */
@@ -165,7 +167,14 @@ export function installClientCallHandler(
       const terminal = TERMINAL_COMMAND[msg.method];
       const ledger = jobContext?.terminalLedger;
       let result: unknown;
-      if (forThisJob && cmdMeta && terminal && ledger) {
+      const rawPik = (msg.args?.[0] as any)?.processInstanceKey;
+      const ownTerminal =
+        terminal === 'cancelWorkflow'
+          ? rawPik != null &&
+            jobContext?.processInstanceKey !== undefined &&
+            String(rawPik) === jobContext.processInstanceKey
+          : forThisJob && !!cmdMeta;
+      if (ownTerminal && terminal && ledger) {
         const callArgs = args;
         // Serialized with the activation's other terminal actions; skipped (no request,
         // resolves undefined) once an earlier one may have been applied.

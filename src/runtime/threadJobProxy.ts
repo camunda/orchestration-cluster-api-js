@@ -36,8 +36,13 @@ export function isSendable(action: { args: unknown[] }): boolean {
  */
 function snapshotIfSendable<A extends { args: unknown[] }>(action: A): A | undefined {
   try {
-    JSON.stringify(action.args, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+    const toJson = (args: unknown) =>
+      JSON.stringify(args, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+    toJson(action.args);
     const args = typeof structuredClone === 'function' ? structuredClone(action.args) : action.args;
+    // Cloning can drop what made the original serializable (a class's toJSON): the snapshot
+    // is what gets sent, so it must serialize too.
+    toJson(args);
     return { ...action, args };
   } catch {
     return undefined;
@@ -174,4 +179,49 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
     });
 
   return job;
+}
+
+/** Terminal client methods whose direct call for this job must follow its queued actions. */
+function isOwnTerminalCall(jobData: Record<string, unknown>, method: string, arg: any): boolean {
+  if (!isTerminal({ method })) return false;
+  if (method === 'cancelProcessInstance') {
+    return (
+      arg?.processInstanceKey != null &&
+      jobData.processInstanceKey != null &&
+      String(arg.processInstanceKey) === String(jobData.processInstanceKey)
+    );
+  }
+  return arg?.jobKey != null && String(arg.jobKey) === String(jobData.jobKey);
+}
+
+/**
+ * Wrap the handler's client so a direct terminal call for this job (e.g.
+ * `client.failJob({ jobKey })`) is forwarded only after the terminal actions the handler
+ * already queued through the job helpers (`job.complete()`, …): those are sent first, in
+ * order, so the main thread's terminal state machine sees the commands in the order the
+ * handler issued them. Flushed actions are removed from `job._terminalActions`, so the
+ * entry point never reports (and the main thread never re-sends) them.
+ */
+export function createOrderedClient(job: any, client: any): any {
+  let chain: Promise<unknown> = Promise.resolve();
+  return new Proxy(client, {
+    get(target, method) {
+      const fn = target[method];
+      if (typeof method !== 'string' || typeof fn !== 'function') return fn;
+      return (...args: unknown[]) => {
+        if (!isOwnTerminalCall(job, method, args[0])) return fn.apply(target, args);
+        const run = chain.then(async () => {
+          while (job._terminalActions.length > 0) {
+            const queued = job._terminalActions.shift();
+            job._flushed = true;
+            // Outcome is the main thread's ledger's concern; the handler did not await it.
+            await target[queued.method](...queued.args).catch(() => undefined);
+          }
+          return fn.apply(target, args);
+        });
+        chain = run.catch(() => undefined);
+        return run;
+      };
+    },
+  });
 }

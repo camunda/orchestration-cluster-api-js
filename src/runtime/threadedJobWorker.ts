@@ -8,6 +8,7 @@ import {
   jobCommandCallOptions,
   markJobDeadlineStale,
   runTerminalAction,
+  terminalActionsSettled,
   terminalCommandSent,
 } from './jobActions';
 import type { JobActionReceipt } from './jobWorker';
@@ -383,6 +384,9 @@ export class ThreadedJobWorker {
     const settleComplete = () => {
       if (settled) return;
       settled = true;
+      // Direct terminal calls the handler left in flight still hold the activation's
+      // ledger: track them before the permit goes, so a graceful stop waits for them.
+      this._trackBackground(terminalActionsSettled(raw));
       this._decrementOnce();
       this._drainQueue();
     };
@@ -415,10 +419,17 @@ export class ThreadedJobWorker {
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
     errorMessage: string
   ): void {
-    this._failJob(raw, errorMessage).finally(() => {
-      this._decrementOnce();
-      this._drainQueue();
-    });
+    // Through the activation's terminal state machine, as the automatic action: skipped
+    // when the handler already sent a terminal command (directly or via a job helper).
+    this._trackBackground(terminalActionsSettled(raw));
+    runTerminalAction(raw, 'fail', () => this._failJob(raw, errorMessage), {
+      automatic: true,
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        this._decrementOnce();
+        this._drainQueue();
+      });
   }
 
   /** Track work that runs after its permit was released, so stopGracefully waits for it. */
@@ -468,6 +479,8 @@ export class ThreadedJobWorker {
 
     const dispatched = this._pool.dispatch(pw, jobData, this._cfg.handlerModule, {
       jobContext: {
+        processInstanceKey:
+          raw.processInstanceKey == null ? undefined : String(raw.processInstanceKey),
         callOptions: () => jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
         onTimeoutChanged: () => markJobDeadlineStale(raw),
         terminalLedger: raw,
@@ -491,7 +504,10 @@ export class ThreadedJobWorker {
             : [];
         if (actions.length === 0) {
           this._log.trace(() => ['dispatch.onComplete.noAction', { jobKey: raw.jobKey }]);
-          settleComplete();
+          // A handler error still gets the automatic failJob — skipped by the terminal
+          // state machine when a command (e.g. one sent directly) already reached the broker.
+          if (handlerError !== undefined) settleFailure(handlerError);
+          else settleComplete();
           return;
         }
         const missing = actions.find((a) => typeof (this._client as any)[a.method] !== 'function');
