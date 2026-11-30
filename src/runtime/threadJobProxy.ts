@@ -204,18 +204,23 @@ function isOwnTerminalCall(jobData: Record<string, unknown>, method: string, arg
  */
 export function createOrderedClient(job: any, client: any): any {
   let chain: Promise<unknown> = Promise.resolve();
+  // The entry point awaits this before reporting the result and closing the client channel,
+  // so an un-awaited direct terminal call is still delivered after the handler exits.
+  job._orderedCallsSettled = () => chain;
   return new Proxy(client, {
     get(target, method) {
       const fn = target[method];
       if (typeof method !== 'string' || typeof fn !== 'function') return fn;
       return (...args: unknown[]) => {
         if (!isOwnTerminalCall(job, method, args[0])) return fn.apply(target, args);
+        // Capture the helper actions issued BEFORE this call, synchronously: helpers queued
+        // after it (while the flush is pending) must follow it, not overtake it.
+        const batch: Array<{ method: string; args: unknown[] }> = job._terminalActions.splice(0);
+        if (batch.length > 0) job._flushed = true;
         const run = chain.then(async () => {
-          while (job._terminalActions.length > 0) {
-            const queued = job._terminalActions.shift();
-            job._flushed = true;
+          for (const queued of batch) {
             // Outcome is the main thread's ledger's concern; the handler did not await it.
-            await target[queued.method](...queued.args).catch(() => undefined);
+            await Promise.resolve(target[queued.method](...queued.args)).catch(() => undefined);
           }
           return fn.apply(target, args);
         });

@@ -171,7 +171,16 @@ export function installSendTracking(client: any): void {
 
 /** True when the error was raised after the request was handed to fetch. */
 export function wasSendAttempted(err: unknown): boolean {
-  return !!err && typeof err === 'object' && sentErrors.has(err);
+  // Follow the `cause` chain: error normalization and retries wrap the original error, and
+  // the send evidence recorded on it must survive the wrapping.
+  const seen = new Set<unknown>();
+  let cur: unknown = err;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (sentErrors.has(cur)) return true;
+    seen.add(cur);
+    cur = (cur as any).cause;
+  }
+  return false;
 }
 
 /**
@@ -181,8 +190,14 @@ export function wasSendAttempted(err: unknown): boolean {
  * failJob.
  */
 export function isProvablyUnsent(e: unknown): boolean {
-  const err = e && typeof e === 'object' ? (e as any) : undefined;
-  if (typeof err?.status === 'number') return false;
-  if (err?.outcomeUnknown === true) return false;
+  // Evidence on any wrapped `cause` counts: normalization must not erase it.
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (typeof cur.status === 'number') return false;
+    if (cur.outcomeUnknown === true) return false;
+    seen.add(cur);
+    cur = cur.cause;
+  }
   return !wasSendAttempted(e);
 }

@@ -68,6 +68,15 @@ function reportedAction(job: any, action: any): any {
   return action || undefined;
 }
 
+/** Wait for the job's pending ordered direct terminal calls (never rejects). */
+async function settleOrderedCalls(job: any): Promise<void> {
+  try {
+    await job?._orderedCallsSettled?.();
+  } catch {
+    /* outcome handled by the main thread's ledger */
+  }
+}
+
 /** Post a result; false when it cannot be cloned (e.g. a function in the payload). */
 function tryPost(result: JobResult): boolean {
   try {
@@ -118,6 +127,9 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     // Direct terminal calls for this job are sent after the job's queued helper actions.
     await handlerFn(job, createOrderedClient(job, clientProxy));
 
+    // Let un-awaited direct terminal calls reach the main thread before the channel closes.
+    await settleOrderedCalls(job);
+
     // If the handler never acknowledged the job (no complete/fail/error/ignore),
     // treat it as an error so the broker can retry rather than silently dropping it.
     if (!job.acknowledged) {
@@ -150,6 +162,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       throw new Error('Job command payload could not be sent to the main thread (not cloneable)');
     }
   } catch (err: any) {
+    await settleOrderedCalls(job);
     // The handler already issued a terminal command (complete/fail/throwError) for this
     // activation before throwing: send that command and never an automatic failJob —
     // unless the command provably cannot be sent (unserializable or uncloneable payload).

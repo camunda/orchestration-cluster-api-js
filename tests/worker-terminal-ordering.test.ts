@@ -95,3 +95,56 @@ describe('threaded handler: a direct cancelProcessInstance shares the activation
     ch.port2.close();
   });
 });
+
+describe('threaded job proxy: helpers issued after a direct call follow it', () => {
+  it('client.completeJob() then job.fail() sends the completion first', async () => {
+    const order: string[] = [];
+    const client: any = new Proxy({}, { get: (_t, m: string) => async () => void order.push(m) });
+    const job = createJobProxy(jobData, client);
+    const ordered = createOrderedClient(job, client);
+    await job.complete({});
+    const p = ordered.completeJob({ jobKey: '1' });
+    await job.fail({ errorMessage: 'x' });
+    await p;
+    // Only the helper issued before the direct call was flushed; the later failure is
+    // still queued (reported after), so it cannot overtake the direct completion.
+    expect(order).toEqual(['completeJob', 'completeJob']);
+    expect(job._terminalActions.map((a: any) => a.method)).toEqual(['failJob']);
+  });
+
+  it('exposes the pending ordered calls so the entry point can await them before closing', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const order: string[] = [];
+    const client: any = new Proxy(
+      {},
+      {
+        get: (_t, m: string) => async () => {
+          if (m === 'failJob') await gate;
+          order.push(m);
+        },
+      }
+    );
+    const job = createJobProxy(jobData, client);
+    const ordered = createOrderedClient(job, client);
+    await job.fail({ errorMessage: 'x' });
+    void ordered.completeJob({ jobKey: '1' });
+    let settled = false;
+    const s = job._orderedCallsSettled().then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    release();
+    await s;
+    expect(order).toEqual(['failJob', 'completeJob']);
+  });
+});
+
+describe('send evidence survives error normalization', () => {
+  it('a wrapper whose cause carries a status or unknown outcome is not provably unsent', async () => {
+    const { isProvablyUnsent } = await import('../src/runtime/sendTracking');
+    const wrap = (cause: unknown) => Object.assign(new Error('wrapped'), { cause });
+    expect(isProvablyUnsent(wrap({ status: 500 }))).toBe(false);
+    expect(isProvablyUnsent(wrap(wrap({ outcomeUnknown: true })))).toBe(false);
+    expect(isProvablyUnsent(wrap(new TypeError('fetch failed')))).toBe(true);
+  });
+});
