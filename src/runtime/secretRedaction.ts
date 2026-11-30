@@ -34,6 +34,15 @@ export function secretForms(s: string): string[] {
     // The decoded, form-normalized value (a lone surrogate becomes U+FFFD), as a fetch wrapper
     // that reports the parsed form field would show it.
     attempt(() => new URLSearchParams(new URLSearchParams({ x: s }).toString()).get('x') ?? ''),
+    // ...and that normalized value re-encoded, as a wrapper that URI-encodes the parsed field.
+    attempt(() =>
+      encodeURIComponent(
+        s.replace(
+          /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+          '\uFFFD'
+        )
+      )
+    ),
   ].filter((v): v is string => typeof v === 'string' && v.length > 0);
   for (const b of base) {
     forms.add(b);

@@ -250,6 +250,24 @@ describe('redaction fallback edge cases (#774)', () => {
     expect(redactSecrets(`invalid credential ${normalized}`, [secret])).not.toContain('def');
   });
 
+  it('redacts every re-encoding of the normalized value of a lone-surrogate secret with a space', () => {
+    for (const secret of ['abc\uD800 def', 'abc\uDC00 def', 'a b\uD800']) {
+      const normalized =
+        new URLSearchParams(new URLSearchParams({ x: secret }).toString()).get('x') ?? '';
+      const variants = [
+        normalized,
+        encodeURIComponent(normalized),
+        new URLSearchParams({ x: normalized }).toString().slice(2),
+        JSON.stringify(encodeURIComponent(normalized)),
+      ];
+      for (const v of variants) {
+        const out = redactSecrets(`invalid credential ${v}`, [secret]);
+        expect(out, v).not.toContain('def');
+        expect(out, v).not.toMatch(/%20|\+def|EF%BF%BD/);
+      }
+    }
+  });
+
   it('cuts an escaped member past the escape depth even with an embedded quote', () => {
     const secret = 'prefix"TAIL_SENTINEL_774';
     let s: string = JSON.stringify({ client_secret: secret });
