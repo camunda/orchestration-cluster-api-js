@@ -14,7 +14,7 @@ import { parentPort } from 'node:worker_threads';
 import { createClientProxy } from './clientProxy.ts';
 import { type JobCommandErrorMeta, jobCommandErrorMeta } from './jobCommandMeta.ts';
 import { toModuleSpecifier } from './moduleSpecifier.ts';
-import { createJobProxy } from './threadJobProxy.ts';
+import { createJobProxy, isSendable } from './threadJobProxy.ts';
 
 if (!parentPort) {
   throw new Error('threadWorkerEntry must run inside a worker_threads Worker');
@@ -43,6 +43,27 @@ interface JobResult {
     method: string;
     args: unknown[];
   };
+  /** Set when the handler threw after sending a terminal command: the error message.
+   *  The main thread fails the job with it if that command is rejected unsent. */
+  autoFailSkipped?: string;
+}
+
+/** Terminal job commands: once one is sent, the worker sends no automatic one. */
+const TERMINAL_METHODS = new Set([
+  'completeJob',
+  'failJob',
+  'throwJobError',
+  'cancelProcessInstance',
+]);
+
+/** Post a result; false when it cannot be cloned (e.g. a function in the payload). */
+function tryPost(result: JobResult): boolean {
+  try {
+    parentPort!.postMessage(result);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Cache of loaded handlers keyed by module path. Each thread loads a handler once per unique path. */
@@ -72,6 +93,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     clientPort: import('node:worker_threads').MessagePort;
   };
 
+  let job: any;
   try {
     const handlerFn = await loadHandler(handlerModule);
 
@@ -79,7 +101,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     const clientProxy = createClientProxy(clientPort);
 
     // Build a job-like object with proxied action methods
-    const job = createJobProxy(jobData, clientProxy);
+    job = createJobProxy(jobData, clientProxy);
 
     await handlerFn(job, clientProxy);
 
@@ -98,14 +120,36 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       return;
     }
 
+    // A command whose payload the main thread cannot serialize is provably never sent:
+    // report it as a handler error so the worker fails the job instead of dropping it.
+    if (job._completionAction && !isSendable(job._completionAction)) {
+      throw new Error(`Job command '${job._completionAction.method}' payload is not serializable`);
+    }
     const result: JobResult = {
       type: 'job-result',
       taskId,
       ok: true,
       completionAction: job._completionAction || undefined,
     };
-    parentPort!.postMessage(result);
+    // An uncloneable payload never reaches the main thread: report it as a handler error.
+    if (!tryPost(result)) {
+      throw new Error('Job command payload could not be sent to the main thread (not cloneable)');
+    }
   } catch (err: any) {
+    // The handler already issued a terminal command (complete/fail/throwError) for this
+    // activation before throwing: send that command and never an automatic failJob —
+    // unless the command provably cannot be sent (unserializable or uncloneable payload).
+    const action = job?._terminalAction;
+    if (action && TERMINAL_METHODS.has(action.method) && isSendable(action)) {
+      const result: JobResult = {
+        type: 'job-result',
+        taskId,
+        ok: true,
+        completionAction: action,
+        autoFailSkipped: err?.message || String(err),
+      };
+      if (tryPost(result)) return;
+    }
     const result: JobResult = {
       type: 'job-result',
       taskId,
@@ -113,7 +157,9 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       error: err?.message || String(err),
       errorMeta: jobCommandErrorMeta(err),
     };
-    parentPort!.postMessage(result);
+    if (!tryPost(result)) {
+      tryPost({ type: 'job-result', taskId, ok: false, error: String(err?.message ?? err) });
+    }
   } finally {
     // Close this job's client port
     if (clientPort && typeof clientPort.close === 'function') {

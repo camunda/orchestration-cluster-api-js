@@ -15,6 +15,7 @@ import {
   nextActivationRetryDelayMs,
 } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
+import { isProvablyUnsent } from './sendTracking';
 import type { ThreadPool } from './threadPool';
 import { projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
@@ -196,6 +197,8 @@ export class ThreadedJobWorker {
   private _jobTimeoutMs: number;
   private _name: string;
   private _activeJobs = 0;
+  /** Commands / failJobs still settling after their permit was released (awaited by stopGracefully). */
+  private readonly _backgroundSettlements = new Set<Promise<unknown>>();
   private _stopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null;
@@ -321,6 +324,7 @@ export class ThreadedJobWorker {
           this._pollWait = null;
         },
         activeJobs: () => this._activeJobs,
+        backgroundSettlements: () => this._backgroundSettlements.size,
         inFlightActivation: () => this._inFlightActivation,
         log: this._log,
       },
@@ -408,7 +412,33 @@ export class ThreadedJobWorker {
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
     errorMessage: string
   ): void {
-    this._client
+    this._failJob(raw, errorMessage).finally(() => {
+      this._decrementOnce();
+      this._drainQueue();
+    });
+  }
+
+  /** Fail a job through the broker without touching the concurrency permit. */
+  private _failJobDetached(
+    raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
+    errorMessage: string
+  ): void {
+    this._trackBackground(this._failJob(raw, errorMessage));
+  }
+
+  /** Track work that runs after its permit was released, so stopGracefully waits for it. */
+  private _trackBackground(p: Promise<unknown>): void {
+    const settling: Promise<unknown> = p
+      .catch((err) => this._log.error('job.background.unexpected', err))
+      .finally(() => this._backgroundSettlements.delete(settling));
+    this._backgroundSettlements.add(settling);
+  }
+
+  private _failJob(
+    raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
+    errorMessage: string
+  ): Promise<void> {
+    return this._client
       .failJob(
         {
           jobKey: raw.jobKey!,
@@ -419,13 +449,12 @@ export class ThreadedJobWorker {
         },
         jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
       )
-      .catch((failErr: any) => {
-        this._log.error('job.fail.error', failErr);
-      })
-      .finally(() => {
-        this._decrementOnce();
-        this._drainQueue();
-      });
+      .then(
+        () => undefined,
+        (failErr: any) => {
+          this._log.error('job.fail.error', failErr);
+        }
+      );
   }
 
   private _dispatchToThreadUnguarded(
@@ -447,7 +476,7 @@ export class ThreadedJobWorker {
         callOptions: () => jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
         onTimeoutChanged: () => markJobDeadlineStale(raw),
       },
-      onComplete: (completionAction) => {
+      onComplete: (completionAction, handlerError) => {
         this._log.trace(() => [
           'dispatch.onComplete',
           {
@@ -457,41 +486,73 @@ export class ThreadedJobWorker {
             active: this._activeJobs,
           },
         ]);
+        if (!completionAction) {
+          this._log.trace(() => ['dispatch.onComplete.noAction', { jobKey: raw.jobKey }]);
+          settleComplete();
+          return;
+        }
         // Execute the completion API call on the main thread's event loop —
         // this runs concurrently without blocking any worker thread.
-        if (completionAction) {
-          const { method, args } = completionAction;
-          const fn = (this._client as any)[method];
-          if (typeof fn === 'function') {
-            this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
-            // Job commands get the job's lease deadline and this worker's retry override.
-            const callArgs = isJobCommandOperation(method)
-              ? [args?.[0], jobCommandCallOptions(raw, this._cfg.jobCommandRetry)]
-              : args;
-            fn.apply(this._client, callArgs)
-              .then(() => {
-                this._log.trace(() => ['dispatch.completion.ok', { jobKey: raw.jobKey, method }]);
-              })
-              .catch((err: any) => {
-                // Completion failures never trigger a follow-up failJob here; an unknown
-                // outcome or a 404 is logged as a warning without a stack trace.
-                const cmd = classifyJobCommandFailure(err, raw.jobKey);
-                if (cmd) {
-                  logJobCommandFailure(this._log, raw.jobKey, cmd, err);
-                  return;
-                }
+        const { method, args } = completionAction;
+        // The handler threw after issuing this command, so the automatic failJob was
+        // skipped on the assumption the command is sent. If it is rejected without being
+        // applied (local validation, serialization), restore that failJob — otherwise the
+        // job would wait for its lease to expire. A command that got any HTTP response
+        // (e.g. a 400) or has an unknown outcome was sent: log it, never follow it up with
+        // failJob (same rule as JobWorker's command ledger).
+        const onUnsent = (detail: Record<string, unknown>) => {
+          this._log.error('job.completion.error', { jobKey: raw.jobKey, method, ...detail });
+          if (handlerError !== undefined) this._failJobDetached(raw, handlerError);
+        };
+        const fn = (this._client as any)[method];
+        if (typeof fn !== 'function') {
+          this._log.error('job.completion.noMethod', { jobKey: raw.jobKey, method });
+          if (handlerError !== undefined) settleFailure(handlerError);
+          else settleComplete();
+          return;
+        }
+        this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
+        const fired = Promise.resolve()
+          .then(() =>
+            fn.apply(
+              this._client,
+              // Job commands get the job's lease deadline and this worker's retry override.
+              isJobCommandOperation(method)
+                ? [args?.[0], jobCommandCallOptions(raw, this._cfg.jobCommandRetry)]
+                : args
+            )
+          )
+          .then(
+            () => {
+              this._log.trace(() => ['dispatch.completion.ok', { jobKey: raw.jobKey, method }]);
+            },
+            (err: any) => {
+              const cmd = classifyJobCommandFailure(err, raw.jobKey);
+              // A 'rejected' command that provably never left the client (e.g. a request
+              // interceptor rejected it) still gets the unsent fallback below.
+              if (cmd && !(cmd === 'rejected' && isProvablyUnsent(err))) {
+                logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+                return;
+              }
+              if (!isProvablyUnsent(err)) {
                 this._log.error('job.completion.error', {
                   jobKey: raw.jobKey,
                   method,
+                  status: err?.status,
                   err: err?.message,
                 });
-              });
-          } else {
-            this._log.error('job.completion.noMethod', { jobKey: raw.jobKey, method });
-          }
-        } else {
-          this._log.trace(() => ['dispatch.onComplete.noAction', { jobKey: raw.jobKey }]);
-        }
+                return;
+              }
+              onUnsent({ err: err?.message });
+            }
+          );
+        // Registered before settleComplete() releases the permit, so a graceful stop never
+        // observes the gap between the two. onUnsent's failJob registers itself before this
+        // chain settles.
+        this._trackBackground(fired);
+        // The permit is released as soon as the command is fired: a stalled request must not
+        // hold a slot. If the command turns out provably unsent after a handler error,
+        // onUnsent fails the job in the background (outside the permit).
         settleComplete();
       },
       onError: (err) => {
