@@ -2296,6 +2296,7 @@ export const AuditLogEntityTypeEnum: {
     readonly USER_TASK: "USER_TASK";
     readonly VARIABLE: "VARIABLE";
     readonly CLIENT: "CLIENT";
+    readonly PROBE: "PROBE";
 };
 
 // @public (undocumented)
@@ -18994,7 +18995,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:f58cdcea03d867c2f88767cb3f1195f6c47c1d2eeedfcd18cf6624bdbda6960f";
+export const SPEC_HASH: "sha256:5438922d8d7dbda939a594eb4dff6e0b1bf14bac10072af18a3df7fd48a47106";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //

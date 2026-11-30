@@ -2332,6 +2332,7 @@ const AuditLogEntityTypeEnum: {
     readonly USER_TASK: "USER_TASK";
     readonly VARIABLE: "VARIABLE";
     readonly CLIENT: "CLIENT";
+    readonly PROBE: "PROBE";
 };
 
 // @public (undocumented)

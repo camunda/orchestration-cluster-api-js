@@ -255,7 +255,8 @@ export const zAuditLogEntityTypeEnum = /*#__PURE__*/ (() => z.enum([
     'USER',
     'USER_TASK',
     'VARIABLE',
-    'CLIENT'
+    'CLIENT',
+    'PROBE'
 ]).register(z.globalRegistry, {
     description: 'The type of entity affected by the operation.'
 }))();
