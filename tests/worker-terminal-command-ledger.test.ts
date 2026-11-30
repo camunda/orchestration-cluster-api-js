@@ -42,8 +42,8 @@ const job = {
   tags: [],
 };
 
-function makeServer(status: number) {
-  const sent: Command[] = [];
+function makeServer(status: number, delayMs = 0) {
+  const sent: Array<Command | 'cancel'> = [];
   let activated = false;
   const json = (s: number, body: unknown) =>
     new Response(s === 204 ? null : JSON.stringify(body), {
@@ -58,8 +58,13 @@ function makeServer(status: number) {
       activated = true;
       return json(200, { jobs });
     }
+    if (/\/process-instances\/\d+\/cancellation$/.test(url)) {
+      sent.push('cancel');
+      return json(204, null);
+    }
     for (const c of COMMANDS) {
       if (PATHS[c].test(url)) {
+        if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
         sent.push(c);
         return status === 204 ? json(204, null) : json(status, { title: 'X', status });
       }
@@ -86,8 +91,8 @@ const send = (j: any, c: Command) =>
       ? j.fail({ errorMessage: 'x' })
       : j.error({ errorCode: 'E' });
 
-async function runWorker(handler: (j: any) => Promise<any>, status = 204) {
-  const { client, sent, logs } = makeServer(status);
+async function runWorker(handler: (j: any) => Promise<any>, status = 204, delayMs = 0) {
+  const { client, sent, logs } = makeServer(status, delayMs);
   let settled = false;
   const worker = client.createJobWorker({
     jobType: 'test-task',
@@ -105,6 +110,8 @@ async function runWorker(handler: (j: any) => Promise<any>, status = 204) {
   while (!settled && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
   expect(settled).toBe(true);
   const { timedOut } = await worker.stopGracefully({ waitUpToMs: 5000 });
+  // Let any stray (un-awaited) command the handler left behind run to completion.
+  await new Promise((r) => setTimeout(r, 150));
   expect(timedOut).toBe(false);
   return { sent, logs };
 }
@@ -157,7 +164,90 @@ describe('JobWorker: no automatic terminal command after the handler sent one', 
   });
 });
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('JobWorker: terminal actions are serialized per activation (first wins)', () => {
+  it('handler-fail-then-throw: an in-flight fail is not followed by an automatic failJob', async () => {
+    const { sent } = await runWorker(
+      async (j) => {
+        void j.fail({ errorMessage: 'intended' }).catch(() => {});
+        throw new Error('boom while fail in flight');
+      },
+      204,
+      50
+    );
+    expect(sent).toEqual(['fail']);
+  });
+  it('handler-command-then-throw: an in-flight command that turns out unsent still gets the automatic failJob', async () => {
+    const { sent } = await runWorker(async (j) => {
+      const circular: any = {};
+      circular.self = circular;
+      void j.complete(circular).catch(() => {});
+      throw new Error('boom while complete in flight');
+    });
+    expect(sent).toEqual(['fail']);
+  });
+  it('handler-complete-racing-timeout: a complete in flight when the handler times out wins', async () => {
+    const { sent } = await runWorker(
+      async (j) => {
+        const done = j.complete();
+        done.catch(() => {});
+        await Promise.race([
+          done,
+          sleep(5).then(() => {
+            throw new Error('handler timeout');
+          }),
+        ]);
+      },
+      204,
+      50
+    );
+    expect(sent).toEqual(['complete']);
+  });
+  it('handler-complete-racing-timeout: a complete issued after the timeout failJob is not sent', async () => {
+    const { sent } = await runWorker(
+      async (j) => {
+        setTimeout(() => void j.complete().catch(() => {}), 10);
+        throw new Error('handler timeout');
+      },
+      204,
+      50
+    );
+    expect(sent).toEqual(['fail']);
+  });
+  it('cancellation during an in-flight fail is not sent', async () => {
+    const { sent } = await runWorker(
+      async (j) => {
+        const failing = j.fail({ errorMessage: 'intended' });
+        await j.cancelWorkflow();
+        await failing;
+      },
+      204,
+      50
+    );
+    expect(sent).toEqual(['fail']);
+  });
+  it('a definitively rejected command lets the handler send another one', async () => {
+    const { sent } = await runWorker(async (j) => {
+      await j.complete().catch(() => j.fail({ errorMessage: 'fallback' }).catch(() => {}));
+    }, 400);
+    expect(sent).toEqual(['complete', 'fail']);
+  });
+});
+
 describe('threaded job proxy: first terminal command wins', () => {
+  it('cancelWorkflow after fail does not replace the fail as the completion action', async () => {
+    const j = createJobProxy({ ...job }, {});
+    void j.fail({ errorMessage: 'intended' });
+    await j.cancelWorkflow();
+    expect(j._completionAction.method).toBe('failJob');
+  });
+  it('a terminal command after cancelWorkflow does not replace it', async () => {
+    const j = createJobProxy({ ...job }, {});
+    await j.cancelWorkflow();
+    await j.fail({ errorMessage: 'x' });
+    expect(j._completionAction.method).toBe('cancelProcessInstance');
+  });
   for (const c of COMMANDS) {
     it(`${c} is not overwritten by a later terminal command`, async () => {
       const j = createJobProxy({ ...job }, {});

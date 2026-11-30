@@ -49,7 +49,12 @@ interface JobResult {
 }
 
 /** Terminal job commands: once one is sent, the worker sends no automatic one. */
-const TERMINAL_METHODS = new Set(['completeJob', 'failJob', 'throwJobError']);
+const TERMINAL_METHODS = new Set([
+  'completeJob',
+  'failJob',
+  'throwJobError',
+  'cancelProcessInstance',
+]);
 
 /** Post a result; false when it cannot be cloned (e.g. a function in the payload). */
 function tryPost(result: JobResult): boolean {
