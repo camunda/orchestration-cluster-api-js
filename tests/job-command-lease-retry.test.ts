@@ -291,6 +291,74 @@ describe('job-command retry: lease-token fencing (#744)', () => {
     });
   }
 
+  describe('a retry never reaches a newer activation (lease expires during backoff)', () => {
+    const fakeClock = (onSleep?: () => void) => {
+      const state = { t: 0 };
+      const clock: Clock = {
+        now: () => state.t,
+        sleep: async (ms: number) => {
+          await Promise.resolve();
+          state.t += ms;
+          onSleep?.();
+        },
+        deadline: (ms: number) => {
+          const ac = new AbortController();
+          const h = setTimeout(() => ac.abort(), ms);
+          return { signal: ac.signal, dispose: () => clearTimeout(h) };
+        },
+      };
+      return { clock, state };
+    };
+    const fakeClient = (server: Server, clock: Clock) =>
+      createCamundaClient({
+        config: {
+          ...RETRY_CONFIG,
+          CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 5000,
+          CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 5000,
+        } as any,
+        env: {},
+        fetch: server.fetch,
+        clock,
+        random: { next: () => 0.999 },
+        jobCommandRetry: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
+        log: { level: 'silent' },
+      } as any);
+
+    for (const command of ALL) {
+      for (const first of command === 'complete' ? [503, 504] : [503]) {
+        it(`${command} without a token: a ${first} retry is dropped once the lease expired`, async () => {
+          const { clock, state } = fakeClock();
+          // 503 then 204: the newer activation would accept the retried command.
+          const server = makeServer(command, [first, 204], baseJob(), () => state.t);
+          const c = fakeClient(server, clock);
+          const err: any = await send(
+            c,
+            command,
+            {},
+            { jobCommandRetry: { deadline: 3000 } }
+          ).catch((e: any) => e);
+          expect(err?.status).toBe(first);
+          expect(server.sent).toHaveLength(1);
+        });
+      }
+
+      it(`${command} with a token: retries keep this activation's token; a newer one answers 409`, async () => {
+        const body: Record<string, unknown> = { jobLeaseToken: TOKEN };
+        const { clock, state } = fakeClock(() => {
+          body.jobLeaseToken = 'lease-token-2';
+        });
+        // The lease expires during the backoff and the job is re-activated (new token).
+        const server = makeServer(command, [503, 409], baseJob(), () => state.t);
+        const c = fakeClient(server, clock);
+        await expect(
+          send(c, command, body, { jobCommandRetry: { deadline: 3000 } })
+        ).resolves.toBeUndefined();
+        expect(server.sent).toHaveLength(2);
+        expect(server.sent.every((b) => b.jobLeaseToken === TOKEN)).toBe(true);
+      });
+    }
+  });
+
   for (const command of ALL) {
     it(`${command}: retries exhausted give no failJob and exactly one warn log`, async () => {
       const server = makeServer(command, [503]);

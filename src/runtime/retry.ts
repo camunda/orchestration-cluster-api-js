@@ -399,6 +399,16 @@ export async function executeJobCommandWithRetry<T>(
     }
     return clock.now() < deadline - margin;
   };
+  // Fence every retry to THIS activation. A fenced command re-sends the request body built
+  // once per call, so every retry carries this activation's lease token and the broker
+  // rejects it (409) for a newer activation. An unfenced command has no such fence: it stops
+  // once this activation's lease has (nearly) expired, since the job may by then be
+  // re-activated. Checked after each backoff and again right before the retry is sent.
+  const retryFenceBroken = (): boolean => {
+    if (fenced) return false;
+    if (deadline === undefined || exec.deadlineStale?.()) return false;
+    return clock.now() >= deadline - (marginValid ? margin : 0);
+  };
   let attempt = 0;
   let anyUnknown = false;
   let lastError: any;
@@ -408,7 +418,10 @@ export async function executeJobCommandWithRetry<T>(
   const unfencedUnknownGate = () => anyUnknown && !fenced && exec.opId !== 'completeJob';
   if (exec.signal) {
     setSendGuard(exec.signal, () => {
-      if (attempt > 1 && unfencedUnknownGate() && !unknownRetryAllowed()) {
+      if (
+        attempt > 1 &&
+        (retryFenceBroken() || (unfencedUnknownGate() && !unknownRetryAllowed()))
+      ) {
         const err: any = new Error('Job-command retry stopped at the lease cutoff');
         err[cutoffMarker] = true;
         return err;
@@ -432,7 +445,7 @@ export async function executeJobCommandWithRetry<T>(
           throw tagJobCommandError(lastError, {
             operationId: exec.opId,
             attempts: attempt - 1,
-            outcomeUnknown: true,
+            outcomeUnknown: anyUnknown ? true : undefined,
           });
         }
         lastError = e;
@@ -483,11 +496,16 @@ export async function executeJobCommandWithRetry<T>(
         ]);
         await clock.sleep(delay);
         // A delayed timer must not send an unfenced fail/error after the lease cutoff.
-        if (unfencedUncertain && !unknownRetryAllowed()) {
+        // Nor may any retry run once it could reach a newer activation of the job.
+        if (retryFenceBroken() || (unfencedUncertain && !unknownRetryAllowed())) {
+          opts.logger?.debug(() => [
+            'job.command.retry.leaseCutoff',
+            { jobKey, operation: exec.opId, attempt, detail: 'retry dropped' },
+          ]);
           throw tagJobCommandError(e, {
             operationId: exec.opId,
             attempts: attempt,
-            outcomeUnknown: true,
+            outcomeUnknown: anyUnknown ? true : undefined,
           });
         }
       }
