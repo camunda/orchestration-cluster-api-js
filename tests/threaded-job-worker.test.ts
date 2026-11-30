@@ -380,6 +380,9 @@ describeIf('ThreadedJobWorker', () => {
     jobKey?: string;
     expectCompletions: number;
     expectFailMessages: string[];
+    /** HTTP status answering every terminal command (default 204). */
+    rejectStatus?: number;
+    expectErrors?: number;
   }> = [
     { mode: 'bigint-complete-then-throw', expectCompletions: 1, expectFailMessages: [] },
     {
@@ -394,11 +397,39 @@ describeIf('ThreadedJobWorker', () => {
       expectCompletions: 0,
       expectFailMessages: ['handler fail after unsendable complete'],
     },
+    // A command rejected with an HTTP response was sent: no automatic failJob follows.
+    {
+      mode: 'rejected-complete-then-throw',
+      rejectStatus: 400,
+      expectCompletions: 1,
+      expectFailMessages: [],
+    },
+    {
+      mode: 'rejected-fail-then-throw',
+      rejectStatus: 400,
+      expectCompletions: 0,
+      expectFailMessages: ['rejected fail'],
+    },
+    {
+      mode: 'rejected-error-then-throw',
+      rejectStatus: 400,
+      expectCompletions: 0,
+      expectFailMessages: [],
+      expectErrors: 1,
+    },
   ];
   for (const tc of terminalCases) {
     it(`terminal command sequence '${tc.mode}' sends the right broker commands (#753)`, async () => {
       const failBodies: any[] = [];
       const completionBodies: string[] = [];
+      const errorBodies: string[] = [];
+      const reply = () =>
+        tc.rejectStatus
+          ? new Response(JSON.stringify({ title: 'Bad Request', status: tc.rejectStatus }), {
+              status: tc.rejectStatus,
+              headers: { 'Content-Type': 'application/problem+json' },
+            })
+          : new Response(null, { status: 204 });
       let activateCallCount = 0;
       const readBody = async (input: RequestInfo | URL, init?: RequestInit) =>
         init?.body ? (init.body as string) : input instanceof Request ? await input.text() : '';
@@ -426,11 +457,15 @@ describeIf('ThreadedJobWorker', () => {
           const key = tc.jobKey ?? 'test-job-1';
           if (url.includes(`/v2/jobs/${key}/failure`)) {
             failBodies.push(JSON.parse((await readBody(input, init)) || '{}'));
-            return new Response(null, { status: 204 });
+            return reply();
           }
           if (url.includes(`/v2/jobs/${key}/completion`)) {
             completionBodies.push(await readBody(input, init));
-            return new Response(null, { status: 204 });
+            return reply();
+          }
+          if (url.includes(`/v2/jobs/${key}/error`)) {
+            errorBodies.push(await readBody(input, init));
+            return reply();
           }
           return new Response(JSON.stringify({ error: `No mock for ${url}` }), { status: 500 });
         }) as any,
@@ -449,7 +484,8 @@ describeIf('ThreadedJobWorker', () => {
         () =>
           completionBodies.length >= tc.expectCompletions &&
           failBodies.length >= tc.expectFailMessages.length &&
-          completionBodies.length + failBodies.length > 0,
+          errorBodies.length >= (tc.expectErrors ?? 0) &&
+          completionBodies.length + failBodies.length + errorBodies.length > 0,
         4000
       ).catch(() => undefined);
       // Let any stray follow-up command land before asserting there is none.
@@ -461,6 +497,7 @@ describeIf('ThreadedJobWorker', () => {
         expect(JSON.parse(completionBodies[0]).variables).toEqual({ amount: '42' });
       }
       expect(failBodies.map((b) => b.errorMessage)).toEqual(tc.expectFailMessages);
+      expect(errorBodies).toHaveLength(tc.expectErrors ?? 0);
     });
   }
 

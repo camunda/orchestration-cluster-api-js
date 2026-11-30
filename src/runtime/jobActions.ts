@@ -7,7 +7,7 @@ import {
   type JobCommandRetryConfig,
   type OperationOptions,
 } from './retry';
-import { wasSendAttempted } from './sendTracking';
+import { isProvablyUnsent } from './sendTracking';
 
 /**
  * Key under which a job worker attaches its per-worker `jobCommandRetry` option to an
@@ -194,11 +194,7 @@ export function enrichActivatedJob(
     return attempt;
   };
   const unrecord = (attempt: { command: TerminalJobCommand }, e: unknown) => {
-    const err = e && typeof e === 'object' ? (e as any) : undefined;
-    // An error carrying an HTTP status got a response, so the command was sent; an
-    // outcome-unknown error (normalized, so its send marker may be lost) may have been applied.
-    const responded = typeof err?.status === 'number';
-    if (responded || err?.outcomeUnknown === true || wasSendAttempted(e)) return;
+    if (!isProvablyUnsent(e)) return;
     const attempts = terminalCommandLedger.get(job);
     const i = attempts ? attempts.indexOf(attempt) : -1;
     if (attempts && i >= 0) attempts.splice(i, 1);

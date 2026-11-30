@@ -173,3 +173,16 @@ export function installSendTracking(client: any): void {
 export function wasSendAttempted(err: unknown): boolean {
   return !!err && typeof err === 'object' && sentErrors.has(err);
 }
+
+/**
+ * Whether a failed job command provably never reached the broker: it got no HTTP response
+ * (an error with a status was answered, so the command was sent), its outcome is not
+ * unknown, and no send was attempted. Only such a command may be followed by an automatic
+ * failJob.
+ */
+export function isProvablyUnsent(e: unknown): boolean {
+  const err = e && typeof e === 'object' ? (e as any) : undefined;
+  if (typeof err?.status === 'number') return false;
+  if (err?.outcomeUnknown === true) return false;
+  return !wasSendAttempted(e);
+}

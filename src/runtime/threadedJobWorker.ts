@@ -9,6 +9,7 @@ import {
 } from './jobActions';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
+import { isProvablyUnsent } from './sendTracking';
 import {
   DEFAULT_POLL_BACKOFF_MAX_MS,
   DEFAULT_POLL_BACKOFF_MIN_MS,
@@ -467,9 +468,10 @@ export class ThreadedJobWorker {
         const { method, args } = completionAction;
         // The handler threw after issuing this command, so the automatic failJob was
         // skipped on the assumption the command is sent. If it is rejected without being
-        // applied (local validation, a non-404 broker rejection), restore that failJob —
-        // otherwise the job would wait for its lease to expire. An unknown outcome or a
-        // 404 never triggers a follow-up failJob (same rule as JobWorker).
+        // applied (local validation, serialization), restore that failJob — otherwise the
+        // job would wait for its lease to expire. A command that got any HTTP response
+        // (e.g. a 400) or has an unknown outcome was sent: log it, never follow it up with
+        // failJob (same rule as JobWorker's command ledger).
         const onUnsent = (detail: Record<string, unknown>) => {
           this._log.error('job.completion.error', { jobKey: raw.jobKey, method, ...detail });
           if (handlerError !== undefined) settleFailure(handlerError);
@@ -500,6 +502,15 @@ export class ThreadedJobWorker {
               const cmd = classifyJobCommandFailure(err, raw.jobKey);
               if (cmd) {
                 logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+                return;
+              }
+              if (!isProvablyUnsent(err)) {
+                this._log.error('job.completion.error', {
+                  jobKey: raw.jobKey,
+                  method,
+                  status: err?.status,
+                  err: err?.message,
+                });
                 return;
               }
               onUnsent({ err: err?.message });
