@@ -218,6 +218,35 @@ describe('job-command lease cutoff and handler-failure guards (#744)', () => {
         expect(err.status).toBe(status);
         if (status === 504) expect(err.outcomeUnknown).toBe(true);
       });
+
+      it(`${opId}: a timeout changed before the command starts stops the unfenced retry after ${status}`, async () => {
+        const job: any = { jobKey: '1', deadline: 3_600_000 };
+        job[JOB_DEADLINE_STALE] = true;
+        const callOpts: any = jobCommandCallOptions(job).jobCommandRetry;
+        expect(callOpts.deadline).toBeUndefined();
+        let attempts = 0;
+        const op = async () => {
+          attempts++;
+          throw Object.assign(new Error('gw'), { status });
+        };
+        const err: any = await executeJobCommandWithRetry(
+          op,
+          {
+            opId,
+            body: { jobKey: '1' },
+            settings: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
+            deadline: callOpts.deadline,
+            deadlineStale: callOpts[JOB_DEADLINE_STALE_PROBE],
+          },
+          { maxAttempts: 5, baseDelayMs: 1, maxDelayMs: 1 },
+          {
+            clock: { now: () => 0, sleep: async () => {} } as any,
+            random: { next: () => 0 },
+          }
+        ).catch((e: any) => e);
+        expect(attempts).toBe(1);
+        expect(err.status).toBe(status);
+      });
     }
   }
 
