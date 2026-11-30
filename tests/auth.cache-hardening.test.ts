@@ -214,7 +214,7 @@ describe.runIf(posix)('secureFileCache primitives (#732)', () => {
       fs: await import('node:fs'),
       path: await import('node:path'),
       crypto: await import('node:crypto'),
-    }) as unknown as import('../src/runtime/platform/types').NodeBuiltins;
+    }) as unknown as import('../src/runtime/secureFileCache').NodeBuiltins;
 
   it('refuses a FIFO planted at the cache file name without blocking', async () => {
     const { readSecureFile } = await import('../src/runtime/secureFileCache');
