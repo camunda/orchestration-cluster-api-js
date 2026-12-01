@@ -70,4 +70,13 @@ describe('redaction: linear-time matching', () => {
     expect(out).not.toContain(secret.slice(0, 10));
     expect(out.length).toBeLessThanOrEqual(MAX_REDACT_INPUT + TRUNCATED.length);
   });
+
+  it('the truncation suffix never reintroduces a secret, alone or joined to the head', () => {
+    for (const secret of ['truncated', '…[truncated]', 'x…[trunc', ']']) {
+      const out = redactSecrets('x'.repeat(MAX_REDACT_INPUT + 100), [secret]);
+      expect(out).not.toContain(secret);
+      const out2 = redactSecrets('truncated'.repeat(7282), [secret]);
+      expect(out2).not.toContain(secret);
+    }
+  });
 });

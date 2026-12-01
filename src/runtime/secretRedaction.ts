@@ -362,7 +362,10 @@ function redactPrepared(text: string, prep: Prepared): string {
     // The cut may have split an occurrence, leaving an unmatched prefix of a secret at the end.
     // Such a fragment is shorter than the longest possible occurrence, and redaction never
     // moves text after the last match, so dropping that many trailing characters removes it.
-    out = out.slice(0, Math.max(0, out.length - prep.maxSpan)) + TRUNCATED;
+    const head = out.slice(0, Math.max(0, out.length - prep.maxSpan));
+    // The suffix itself (or the suffix joined to the head) could form a secret: try the
+    // standard suffix, then the collision-free marker, then nothing.
+    out = [TRUNCATED, marker, ''].map((sfx) => head + sfx).find((c) => !collides(c)) ?? '';
   }
   return out;
 }
