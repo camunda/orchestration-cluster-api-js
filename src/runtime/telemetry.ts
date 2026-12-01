@@ -1,7 +1,8 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
 
 import type { Logger } from './logger';
-import { redactSecrets } from './secretRedaction';
+import { redactProbeSecrets } from './probeSecrets';
+import { createRedactor } from './secretRedaction';
 import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
@@ -203,7 +204,7 @@ function redactEmbedded(value: string, depth: number): string {
     if (parsed === null || typeof parsed !== 'object') return value;
     return depth >= MAX_EMBEDDED_DEPTH
       ? BODY_REDACTED
-      : JSON.stringify(redactJsonValue(parsed, depth + 1));
+      : JSON.stringify(redactJsonValue(redactProbeSecrets(parsed), depth + 1));
   }
   if (value.includes('=') && WELL_FORMED_FORM.test(value)) {
     return depth >= MAX_EMBEDDED_DEPTH ? BODY_REDACTED : redactFormBody(value, depth + 1);
@@ -287,7 +288,7 @@ export function redactBodyPreview(body: string, contentType?: string | null): st
     if (trimmed[0] === '{' || trimmed[0] === '[') {
       const parsed = tryParseJson(trimmed);
       if (parsed !== null && typeof parsed === 'object') {
-        return JSON.stringify(redactJsonValue(parsed, 0));
+        return JSON.stringify(redactJsonValue(redactProbeSecrets(parsed), 0));
       }
     } else if (WELL_FORMED_FORM.test(body)) {
       return redactFormBody(body, 0);
@@ -432,6 +433,8 @@ function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): str
   // The message and its cause chain (undici reports the real reason in `cause`), each redacted.
   // Error text is only ever taken from the error, never from the request body.
   const parts: string[] = [];
+  // One snapshot of the secret set for the whole chain.
+  const redact = createRedactor([...secrets]);
   const seen = new Set<unknown>();
   let cur: any = e;
   for (let i = 0; i < 4 && cur !== undefined && cur !== null && !seen.has(cur); i++) {
@@ -443,7 +446,7 @@ function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): str
     } catch {
       msg = 'unreadable error thrown';
     }
-    parts.push(redactSecrets(msg, secrets));
+    parts.push(redact(msg));
     try {
       cur = typeof cur === 'object' ? cur.cause : undefined;
     } catch {
