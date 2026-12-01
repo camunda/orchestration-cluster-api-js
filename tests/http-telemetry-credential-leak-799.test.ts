@@ -12,7 +12,7 @@ import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
  */
 
 const KEY_BODY = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC799keyline';
-const KEY = `-----BEGIN PRIVATE KEY-----\n${KEY_BODY}\nQ2xpZW50S2V5TWF0ZXJpYWwtNzk5LXNlY29uZC1saW5l\n-----END PRIVATE KEY-----\n`;
+const KEY = `-----BEGIN PRIVATE KEY-----\n${KEY_BODY}\nQ2xpZW50S2V5TWF0ZXJpYWwtNzk5LXNlY29uZC1saW5l\nU2hvcnQ5OQ==\n-----END PRIVATE KEY-----\n`;
 const PASS = 'Pa55phrase-799';
 
 function capture() {
@@ -43,6 +43,8 @@ describe('#799 opaque request bodies withhold the error message', () => {
     ['Uint8Array', () => new TextEncoder().encode(`password=${secret}`)],
     ['ReadableStream', () => new Blob([secret]).stream()],
     ['free text', () => `note password ${secret}`],
+    ['invalid UTF-8 form escape', () => `password=raw%FF${secret}`],
+    ['nested invalid UTF-8 form escape', () => JSON.stringify({ q: `password=raw%FF${secret}` })],
     ['malformed JSON', () => `{"password":"${secret}"`],
     [
       'FormData file entry',
@@ -69,7 +71,7 @@ describe('#799 opaque request bodies withhold the error message', () => {
 });
 
 describe('#799 mTLS key material is redacted', () => {
-  const echoes = [KEY, KEY.trim(), KEY.replace(/\n/g, '\r\n'), KEY_BODY, PASS];
+  const echoes = [KEY, KEY.trim(), KEY.replace(/\n/g, '\r\n'), KEY_BODY, PASS, 'U2hvcnQ5OQ=='];
 
   it('inline key and passphrase', async () => {
     const cfg = hydrateConfig({
@@ -79,6 +81,7 @@ describe('#799 mTLS key material is redacted', () => {
       const msg = await failingMessage(undefined, echo, () => configuredSecretsForRedaction(cfg));
       expect(msg).not.toContain(KEY_BODY);
       expect(msg).not.toContain(PASS);
+      expect(msg).not.toContain('U2hvcnQ5OQ==');
     }
   });
 
@@ -98,5 +101,39 @@ describe('#799 mTLS key material is redacted', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('#799 token-request errors redact mTLS secrets', () => {
+  it('auth error events and the thrown error omit key material and passphrase', async () => {
+    const cfg = hydrateConfig({
+      env: {
+        CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+        CAMUNDA_CLIENT_ID: 'id',
+        CAMUNDA_CLIENT_SECRET: 'cs-799',
+        CAMUNDA_OAUTH_URL: 'https://auth.test/token',
+        CAMUNDA_TOKEN_AUDIENCE: 'aud',
+        CAMUNDA_OAUTH_RETRY_MAX: '2',
+        CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
+        CAMUNDA_MTLS_CERT: 'CERT',
+        CAMUNDA_MTLS_KEY: KEY,
+        CAMUNDA_MTLS_KEY_PASSPHRASE: PASS,
+      },
+    } as any).config;
+    const events: any[] = [];
+    const facade: any = createAuthFacade(cfg, {
+      fetch: (async () => {
+        throw new Error(`tls fail ${KEY_BODY} ${PASS} U2hvcnQ5OQ==`);
+      }) as any,
+      telemetryHooks: { authError: (e: any) => events.push(e), retry: (e: any) => events.push(e) },
+    } as any);
+    let thrown: any;
+    try {
+      await facade.getAuthHeaders();
+    } catch (e) {
+      thrown = e;
+    }
+    const text = JSON.stringify(events) + String(thrown?.message) + String(thrown?.stack);
+    for (const s of [KEY_BODY, PASS, 'U2hvcnQ5OQ==']) expect(text).not.toContain(s);
   });
 });

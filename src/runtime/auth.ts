@@ -440,7 +440,13 @@ class OAuthManager {
       } catch (e: any) {
         clearTimeout(timeout);
         // Boundary: never keep the raw error — it may hold the request body (#756).
-        lastErr = sanitizeTokenRequestError(e, [secret], own);
+        lastErr = sanitizeTokenRequestError(
+          e,
+          [secret, ...configuredSecretsForRedaction(this.cfg)].filter(
+            (v): v is string => typeof v === 'string' && v.length > 0
+          ),
+          own
+        );
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
@@ -534,7 +540,7 @@ function pemSecretForms(pem: string): string[] {
   out.push(lines.join('\r\n'));
   const body = lines.filter((l) => l && !/^-----/.test(l) && !/^[A-Za-z-]+:/.test(l));
   if (body.length) out.push(body.join(''));
-  for (const l of body) if (l.length >= 16) out.push(l);
+  for (const l of body) out.push(l);
   return out.filter((v) => v.length > 0);
 }
 

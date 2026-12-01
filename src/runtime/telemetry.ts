@@ -182,6 +182,25 @@ const WELL_FORMED_FORM = new RegExp(
   `^${FORM_CHAR}+=${FORM_CHAR}*(?:&${FORM_CHAR}+=${FORM_CHAR}*)*$`
 );
 
+/**
+ * True when `text` is a well-formed form body whose every name and value also decodes as
+ * valid UTF-8. `URLSearchParams` silently turns an invalid escape (`%FF`) into U+FFFD, so the
+ * parsed value would differ from the raw text an error can echo; such a body is not "known".
+ */
+function isWellFormedForm(text: string): boolean {
+  if (!WELL_FORMED_FORM.test(text)) return false;
+  try {
+    for (const pair of text.split('&')) {
+      const eq = pair.indexOf('=');
+      decodeFormComponent(pair.slice(0, eq));
+      decodeFormComponent(pair.slice(eq + 1));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Parse JSON, or return `undefined` if the text is not valid JSON. */
 function tryParseJson(text: string): unknown {
   try {
@@ -396,6 +415,9 @@ function inspectRequestBody(body: unknown): BodyInspection {
       // Malformed JSON at the top: unknown content (it may hold a credential field).
       else if (topLevel) throw new InspectionIncomplete();
     } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
+      // Form-shaped but with an invalid UTF-8 escape: parsing would alter values, so the
+      // raw credential text is not known.
+      if (!isWellFormedForm(t)) throw new InspectionIncomplete();
       walk(new URLSearchParams(t), depth + 1);
     } else if (topLevel && t.length > 0) {
       // Free text: its structure (and any credential in it) is unknown.
