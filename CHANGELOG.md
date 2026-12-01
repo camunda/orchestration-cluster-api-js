@@ -1,3 +1,63 @@
+# [11.0.0-alpha.25](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.24...v11.0.0-alpha.25) (2026-12-01)
+
+
+### Bug Fixes
+
+* **auth:** keep mTLS key material and opaque-body credentials out of HTTP telemetry ([#799](https://github.com/camunda/orchestration-cluster-api-js/issues/799)) ([25221ac](https://github.com/camunda/orchestration-cluster-api-js/commit/25221acbfe4fa64cdabebe85cec3d13caf34d860)), closes [#784](https://github.com/camunda/orchestration-cluster-api-js/issues/784) [#784](https://github.com/camunda/orchestration-cluster-api-js/issues/784)
+
+# [11.0.0-alpha.24](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.23...v11.0.0-alpha.24) (2026-12-01)
+
+
+### Bug Fixes
+
+* redact in linear time and cover every OAuth telemetry field ([#800](https://github.com/camunda/orchestration-cluster-api-js/issues/800)) ([340e109](https://github.com/camunda/orchestration-cluster-api-js/commit/340e10951e40753ad6e42944415a068dd6f1c7dd)), closes [#792](https://github.com/camunda/orchestration-cluster-api-js/issues/792)
+
+
+### Features
+
+* **spec-metadata:** expose per-operation cli command naming ([#802](https://github.com/camunda/orchestration-cluster-api-js/issues/802)) ([4a144b7](https://github.com/camunda/orchestration-cluster-api-js/commit/4a144b738420738ebf4e7aaea315d3c63da8c5bc)), closes [#796](https://github.com/camunda/orchestration-cluster-api-js/issues/796)
+
+# [11.0.0-alpha.23](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.22...v11.0.0-alpha.23) (2026-12-01)
+
+
+### Bug Fixes
+
+* **auth:** redact secrets by value in every encoding, in Node and browser ([#781](https://github.com/camunda/orchestration-cluster-api-js/issues/781)) ([922e93a](https://github.com/camunda/orchestration-cluster-api-js/commit/922e93a93d95c269f922f01c17591645f9ecc4d5))
+
+
+### Features
+
+* export the bundler spec metadata as ./spec-metadata ([#798](https://github.com/camunda/orchestration-cluster-api-js/issues/798)) ([3fd5d49](https://github.com/camunda/orchestration-cluster-api-js/commit/3fd5d49bfa188f03dafd7b4ef3500f753cedf9c3)), closes [#795](https://github.com/camunda/orchestration-cluster-api-js/issues/795)
+* **operations:** add queryParams and buildOperationRequest to the operation map ([#794](https://github.com/camunda/orchestration-cluster-api-js/issues/794)) ([903ed22](https://github.com/camunda/orchestration-cluster-api-js/commit/903ed223783269e4d17aa57e1d40d6ca594c9d6b)), closes [#793](https://github.com/camunda/orchestration-cluster-api-js/issues/793)
+
+# [11.0.0-alpha.22](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.21...v11.0.0-alpha.22) (2026-11-30)
+
+
+### Bug Fixes
+
+* **auth:** keep the client secret out of HTTP telemetry and harden redaction ([#775](https://github.com/camunda/orchestration-cluster-api-js/issues/775)) ([a5dcafe](https://github.com/camunda/orchestration-cluster-api-js/commit/a5dcafe2386e5d6235841f9c5d7cd359c1ac3858)), closes [#774](https://github.com/camunda/orchestration-cluster-api-js/issues/774)
+
+# [11.0.0-alpha.21](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.20...v11.0.0-alpha.21) (2026-11-30)
+
+
+### Bug Fixes
+
+* **worker:** per-activation terminal state machine for job commands ([#766](https://github.com/camunda/orchestration-cluster-api-js/issues/766)) ([5fe5433](https://github.com/camunda/orchestration-cluster-api-js/commit/5fe54335492899ad24663d4741f9df2f60daaa8f)), closes [#753](https://github.com/camunda/orchestration-cluster-api-js/issues/753)
+
+# [11.0.0-alpha.20](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.19...v11.0.0-alpha.20) (2026-11-30)
+
+
+### Features
+
+* export operation metadata map via ./operations subpath ([#779](https://github.com/camunda/orchestration-cluster-api-js/issues/779)) ([ab96afe](https://github.com/camunda/orchestration-cluster-api-js/commit/ab96afea6a04fdbc3288b40d45e2836e5a43dd2f)), closes [#777](https://github.com/camunda/orchestration-cluster-api-js/issues/777)
+
+# [11.0.0-alpha.19](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.18...v11.0.0-alpha.19) (2026-11-30)
+
+
+### Features
+
+* **worker:** skip automatic failJob when the handler already sent a terminal command ([#754](https://github.com/camunda/orchestration-cluster-api-js/issues/754)) ([5435dfe](https://github.com/camunda/orchestration-cluster-api-js/commit/5435dfe53392804cceb787d1aa7e3f1e369bcec3)), closes [#753](https://github.com/camunda/orchestration-cluster-api-js/issues/753)
+
 # [11.0.0-alpha.18](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.17...v11.0.0-alpha.18) (2026-11-30)
 
 

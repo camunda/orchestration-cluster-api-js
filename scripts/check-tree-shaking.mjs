@@ -34,7 +34,9 @@ const DEFAULT_BUDGET = 8 * 1024;
  * measured ~527 KB on introduction. Zod schemas stay in a lazily loaded chunk —
  * if they ever got eagerly pulled in, these would jump to ~930 KB and trip.
  */
-const CLIENT_BUDGET = 600 * 1024;
+// Raised to 608 KB for deep output redaction of every log/support-log sink (#784): ~601 KB.
+const CLIENT_BUDGET = 608 * 1024;
+const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
   // cost about 0.2 KB, not 24 KB. Pin it well under the default budget so the
@@ -48,6 +50,19 @@ const HEAVY = {
   '. createCamundaResultClient': CLIENT_BUDGET,
   './effect layer': CLIENT_BUDGET,
   './effect createCamundaEffectClient': CLIENT_BUDGET,
+  // The operation metadata map (issue #777) is one object literal with an entry
+  // per REST operation (~254); it is the payload of `./operations`, so it cannot
+  // shrink below its own size. Measured ~48 KB min on introduction.
+  './operations operations': 64 * 1024,
+  './operations buildOperationPath': 64 * 1024,
+  './operations buildOperationUrl': 64 * 1024,
+  './operations buildOperationRequest': 64 * 1024,
+  // `./spec-metadata` (issue #795) is camunda-schema-bundler's spec-metadata.json
+  // passed through verbatim; every export reaches that one data object. Measured
+  // ~322 KB min on introduction.
+  './spec-metadata specMetadata': SPEC_METADATA_BUDGET,
+  './spec-metadata getOperationMetadata': SPEC_METADATA_BUDGET,
+  './spec-metadata hasOperationMetadata': SPEC_METADATA_BUDGET,
 };
 
 /**
@@ -63,12 +78,17 @@ const HEAVY = {
  *
  * Measured on introduction: core ~138 KB; operations add 4–60 KB (median ~31 KB,
  * activateJobs largest: it carries job-action enrichment); all 244 operations
- * together ~863 KB.
+ * together ~863 KB. Core raised to 168 KB for bounded request-body credential
+ * inspection in HTTP telemetry (#784): ~161 KB at the time.
  */
 const FN = {
   subpath: './fn',
   coreExports: ['createCamundaCore', 'CamundaCore'],
-  coreBudget: 160 * 1024,
+  // 168 KB: value-based secret redaction in every encoding (#762) adds ~2.6 KB to the core
+  // (auth boundary + telemetry share src/runtime/secretRedaction.ts).
+  // 176 KB: deep redaction of every log and support-log argument, error cause chains
+  // included (#784), took the core to ~170 KB.
+  coreBudget: 176 * 1024,
   opBudget: 96 * 1024,
 };
 

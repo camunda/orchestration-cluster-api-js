@@ -255,7 +255,8 @@ export const zAuditLogEntityTypeEnum = /*#__PURE__*/ (() => z.enum([
     'USER',
     'USER_TASK',
     'VARIABLE',
-    'CLIENT'
+    'CLIENT',
+    'PROBE'
 ]).register(z.globalRegistry, {
     description: 'The type of entity affected by the operation.'
 }))();
@@ -6003,7 +6004,7 @@ export const zCreateProcessInstanceResult = /*#__PURE__*/ (() => z.object({
     }),
     tenantId: zTenantId,
     variables: z.record(z.string(), z.unknown()).register(z.globalRegistry, {
-        description: 'All the variables visible in the root scope.'
+        description: 'The result variables of the process instance. Only filled when the request sets\n`awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`\nto limit which variables are returned.\n'
     }),
     processDefinitionKey: zProcessDefinitionKey,
     processInstanceKey: zProcessInstanceKey,
@@ -8590,6 +8591,17 @@ export const zVariableHistoryItemSearchQueryResult = /*#__PURE__*/ (() => zSearc
     })
 })).register(z.globalRegistry, {
     description: 'Variable history item search query response.'
+}))();
+
+/**
+ * Variable history item response.
+ */
+export const zVariableHistoryItemResult = /*#__PURE__*/ (() => zVariableHistoryItemResultBase.and(z.object({
+    value: z.string().register(z.globalRegistry, {
+        description: 'Full value of this variable after the change.'
+    })
+})).register(z.globalRegistry, {
+    description: 'Variable history item response.'
 }))();
 
 /**
@@ -13541,6 +13553,15 @@ export const zSearchVariableHistoryQuery = /*#__PURE__*/ (() => z.object({
  * The variable history search result.
  */
 export const zSearchVariableHistoryResponse = zVariableHistoryItemSearchQueryResult;
+
+export const zGetVariableHistoryItemPath = /*#__PURE__*/ (() => z.object({
+    variableHistoryItemKey: zVariableHistoryItemKeyWritable
+}))();
+
+/**
+ * The variable history item is successfully returned.
+ */
+export const zGetVariableHistoryItemResponse = zVariableHistoryItemResult;
 
 export const zSearchVariablesBody = zVariableSearchQuery;
 

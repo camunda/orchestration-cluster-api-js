@@ -111,6 +111,12 @@ export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError 
     // Preserve original stack/message detail if present
     if (e?.message && !/Cancelled/i.test(e.message)) cErr.message = e.message;
     if (e?.stack) cErr.stack = e.stack;
+    // Keep provenance: a post-send abort carries the send marker (see sendTracking), and a
+    // cancelled job command may carry outcomeUnknown/jobKey. Dropping them would let a worker
+    // treat a possibly-applied command as unsent and follow it with an automatic failJob.
+    if (err && typeof err === 'object') (cErr as any).cause = err;
+    if (e?.outcomeUnknown === true) (cErr as any).outcomeUnknown = true;
+    if (e?.jobKey !== undefined) (cErr as any).jobKey = e.jobKey;
     return cErr;
   }
   // HTTP classification
@@ -141,6 +147,7 @@ export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError 
     vErr.side = e.side || 'request';
     vErr.operationId = e.operationId || ctx?.opId || 'unknown';
     vErr.issues = e.issues;
+    if (err && typeof err === 'object') (vErr as any).cause = err;
     if (e.stack) vErr.stack = e.stack;
     return vErr;
   }

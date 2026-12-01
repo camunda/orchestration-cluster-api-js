@@ -1,11 +1,15 @@
 import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
+import { TERMINAL_COMMAND } from './clientProxy';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
   type EnrichedActivatedJob,
   jobCommandCallOptions,
   markJobDeadlineStale,
+  runTerminalAction,
+  terminalActionsSettled,
+  terminalCommandSent,
 } from './jobActions';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
@@ -15,6 +19,7 @@ import {
   nextActivationRetryDelayMs,
 } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
+import { isProvablyUnsent } from './sendTracking';
 import type { ThreadPool } from './threadPool';
 import { projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
@@ -196,6 +201,8 @@ export class ThreadedJobWorker {
   private _jobTimeoutMs: number;
   private _name: string;
   private _activeJobs = 0;
+  /** Commands / failJobs still settling after their permit was released (awaited by stopGracefully). */
+  private readonly _backgroundSettlements = new Set<Promise<unknown>>();
   private _stopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null;
@@ -321,6 +328,7 @@ export class ThreadedJobWorker {
           this._pollWait = null;
         },
         activeJobs: () => this._activeJobs,
+        backgroundSettlements: () => this._backgroundSettlements.size,
         inFlightActivation: () => this._inFlightActivation,
         log: this._log,
       },
@@ -376,6 +384,9 @@ export class ThreadedJobWorker {
     const settleComplete = () => {
       if (settled) return;
       settled = true;
+      // Direct terminal calls the handler left in flight still hold the activation's
+      // ledger: track them before the permit goes, so a graceful stop waits for them.
+      this._trackBackground(terminalActionsSettled(raw));
       this._decrementOnce();
       this._drainQueue();
     };
@@ -408,7 +419,32 @@ export class ThreadedJobWorker {
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
     errorMessage: string
   ): void {
-    this._client
+    // Through the activation's terminal state machine, as the automatic action: skipped
+    // when the handler already sent a terminal command (directly or via a job helper).
+    this._trackBackground(terminalActionsSettled(raw));
+    runTerminalAction(raw, 'fail', () => this._failJob(raw, errorMessage), {
+      automatic: true,
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        this._decrementOnce();
+        this._drainQueue();
+      });
+  }
+
+  /** Track work that runs after its permit was released, so stopGracefully waits for it. */
+  private _trackBackground(p: Promise<unknown>): void {
+    const settling: Promise<unknown> = p
+      .catch((err) => this._log.error('job.background.unexpected', err))
+      .finally(() => this._backgroundSettlements.delete(settling));
+    this._backgroundSettlements.add(settling);
+  }
+
+  private _failJob(
+    raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
+    errorMessage: string
+  ): Promise<void> {
+    return this._client
       .failJob(
         {
           jobKey: raw.jobKey!,
@@ -419,13 +455,12 @@ export class ThreadedJobWorker {
         },
         jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
       )
-      .catch((failErr: any) => {
-        this._log.error('job.fail.error', failErr);
-      })
-      .finally(() => {
-        this._decrementOnce();
-        this._drainQueue();
-      });
+      .then(
+        () => undefined,
+        (failErr: any) => {
+          this._log.error('job.fail.error', failErr);
+        }
+      );
   }
 
   private _dispatchToThreadUnguarded(
@@ -444,10 +479,13 @@ export class ThreadedJobWorker {
 
     const dispatched = this._pool.dispatch(pw, jobData, this._cfg.handlerModule, {
       jobContext: {
+        processInstanceKey:
+          raw.processInstanceKey == null ? undefined : String(raw.processInstanceKey),
         callOptions: () => jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
         onTimeoutChanged: () => markJobDeadlineStale(raw),
+        terminalLedger: raw,
       },
-      onComplete: (completionAction) => {
+      onComplete: (completionAction, handlerError, terminalActions) => {
         this._log.trace(() => [
           'dispatch.onComplete',
           {
@@ -457,41 +495,90 @@ export class ThreadedJobWorker {
             active: this._activeJobs,
           },
         ]);
-        // Execute the completion API call on the main thread's event loop —
-        // this runs concurrently without blocking any worker thread.
-        if (completionAction) {
-          const { method, args } = completionAction;
-          const fn = (this._client as any)[method];
-          if (typeof fn === 'function') {
-            this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
+        // Every terminal command the handler issued, in order (older threads report only
+        // the first, as completionAction).
+        const actions = terminalActions?.length
+          ? terminalActions
+          : completionAction
+            ? [completionAction]
+            : [];
+        if (actions.length === 0) {
+          this._log.trace(() => ['dispatch.onComplete.noAction', { jobKey: raw.jobKey }]);
+          // A handler error still gets the automatic failJob — skipped by the terminal
+          // state machine when a command (e.g. one sent directly) already reached the broker.
+          if (handlerError !== undefined) settleFailure(handlerError);
+          else settleComplete();
+          return;
+        }
+        const missing = actions.find((a) => typeof (this._client as any)[a.method] !== 'function');
+        if (missing) {
+          this._log.error('job.completion.noMethod', {
+            jobKey: raw.jobKey,
+            method: missing.method,
+          });
+          if (handlerError !== undefined) settleFailure(handlerError);
+          else settleComplete();
+          return;
+        }
+        // Execute the commands on the main thread's event loop — concurrently, without
+        // blocking any worker thread — through the activation's terminal state machine
+        // (see runTerminalAction): each runs in order and is skipped once an earlier one
+        // may have been applied, so a command rejected unsent (local validation) does not
+        // discard a later valid one. After a handler error, the automatic failJob runs
+        // last, as an automatic action: only if no command reached the broker.
+        const fired = (async () => {
+          for (const { method, args } of actions) {
+            const fn = (this._client as any)[method];
             // Job commands get the job's lease deadline and this worker's retry override.
             const callArgs = isJobCommandOperation(method)
               ? [args?.[0], jobCommandCallOptions(raw, this._cfg.jobCommandRetry)]
               : args;
-            fn.apply(this._client, callArgs)
-              .then(() => {
-                this._log.trace(() => ['dispatch.completion.ok', { jobKey: raw.jobKey, method }]);
-              })
-              .catch((err: any) => {
-                // Completion failures never trigger a follow-up failJob here; an unknown
-                // outcome or a 404 is logged as a warning without a stack trace.
-                const cmd = classifyJobCommandFailure(err, raw.jobKey);
-                if (cmd) {
-                  logJobCommandFailure(this._log, raw.jobKey, cmd, err);
-                  return;
-                }
+            this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
+            const outcome = await runTerminalAction(
+              raw,
+              TERMINAL_COMMAND[method] ?? 'complete',
+              () => Promise.resolve().then(() => fn.apply(this._client, callArgs))
+            ).catch((err: any) => {
+              const cmd = classifyJobCommandFailure(err, raw.jobKey);
+              if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+              else
                 this._log.error('job.completion.error', {
                   jobKey: raw.jobKey,
                   method,
+                  status: err?.status,
                   err: err?.message,
+                  ...(isProvablyUnsent(err) ? { unsent: true } : {}),
                 });
-              });
-          } else {
-            this._log.error('job.completion.noMethod', { jobKey: raw.jobKey, method });
+              return 'failed' as const;
+            });
+            if (outcome === 'sent') {
+              this._log.trace(() => ['dispatch.completion.ok', { jobKey: raw.jobKey, method }]);
+            } else if (outcome === 'skipped') {
+              this._log.debug(() => [
+                'job.command.skipped: an earlier terminal command may have been applied',
+                { jobKey: raw.jobKey, method },
+              ]);
+            }
           }
-        } else {
-          this._log.trace(() => ['dispatch.onComplete.noAction', { jobKey: raw.jobKey }]);
-        }
+          if (handlerError === undefined) return;
+          const auto = await runTerminalAction(
+            raw,
+            'fail',
+            () => this._failJob(raw, handlerError),
+            { automatic: true }
+          );
+          if (auto === 'skipped') {
+            this._log.debug(() => [
+              'job.autoFail.skipped: handler already sent a terminal command',
+              { jobKey: raw.jobKey, command: terminalCommandSent(raw) },
+            ]);
+          }
+        })();
+        // Registered before settleComplete() releases the permit, so a graceful stop never
+        // observes the gap between the two.
+        this._trackBackground(fired);
+        // The permit is released as soon as the commands are fired: a stalled request must
+        // not hold a slot.
         settleComplete();
       },
       onError: (err) => {

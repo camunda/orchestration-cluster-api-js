@@ -461,6 +461,28 @@ describe('redactBodyPreview', () => {
       expect(redactBodyPreview(value)).not.toContain(SECRET);
     });
 
+    it('does not log an embedded string whose JSON fragment follows a label or prose', () => {
+      const frag = JSON.stringify({ password: SECRET });
+      for (const inner of [
+        `[INFO] ${frag}`,
+        `note: ${frag}`,
+        `[x] see ${frag} ok`,
+        `prefix [${frag}]`,
+      ]) {
+        for (const body of [
+          JSON.stringify({ payload: inner }),
+          JSON.stringify([inner]),
+          `payload=${encodeURIComponent(inner)}&b=2`,
+        ]) {
+          const out = redactBodyPreview(body);
+          expect(out, body).not.toContain(SECRET);
+          expect(out, body).not.toContain(encodeURIComponent(SECRET));
+        }
+      }
+      // Plain labelled prose with no JSON key stays readable.
+      expect(redactBodyPreview(JSON.stringify({ msg: '[INFO] all good' }))).toContain('all good');
+    });
+
     it('masks credentials in a form value that itself holds JSON', () => {
       const body = `payload=${encodeURIComponent(JSON.stringify({ client_secret: SECRET }))}`;
       const out = redactBodyPreview(body);
@@ -587,6 +609,27 @@ describe('silly-level previews through wrapFetch', () => {
     expect(all).toContain('http.body');
     expect(all).not.toContain(SECRET);
     expect(all).toContain('grant_type=client_credentials');
+  });
+
+  it('redacts a configured secret in a non-credential FormData value before truncating it', async () => {
+    // Truncating to 200 characters first would leave a partial secret the joined-preview
+    // redactor can no longer recognise.
+    const lines: string[] = [];
+    const orig = vi.fn(async () => new Response('{}', { status: 200 }));
+    const wrapped = wrapFetch(
+      orig as any,
+      {
+        logger: sillyLogger(lines),
+        mirrorToLog: true,
+        knownSecrets: () => [SECRET],
+      } as any
+    );
+    const form = new FormData();
+    form.set('note', `${'x'.repeat(195)}${SECRET}`);
+    await wrapped('https://mock.local/v2/thing', { method: 'POST', body: form as any });
+    const all = lines.join('\n');
+    expect(all).toContain('http.body');
+    expect(all).not.toContain(SECRET.slice(0, 5));
   });
 
   it('redacts a credential in a Request whose body is multipart FormData', async () => {

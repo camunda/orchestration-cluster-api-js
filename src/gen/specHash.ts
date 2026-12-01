@@ -1,3 +1,3 @@
 // Auto-generated — do not edit.
 // SHA-256 digest of the OpenAPI spec this SDK was generated from.
-export const SPEC_HASH = "sha256:a6633f08edb59cae9ee42085e0dd5d933876850f6a4a87f3bdfa66f7dbaf4f1c" as const;
+export const SPEC_HASH = "sha256:bf500c6f161bac9e1eca11452fd2fce080ef53f6e6f20f96998ae7294ae2e1c2" as const;
