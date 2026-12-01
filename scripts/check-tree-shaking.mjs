@@ -35,6 +35,7 @@ const DEFAULT_BUDGET = 8 * 1024;
  * if they ever got eagerly pulled in, these would jump to ~930 KB and trip.
  */
 const CLIENT_BUDGET = 600 * 1024;
+const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
   // cost about 0.2 KB, not 24 KB. Pin it well under the default budget so the
@@ -55,6 +56,12 @@ const HEAVY = {
   './operations buildOperationPath': 64 * 1024,
   './operations buildOperationUrl': 64 * 1024,
   './operations buildOperationRequest': 64 * 1024,
+  // `./spec-metadata` (issue #795) is camunda-schema-bundler's spec-metadata.json
+  // passed through verbatim; every export reaches that one data object. Measured
+  // ~322 KB min on introduction.
+  './spec-metadata specMetadata': SPEC_METADATA_BUDGET,
+  './spec-metadata getOperationMetadata': SPEC_METADATA_BUDGET,
+  './spec-metadata hasOperationMetadata': SPEC_METADATA_BUDGET,
 };
 
 /**
