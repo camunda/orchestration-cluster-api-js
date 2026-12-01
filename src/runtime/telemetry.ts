@@ -239,8 +239,21 @@ function redactEmbedded(value: string, depth: number): string {
   // Opaque text that still carries a JSON-like fragment (`[INFO] {"password":...}`,
   // `note: {...}`): a quoted key after a bracket means fields we cannot judge by name, so
   // fail closed and omit the preview rather than log the fragment verbatim.
-  if (hasEmbeddedJsonKey(value)) throw new Error('embedded JSON fragment in opaque text');
+  if (hasEmbeddedJsonKey(value) || mentionsSecretField(value))
+    throw new Error('embedded JSON fragment or credential field in opaque text');
   return value;
+}
+
+/**
+ * Opaque text that names a credential field followed by `=` or `:` (`note password=hunter2`,
+ * `{'password': 'x'}`, `secret: x`): its value cannot be delimited, so callers fail closed.
+ */
+// A colon counts only before whitespace or a quote (`password: x`, `'password': 'x'`), so
+// identifiers such as `io.camunda:aws-credential:1` are not taken for an assignment.
+const FIELD_ASSIGN = /([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[\s"']))/g;
+function mentionsSecretField(value: string): boolean {
+  for (const m of value.matchAll(FIELD_ASSIGN)) if (isSecretBodyField(m[1])) return true;
+  return false;
 }
 
 /**
@@ -463,8 +476,9 @@ function inspectRequestBody(body: unknown): BodyInspection {
         decodeFormComponent(pair.slice(eq + 1));
       }
       walk(new URLSearchParams(t), depth + 1);
-    } else if (topLevel && t.length > 0) {
-      // Free text: its structure (and any credential in it) is unknown.
+    } else if (topLevel ? t.length > 0 : hasEmbeddedJsonKey(t) || mentionsSecretField(t)) {
+      // Free text at the top, or an embedded string carrying a JSON fragment or a credential
+      // field name: its structure (and any credential in it) is unknown.
       throw new InspectionIncomplete();
     }
   };

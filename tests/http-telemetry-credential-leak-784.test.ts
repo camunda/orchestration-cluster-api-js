@@ -241,6 +241,26 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
       'malformed array embedded in a form value',
       () => `payload=${encodeURIComponent(`[oops, {"password":"${BODY_PASSWORD}"}]`)}`,
     ],
+    ...(
+      [
+        ['label-prefixed JSON', `[INFO] {"password":"${BODY_PASSWORD}"}`],
+        ['prose-prefixed JSON', `note: {"password":"${BODY_PASSWORD}"}`],
+        ['prose-prefixed form field', `note password=${BODY_PASSWORD}`],
+        ['single-quoted key', `{'password': '${BODY_PASSWORD}'}`],
+        ['YAML-like field', `password: ${BODY_PASSWORD}`],
+      ] as const
+    ).flatMap(([label, text]): [string, () => BodyInit][] => [
+      [`${label} embedded in a nested JSON string`, () => JSON.stringify({ a: [{ note: text }] })],
+      [`${label} embedded in a form value`, () => `note=${encodeURIComponent(text)}`],
+      [
+        `${label} embedded in a multipart field`,
+        () => {
+          const fd = new FormData();
+          fd.append('note', text);
+          return fd;
+        },
+      ],
+    ]),
     [
       'form with an invalid UTF-8 escape',
       () => `payload=%FF${encodeURIComponent(JSON.stringify({ password: BODY_PASSWORD }))}`,
