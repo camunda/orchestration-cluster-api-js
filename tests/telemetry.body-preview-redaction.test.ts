@@ -594,11 +594,14 @@ describe('silly-level previews through wrapFetch', () => {
     // redactor can no longer recognise.
     const lines: string[] = [];
     const orig = vi.fn(async () => new Response('{}', { status: 200 }));
-    const wrapped = wrapFetch(orig as any, {
-      logger: sillyLogger(lines),
-      mirrorToLog: true,
-      knownSecrets: () => [SECRET],
-    } as any);
+    const wrapped = wrapFetch(
+      orig as any,
+      {
+        logger: sillyLogger(lines),
+        mirrorToLog: true,
+        knownSecrets: () => [SECRET],
+      } as any
+    );
     const form = new FormData();
     form.set('note', `${'x'.repeat(195)}${SECRET}`);
     await wrapped('https://mock.local/v2/thing', { method: 'POST', body: form as any });
