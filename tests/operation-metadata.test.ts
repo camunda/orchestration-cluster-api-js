@@ -11,6 +11,7 @@ import {
   type OperationId,
   operations,
 } from '../src/operations';
+import type { OperationOptions } from '../src/runtime/retry';
 
 const metadata = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../external-spec/bundled/spec-metadata.json'), 'utf8')
@@ -160,6 +161,13 @@ describe('operation metadata map (./operations)', () => {
       for (const q of m.queryParams) expect(url.searchParams.get(q), id).toBe(`q-${q}`);
       if (m.requestBodyContentTypes.length) expect(req.body, id).toEqual({ bodyField: 1 });
       else expect(req.body, id).toBeUndefined();
+      // Omitted input: body-only operations send no payload, like the client.
+      if (m.pathParams.length === 0 && m.queryParams.length === 0) {
+        expect(
+          buildOperationRequest(id as OperationId, undefined, 'http://h/v2').body,
+          id
+        ).toBeUndefined();
+      }
     }
   });
 
@@ -220,13 +228,18 @@ type _Body<Op extends OperationId> =
 type _Params<Op extends OperationId> =
   | (typeof operations)[Op]['pathParams'][number]
   | (typeof operations)[Op]['queryParams'][number];
-// Operations without path, query or body take only OperationOptions: no input keys.
-type _InputKeys<Op extends OperationId> = [_Params<Op> | _KeysOf<_Body<Op>>] extends [never]
-  ? never
+// Input-free operations (from the client signature, not the metadata) take only
+// OperationOptions as their first argument: their input key set is empty.
+type _InputKeys<Op extends OperationId> = [_Input<Op>] extends [OperationOptions]
+  ? [OperationOptions] extends [_Input<Op>]
+    ? never
+    : _KeysOf<_Input<Op>>
   : _KeysOf<_Input<Op>>;
+type _Expected<Op extends OperationId> = _Params<Op> | _KeysOf<_Body<Op>>;
+// Compare the complete input key set with path ∪ query ∪ body in both directions.
 type _ParamMismatch = {
-  [Op in OperationId]: [Exclude<_InputKeys<Op>, _KeysOf<_Body<Op>>>] extends [_Params<Op>]
-    ? [_Params<Op>] extends [_InputKeys<Op>]
+  [Op in OperationId]: [_InputKeys<Op>] extends [_Expected<Op>]
+    ? [_Expected<Op>] extends [_InputKeys<Op>]
       ? never
       : Op
     : Op;

@@ -210,6 +210,15 @@ export function buildOperationRequest<Op extends OperationId>(
   let url = buildOperationUrl(op, pathValues as PathParamsOf<Op>, restBaseUrl, options);
   const search = serializeOperationQuery(query);
   if (search) url += `?${search}`;
-  const body = meta.requestBodyContentTypes.length > 0 ? rest : undefined;
+  // Body-only operations pass the input straight through as the body, so an omitted
+  // input stays undefined (no payload); operations that destructure path/query
+  // parameters always send the remaining fields, as the client does.
+  const bodyOnly = meta.pathParams.length === 0 && meta.queryParams.length === 0;
+  const body =
+    meta.requestBodyContentTypes.length === 0
+      ? undefined
+      : bodyOnly && input === undefined
+        ? undefined
+        : rest;
   return { method: meta.method, url, body };
 }
