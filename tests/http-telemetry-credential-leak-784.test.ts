@@ -262,6 +262,11 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
           'probe-like numeric password with tail',
           `validate-configuration/io.camunda:password:${NUMERIC_PASSWORD} x`,
         ],
+        [
+          'probe-shaped value naming a password',
+          `validate-configuration/io.camunda:password:${NUMERIC_PASSWORD}`,
+        ],
+        ['probe-shaped value naming a clientSecret', `x/a.b:clientSecret:${NUMERIC_PASSWORD}`],
       ] as const
     ).flatMap(([label, text]): [string, () => BodyInit][] => [
       [`${label} embedded in a nested JSON string`, () => JSON.stringify({ a: [{ note: text }] })],

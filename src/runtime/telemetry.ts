@@ -253,12 +253,16 @@ function redactEmbedded(value: string, depth: number): string {
 // `url=x:password:x`, `note:password:735291`). The only exemption is a value that is, as a
 // whole, a probe identifier `<probe-kind>/<template-id>:<version>`
 // (`validate-configuration/io.camunda:aws-credential:1`): a kind, a reverse-DNS namespace
-// (at least one dot), a name and a numeric version, nothing else.
+// (at least one dot), a name and a numeric version, nothing else, and whose name is not itself a credential field.
 const FIELD_ASSIGN = /(?<![A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:]))/g;
 const PROBE_IDENTIFIER =
-  /^[a-z][a-z0-9-]{0,63}\/[a-z][a-z0-9_-]{0,63}(?:\.[a-z][a-z0-9_-]{0,63}){1,8}:[A-Za-z][A-Za-z0-9_.-]{0,127}:\d{1,9}$/;
+  /^[a-z][a-z0-9-]{0,63}\/[a-z][a-z0-9_-]{0,63}(?:\.[a-z][a-z0-9_-]{0,63}){1,8}:([A-Za-z][A-Za-z0-9_.-]{0,127}):\d{1,9}$/;
 function mentionsSecretField(value: string): boolean {
-  if (PROBE_IDENTIFIER.test(value.trim())) return false;
+  // A probe identifier is exempt only when its name is a kebab-case template name
+  // (`aws-credential`); a bare field name (`.../io.camunda:password:735291`,
+  // `x/a.b:clientSecret:1`) still names a credential and fails closed.
+  const probe = PROBE_IDENTIFIER.exec(value.trim());
+  if (probe) return !probe[1].includes('-') && isSecretBodyField(probe[1]);
   for (const m of value.matchAll(FIELD_ASSIGN)) {
     if (isSecretBodyField(m[1])) return true;
   }
