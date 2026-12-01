@@ -6505,7 +6505,10 @@ export type CreateProcessInstanceResult = {
      */
     tenantId: TenantId;
     /**
-     * All the variables visible in the root scope.
+     * The result variables of the process instance. Only filled when the request sets
+     * `awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`
+     * to limit which variables are returned.
+     *
      */
     variables: {
         [key: string]: unknown;
@@ -16922,7 +16925,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=1.0.0
-// specHash=sha256:df7df64c41bdfdcc1dac8cc80918e5c21d865d17a0cdb39aa1ea6fa894e7c972
+// specHash=sha256:4c558aab4cfc7cbb5a02439fa3a66312c442919344d541930441421ef44b562f
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
