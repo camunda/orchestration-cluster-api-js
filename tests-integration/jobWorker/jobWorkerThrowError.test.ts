@@ -3,6 +3,7 @@ import { createCamundaClient } from '../../dist';
 
 test(
   'Throws a business error that is caught in the process',
+  { timeout: 20_000 },
   async () => {
     const camunda = createCamundaClient();
 
@@ -41,8 +42,7 @@ test(
     });
     expect(result.variables.bpmnErrorCaught).toBe(true);
     camunda.stopAllWorkers();
-  },
-  { timeout: 20_000 }
+  }
 );
 
 // test.runIf(allowAny([{ deployment: 'saas' }, { deployment: 'self-managed' }]))(
