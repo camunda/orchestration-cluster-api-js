@@ -514,6 +514,25 @@ export function wrapFetch(
     if (!msg) return '';
     return msg.replace(/\s+/g, ' ').slice(0, 300);
   }
+  // One redactor per distinct configured secret set, reused across requests (building one
+  // precomputes every variant, which is too costly to repeat per request).
+  let cachedKey: string | undefined;
+  let cachedRedactor: (s: string) => string = (x) => x;
+  function configuredRedactor(): (s: string) => string {
+    try {
+      const known = (opts!.knownSecrets?.() ?? []).filter(
+        (k): k is string => typeof k === 'string' && k.length > 0
+      );
+      const key = JSON.stringify(known);
+      if (key !== cachedKey) {
+        cachedRedactor = known.length ? createRedactor(known) : (x) => x;
+        cachedKey = key;
+      }
+      return cachedRedactor;
+    } catch {
+      return () => '[redacted]';
+    }
+  }
   return async function wrapped(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const attempt = (init as any)?.__camundaAttempt || 1; // future retry integration
     let method: string = 'GET';
@@ -526,7 +545,10 @@ export function wrapFetch(
     else if (typeof URL !== 'undefined' && input instanceof URL) origUrl = input.toString();
     else if (typeof Request !== 'undefined' && input instanceof Request) origUrl = input.url;
     else origUrl = (input as any)?.url || input?.toString?.() || String(input);
-    const redactedUrl = redactUrl(origUrl);
+    // Configured credentials (the OAuth client secret) are redacted by value from every string
+    // this wrapper reports (URL, body and response previews), in all encodings.
+    const configured = configuredRedactor();
+    const redactedUrl = configured(redactUrl(origUrl));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
     // biome-ignore lint/plugin: HTTP span start: duration must report real elapsed time; paired with the same source at both ends so the span stays internally consistent
@@ -567,7 +589,7 @@ export function wrapFetch(
                 entries.push(`${k}=${value}`);
               }
             }
-            bodyPreview = entries.join('&');
+            bodyPreview = configured(entries.join('&'));
           } else if (body instanceof Blob) {
             bodyPreview = `[Blob size=${(body as Blob).size}]`;
           } else if (body instanceof ArrayBuffer) {
@@ -589,7 +611,7 @@ export function wrapFetch(
               (typeof Request !== 'undefined' && input instanceof Request
                 ? headerValue(input.headers, 'content-type')
                 : undefined);
-            bodyPreview = redactBodyPreview(rawText, contentType);
+            bodyPreview = configured(redactBodyPreview(rawText, contentType));
           }
           if (bodyPreview && bodyPreview.length > 4000)
             bodyPreview = `${bodyPreview.slice(0, 4000)}…`;
@@ -681,7 +703,7 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = redactBodyPreview(text, ctype);
+              const safe = configured(redactBodyPreview(text, ctype));
               respPreview = safe.slice(0, 4000);
               if (safe.length > 4000) respPreview += '…';
             } catch {
@@ -697,7 +719,7 @@ export function wrapFetch(
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = redactBodyPreview(text, ctype);
+                const safe = configured(redactBodyPreview(text, ctype));
                 respPreview = safe.slice(0, 200); // shorter for unknown types
                 if (safe.length > 200) respPreview += '…';
               }
