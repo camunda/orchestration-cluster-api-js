@@ -77,7 +77,8 @@ const HEAVY = {
  *
  * Measured on introduction: core ~138 KB; operations add 4–60 KB (median ~31 KB,
  * activateJobs largest: it carries job-action enrichment); all 244 operations
- * together ~863 KB.
+ * together ~863 KB. Core raised to 168 KB for bounded request-body credential
+ * inspection in HTTP telemetry (#784): ~161 KB at the time.
  */
 const FN = {
   subpath: './fn',

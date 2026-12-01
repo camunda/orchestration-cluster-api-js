@@ -374,7 +374,11 @@ class OAuthManager {
     // every error of this request (`this.token` only changes on success, which returns), so
     // all strings of one error are redacted against one fixed secret set.
     const tRedact = createRedactor(
-      [secret, this.token?.access_token],
+      [
+        secret,
+        this.token?.access_token,
+        ...configuredSecretsForRedaction(this.cfg).filter((v): v is string => !!v),
+      ],
       [[this.cfg.oauth.clientId, secret]]
     );
     while (attempt < max) {
@@ -552,23 +556,73 @@ export interface AuthFacade {
   debug__setTokenExpiry?(epochMs: number): void;
 }
 
+/** Per-config cache: a file-loaded mTLS key is read once per configuration, not per request. */
+const configuredSecretsCache = new WeakMap<object, string[]>();
+
 /**
- * The configured credentials (OAuth client secret, Basic password), for redaction from HTTP
- * error messages only. Lives here because auth.ts is the only module allowed to `reveal()`.
+ * Every form of an mTLS private key that can appear in foreign text: the whole PEM, the PEM
+ * with CRLF line endings, its base64 body joined without line breaks, and each body line
+ * (an error can quote part of the key). Header/footer lines are not secret and are skipped.
+ */
+function pemSecretForms(pem: string): string[] {
+  const out = [pem, pem.trim()];
+  const lines = pem.split(/\r?\n/).map((l) => l.trim());
+  out.push(lines.join('\r\n'));
+  const body = lines.filter((l) => l && !/^-----/.test(l) && !/^[A-Za-z-]+:/.test(l));
+  if (body.length) out.push(body.join(''));
+  for (const l of body) if (l.length >= 16) out.push(l);
+  return out.filter((v) => v.length > 0);
+}
+
+/**
+ * The configured credentials (OAuth client secret, Basic password, mTLS private key — inline
+ * or file-loaded — and its passphrase), for redaction from HTTP error messages only. Lives here
+ * because auth.ts is the only module allowed to `reveal()`. Never throws.
  */
 export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
+  const cached = cfg && typeof cfg === 'object' ? configuredSecretsCache.get(cfg) : undefined;
+  if (cached) return cached;
+  const out: string[] = [];
+  const add = (f: () => string | undefined) => {
+    try {
+      const v = f();
+      if (typeof v === 'string' && v) out.push(v);
+    } catch {
+      /* unavailable credential: nothing to redact */
+    }
+  };
+  add(() => cfg.oauth?.clientSecret?.reveal());
+  add(() => cfg.auth?.basic?.password?.reveal());
+  add(() => cfg.mtls?.keyPassphrase?.reveal());
+  // `id:secret` pairs travel base64-encoded (HTTP Basic, OAuth client auth); the base64 of the
+  // pair need not contain any encoded form of the secret alone, so redact the pair itself too.
+  add(() => {
+    const s = cfg.oauth?.clientSecret?.reveal();
+    return s ? `${cfg.oauth?.clientId ?? ''}:${s}` : undefined;
+  });
+  add(() => {
+    const s = cfg.auth?.basic?.password?.reveal();
+    return s ? `${cfg.auth?.basic?.username ?? ''}:${s}` : undefined;
+  });
+  const keys: string[] = [];
   try {
-    const clientSecret = cfg.oauth?.clientSecret?.reveal();
-    const password = cfg.auth?.basic?.password?.reveal();
-    const out: (string | undefined)[] = [clientSecret, password];
-    // `id:secret` pairs travel base64-encoded (HTTP Basic, OAuth client auth); the base64 of the
-    // pair need not contain any encoded form of the secret alone, so redact the pair itself too.
-    if (clientSecret) out.push(`${cfg.oauth?.clientId ?? ''}:${clientSecret}`);
-    if (password) out.push(`${cfg.auth?.basic?.username ?? ''}:${password}`);
-    return out;
+    const inline = cfg.mtls?.key?.reveal();
+    if (inline) keys.push(inline);
   } catch {
-    return [];
+    /* ignore */
   }
+  try {
+    if (cfg.mtls?.keyPath && node) keys.push(node.fs.readFileSync(cfg.mtls.keyPath, 'utf8'));
+  } catch {
+    /* unreadable key file: the agent could not have sent it either */
+  }
+  for (const k of keys) out.push(...pemSecretForms(k));
+  try {
+    if (cfg && typeof cfg === 'object') configuredSecretsCache.set(cfg, out);
+  } catch {
+    /* ignore */
+  }
+  return out;
 }
 
 export function createAuthFacade(
