@@ -54,6 +54,7 @@ const HEAVY = {
   './operations operations': 64 * 1024,
   './operations buildOperationPath': 64 * 1024,
   './operations buildOperationUrl': 64 * 1024,
+  './operations buildOperationRequest': 64 * 1024,
 };
 
 /**
