@@ -26,6 +26,7 @@ import type { SpecOperationMetadata } from './specMetadataTypes';
 
 export type {
   SpecMetadata,
+  SpecOperationCli,
   SpecOperationMetadata,
   SpecOperationQueryParam,
 } from './specMetadataTypes';

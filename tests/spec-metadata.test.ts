@@ -5,6 +5,7 @@ import { operations } from '../src/operations';
 import {
   getOperationMetadata,
   hasOperationMetadata,
+  type SpecOperationCli,
   type SpecOperationId,
   specMetadata,
 } from '../src/spec-metadata';
@@ -51,6 +52,26 @@ describe('spec metadata (./spec-metadata)', () => {
     ).toEqualTypeOf<'createProcessInstance'>();
     expectTypeOf<'createProcessInstance'>().toExtend<SpecOperationId>();
     expectTypeOf<'notAnOperation'>().not.toExtend<SpecOperationId>();
+  });
+
+  it('has cli command naming for every operation, typed by operation ID', () => {
+    for (const op of specMetadata.operations) {
+      const cli = getOperationMetadata(op.operationId).cli;
+      expect(cli, op.operationId).not.toBeNull();
+      if (!cli) continue;
+      expect(typeof cli.resource, op.operationId).toBe('string');
+      expect(cli.verb, op.operationId).toMatch(/\S/);
+      expect(cli.command.length, op.operationId).toBeGreaterThan(0);
+      expect(cli.command.at(-1), op.operationId).toBe(cli.verb);
+      expect(Array.isArray(cli.aliases), op.operationId).toBe(true);
+      expect(['public', 'operator'], op.operationId).toContain(cli.audience);
+      expect(Array.isArray(cli.positional), op.operationId).toBe(true);
+    }
+    const cli = getOperationMetadata('getProcessInstance').cli;
+    expectTypeOf(cli).toEqualTypeOf<SpecOperationCli | null>();
+    expectTypeOf<SpecOperationCli['audience']>().toEqualTypeOf<'public' | 'operator'>();
+    expect(cli?.command).toEqual(['process-instance', 'get']);
+    expect(cli?.positional).toEqual(['processInstanceKey']);
   });
 
   it('./operations does not load the spec metadata', () => {
