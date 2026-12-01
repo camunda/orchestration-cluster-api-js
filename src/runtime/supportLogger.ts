@@ -134,8 +134,13 @@ export function createSupportLogger(
 
 // Reusable preamble emission allowing custom injected loggers to receive the standard header & config dump.
 // Guarded to run only once per logger instance.
-export function writeSupportLogPreamble(logger: SupportLogger, config: CamundaConfig) {
-  const anyLogger = logger;
+export function writeSupportLogPreamble(
+  logger: SupportLogger,
+  config: CamundaConfig,
+  /** Object that carries the once-only marker (the underlying logger when `logger` is a delegating sink). */
+  markerTarget: object = logger
+) {
+  const anyLogger = markerTarget;
   if ((anyLogger as any).__preambleEmitted) return;
   (anyLogger as any).__preambleEmitted = true;
   try {

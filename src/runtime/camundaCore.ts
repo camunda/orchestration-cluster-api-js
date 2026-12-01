@@ -230,7 +230,7 @@ export class CamundaCore {
     },
   };
 
-  private _redactorCache?: { cfg: object; token: string | undefined; fn: (t: string) => string };
+  #redactorCache?: { cfg: object; token: string | undefined; fn: (t: string) => string };
   /**
    * The redactor for every output sink (logger, support log): all configured credentials
    * (client secret, password, mTLS key + passphrase, id:secret pairs) plus the bearer token the
@@ -240,10 +240,10 @@ export class CamundaCore {
     try {
       const cfg = this._config as object;
       const token = currentAccessTokenForRedaction(this._auth);
-      const c = this._redactorCache;
+      const c = this.#redactorCache;
       if (c && c.cfg === cfg && c.token === token) return c.fn;
       const fn = createRedactor([...configuredSecretsForRedaction(this._config), token]);
-      this._redactorCache = { cfg, token, fn };
+      this.#redactorCache = { cfg, token, fn };
       return fn;
     } catch {
       return () => REDACTED;
@@ -586,7 +586,11 @@ export class CamundaCore {
    */
   emitSupportLogPreamble() {
     try {
-      writeSupportLogPreamble(this._supportLogSink, this._config as CamundaConfig);
+      writeSupportLogPreamble(
+        this._supportLogSink,
+        this._config as CamundaConfig,
+        this._supportLogger
+      );
     } catch (e) {
       this._log.debug(() => ['supportLog.preamble.error', e]);
     }

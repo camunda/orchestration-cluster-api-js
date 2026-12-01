@@ -584,7 +584,13 @@ export function redactDeep(value: unknown, redact: (text: string) => string): un
     if (v === null || typeof v !== 'object') return v;
     if (seen.has(v)) return seen.get(v);
     if (depth >= MAX_REDACT_DEPTH) return '[Truncated]';
-    if (v instanceof Date || v instanceof RegExp) return v;
+    // Fresh instances: drop own (possibly credential-bearing) properties and hooks; a regexp
+    // whose source embeds a credential is withheld entirely.
+    if (v instanceof Date) return new Date(v.getTime());
+    if (v instanceof RegExp) {
+      const s = `/${v.source}/${v.flags}`;
+      return redact(s) === s ? new RegExp(v.source, v.flags) : REDACTED;
+    }
     if (Array.isArray(v)) {
       const out: unknown[] = [];
       seen.set(v, out);
@@ -635,6 +641,16 @@ export function redactDeep(value: unknown, redact: (text: string) => string): un
       def('stack', false);
       if (Object.hasOwn(src, 'cause')) def('cause', false);
       if (Object.hasOwn(src, 'errors')) def('errors', false);
+      // Shadow inherited serialization hooks: a subclass's toJSON / custom inspect could
+      // return raw state the sanitized copy does not carry.
+      for (const hook of ['toJSON', Symbol.for('nodejs.util.inspect.custom')]) {
+        Object.defineProperty(out, hook, {
+          value: undefined,
+          enumerable: false,
+          writable: true,
+          configurable: true,
+        });
+      }
     }
     for (const k of Object.keys(src)) {
       if (isErr && (k === 'message' || k === 'stack' || k === 'cause' || k === 'errors')) continue;
