@@ -1,3 +1,16 @@
+# [11.0.0-alpha.23](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.22...v11.0.0-alpha.23) (2026-12-01)
+
+
+### Bug Fixes
+
+* **auth:** redact secrets by value in every encoding, in Node and browser ([#781](https://github.com/camunda/orchestration-cluster-api-js/issues/781)) ([922e93a](https://github.com/camunda/orchestration-cluster-api-js/commit/922e93a93d95c269f922f01c17591645f9ecc4d5))
+
+
+### Features
+
+* export the bundler spec metadata as ./spec-metadata ([#798](https://github.com/camunda/orchestration-cluster-api-js/issues/798)) ([3fd5d49](https://github.com/camunda/orchestration-cluster-api-js/commit/3fd5d49bfa188f03dafd7b4ef3500f753cedf9c3)), closes [#795](https://github.com/camunda/orchestration-cluster-api-js/issues/795)
+* **operations:** add queryParams and buildOperationRequest to the operation map ([#794](https://github.com/camunda/orchestration-cluster-api-js/issues/794)) ([903ed22](https://github.com/camunda/orchestration-cluster-api-js/commit/903ed223783269e4d17aa57e1d40d6ca594c9d6b)), closes [#793](https://github.com/camunda/orchestration-cluster-api-js/issues/793)
+
 # [11.0.0-alpha.22](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.21...v11.0.0-alpha.22) (2026-11-30)
 
 
