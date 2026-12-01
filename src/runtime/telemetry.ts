@@ -219,12 +219,16 @@ function tryParseJson(text: string): unknown {
 /**
  * Redact a string that is a value inside a parsed structure. If it is itself a parseable
  * structure (a JSON object or array, or a well-formed form encoding) its credential fields
- * are masked by name; any other string is returned unchanged.
+ * are masked by name. Malformed JSON and form-shaped text that is not a well-formed form are
+ * masked whole; any other string is returned unchanged.
  */
 function redactEmbedded(value: string, depth: number): string {
   const text = value.trim();
   if (text[0] === '{' || text[0] === '[') {
     const parsed = tryParseJson(text);
+    // Malformed (or truncated) embedded JSON: its fields, and any credential among them, are
+    // not known, so it is masked whole rather than echoed.
+    if (parsed === undefined) return BODY_REDACTED;
     if (parsed === null || typeof parsed !== 'object') return value;
     return depth >= MAX_EMBEDDED_DEPTH
       ? BODY_REDACTED
@@ -233,6 +237,10 @@ function redactEmbedded(value: string, depth: number): string {
   if (value.includes('=') && WELL_FORMED_FORM.test(value)) {
     return depth >= MAX_EMBEDDED_DEPTH ? BODY_REDACTED : redactFormBody(value, depth + 1);
   }
+  // Text shaped like `name=value` that is not a well-formed form (a malformed escape such as
+  // `%GG`, a raw space, ...): its pair boundaries, and any credential field in it, are not
+  // known, so it is masked whole. Mirrors the nested FORM_SHAPED rule in inspectRequestBody.
+  if (FORM_SHAPED.test(text)) return BODY_REDACTED;
   return value;
 }
 
