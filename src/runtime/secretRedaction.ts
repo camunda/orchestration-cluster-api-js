@@ -108,60 +108,203 @@ function charForms(cp: string): CharForms {
   return { exact: [...exact], ci: [...ci] };
 }
 
+/** ASCII-only case fold of one UTF-16 unit (the case-insensitive forms are ASCII hex escapes). */
+function foldAscii(c: number): number {
+  return c >= 65 && c <= 90 ? c + 32 : c;
+}
+
 /**
- * Spans where a value occurs with each character in any of its {@link charForms} (the shared
- * variant table: literal, short escape, `\\uXXXX` in any hex case incl. surrogate pairs,
- * percent-UTF-8, `+`, and their nested JSON escapes).
- *
- * Not a regex, and no per-start rescans: one forward pass over the text keeps, for each text
- * position, at most one state per secret character (the earliest start reaching it). Work is
- * therefore O(text length x secret length x variants) for any input, near misses included.
- * Nothing is decoded, so malformed escapes in the text are simply non-matches.
+ * Aho-Corasick automaton: every pattern is found in ONE forward pass over the text, in time
+ * linear in the text (plus reported matches), however many patterns or near misses there are.
  */
-function escapeSpans(text: string, chars: readonly CharForms[]): Array<[number, number]> {
+interface AhoCorasick {
+  next: Array<Map<number, number>>;
+  fail: number[];
+  /** Pattern ids ending exactly at this node. */
+  own: number[][];
+  /** Nearest proper suffix node (via fail links) that ends a pattern, -1 if none. */
+  dict: number[];
+  /** Longest pattern ending at this node (own or via the fail chain), 0 if none. */
+  longest: number[];
+  lengths: number[];
+}
+
+function buildAhoCorasick(patterns: readonly string[]): AhoCorasick {
+  const next: Array<Map<number, number>> = [new Map()];
+  const own: number[][] = [[]];
+  const longest: number[] = [0];
+  const lengths = patterns.map((x) => x.length);
+  for (let id = 0; id < patterns.length; id++) {
+    const pat = patterns[id];
+    if (!pat) continue;
+    let s = 0;
+    for (let k = 0; k < pat.length; k++) {
+      const c = pat.charCodeAt(k);
+      let t = next[s].get(c);
+      if (t === undefined) {
+        t = next.length;
+        next.push(new Map());
+        own.push([]);
+        longest.push(0);
+        next[s].set(c, t);
+      }
+      s = t;
+    }
+    own[s].push(id);
+    if (pat.length > longest[s]) longest[s] = pat.length;
+  }
+  const fail: number[] = new Array(next.length).fill(0);
+  const dict: number[] = new Array(next.length).fill(-1);
+  const queue: number[] = [...next[0].values()];
+  for (let q = 0; q < queue.length; q++) {
+    const s = queue[q];
+    const f0 = fail[s];
+    if (f0 !== 0) {
+      if (longest[f0] > longest[s]) longest[s] = longest[f0];
+      dict[s] = own[f0].length ? f0 : dict[f0];
+    }
+    for (const [c, t] of next[s]) {
+      let f = fail[s];
+      while (f !== 0 && !next[f].has(c)) f = fail[f];
+      const g = next[f].get(c);
+      fail[t] = g !== undefined && g !== t ? g : 0;
+      queue.push(t);
+    }
+  }
+  return { next, fail, own, dict, longest, lengths };
+}
+
+function acStep(ac: AhoCorasick, s: number, c: number): number {
+  let t = ac.next[s].get(c);
+  while (t === undefined && s !== 0) {
+    s = ac.fail[s];
+    t = ac.next[s].get(c);
+  }
+  return t ?? 0;
+}
+
+/** Literal needles: the longest match ending at each position (shorter ones lie inside it). */
+function literalSpans(text: string, ac: AhoCorasick): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
-  const m = chars.length;
-  if (!m) return spans;
-  // pending.get(p)[i] = earliest start that has matched chars[0..i) ending at text position p.
-  const pending = new Map<number, Map<number, number>>();
-  const reach = (p: number, i: number, start: number) => {
-    let at = pending.get(p);
-    if (!at) pending.set(p, (at = new Map()));
-    const prev = at.get(i);
-    if (prev === undefined || start < prev) at.set(i, start);
-  };
-  for (let p = 0; p <= text.length; p++) {
-    const at = pending.get(p) ?? new Map<number, number>();
-    pending.delete(p);
-    if (p < text.length) {
-      const prev = at.get(0);
-      if (prev === undefined || p < prev) at.set(0, p);
-    }
-    for (const [i, start] of at) {
-      if (i === m) {
-        spans.push([start, p]);
-        continue;
-      }
-      const f = chars[i];
-      for (const e of f.exact) if (text.startsWith(e, p)) reach(p + e.length, i + 1, start);
-      for (const c of f.ci) {
-        if (p + c.length <= text.length && text.slice(p, p + c.length).toLowerCase() === c) {
-          reach(p + c.length, i + 1, start);
-        }
-      }
-    }
+  if (ac.next.length === 1) return spans;
+  let s = 0;
+  for (let p = 0; p < text.length; p++) {
+    s = acStep(ac, s, text.charCodeAt(p));
+    const len = ac.longest[s];
+    if (len) spans.push([p + 1 - len, p + 1]);
   }
   return spans;
 }
 
-/** Every occurrence (overlapping too) of `needle` in `text`, by plain substring search. */
-function substringSpans(text: string, needle: string): Array<[number, number]> {
+/**
+ * Escape-aware matcher: a value occurs with each character written in any of its
+ * {@link charForms} (literal, short escape, `\\uXXXX` in any hex case incl. surrogate pairs,
+ * percent-UTF-8, `+`, and their nested JSON escapes). All distinct character forms are
+ * precomputed into two Aho-Corasick automata (exact, and ASCII-case-folded), and each form maps
+ * to the (value, character index) pairs that accept it.
+ */
+interface EscapeMatcher {
+  exact: AhoCorasick;
+  ci: AhoCorasick;
+  /** owners[k] for exact pattern k / ciOwners for ci: flat [value, charIndex, value, ...]. */
+  exactOwners: number[][];
+  ciOwners: number[][];
+  /** Character count of each value. */
+  sizes: number[];
+  /** Ring depth: longest form + 1. */
+  depth: number;
+  /** Upper bound on state updates per text position (for the work budget). */
+  costPerChar: number;
+}
+
+function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
+  const exactIdx = new Map<string, number>();
+  const ciIdx = new Map<string, number>();
+  const exactOwners: number[][] = [];
+  const ciOwners: number[][] = [];
+  let depth = 1;
+  let cost = 0;
+  const add = (idx: Map<string, number>, owners: number[][], f: string, v: number, i: number) => {
+    let k = idx.get(f);
+    if (k === undefined) {
+      k = owners.length;
+      idx.set(f, k);
+      owners.push([]);
+    }
+    owners[k].push(v, i);
+    depth = Math.max(depth, f.length + 1);
+    cost++;
+  };
+  values.forEach((chars, v) => {
+    chars.forEach((c, i) => {
+      for (const f of new Set(c.exact)) add(exactIdx, exactOwners, f, v, i);
+      for (const f of new Set(c.ci)) add(ciIdx, ciOwners, f, v, i);
+    });
+  });
+  return {
+    exact: buildAhoCorasick([...exactIdx.keys()]),
+    ci: buildAhoCorasick([...ciIdx.keys()]),
+    exactOwners,
+    ciOwners,
+    sizes: values.map((c) => c.length),
+    depth,
+    costPerChar: cost,
+  };
+}
+
+/**
+ * ONE forward pass over the text. Per text position at most one state per (value, character
+ * index) is kept: the earliest start that matched that prefix ending there, in a ring buffer as
+ * deep as the longest form. Each form occurrence (reported by the automata) advances only the
+ * states that accept it, so work is O(text length x {@link EscapeMatcher.costPerChar}) in the
+ * worst case for any input, near misses included. Nothing is decoded, so malformed escapes are
+ * simply non-matches.
+ */
+function escapeSpans(text: string, em: EscapeMatcher): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
-  if (!needle) return spans;
-  let i = text.indexOf(needle);
-  while (i !== -1) {
-    spans.push([i, i + needle.length]);
-    i = text.indexOf(needle, i + 1);
+  const nv = em.sizes.length;
+  if (!nv) return spans;
+  // No form is longer than the text, so a shorter ring suffices for short inputs.
+  const depth = Math.min(em.depth, text.length + 1);
+  // Flat ring: row r, value v, prefix length i at r * width + offsets[v] + i (-1: no state).
+  const offsets: number[] = [];
+  let width = 0;
+  for (const m of em.sizes) {
+    offsets.push(width);
+    width += m + 1;
+  }
+  const ring = new Int32Array(depth * width).fill(-1);
+  let se = 0;
+  let sc = 0;
+  const advance = (owners: number[], len: number, end: number) => {
+    const from = ((end - len) % depth) * width;
+    const to = (end % depth) * width;
+    for (let k = 0; k < owners.length; k += 2) {
+      const o = offsets[owners[k]] + owners[k + 1];
+      const start = ring[from + o];
+      if (start === -1) continue;
+      const cur = ring[to + o + 1];
+      if (cur === -1 || start < cur) ring[to + o + 1] = start;
+    }
+  };
+  for (let p = 0; p <= text.length; p++) {
+    const row = (p % depth) * width;
+    for (let v = 0; v < nv; v++) {
+      const base = row + offsets[v];
+      const done = ring[base + em.sizes[v]];
+      if (done !== -1) spans.push([done, p]);
+      if (p < text.length && ring[base] === -1) ring[base] = p;
+    }
+    if (p === text.length) break;
+    const nextRow = ((p + 1) % depth) * width;
+    ring.fill(-1, nextRow, nextRow + width);
+    const c = text.charCodeAt(p);
+    se = acStep(em.exact, se, c);
+    for (let n = se; n > 0; n = em.exact.dict[n])
+      for (const id of em.exact.own[n]) advance(em.exactOwners[id], em.exact.lengths[id], p + 1);
+    sc = acStep(em.ci, sc, foldAscii(c));
+    for (let n = sc; n > 0; n = em.ci.dict[n])
+      for (const id of em.ci.own[n]) advance(em.ciOwners[id], em.ci.lengths[id], p + 1);
   }
   return spans;
 }
@@ -225,6 +368,16 @@ export function secretForms(s: string): string[] {
  */
 export const MAX_REDACT_INPUT = 64 * 1024;
 
+/**
+ * Upper bound on matcher state updates for one pass over the input. A redactor's effective input
+ * cap is lowered so input length x per-character variant cost stays within it, keeping the
+ * worst-case synchronous time small (auth retries, browser main thread) for any secret set.
+ */
+export const REDACT_WORK_BUDGET = 64 * 1024 * 1024;
+
+/** The input cap is never lowered below this many characters (error messages fit easily). */
+export const MIN_REDACT_INPUT = 4 * 1024;
+
 /** Marker appended when the input was truncated to {@link MAX_REDACT_INPUT}. */
 export const TRUNCATED = '…[truncated]';
 
@@ -275,8 +428,10 @@ export function redactSecrets(
 }
 
 interface Prepared {
-  needles: string[];
-  escChars: CharForms[][];
+  literals: AhoCorasick;
+  escape: EscapeMatcher;
+  /** Input length cap for this secret set: {@link MAX_REDACT_INPUT}, lowered to fit the budget. */
+  inputCap: number;
   /** Upper bound on the text length one secret occurrence can span. */
   maxSpan: number;
 }
@@ -303,21 +458,33 @@ function prepare(
       len += Math.max(...c.exact.map((x) => x.length), ...c.ci.map((x) => x.length));
     maxSpan = Math.max(maxSpan, len);
   }
-  return { needles: [...needles].sort((a, b) => b.length - a.length), escChars, maxSpan };
+  const escapeMatcher = buildEscapeMatcher(escChars);
+  // Bound TOTAL work (input x variants), not just input length: many or long secrets with many
+  // escape variants lower the cap so one pass never exceeds REDACT_WORK_BUDGET state updates.
+  const byBudget = escapeMatcher.costPerChar
+    ? Math.floor(REDACT_WORK_BUDGET / escapeMatcher.costPerChar)
+    : MAX_REDACT_INPUT;
+  // The budget is a hard upper bound: a long, repetitive secret set lowers the cap below the
+  // usual floors rather than overrunning it (an input beyond the cap is truncated, fail closed).
+  const inputCap = Math.max(0, Math.min(MAX_REDACT_INPUT, byBudget));
+  return { literals: buildAhoCorasick([...needles]), escape: escapeMatcher, maxSpan, inputCap };
 }
 
 function findSpans(text: string, p: Prepared): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
-  for (const n of p.needles) for (const sp of substringSpans(text, n)) spans.push(sp);
-  for (const cs of p.escChars) for (const sp of escapeSpans(text, cs)) spans.push(sp);
+  for (const sp of literalSpans(text, p.literals)) spans.push(sp);
+  for (const sp of escapeSpans(text, p.escape)) spans.push(sp);
   return spans;
 }
 
+/** Bound on the marker-collision cleanup passes (each pass is linear). */
+const MAX_CLEANUP_PASSES = 2;
+
 function redactPrepared(text: string, prep: Prepared): string {
   let truncated = false;
-  if (text.length > MAX_REDACT_INPUT) {
+  if (text.length > prep.inputCap) {
     truncated = true;
-    text = text.slice(0, MAX_REDACT_INPUT);
+    text = text.slice(0, prep.inputCap);
   }
   const collides = (m: string) => findSpans(m, prep).length > 0;
   // A marker that contains a configured form would itself leak it; fall back to removal.
@@ -352,8 +519,10 @@ function redactPrepared(text: string, prep: Prepared): string {
   };
   let out = pass(text, marker);
   // A marker plus neighbouring text can recreate a secret: validate the final output and
-  // strip remaining forms (removal strictly shortens the string, so this terminates).
-  while (collides(out)) {
+  // strip remaining forms. Removal can cascade (each pass exposing a new occurrence), so the
+  // passes are bounded: if a collision survives them, the field is discarded (fail closed).
+  for (let i = 0; collides(out); i++) {
+    if (i >= MAX_CLEANUP_PASSES) return '';
     const next = pass(out, '');
     if (next === out) return '';
     out = next;
