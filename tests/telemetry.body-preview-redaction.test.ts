@@ -589,6 +589,24 @@ describe('silly-level previews through wrapFetch', () => {
     expect(all).toContain('grant_type=client_credentials');
   });
 
+  it('redacts a configured secret in a non-credential FormData value before truncating it', async () => {
+    // Truncating to 200 characters first would leave a partial secret the joined-preview
+    // redactor can no longer recognise.
+    const lines: string[] = [];
+    const orig = vi.fn(async () => new Response('{}', { status: 200 }));
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+      knownSecrets: () => [SECRET],
+    } as any);
+    const form = new FormData();
+    form.set('note', `${'x'.repeat(195)}${SECRET}`);
+    await wrapped('https://mock.local/v2/thing', { method: 'POST', body: form as any });
+    const all = lines.join('\n');
+    expect(all).toContain('http.body');
+    expect(all).not.toContain(SECRET.slice(0, 5));
+  });
+
   it('redacts a credential in a Request whose body is multipart FormData', async () => {
     // The generated transport hands fetch a Request, not an init body, and `clone().text()`
     // of a multipart Request is raw multipart text that per-entry masking never sees.

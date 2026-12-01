@@ -464,7 +464,9 @@ function prepare(
   const byBudget = escapeMatcher.costPerChar
     ? Math.floor(REDACT_WORK_BUDGET / escapeMatcher.costPerChar)
     : MAX_REDACT_INPUT;
-  const inputCap = Math.min(MAX_REDACT_INPUT, Math.max(4 * maxSpan, MIN_REDACT_INPUT, byBudget));
+  // The budget is a hard upper bound: a long, repetitive secret set lowers the cap below the
+  // usual floors rather than overrunning it (an input beyond the cap is truncated, fail closed).
+  const inputCap = Math.max(0, Math.min(MAX_REDACT_INPUT, byBudget));
   return { literals: buildAhoCorasick([...needles]), escape: escapeMatcher, maxSpan, inputCap };
 }
 
@@ -474,6 +476,9 @@ function findSpans(text: string, p: Prepared): Array<[number, number]> {
   for (const sp of escapeSpans(text, p.escape)) spans.push(sp);
   return spans;
 }
+
+/** Bound on the marker-collision cleanup passes (each pass is linear). */
+const MAX_CLEANUP_PASSES = 2;
 
 function redactPrepared(text: string, prep: Prepared): string {
   let truncated = false;
@@ -514,8 +519,10 @@ function redactPrepared(text: string, prep: Prepared): string {
   };
   let out = pass(text, marker);
   // A marker plus neighbouring text can recreate a secret: validate the final output and
-  // strip remaining forms (removal strictly shortens the string, so this terminates).
-  while (collides(out)) {
+  // strip remaining forms. Removal can cascade (each pass exposing a new occurrence), so the
+  // passes are bounded: if a collision survives them, the field is discarded (fail closed).
+  for (let i = 0; collides(out); i++) {
+    if (i >= MAX_CLEANUP_PASSES) return '';
     const next = pass(out, '');
     if (next === out) return '';
     out = next;

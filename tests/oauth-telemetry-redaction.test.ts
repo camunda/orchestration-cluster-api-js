@@ -154,4 +154,24 @@ describe('redaction runs in linear time (#792)', () => {
     for (const form of Object.values(encodings(SECRET))) expect(out.includes(form)).toBe(false);
     expect(out.split(REDACTED).length - 1).toBeGreaterThan(1000);
   });
+
+  it('long repetitive secret: the work budget stays a hard upper bound on the input cap', () => {
+    const redact = createRedactor(['a'.repeat(4096)]);
+    const text = 'a'.repeat(1 << 20);
+    const t0 = performance.now();
+    const out = redact(text);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(out.includes('a'.repeat(4096))).toBe(false);
+  });
+
+  it('cascading collision cleanup is bounded and fails closed', () => {
+    const redact = createRedactor(['ab', `a${REDACTED}b`]);
+    const n = 20000;
+    const text = `${'a'.repeat(n)}${REDACTED}${'b'.repeat(n)}`;
+    const t0 = performance.now();
+    const out = redact(text);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(out.includes('ab')).toBe(false);
+    expect(out.includes(`a${REDACTED}b`)).toBe(false);
+  });
 });

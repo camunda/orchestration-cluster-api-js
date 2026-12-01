@@ -585,7 +585,7 @@ export function wrapFetch(
               // value that is itself a structure is masked by the same rules.
               if (isSecretBodyField(String(k))) entries.push(`${k}=${BODY_REDACTED}`);
               else {
-                const value = typeof v === 'string' ? redactEmbedded(v, 0).slice(0, 200) : '[File]';
+                const value = typeof v === 'string' ? configured(redactEmbedded(v, 0)).slice(0, 200) : '[File]';
                 entries.push(`${k}=${value}`);
               }
             }
