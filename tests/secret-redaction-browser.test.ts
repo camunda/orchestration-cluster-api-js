@@ -75,4 +75,38 @@ describe('secret redaction without Node globals', () => {
     expect(Object.keys(out)).not.toContain('errors');
     expect(agg.message).toBe(`agg ${secret}`);
   });
+
+  it('fully redacts every encoded form of overlapping secrets (prefix and substring)', async () => {
+    const m = await load();
+    const long = `${secret}-suffix~ü`;
+    const mid = 'w\\ÿä'; // substring of `secret`
+    const secrets = [secret, long, mid];
+    const forms = (s: string) => {
+      const b = Buffer.from(s, 'utf8').toString('base64');
+      const u = b.replace(/\+/g, '-').replace(/\//g, '_');
+      return [
+        b,
+        b.replace(/=+$/, ''),
+        u,
+        u.replace(/=+$/, ''),
+        s,
+        encodeURIComponent(s),
+        JSON.stringify(s).slice(1, -1),
+        Buffer.from(`user:${s}`, 'utf8').toString('base64'),
+      ];
+    };
+    const redact = withoutBuffer(() =>
+      m.createRedactor(
+        secrets,
+        secrets.map((s) => ['user', s] as [string, string])
+      )
+    );
+    for (const s of secrets) {
+      for (const form of forms(s)) {
+        const out = withoutBuffer(() => redact(`before ${form} after`));
+        expect(out).toBe(`before ${m.REDACTED} after`);
+        for (const other of secrets) expect(out).not.toContain(other);
+      }
+    }
+  });
 });
