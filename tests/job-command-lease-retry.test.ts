@@ -247,7 +247,9 @@ describe('job-command retry: lease-token fencing (#744)', () => {
         now: () => t,
         sleep: async (ms: number) => {
           await Promise.resolve();
-          t += ms;
+          // Advance on zero-delay sleeps too, so a missing cutoff cannot hide behind
+          // retry exhaustion at a frozen clock.
+          t += Math.max(ms, 1);
         },
         deadline: (ms: number) => {
           const ac = new AbortController();
@@ -279,6 +281,8 @@ describe('job-command retry: lease-token fencing (#744)', () => {
       // Every attempt started before deadline - margin; the last one close to it.
       expect(Math.max(...server.sentAt)).toBeLessThan(8000);
       expect(Math.max(...server.sentAt)).toBeGreaterThanOrEqual(7000);
+      // Stopped by the lease cutoff, not by exhausting the attempt limit.
+      expect(server.sent.length).toBeLessThan(1000);
     });
 
     it(`${command}: within-lease without a known deadline does not retry an unknown outcome`, async () => {

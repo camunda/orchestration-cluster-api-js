@@ -183,40 +183,71 @@ describe('job-command lease cutoff and handler-failure guards (#744)', () => {
   });
 
   for (const opId of ['failJob', 'throwJobError']) {
-    it(`${opId}: a timeout change during backoff stops the within-lease retry`, async () => {
-      const job: any = { jobKey: '1', deadline: 3_600_000 };
-      let attempts = 0;
-      const op = async () => {
-        attempts++;
-        throw Object.assign(new Error('gw'), { status: 504 });
-      };
-      const err: any = await executeJobCommandWithRetry(
-        op,
-        {
-          opId,
-          body: { jobKey: '1' },
-          settings: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
-          deadline: job.deadline,
-          deadlineStale: (jobCommandCallOptions(job).jobCommandRetry as any)[
-            JOB_DEADLINE_STALE_PROBE
-          ],
-        },
-        { maxAttempts: 5, baseDelayMs: 1, maxDelayMs: 1 },
-        {
-          clock: {
-            now: () => 0,
-            // modifyJobTimeout lands while the command backs off.
-            sleep: async () => {
-              job[JOB_DEADLINE_STALE] = true;
-            },
-          } as any,
-          random: { next: () => 0 },
-        }
-      ).catch((e: any) => e);
-      expect(attempts).toBe(1);
-      expect(err.status).toBe(504);
-      expect(err.outcomeUnknown).toBe(true);
-    });
+    for (const status of [504, 503, 429]) {
+      it(`${opId}: a timeout change during backoff after ${status} stops the unfenced retry`, async () => {
+        const job: any = { jobKey: '1', deadline: 3_600_000 };
+        let attempts = 0;
+        const op = async () => {
+          attempts++;
+          throw Object.assign(new Error('gw'), { status });
+        };
+        const err: any = await executeJobCommandWithRetry(
+          op,
+          {
+            opId,
+            body: { jobKey: '1' },
+            settings: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
+            deadline: job.deadline,
+            deadlineStale: (jobCommandCallOptions(job).jobCommandRetry as any)[
+              JOB_DEADLINE_STALE_PROBE
+            ],
+          },
+          { maxAttempts: 5, baseDelayMs: 1, maxDelayMs: 1 },
+          {
+            clock: {
+              now: () => 0,
+              // modifyJobTimeout lands while the command backs off.
+              sleep: async () => {
+                job[JOB_DEADLINE_STALE] = true;
+              },
+            } as any,
+            random: { next: () => 0 },
+          }
+        ).catch((e: any) => e);
+        expect(attempts).toBe(1);
+        expect(err.status).toBe(status);
+        if (status === 504) expect(err.outcomeUnknown).toBe(true);
+      });
+
+      it(`${opId}: a timeout changed before the command starts stops the unfenced retry after ${status}`, async () => {
+        const job: any = { jobKey: '1', deadline: 3_600_000 };
+        job[JOB_DEADLINE_STALE] = true;
+        const callOpts: any = jobCommandCallOptions(job).jobCommandRetry;
+        expect(callOpts.deadline).toBeUndefined();
+        let attempts = 0;
+        const op = async () => {
+          attempts++;
+          throw Object.assign(new Error('gw'), { status });
+        };
+        const err: any = await executeJobCommandWithRetry(
+          op,
+          {
+            opId,
+            body: { jobKey: '1' },
+            settings: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
+            deadline: callOpts.deadline,
+            deadlineStale: callOpts[JOB_DEADLINE_STALE_PROBE],
+          },
+          { maxAttempts: 5, baseDelayMs: 1, maxDelayMs: 1 },
+          {
+            clock: { now: () => 0, sleep: async () => {} } as any,
+            random: { next: () => 0 },
+          }
+        ).catch((e: any) => e);
+        expect(attempts).toBe(1);
+        expect(err.status).toBe(status);
+      });
+    }
   }
 
   for (const command of ALL) {

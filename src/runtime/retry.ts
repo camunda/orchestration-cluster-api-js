@@ -408,7 +408,12 @@ export async function executeJobCommandWithRetry<T>(
     // completeJob is exempt: issue #744 allows completion retries after activation expiry
     // (at-least-once; a late complete only finishes the job early).
     if (fenced || exec.opId === 'completeJob') return false;
-    if (deadline === undefined || exec.deadlineStale?.()) return false;
+    // A changed timeout makes this activation's deadline unknown: the job may already have
+    // been re-activated, so fail closed and drop the unfenced retry. Checked before the
+    // missing-deadline return: a timeout changed before the command started leaves no
+    // deadline but still a stale probe.
+    if (exec.deadlineStale?.()) return true;
+    if (deadline === undefined) return false;
     return clock.now() >= deadline - (marginValid ? margin : 0);
   };
   let attempt = 0;
@@ -422,7 +427,9 @@ export async function executeJobCommandWithRetry<T>(
     setSendGuard(exec.signal, () => {
       if (
         attempt > 1 &&
-        (retryFenceBroken() || (unfencedUnknownGate() && !unknownRetryAllowed()))
+        (exec.signal?.aborted ||
+          retryFenceBroken() ||
+          (unfencedUnknownGate() && !unknownRetryAllowed()))
       ) {
         const err: any = new Error('Job-command retry stopped at the lease cutoff');
         err[cutoffMarker] = true;
@@ -497,6 +504,18 @@ export async function executeJobCommandWithRetry<T>(
           { attempt: attempt + 1, max: policy.maxAttempts, delayMs: delay, reason: cls },
         ]);
         await clock.sleep(delay);
+        // A cancel that landed during the backoff: the retry must never be sent.
+        if (exec.signal?.aborted) {
+          opts.logger?.debug(() => [
+            'job.command.retry.cancelled',
+            { jobKey, operation: exec.opId, attempt, detail: 'retry dropped' },
+          ]);
+          throw tagJobCommandError(e, {
+            operationId: exec.opId,
+            attempts: attempt,
+            outcomeUnknown: anyUnknown ? true : undefined,
+          });
+        }
         // A delayed timer must not send an unfenced fail/error after the lease cutoff.
         // Nor may any retry run once it could reach a newer activation of the job.
         if (retryFenceBroken() || (unfencedUncertain && !unknownRetryAllowed())) {

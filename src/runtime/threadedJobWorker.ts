@@ -21,7 +21,7 @@ import {
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { isProvablyUnsent } from './sendTracking';
 import type { ThreadPool } from './threadPool';
-import { projectValidationFailure } from './validationLogging';
+import { classifyDispatchError, projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
 
@@ -167,25 +167,6 @@ let _workerCounter = 0;
 const DEFAULT_LONGPOLL_TIMEOUT = 0;
 
 /**
- * A fixed, payload-free label for a dispatch failure.
- *
- * Job variables are untrusted and a schema transform can throw any value, so the label is
- * chosen from a closed set with `instanceof` and `typeof` and never read off the thrown
- * value (`constructor.name` is an arbitrary property: it can carry payload content, or
- * throw). `instanceof` can itself throw on an exotic value, so that is contained too.
- */
-function classifyDispatchError(err: unknown): string {
-  try {
-    if (err instanceof RangeError) return 'RangeError';
-    if (err instanceof TypeError) return 'TypeError';
-    if (err instanceof Error) return 'Error';
-  } catch {
-    return 'unknown';
-  }
-  return typeof err;
-}
-
-/**
  * A job worker that runs handler logic in a shared pool of worker_threads,
  * keeping the main Node.js event loop free for polling and I/O.
  *
@@ -204,6 +185,8 @@ export class ThreadedJobWorker {
   /** Commands / failJobs still settling after their permit was released (awaited by stopGracefully). */
   private readonly _backgroundSettlements = new Set<Promise<unknown>>();
   private _stopped = false;
+  /** Set by stop() (not stopGracefully): queued jobs are dropped instead of dispatched. */
+  private _hardStopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null;
   /** Consecutive failed activation requests; drives the retry backoff, reset on success. */
@@ -307,6 +290,7 @@ export class ThreadedJobWorker {
 
   stop() {
     this._stopped = true;
+    this._hardStopped = true;
     this._pollWait?.abort();
     this._pollWait = null;
     if (this._inFlightActivation?.cancel) {
@@ -316,11 +300,31 @@ export class ThreadedJobWorker {
         /* ignore */
       }
     }
+    this._releaseQueuedJobs();
     this._log.info('worker.stop');
   }
 
+  /**
+   * Drop every job still queued for a thread and release its concurrency permit. Called on
+   * hard stop and when a graceful stop times out: the pool may be terminated, so no thread
+   * would ever become idle to take them. The jobs are not failed; each times out on the
+   * broker and is re-activated. A graceful stop keeps dispatching queued jobs until then.
+   */
+  private _releaseQueuedJobs() {
+    const dropped = this._jobQueue.splice(0, this._jobQueue.length);
+    for (const item of dropped) {
+      try {
+        this._log.debug(() => ['job.queue.released', { jobKey: item.raw.jobKey }]);
+      } finally {
+        this._decrementOnce();
+      }
+    }
+  }
+
   async stopGracefully(opts?: { waitUpToMs?: number; checkIntervalMs?: number }) {
-    return stopWorkerGracefully(
+    // Already-activated jobs waiting for a thread keep draining while polling is halted; they
+    // count in activeJobs, so the wait covers them. Only on timeout are the leftovers released.
+    const result = await stopWorkerGracefully(
       {
         haltPolling: () => {
           this._stopped = true;
@@ -334,6 +338,11 @@ export class ThreadedJobWorker {
       },
       opts
     );
+    if (result.timedOut) {
+      this._hardStopped = true;
+      this._releaseQueuedJobs();
+    }
+    return result;
   }
 
   // ─── Job dispatch ───
@@ -343,6 +352,10 @@ export class ThreadedJobWorker {
       'drain.start',
       { queued: this._jobQueue.length, idle: this._pool.idleCount, active: this._activeJobs },
     ]);
+    if (this._hardStopped) {
+      this._releaseQueuedJobs();
+      return;
+    }
     while (this._jobQueue.length > 0) {
       const idle = this._pool.getIdleWorker();
       if (!idle) {
@@ -729,29 +742,44 @@ export class ThreadedJobWorker {
       this._decrementOnce();
       return;
     }
-    let variables: any = raw.variables;
-    let headers: any = raw.customHeaders;
-    if (this._cfg.validateSchemas) {
-      if (this._cfg.inputSchema) {
-        const parsed = this._cfg.inputSchema.safeParse(variables);
-        if (!parsed.success) {
-          this._log.warn('job.validation.variables.failed', projectValidationFailure(parsed.error));
-          this._failValidation(raw as ActivatedJobResult, 'Invalid variables');
-          return;
+    let enriched: ActivatedJobResult & Partial<EnrichedActivatedJob>;
+    // Preparing the job (schema validation, enrichment) must never strand its permit:
+    // a throw here fails the job through the path that releases it.
+    try {
+      let variables: any = raw.variables;
+      let headers: any = raw.customHeaders;
+      if (this._cfg.validateSchemas) {
+        if (this._cfg.inputSchema) {
+          const parsed = this._cfg.inputSchema.safeParse(variables);
+          if (!parsed.success) {
+            this._log.warn(
+              'job.validation.variables.failed',
+              projectValidationFailure(parsed.error)
+            );
+            this._failValidation(raw as ActivatedJobResult, 'Invalid variables');
+            return;
+          }
+          variables = parsed.data;
         }
-        variables = parsed.data;
-      }
-      if (this._cfg.customHeadersSchema) {
-        const parsed = this._cfg.customHeadersSchema.safeParse(headers);
-        if (!parsed.success) {
-          this._log.warn('job.validation.headers.failed', projectValidationFailure(parsed.error));
-          this._failValidation(raw as ActivatedJobResult, 'Invalid custom headers');
-          return;
+        if (this._cfg.customHeadersSchema) {
+          const parsed = this._cfg.customHeadersSchema.safeParse(headers);
+          if (!parsed.success) {
+            this._log.warn('job.validation.headers.failed', projectValidationFailure(parsed.error));
+            this._failValidation(raw as ActivatedJobResult, 'Invalid custom headers');
+            return;
+          }
+          headers = parsed.data;
         }
-        headers = parsed.data;
       }
+      enriched = Object.assign(raw, { variables, customHeaders: headers });
+    } catch (prepErr) {
+      this._log.error('job.prepare.error', {
+        jobKey: raw.jobKey,
+        errorType: classifyDispatchError(prepErr),
+      });
+      this._failValidation(raw as ActivatedJobResult, 'Job could not be prepared for the handler');
+      return;
     }
-    const enriched = Object.assign(raw, { variables, customHeaders: headers });
     const idle = this._pool.getIdleWorker();
     if (idle) {
       this._log.trace(() => ['job.handle.dispatch', { jobKey: raw.jobKey }]);

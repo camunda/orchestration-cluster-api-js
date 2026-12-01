@@ -4,6 +4,7 @@ import { liveClock } from './clock';
 import type { Logger } from './logger';
 import { redactProbeSecrets } from './probeSecrets';
 import { createRedactor } from './secretRedaction';
+import { recheckSendGuard } from './sendTracking';
 import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
@@ -885,6 +886,9 @@ export function wrapFetch(
       /* no configured secrets available */
     }
     try {
+      // The body preview above may have awaited: re-check a job-command retry's lease cutoff
+      // right before the transport, so the wait cannot let a stale retry through.
+      recheckSendGuard(input);
       const res = await orig(input, init);
       // biome-ignore lint/plugin: HTTP span end: paired with the start read above, same source
       const end = Date.now();

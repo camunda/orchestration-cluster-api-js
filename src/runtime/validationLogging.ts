@@ -60,3 +60,22 @@ export function projectValidationFailure(error: z.ZodError): ValidationFailurePr
     })),
   };
 }
+
+/**
+ * A fixed, payload-free label for a dispatch failure.
+ *
+ * Job variables are untrusted and a schema transform can throw any value, so the label is
+ * chosen from a closed set with `instanceof` and `typeof` and never read off the thrown
+ * value (`constructor.name` is an arbitrary property: it can carry payload content, or
+ * throw). `instanceof` can itself throw on an exotic value, so that is contained too.
+ */
+export function classifyDispatchError(err: unknown): string {
+  try {
+    if (err instanceof RangeError) return 'RangeError';
+    if (err instanceof TypeError) return 'TypeError';
+    if (err instanceof Error) return 'Error';
+  } catch {
+    return 'unknown';
+  }
+  return typeof err;
+}

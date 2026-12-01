@@ -27,6 +27,27 @@ const uncertainSignals = new WeakSet<object>();
 // request interceptor, including authentication). A non-undefined result is thrown instead
 // of sending, so a job-command retry cannot cross its lease cutoff while interceptors wait.
 const sendGuards = new WeakMap<object, () => Error | undefined>();
+// Errors a send guard returned. The request they reject never reached the transport.
+const guardRejections = new WeakSet<object>();
+
+function runGuard(callerSignal: object | undefined): Error | undefined {
+  const err = callerSignal ? sendGuards.get(callerSignal)?.() : undefined;
+  if (err && typeof err === 'object') guardRejections.add(err);
+  return err;
+}
+
+/**
+ * Re-run the send guard for this request at the transport boundary. A fetch wrapper that
+ * awaits before calling the transport (telemetry reading the request body preview) calls
+ * this right before its inner fetch, so a retry cannot cross the lease cutoff during that
+ * wait. Throws the guard's error; the request is then reported as not sent.
+ * @internal
+ */
+export function recheckSendGuard(input: unknown): void {
+  const callerSignal = input && typeof input === 'object' ? requestSignals.get(input) : undefined;
+  const err = runGuard(callerSignal);
+  if (err) throw err;
+}
 
 /**
  * Register (or clear, with `undefined`) a check run immediately before each request carrying
@@ -67,7 +88,7 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
       abortErr.name = 'AbortError';
       return Promise.reject(abortErr);
     }
-    const guardErr = callerSignal ? sendGuards.get(callerSignal)?.() : undefined;
+    const guardErr = runGuard(callerSignal);
     if (guardErr) return Promise.reject(guardErr);
     if (callerSignal) attemptedSignals.add(callerSignal);
     let signal: object | undefined;
@@ -108,6 +129,12 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
         return res;
       },
       (err) => {
+        if (err && typeof err === 'object' && guardRejections.has(err)) {
+          // Stopped by a late guard check (recheckSendGuard): never reached the transport.
+          sentSignals.delete(s);
+          if (input && typeof input === 'object') sentRequests.delete(input);
+          throw err;
+        }
         if (isRequestNotSentError(err)) sentSignals.delete(s);
         else uncertainSignals.add(s);
         throw err;
