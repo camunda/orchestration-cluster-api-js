@@ -15,6 +15,27 @@ export interface SpecOperationQueryParam {
   readonly [field: string]: unknown;
 }
 
+/** CLI command naming of an operation (bundler metadata schemaVersion 2.1.0+). */
+export interface SpecOperationCli {
+  /**
+   * Resource group: kebab case for operationId-derived names; for an `x-cli.command`
+   * path of more than two words, the group words joined by single spaces. Empty
+   * string for a one-word `x-cli.command`.
+   */
+  readonly resource: string;
+  /** Leaf verb (the last word of the command path). */
+  readonly verb: string;
+  /** The exact command path: `x-cli.command` when set, else `[resource, verb]`. */
+  readonly command: readonly string[];
+  /** Further command paths from `x-cli.aliases`; empty when none. */
+  readonly aliases: readonly (readonly string[])[];
+  /** `'operator'` for operator/admin commands, else `'public'`. */
+  readonly audience: 'public' | 'operator';
+  /** Positional argument names, in order. */
+  readonly positional: readonly string[];
+  readonly [field: string]: unknown;
+}
+
 /** Metadata of one operation, as emitted by camunda-schema-bundler. */
 export interface SpecOperationMetadata<Id extends string = string> {
   /** The operationId in the OpenAPI spec. */
@@ -62,6 +83,12 @@ export interface SpecOperationMetadata<Id extends string = string> {
    * operator/admin endpoints).
    */
   readonly vendorExtensions?: { readonly [key: string]: unknown };
+  /**
+   * CLI command naming, shared by c8ctl and d8ctl so both CLIs use identical
+   * command names. `null` when the operation gets no CLI command
+   * (`x-cli.exclude: true`).
+   */
+  readonly cli: SpecOperationCli | null;
   readonly [field: string]: unknown;
 }
 
