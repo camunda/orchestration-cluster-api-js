@@ -8,6 +8,9 @@
 export function buildOperationPath<Op extends OperationId>(op: Op, params: PathParamsOf<Op>): string;
 
 // @public
+export function buildOperationRequest<Op extends OperationId>(op: Op, input: Record<string, unknown> | undefined, restBaseUrl: string, options?: BuildOperationUrlOptions): OperationRequest;
+
+// @public
 export function buildOperationUrl<Op extends OperationId>(op: Op, params: PathParamsOf<Op>, restBaseUrl: string, options?: BuildOperationUrlOptions): string;
 
 // @public
@@ -24,9 +27,17 @@ export interface OperationMeta {
     readonly operationId: string;
     readonly path: string;
     readonly pathParams: readonly string[];
+    readonly queryParams: readonly string[];
     readonly requestBodyContentTypes: readonly string[];
     readonly server: 'rest' | 'root';
     readonly successStatus: number;
+}
+
+// @public
+export interface OperationRequest {
+    readonly body: Record<string, unknown> | undefined;
+    readonly method: OperationMeta['method'];
+    readonly url: string;
 }
 
 // @public
@@ -37,6 +48,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/element-instances/ad-hoc-activities/{adHocSubProcessInstanceKey}/activation";
         readonly pathParams: readonly ["adHocSubProcessInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -46,6 +58,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/activation";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -55,6 +68,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/probes/activation";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -64,6 +78,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/clock/add";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -73,6 +88,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/probes/{probeKey}/answer";
         readonly pathParams: readonly ["probeKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -82,6 +98,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/clients/{clientId}";
         readonly pathParams: readonly ["groupId", "clientId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -91,6 +108,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/clients/{clientId}";
         readonly pathParams: readonly ["tenantId", "clientId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -100,6 +118,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/groups/{groupId}";
         readonly pathParams: readonly ["tenantId", "groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -109,6 +128,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["groupId", "mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -118,6 +138,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["tenantId", "mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -127,6 +148,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/business-id-assignment";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -136,6 +158,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/clients/{clientId}";
         readonly pathParams: readonly ["roleId", "clientId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -145,6 +168,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/groups/{groupId}";
         readonly pathParams: readonly ["roleId", "groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -154,6 +178,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["roleId", "mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -163,6 +188,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/roles/{roleId}";
         readonly pathParams: readonly ["tenantId", "roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -172,6 +198,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/users/{username}";
         readonly pathParams: readonly ["roleId", "username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -181,6 +208,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/assignment";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -190,6 +218,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/users/{username}";
         readonly pathParams: readonly ["groupId", "username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -199,6 +228,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/users/{username}";
         readonly pathParams: readonly ["tenantId", "username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -208,6 +238,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/signals/broadcast";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -217,6 +248,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/batch-operations/{batchOperationKey}/cancellation";
         readonly pathParams: readonly ["batchOperationKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -226,6 +258,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/rebalance";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -235,6 +268,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/cancellation";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -244,6 +278,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/cancellation";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -253,6 +288,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/mode";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["mode", "dryRun"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -262,6 +298,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/mode";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["mode", "physicalTenantId", "dryRun"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -271,6 +308,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/{jobKey}/completion";
         readonly pathParams: readonly ["jobKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -280,6 +318,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/completion";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -289,6 +328,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/messages/correlation";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -298,6 +338,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/setup/user";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -307,6 +348,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/agent-instances";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -316,6 +358,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/authorizations";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -325,6 +368,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/deployments";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["multipart/form-data"];
         readonly successStatus: 200;
     };
@@ -334,6 +378,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/documents";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["storeId", "documentId"];
         readonly requestBodyContentTypes: readonly ["multipart/form-data"];
         readonly successStatus: 201;
     };
@@ -343,6 +388,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/documents/{documentId}/links";
         readonly pathParams: readonly ["documentId"];
+        readonly queryParams: readonly ["storeId", "contentHash"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -352,6 +398,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/documents/batch";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["storeId"];
         readonly requestBodyContentTypes: readonly ["multipart/form-data"];
         readonly successStatus: 201;
     };
@@ -361,6 +408,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/element-instances/{elementInstanceKey}/variables";
         readonly pathParams: readonly ["elementInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -370,6 +418,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/global";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -379,6 +428,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/global-task-listeners";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -388,6 +438,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -397,6 +448,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/mapping-rules";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -406,6 +458,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/probes";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -415,6 +468,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -424,6 +478,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -433,6 +488,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -442,6 +498,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/tenants/{tenantId}";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -451,6 +508,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/users";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 201;
     };
@@ -460,6 +518,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/authorizations/{authorizationKey}";
         readonly pathParams: readonly ["authorizationKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -469,6 +528,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-instances/{decisionEvaluationKey}/deletion";
         readonly pathParams: readonly ["decisionEvaluationKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -478,6 +538,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-instances/deletion";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -487,6 +548,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/documents/{documentId}";
         readonly pathParams: readonly ["documentId"];
+        readonly queryParams: readonly ["storeId"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -496,6 +558,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/global/{name}";
         readonly pathParams: readonly ["name"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -505,6 +568,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/global-task-listeners/{id}";
         readonly pathParams: readonly ["id"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -514,6 +578,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}";
         readonly pathParams: readonly ["groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -523,6 +588,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/history/{backupId}";
         readonly pathParams: readonly ["backupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -532,6 +598,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/history/{backupId}";
         readonly pathParams: readonly ["backupId"];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -541,6 +608,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -550,6 +618,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/deletion";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -559,6 +628,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/deletion";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -568,6 +638,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/resources/{resourceKey}/deletion";
         readonly pathParams: readonly ["resourceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -577,6 +648,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}";
         readonly pathParams: readonly ["roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -586,6 +658,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/runtime/{backupId}";
         readonly pathParams: readonly ["backupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -595,6 +668,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/{backupId}";
         readonly pathParams: readonly ["backupId"];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -604,6 +678,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/runtime/state";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -613,6 +688,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/state";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -622,6 +698,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -631,6 +708,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/tenants/{tenantId}/{name}";
         readonly pathParams: readonly ["tenantId", "name"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -640,6 +718,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/users/{username}";
         readonly pathParams: readonly ["username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -649,6 +728,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/conditionals/evaluation";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -658,6 +738,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-definitions/evaluation";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -667,6 +748,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/expression/evaluation";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -676,6 +758,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/{jobKey}/failure";
         readonly pathParams: readonly ["jobKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -685,6 +768,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/agent-definitions/{agentDefinitionKey}";
         readonly pathParams: readonly ["agentDefinitionKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -694,6 +778,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/agent-instances/{agentInstanceKey}";
         readonly pathParams: readonly ["agentInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -703,6 +788,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/audit-logs/{auditLogKey}";
         readonly pathParams: readonly ["auditLogKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -712,6 +798,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/authentication/me";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -721,6 +808,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/authorizations/{authorizationKey}";
         readonly pathParams: readonly ["authorizationKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -730,6 +818,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/batch-operations/{batchOperationKey}";
         readonly pathParams: readonly ["batchOperationKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -739,6 +828,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/clock";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -748,6 +838,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/exporting";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -757,6 +848,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/rebalance";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -766,6 +858,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/status";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -775,6 +868,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/topology";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -784,6 +878,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/status/upgrade";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -793,6 +888,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-definitions/{decisionDefinitionKey}";
         readonly pathParams: readonly ["decisionDefinitionKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -802,6 +898,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-definitions/{decisionDefinitionKey}/xml";
         readonly pathParams: readonly ["decisionDefinitionKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -811,6 +908,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-instances/{decisionEvaluationInstanceKey}";
         readonly pathParams: readonly ["decisionEvaluationInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -820,6 +918,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-requirements/{decisionRequirementsKey}";
         readonly pathParams: readonly ["decisionRequirementsKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -829,6 +928,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-requirements/{decisionRequirementsKey}/xml";
         readonly pathParams: readonly ["decisionRequirementsKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -838,6 +938,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/documents/{documentId}";
         readonly pathParams: readonly ["documentId"];
+        readonly queryParams: readonly ["storeId", "contentHash"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -847,6 +948,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/element-instances/{elementInstanceKey}";
         readonly pathParams: readonly ["elementInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -856,6 +958,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/exporting";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -865,6 +968,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/forms/{formKey}";
         readonly pathParams: readonly ["formKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -874,6 +978,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/global/{name}";
         readonly pathParams: readonly ["name"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -883,6 +988,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/statistics/global";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["from", "to", "jobType"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -892,6 +998,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/global-task-listeners/{id}";
         readonly pathParams: readonly ["id"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -901,6 +1008,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}";
         readonly pathParams: readonly ["groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -910,6 +1018,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/history/{backupId}";
         readonly pathParams: readonly ["backupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -919,6 +1028,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/history/{backupId}";
         readonly pathParams: readonly ["backupId"];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -928,6 +1038,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/incidents/{incidentKey}";
         readonly pathParams: readonly ["incidentKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -937,6 +1048,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/statistics/errors";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -946,6 +1058,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/statistics/time-series";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -955,6 +1068,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/statistics/by-types";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -964,6 +1078,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/statistics/by-workers";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -973,6 +1088,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/license";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -982,6 +1098,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -991,6 +1108,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}";
         readonly pathParams: readonly ["processDefinitionKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1000,6 +1118,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/statistics/process-instances";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1009,6 +1128,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/statistics/process-instances-by-version";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1018,6 +1138,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/statistics/message-subscriptions";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1027,6 +1148,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}/statistics/element-instances";
         readonly pathParams: readonly ["processDefinitionKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1036,6 +1158,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}/xml";
         readonly pathParams: readonly ["processDefinitionKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1045,6 +1168,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1054,6 +1178,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/call-hierarchy";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1063,6 +1188,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/sequence-flows";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1072,6 +1198,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/statistics/element-instances";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1081,6 +1208,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/incidents/statistics/process-instances-by-definition";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1090,6 +1218,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/incidents/statistics/process-instances-by-error";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1099,6 +1228,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/statistics/wait-states";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1108,6 +1238,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/resources/{resourceKey}";
         readonly pathParams: readonly ["resourceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1117,6 +1248,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/resources/{resourceKey}/content";
         readonly pathParams: readonly ["resourceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1126,6 +1258,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/resources/{resourceKey}/content/binary";
         readonly pathParams: readonly ["resourceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1135,6 +1268,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/restore";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1144,6 +1278,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}";
         readonly pathParams: readonly ["roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1153,6 +1288,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/runtime/{backupId}";
         readonly pathParams: readonly ["backupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1162,6 +1298,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/{backupId}";
         readonly pathParams: readonly ["backupId"];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1171,6 +1308,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/runtime/state";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1180,6 +1318,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/state";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1189,6 +1328,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}/form";
         readonly pathParams: readonly ["processDefinitionKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1198,6 +1338,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/status";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -1207,6 +1348,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/system/configuration";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1216,6 +1358,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1225,6 +1368,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/tenants/{tenantId}/{name}";
         readonly pathParams: readonly ["tenantId", "name"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1234,6 +1378,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/topology";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1243,6 +1388,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/system/usage-metrics";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["startTime", "endTime", "tenantId", "withTenants"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1252,6 +1398,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/users/{username}";
         readonly pathParams: readonly ["username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1261,6 +1408,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1270,6 +1418,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/form";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1279,6 +1428,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/variables/{variableKey}";
         readonly pathParams: readonly ["variableKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1288,6 +1438,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/variables/history/{variableHistoryItemKey}";
         readonly pathParams: readonly ["variableHistoryItemKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1297,6 +1448,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/history";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["prefix", "verbose"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1306,6 +1458,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/history";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["physicalTenantId", "prefix", "verbose"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1315,6 +1468,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/runtime";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["prefix"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1324,6 +1478,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["physicalTenantId", "prefix"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1333,6 +1488,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/secrets/list";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1342,6 +1498,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/lookup";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1351,6 +1508,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/migration";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -1360,6 +1518,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/migration";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1369,6 +1528,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/modification";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -1378,6 +1538,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/modification";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1387,6 +1548,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/exporting/pause";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["soft"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -1396,6 +1558,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/exporting/pause";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["soft"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -1405,6 +1568,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/clock";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -1414,6 +1578,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/messages/publication";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1423,6 +1588,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/clock/reset";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -1432,6 +1598,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/incidents/{incidentKey}/resolution";
         readonly pathParams: readonly ["incidentKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -1441,6 +1608,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/incident-resolution";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1450,6 +1618,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/incident-resolution";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -1459,6 +1628,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/secrets/resolve";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1468,6 +1638,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/restore";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["dryRun"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 202;
     };
@@ -1477,6 +1648,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/restore";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["physicalTenantId", "dryRun"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 202;
     };
@@ -1486,6 +1658,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/batch-operations/{batchOperationKey}/resumption";
         readonly pathParams: readonly ["batchOperationKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -1495,6 +1668,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/exporting/resume";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -1504,6 +1678,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/exporting/resume";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -1513,6 +1688,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/resumption";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1522,6 +1698,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/resumption";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -1531,6 +1708,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/resumption";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1540,6 +1718,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/agent-definitions/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1549,6 +1728,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/agent-instances/{agentInstanceKey}/history/search";
         readonly pathParams: readonly ["agentInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1558,6 +1738,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/agent-instances/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1567,6 +1748,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/audit-logs/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1576,6 +1758,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/authorizations/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1585,6 +1768,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/batch-operation-items/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1594,6 +1778,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/batch-operations/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1603,6 +1788,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/clients/search";
         readonly pathParams: readonly ["groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1612,6 +1798,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/clients/search";
         readonly pathParams: readonly ["roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1621,6 +1808,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/clients/search";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1630,6 +1818,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["truncateValues"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1639,6 +1828,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/correlated-message-subscriptions/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1648,6 +1838,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-definitions/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1657,6 +1848,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-instances/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1666,6 +1858,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/decision-requirements/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1675,6 +1868,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/element-instances/{elementInstanceKey}/incidents/search";
         readonly pathParams: readonly ["elementInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1684,6 +1878,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/element-instances/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1693,6 +1888,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/element-instances/wait-states/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1702,6 +1898,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/global-task-listeners/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1711,6 +1908,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/groups/search";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1720,6 +1918,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1729,6 +1928,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/groups/search";
         readonly pathParams: readonly ["roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1738,6 +1938,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/incidents/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1747,6 +1948,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1756,6 +1958,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/mapping-rules/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1765,6 +1968,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/mapping-rules/search";
         readonly pathParams: readonly ["groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1774,6 +1978,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/mapping-rules/search";
         readonly pathParams: readonly ["roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1783,6 +1988,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/mapping-rules/search";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1792,6 +1998,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/message-subscriptions/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1801,6 +2008,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/authentication/me/authorizations/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1810,6 +2018,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1819,6 +2028,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/{processDefinitionKey}/variable-names/search";
         readonly pathParams: readonly ["processDefinitionKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1828,6 +2038,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/incidents/search";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1837,6 +2048,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1846,6 +2058,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/resources/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1855,6 +2068,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1864,6 +2078,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/roles/search";
         readonly pathParams: readonly ["groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1873,6 +2088,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/roles/search";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1882,6 +2098,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1891,6 +2108,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/users/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1900,6 +2118,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/users/search";
         readonly pathParams: readonly ["groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1909,6 +2128,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/users/search";
         readonly pathParams: readonly ["roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1918,6 +2138,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/users/search";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1927,6 +2148,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/audit-logs/search";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1936,6 +2158,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/effective-variables/search";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly ["truncateValues"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1945,6 +2168,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1954,6 +2178,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/variables/search";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly ["truncateValues"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1963,6 +2188,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/variables/history/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["truncateValues"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1972,6 +2198,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/variables/search";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["truncateValues"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1981,6 +2208,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/batch-operations/{batchOperationKey}/suspension";
         readonly pathParams: readonly ["batchOperationKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -1990,6 +2218,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-definitions/suspension";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -1999,6 +2228,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/{processInstanceKey}/suspension";
         readonly pathParams: readonly ["processInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -2008,6 +2238,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/process-instances/suspension";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2017,6 +2248,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/runtime/state/sync";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -2026,6 +2258,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime/state/sync";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
@@ -2035,6 +2268,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/history";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 202;
     };
@@ -2044,6 +2278,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/history";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 202;
     };
@@ -2053,6 +2288,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/backups/runtime";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 202;
     };
@@ -2062,6 +2298,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/backups/runtime";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["physicalTenantId"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 202;
     };
@@ -2071,6 +2308,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/{jobKey}/error";
         readonly pathParams: readonly ["jobKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -2080,6 +2318,7 @@ export const operations: {
         readonly server: "root";
         readonly path: "/cluster/v2/rebalance";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly ["dryRun"];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 202;
     };
@@ -2089,6 +2328,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/clients/{clientId}";
         readonly pathParams: readonly ["groupId", "clientId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2098,6 +2338,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/clients/{clientId}";
         readonly pathParams: readonly ["tenantId", "clientId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2107,6 +2348,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/groups/{groupId}";
         readonly pathParams: readonly ["tenantId", "groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2116,6 +2358,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["groupId", "mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2125,6 +2368,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["tenantId", "mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2134,6 +2378,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/clients/{clientId}";
         readonly pathParams: readonly ["roleId", "clientId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2143,6 +2388,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/groups/{groupId}";
         readonly pathParams: readonly ["roleId", "groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2152,6 +2398,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["roleId", "mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2161,6 +2408,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/roles/{roleId}";
         readonly pathParams: readonly ["tenantId", "roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2170,6 +2418,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}/users/{username}";
         readonly pathParams: readonly ["roleId", "username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2179,6 +2428,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}/users/{username}";
         readonly pathParams: readonly ["groupId", "username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2188,6 +2438,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}/users/{username}";
         readonly pathParams: readonly ["tenantId", "username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2197,6 +2448,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}/assignee";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 204;
     };
@@ -2206,6 +2458,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/agent-instances/{agentInstanceKey}";
         readonly pathParams: readonly ["agentInstanceKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2215,6 +2468,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/authorizations/{authorizationKey}";
         readonly pathParams: readonly ["authorizationKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -2224,6 +2478,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/global/{name}";
         readonly pathParams: readonly ["name"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2233,6 +2488,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/global-task-listeners/{id}";
         readonly pathParams: readonly ["id"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2242,6 +2498,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/groups/{groupId}";
         readonly pathParams: readonly ["groupId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2251,6 +2508,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/{jobKey}";
         readonly pathParams: readonly ["jobKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
@@ -2260,6 +2518,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/jobs/batch-update";
         readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2269,6 +2528,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/mapping-rules/{mappingRuleId}";
         readonly pathParams: readonly ["mappingRuleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2278,6 +2538,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/roles/{roleId}";
         readonly pathParams: readonly ["roleId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2287,6 +2548,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/tenants/{tenantId}";
         readonly pathParams: readonly ["tenantId"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2296,6 +2558,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/cluster-variables/tenants/{tenantId}/{name}";
         readonly pathParams: readonly ["tenantId", "name"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2305,6 +2568,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/users/{username}";
         readonly pathParams: readonly ["username"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
@@ -2314,6 +2578,7 @@ export const operations: {
         readonly server: "rest";
         readonly path: "/user-tasks/{userTaskKey}";
         readonly pathParams: readonly ["userTaskKey"];
+        readonly queryParams: readonly [];
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 204;
     };
