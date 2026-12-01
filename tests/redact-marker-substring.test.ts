@@ -31,3 +31,16 @@ describe('redactSecrets with secrets that are substrings of the marker', () => {
     expect(r('v=A%2B%2FB-SECRET-762')).toBe('v=A%2B%2FB-SECRET-762');
   });
 });
+
+describe('redactSecrets cleanup with repeated boundary collisions', () => {
+  it('bounds cleanup passes and fails closed for nested collisions', () => {
+    const secrets = ['ab', 'a[REDACTED]b'];
+    for (const n of [10, 1000, 20000]) {
+      const input = `${'a'.repeat(n)}a[REDACTED]b${'b'.repeat(n)}`;
+      const t0 = Date.now();
+      const out = redactSecrets(input, secrets);
+      expect(Date.now() - t0).toBeLessThan(5000);
+      for (const s of secrets) expect(out).not.toContain(s);
+    }
+  });
+});

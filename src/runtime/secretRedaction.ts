@@ -313,6 +313,9 @@ function findSpans(text: string, p: Prepared): Array<[number, number]> {
   return spans;
 }
 
+/** Bound on marker-collision cleanup passes (each a full scan) before failing closed. */
+const MAX_CLEANUP_PASSES = 4;
+
 function redactPrepared(text: string, prep: Prepared): string {
   let truncated = false;
   if (text.length > MAX_REDACT_INPUT) {
@@ -352,8 +355,11 @@ function redactPrepared(text: string, prep: Prepared): string {
   };
   let out = pass(text, marker);
   // A marker plus neighbouring text can recreate a secret: validate the final output and
-  // strip remaining forms (removal strictly shortens the string, so this terminates).
+  // strip remaining forms. Each removal can expose a new boundary collision, so the number of
+  // cleanup passes is bounded (each is a full scan); when exhausted we fail closed.
+  let cleanupPasses = 0;
   while (collides(out)) {
+    if (++cleanupPasses > MAX_CLEANUP_PASSES) return '';
     const next = pass(out, '');
     if (next === out) return '';
     out = next;
