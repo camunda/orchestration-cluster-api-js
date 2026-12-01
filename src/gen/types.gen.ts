@@ -25600,7 +25600,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 
 // branding-plugin generated
-// schemaVersion=2.0.0
+// schemaVersion=2.1.0
 // specHash=sha256:5438922d8d7dbda939a594eb4dff6e0b1bf14bac10072af18a3df7fd48a47106
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
