@@ -166,6 +166,10 @@ type HeadersHook = (
 class OAuthManager {
   private refreshing: Promise<string> | null = null;
   private token: AuthTokenCacheEntry | null = null;
+  /** The cached access token, if any (for output redaction only). */
+  peekAccessToken(): string | undefined {
+    return this.token?.access_token || undefined;
+  }
   private readonly storageKey: string;
   private readonly isBrowser = typeof window !== 'undefined';
   private readonly session: Storage | null;
@@ -556,6 +560,18 @@ export interface AuthFacade {
   debug__setTokenExpiry?(epochMs: number): void;
 }
 
+/** Facade -> reader of its current bearer token, kept off the public interface. */
+const facadeTokenReaders = new WeakMap<object, () => string | undefined>();
+
+/** The bearer token a facade currently holds (undefined if none), for output redaction. */
+export function currentAccessTokenForRedaction(facade: AuthFacade): string | undefined {
+  try {
+    return facadeTokenReaders.get(facade)?.();
+  } catch {
+    return undefined;
+  }
+}
+
 /** Per-config cache: a file-loaded mTLS key is read once per configuration, not per request. */
 const configuredSecretsCache = new WeakMap<object, string[]>();
 /**
@@ -726,7 +742,7 @@ export function createAuthFacade(
     }
     return fetcher(input, init);
   };
-  return {
+  const facade: AuthFacade = {
     async getAuthHeaders() {
       const h: Record<string, string> = {};
       if (oauth) h.Authorization = `Bearer ${await oauth.getToken(withAgent)}`;
@@ -754,5 +770,7 @@ export function createAuthFacade(
       }
     },
   };
+  facadeTokenReaders.set(facade, () => oauth?.peekAccessToken());
+  return facade;
 }
 // (No default singleton export; auth is instance-scoped via Camunda constructor.)

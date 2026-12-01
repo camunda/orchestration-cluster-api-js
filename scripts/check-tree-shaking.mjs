@@ -34,7 +34,8 @@ const DEFAULT_BUDGET = 8 * 1024;
  * measured ~527 KB on introduction. Zod schemas stay in a lazily loaded chunk —
  * if they ever got eagerly pulled in, these would jump to ~930 KB and trip.
  */
-const CLIENT_BUDGET = 600 * 1024;
+// Raised to 608 KB for deep output redaction of every log/support-log sink (#784): ~601 KB.
+const CLIENT_BUDGET = 608 * 1024;
 const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
@@ -85,7 +86,9 @@ const FN = {
   coreExports: ['createCamundaCore', 'CamundaCore'],
   // 168 KB: value-based secret redaction in every encoding (#762) adds ~2.6 KB to the core
   // (auth boundary + telemetry share src/runtime/secretRedaction.ts).
-  coreBudget: 168 * 1024,
+  // 176 KB: deep redaction of every log and support-log argument, error cause chains
+  // included (#784), took the core to ~170 KB.
+  coreBudget: 176 * 1024,
   opBudget: 96 * 1024,
 };
 

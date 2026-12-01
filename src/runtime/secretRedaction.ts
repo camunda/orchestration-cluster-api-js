@@ -560,3 +560,99 @@ function cutEscapedSecretMembers(v: string, marker: string): string {
   }
   return v;
 }
+
+/** Maximum nesting depth {@link redactDeep} descends before replacing a value with a marker. */
+export const MAX_REDACT_DEPTH = 8;
+
+/**
+ * Deep-sanitize an arbitrary value (a log argument, a support-log message, an error) for
+ * output: every string reachable from it — including an Error's `message`, `stack`, nested
+ * `cause` chain, `AggregateError.errors` and any own enumerable property — is passed through
+ * `redact`. Errors are rebuilt with their original prototype (so `instanceof`, `name`,
+ * `util.inspect` and `JSON.stringify` keep working) but carry only redacted text; their
+ * original `toJSON`/`inspect` are never invoked. Cycles are preserved, depth is bounded by
+ * {@link MAX_REDACT_DEPTH}. Never throws; on internal failure returns {@link REDACTED}.
+ */
+export function redactDeep(value: unknown, redact: (text: string) => string): unknown {
+  const seen = new WeakMap<object, unknown>();
+  const walk = (v: unknown, depth: number): unknown => {
+    if (typeof v === 'string') return redact(v);
+    if (typeof v === 'bigint' || typeof v === 'number') {
+      const s = String(v);
+      return redact(s) === s ? v : REDACTED;
+    }
+    if (v === null || typeof v !== 'object') return v;
+    if (seen.has(v)) return seen.get(v);
+    if (depth >= MAX_REDACT_DEPTH) return '[Truncated]';
+    if (v instanceof Date || v instanceof RegExp) return v;
+    if (Array.isArray(v)) {
+      const out: unknown[] = [];
+      seen.set(v, out);
+      for (const x of v) out.push(walk(x, depth + 1));
+      return out;
+    }
+    if (v instanceof Map) {
+      const out = new Map();
+      seen.set(v, out);
+      for (const [k, x] of v) out.set(walk(k, depth + 1), walk(x, depth + 1));
+      return out;
+    }
+    if (v instanceof Set) {
+      const out = new Set();
+      seen.set(v, out);
+      for (const x of v) out.add(walk(x, depth + 1));
+      return out;
+    }
+    const isErr = v instanceof Error;
+    // Errors keep their prototype; any other class instance becomes a plain object (its
+    // methods could reach private state the copy does not carry, e.g. a custom inspect).
+    const out: Record<string, unknown> = Object.create(
+      isErr ? Object.getPrototypeOf(v) : Object.prototype
+    );
+    seen.set(v, out);
+    const src = v as Record<string, unknown>;
+    if (isErr) {
+      const def = (k: string, enumerable: boolean) => {
+        let raw: unknown;
+        try {
+          raw = src[k];
+        } catch {
+          return;
+        }
+        if (raw === undefined && !(k in src)) return;
+        Object.defineProperty(out, k, {
+          value: walk(raw, depth + 1),
+          enumerable,
+          writable: true,
+          configurable: true,
+        });
+      };
+      def(
+        'name',
+        Object.hasOwn(src, 'name') && Object.prototype.propertyIsEnumerable.call(src, 'name')
+      );
+      def('message', false);
+      def('stack', false);
+      if (Object.hasOwn(src, 'cause')) def('cause', false);
+      if (Object.hasOwn(src, 'errors')) def('errors', false);
+    }
+    for (const k of Object.keys(src)) {
+      if (isErr && (k === 'message' || k === 'stack' || k === 'cause' || k === 'errors')) continue;
+      let raw: unknown;
+      try {
+        raw = src[k];
+      } catch {
+        continue;
+      }
+      // Own toJSON/inspect hooks could re-expose the raw value: drop them.
+      if (typeof raw === 'function') continue;
+      out[redact(k)] = walk(raw, depth + 1);
+    }
+    return out;
+  };
+  try {
+    return walk(value, 0);
+  } catch {
+    return REDACTED;
+  }
+}
