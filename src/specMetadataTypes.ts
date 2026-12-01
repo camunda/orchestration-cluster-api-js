@@ -19,7 +19,11 @@ export interface SpecOperationQueryParam {
 export interface SpecOperationMetadata<Id extends string = string> {
   /** The operationId in the OpenAPI spec. */
   readonly operationId: Id;
-  /** Path template relative to the REST base URL, e.g. `/process-instances/{processInstanceKey}`. */
+  /**
+   * Path template relative to the operation's effective OpenAPI server (not always the
+   * REST base URL: e.g. `getClusterStatus` is served from the root server). To build a
+   * request URL, use `buildOperationUrl` from `./operations`.
+   */
   readonly path: string;
   /** Lower-case HTTP method. */
   readonly method: string;
@@ -29,7 +33,10 @@ export interface SpecOperationMetadata<Id extends string = string> {
   readonly eventuallyConsistent: boolean;
   readonly hasRequestBody: boolean;
   readonly requestBodyUnion: boolean;
-  /** True when the operation has a JSON-like body and no path/query parameters. */
+  /**
+   * True when the operation has a request body and no path/query parameters. Says nothing
+   * about encoding: see `requestBodyContentTypes`.
+   */
   readonly bodyOnly: boolean;
   /** Names of the path parameters. */
   readonly pathParams: readonly string[];
