@@ -2283,6 +2283,7 @@ const AuditLogEntityTypeEnum: {
     readonly USER_TASK: "USER_TASK";
     readonly VARIABLE: "VARIABLE";
     readonly CLIENT: "CLIENT";
+    readonly PROBE: "PROBE";
 };
 
 // @public (undocumented)
@@ -3434,6 +3435,10 @@ class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "getVariableConsistency" needs to be exported by the entry point index.d.cts
     // Warning: (ae-forgotten-export) The symbol "getVariable$1" needs to be exported by the entry point index.d.cts
     getVariable(input: getVariableInput, consistencyManagement: getVariableConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getVariable$1>>;
+    // Warning: (ae-forgotten-export) The symbol "getVariableHistoryItemInput" needs to be exported by the entry point index.d.cts
+    // Warning: (ae-forgotten-export) The symbol "getVariableHistoryItemConsistency" needs to be exported by the entry point index.d.cts
+    // Warning: (ae-forgotten-export) The symbol "getVariableHistoryItem$1" needs to be exported by the entry point index.d.cts
+    getVariableHistoryItem(input: getVariableHistoryItemInput, consistencyManagement: getVariableHistoryItemConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getVariableHistoryItem$1>>;
     getWorkers(): any[];
     // Warning: (ae-forgotten-export) The symbol "listHistoryBackupsInput" needs to be exported by the entry point index.d.cts
     // Warning: (ae-forgotten-export) The symbol "listHistoryBackups$1" needs to be exported by the entry point index.d.cts
@@ -4025,6 +4030,7 @@ class CamundaCore {
     logger(scope?: string): Logger;
     // (undocumented)
     onAuthHeaders(h: (headers: Record<string, string>) => Record<string, string> | Promise<Record<string, string>>): void;
+    protected _outputRedactor(): (text: string) => string;
     get random(): RandomSource;
     // Warning: (ae-forgotten-export) The symbol "RandomSource" needs to be exported by the entry point index.d.cts
     //
@@ -4529,6 +4535,8 @@ interface ClientCallJobContext {
     callOptions?: () => OperationOptions;
     jobKey?: string;
     onTimeoutChanged?: () => void;
+    processInstanceKey?: string;
+    terminalLedger?: object;
 }
 
 // @public
@@ -11573,6 +11581,59 @@ type GetVariableErrors = {
     403: ProblemDetail;
     404: ProblemDetail;
     500: ProblemDetail;
+};
+
+// Warning: (ae-forgotten-export) The symbol "GetVariableHistoryItemData" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "GetVariableHistoryItemResponses" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "GetVariableHistoryItemErrors" needs to be exported by the entry point index.d.cts
+//
+// @public
+const getVariableHistoryItem$1: <ThrowOnError extends boolean = true>(options: Options<GetVariableHistoryItemData, ThrowOnError>) => RequestResult<GetVariableHistoryItemResponses, GetVariableHistoryItemErrors, ThrowOnError>;
+
+// @public
+type getVariableHistoryItemConsistency = {
+    consistency: ConsistencyOptions<_DataOf$1<typeof getVariableHistoryItem$1>>;
+};
+
+// @public (undocumented)
+type GetVariableHistoryItemData = {
+    body?: never;
+    path: {
+        variableHistoryItemKey: VariableHistoryItemKeyWritable;
+    };
+    query?: never;
+    url: '/variables/history/{variableHistoryItemKey}';
+};
+
+// @public (undocumented)
+type GetVariableHistoryItemErrors = {
+    400: ProblemDetail;
+    401: ProblemDetail;
+    403: ProblemDetail;
+    404: ProblemDetail;
+    500: ProblemDetail;
+};
+
+// @public (undocumented)
+type getVariableHistoryItemInput = {
+    variableHistoryItemKey: getVariableHistoryItemPathParam_variableHistoryItemKey;
+};
+
+// @public (undocumented)
+type getVariableHistoryItemOptions = Parameters<typeof getVariableHistoryItem$1>[0];
+
+// Warning: (ae-forgotten-export) The symbol "getVariableHistoryItemOptions" needs to be exported by the entry point index.d.cts
+//
+// @public (undocumented)
+type getVariableHistoryItemPathParam_variableHistoryItemKey = (NonNullable<getVariableHistoryItemOptions> extends {
+    path: {
+        variableHistoryItemKey: infer P;
+    };
+} ? P : any);
+
+// @public (undocumented)
+type GetVariableHistoryItemResponses = {
+    200: VariableHistoryItemResult;
 };
 
 // @public (undocumented)
@@ -19751,7 +19812,10 @@ class ThreadPool {
         onComplete: (completionAction?: {
             method: string;
             args: unknown[];
-        }) => void;
+        }, handlerError?: string, terminalActions?: Array<{
+            method: string;
+            args: unknown[];
+        }>) => void;
         onError: (err: Error) => void;
         jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;
@@ -21808,6 +21872,9 @@ type VariableHistoryItemKeyExactMatch = VariableHistoryItemKey;
 type VariableHistoryItemKeyFilterProperty = VariableHistoryItemKeyExactMatch | AdvancedVariableHistoryItemKeyFilter;
 
 // @public
+type VariableHistoryItemKeyWritable = LongKey;
+
+// @public
 const VariableHistoryItemOperationTypeEnum: {
     readonly CREATE: "CREATE";
     readonly UPDATE: "UPDATE";
@@ -21824,6 +21891,13 @@ type VariableHistoryItemOperationTypeExactMatch = VariableHistoryItemOperationTy
 //
 // @public
 type VariableHistoryItemOperationTypeFilterProperty = VariableHistoryItemOperationTypeExactMatch | AdvancedVariableHistoryItemOperationTypeFilter;
+
+// Warning: (ae-forgotten-export) The symbol "VariableHistoryItemResultBase" needs to be exported by the entry point index.d.cts
+//
+// @public
+type VariableHistoryItemResult = VariableHistoryItemResultBase & {
+    value: string;
+};
 
 // @public
 type VariableHistoryItemResultBase = {
@@ -21863,8 +21937,6 @@ type VariableHistoryItemSearchQuerySortRequest = {
     order?: SortOrderEnum;
 };
 
-// Warning: (ae-forgotten-export) The symbol "VariableHistoryItemResultBase" needs to be exported by the entry point index.d.cts
-//
 // @public
 type VariableHistoryItemSearchResult = VariableHistoryItemResultBase & {
     value: string;
@@ -22764,6 +22836,8 @@ export function workerLayer<A extends CompleteVars, R = never>(config: EffectWor
 // (ae-forgotten-export) The symbol "UserTaskVariableSearchQueryRequest" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "VariableHistoryItemSearchQuery" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "VariableHistoryItemSearchQueryResult" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "VariableHistoryItemKeyWritable" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "VariableHistoryItemResult" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "VariableSearchQuery" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "VariableKeyWritable" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "VariableResult" needs to be exported by the entry point index.d.cts
@@ -22901,6 +22975,7 @@ export function workerLayer<A extends CompleteVars, R = never>(config: EffectWor
 // (ae-forgotten-export) The symbol "getUserTaskPathParam_userTaskKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getUserTaskFormPathParam_userTaskKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getVariablePathParam_variableKey" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "getVariableHistoryItemPathParam_variableHistoryItemKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "listHistoryBackupsQueryParam_prefix" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "listHistoryBackupsQueryParam_verbose" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "listHistoryBackupsAsClusterAdminQueryParam_physicalTenantId" needs to be exported by the entry point index.d.cts

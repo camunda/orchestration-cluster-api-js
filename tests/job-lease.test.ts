@@ -55,12 +55,13 @@ describe('§3 jobLeaseToken threading through fenced commands', () => {
     const throwJobError = vi.fn().mockResolvedValue(undefined);
     const client = { completeJob, failJob, throwJobError } as unknown as CamundaClient;
 
-    const raw = createMockJob({ jobLeaseToken: 'lease-abc' });
-    const job = enrichActivatedJob(raw, client, mockLog);
+    // One activation per command: the first terminal command on an activation wins.
+    const fresh = () =>
+      enrichActivatedJob(createMockJob({ jobLeaseToken: 'lease-abc' }), client, mockLog);
 
-    await job.complete({ ok: true });
-    await job.fail({ errorMessage: 'boom', retries: 2 });
-    await job.error({ errorCode: 'E', errorMessage: 'nope' });
+    await fresh().complete({ ok: true });
+    await fresh().fail({ errorMessage: 'boom', retries: 2 });
+    await fresh().error({ errorCode: 'E', errorMessage: 'nope' });
 
     expect(completeJob.mock.calls[0][0]).toMatchObject({
       jobKey: 'job-1',
@@ -79,12 +80,12 @@ describe('§3 jobLeaseToken threading through fenced commands', () => {
     const throwJobError = vi.fn().mockResolvedValue(undefined);
     const client = { completeJob, failJob, throwJobError } as unknown as CamundaClient;
 
-    const raw = createMockJob({ jobLeaseToken: null });
-    const job = enrichActivatedJob(raw, client, mockLog);
+    // One activation per command: the first terminal command on an activation wins.
+    const fresh = () => enrichActivatedJob(createMockJob({ jobLeaseToken: null }), client, mockLog);
 
-    await job.complete({ ok: true });
-    await job.fail({ errorMessage: 'boom', retries: 2 });
-    await job.error({ errorCode: 'E', errorMessage: 'nope' });
+    await fresh().complete({ ok: true });
+    await fresh().fail({ errorMessage: 'boom', retries: 2 });
+    await fresh().error({ errorCode: 'E', errorMessage: 'nope' });
 
     expect(completeJob.mock.calls[0][0]).not.toHaveProperty('jobLeaseToken');
     expect(failJob.mock.calls[0][0]).not.toHaveProperty('jobLeaseToken');
