@@ -558,7 +558,14 @@ export interface AuthFacade {
  */
 export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
   try {
-    return [cfg.oauth?.clientSecret?.reveal(), cfg.auth?.basic?.password?.reveal()];
+    const clientSecret = cfg.oauth?.clientSecret?.reveal();
+    const password = cfg.auth?.basic?.password?.reveal();
+    const out: (string | undefined)[] = [clientSecret, password];
+    // `id:secret` pairs travel base64-encoded (HTTP Basic, OAuth client auth); the base64 of the
+    // pair need not contain any encoded form of the secret alone, so redact the pair itself too.
+    if (clientSecret) out.push(`${cfg.oauth?.clientId ?? ''}:${clientSecret}`);
+    if (password) out.push(`${cfg.auth?.basic?.username ?? ''}:${password}`);
+    return out;
   } catch {
     return [];
   }
