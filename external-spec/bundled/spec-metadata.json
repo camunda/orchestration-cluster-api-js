@@ -17114,43 +17114,6 @@
       }
     },
     {
-      "operationId": "getVariableHistoryItem",
-      "path": "/variables/history/{variableHistoryItemKey}",
-      "method": "get",
-      "tags": [
-        "Variable"
-      ],
-      "summary": "Get variable history item",
-      "description": "Get a variable history item by its key.\n\nA variable history item records one change of a variable. Unlike the variable history\nsearch, this endpoint returns the full value of the variable after the change and doesn't\ntruncate it.",
-      "eventuallyConsistent": true,
-      "hasRequestBody": false,
-      "requestBodyUnion": false,
-      "bodyOnly": false,
-      "pathParams": [
-        "variableHistoryItemKey"
-      ],
-      "queryParams": [],
-      "requestBodyUnionRefs": [],
-      "optionalTenantIdInBody": false,
-      "optionalTenantIdInBodyVariants": [],
-      "optionalTenantIdsInBody": false,
-      "sourceFile": "variables.yaml",
-      "requestBodyContentTypes": [],
-      "successResponseSchemaRef": "VariableHistoryItemResult",
-      "successStatus": 200,
-      "vendorExtensions": {
-        "x-eventually-consistent": true,
-        "x-required-permissions": [
-          {
-            "resourceType": "PROCESS_DEFINITION",
-            "permissionType": "READ_PROCESS_INSTANCE"
-          }
-        ],
-        "x-added-in-version": "8.11",
-        "x-scope": "physical-tenant"
-      }
-    },
-    {
       "operationId": "searchVariables",
       "path": "/variables/search",
       "method": "post",
