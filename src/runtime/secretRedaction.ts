@@ -42,18 +42,6 @@ function base64Forms(s: string): string[] {
   return [b64, b64.replace(/=+$/, ''), url, url.replace(/=+$/, '')].filter((f) => f.length > 0);
 }
 
-/** Regex source for a form; percent escapes (`%2B`) match in either case (`%2b`). */
-function formPattern(f: string): string {
-  return f
-    .split(/(%[0-9A-Fa-f]{2})/)
-    .map((part) =>
-      /^%[0-9A-Fa-f]{2}$/.test(part)
-        ? `%[${part[1].toUpperCase()}${part[1].toLowerCase()}][${part[2].toUpperCase()}${part[2].toLowerCase()}]`
-        : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    )
-    .join('');
-}
-
 const JSON_SHORT: Record<string, string> = {
   '"': '\\"',
   '\\': '\\\\',
@@ -121,37 +109,68 @@ function charForms(cp: string): CharForms {
 }
 
 /**
- * Spans where `v` occurs with each character in any of its {@link charForms}.
+ * Spans where a value occurs with each character in any of its {@link charForms} (the shared
+ * variant table: literal, short escape, `\\uXXXX` in any hex case incl. surrogate pairs,
+ * percent-UTF-8, `+`, and their nested JSON escapes).
  *
- * Not a regex: alternatives such as `\\` (literal backslash) vs `\\\\` (short escape) are
- * ambiguous, and a backtracking regex over consecutive ambiguous groups is exponential on a
- * near miss. This scans with a set of reachable text positions per secret character, which is
- * bounded by the alternative count, so matching is polynomial for any input. Nothing is
- * decoded, so malformed escapes in the text (`%ZZ`, a truncated `%E2`) are simply non-matches.
+ * Not a regex, and no per-start rescans: one forward pass over the text keeps, for each text
+ * position, at most one state per secret character (the earliest start reaching it). Work is
+ * therefore O(text length x secret length x variants) for any input, near misses included.
+ * Nothing is decoded, so malformed escapes in the text are simply non-matches.
  */
-function escapeSpans(text: string, v: string): Array<[number, number]> {
+function escapeSpans(text: string, chars: readonly CharForms[]): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
-  const chars = Array.from(v).map(charForms);
-  for (let s = 0; s < text.length; s++) {
-    let cur = new Set<number>([s]);
-    for (const f of chars) {
-      const next = new Set<number>();
-      for (const p of cur) {
-        for (const e of f.exact) if (text.startsWith(e, p)) next.add(p + e.length);
-        for (const c of f.ci) {
-          if (text.slice(p, p + c.length).toLowerCase() === c) next.add(p + c.length);
+  const m = chars.length;
+  if (!m) return spans;
+  // pending.get(p)[i] = earliest start that has matched chars[0..i) ending at text position p.
+  const pending = new Map<number, Map<number, number>>();
+  const reach = (p: number, i: number, start: number) => {
+    let at = pending.get(p);
+    if (!at) pending.set(p, (at = new Map()));
+    const prev = at.get(i);
+    if (prev === undefined || start < prev) at.set(i, start);
+  };
+  for (let p = 0; p <= text.length; p++) {
+    const at = pending.get(p) ?? new Map<number, number>();
+    pending.delete(p);
+    if (p < text.length) {
+      const prev = at.get(0);
+      if (prev === undefined || p < prev) at.set(0, p);
+    }
+    for (const [i, start] of at) {
+      if (i === m) {
+        spans.push([start, p]);
+        continue;
+      }
+      const f = chars[i];
+      for (const e of f.exact) if (text.startsWith(e, p)) reach(p + e.length, i + 1, start);
+      for (const c of f.ci) {
+        if (p + c.length <= text.length && text.slice(p, p + c.length).toLowerCase() === c) {
+          reach(p + c.length, i + 1, start);
         }
       }
-      cur = next;
-      if (!cur.size) break;
-    }
-    if (cur.size) {
-      let end = s;
-      for (const e of cur) if (e > end) end = e;
-      spans.push([s, end]);
     }
   }
   return spans;
+}
+
+/** Every occurrence (overlapping too) of `needle` in `text`, by plain substring search. */
+function substringSpans(text: string, needle: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  if (!needle) return spans;
+  let i = text.indexOf(needle);
+  while (i !== -1) {
+    spans.push([i, i + needle.length]);
+    i = text.indexOf(needle, i + 1);
+  }
+  return spans;
+}
+
+/** `f` with every percent escape in lower and in upper hex (mixed case is caught per character). */
+function percentCaseForms(f: string): string[] {
+  const lower = f.replace(/%[0-9A-Fa-f]{2}/g, (x) => x.toLowerCase());
+  const upper = f.replace(/%[0-9A-Fa-f]{2}/g, (x) => x.toUpperCase());
+  return [f, lower, upper];
 }
 
 /** Run `f`, returning undefined if it throws (e.g. `encodeURIComponent` on a lone surrogate). */
@@ -201,60 +220,110 @@ export function secretForms(s: string): string[] {
 }
 
 /**
- * Replace every recognised form of each secret in `text` (and the Basic-auth form of each
- * `[user, password]` pair), then cut any surviving `client_secret` form field or (possibly
- * multiply escaped) JSON member. Never throws.
- *
- * Every occurrence of every form is located in the ORIGINAL text (overlapping matches
- * included), the covered spans are merged, and each merged span is replaced once, so inserted
- * markers are never rescanned. The marker is chosen so it contains no configured form.
+ * Inputs longer than this many characters are truncated before matching, so redaction cost
+ * stays bounded for any input (error messages are capped far below this anyway).
  */
+export const MAX_REDACT_INPUT = 64 * 1024;
+
+/** Marker appended when the input was truncated to {@link MAX_REDACT_INPUT}. */
+export const TRUNCATED = '…[truncated]';
+
+/**
+ * Prepare a redactor for one fixed set of secrets. The secret values are copied and every
+ * variant is precomputed HERE, once: later changes to the caller's sources (a token cache
+ * refresh, a rotated secret) cannot change what a call to the returned function redacts, so
+ * all strings sanitized through one redactor are redacted against the same snapshot.
+ *
+ * The returned function replaces every recognised form of each secret in `text` (and the
+ * Basic-auth form of each `[user, password]` pair), then cuts any surviving `client_secret`
+ * form field or (possibly multiply escaped) JSON member. Every occurrence of every form is
+ * located in the ORIGINAL text (overlapping matches included) by plain substring search and a
+ * linear escape-aware scan, the covered spans are merged, and each merged span is replaced
+ * once, so inserted markers are never rescanned. The marker contains no configured form.
+ * Neither this factory nor the returned function ever throws; on internal failure the
+ * returned function yields {@link REDACTED} (fail closed).
+ */
+export function createRedactor(
+  secrets: readonly (string | undefined)[],
+  pairs: readonly (readonly [string | undefined, string | undefined])[] = []
+): (text: string) => string {
+  let prepared: Prepared | undefined;
+  try {
+    prepared = prepare(secrets, pairs);
+  } catch {
+    prepared = undefined;
+  }
+  return (text: string): string => {
+    const input = typeof text === 'string' ? text : '';
+    if (!prepared) return REDACTED;
+    try {
+      return redactPrepared(input, prepared);
+    } catch {
+      // Fail closed: never return unredacted text.
+      return REDACTED;
+    }
+  };
+}
+
+/** One-shot form of {@link createRedactor}. Never throws. */
 export function redactSecrets(
   text: string,
   secrets: readonly (string | undefined)[],
   pairs: readonly (readonly [string | undefined, string | undefined])[] = []
 ): string {
-  const input = typeof text === 'string' ? text : '';
-  try {
-    return redactUnsafe(input, secrets, pairs);
-  } catch {
-    // Fail closed: never return unredacted text.
-    return REDACTED;
-  }
+  return createRedactor(secrets, pairs)(text);
 }
 
-function redactUnsafe(
-  text: string,
+interface Prepared {
+  needles: string[];
+  escChars: CharForms[][];
+  /** Upper bound on the text length one secret occurrence can span. */
+  maxSpan: number;
+}
+
+function prepare(
   secrets: readonly (string | undefined)[],
   pairs: readonly (readonly [string | undefined, string | undefined])[]
-): string {
+): Prepared {
   const values = new Set<string>();
-  for (const s of secrets) if (typeof s === 'string' && s) values.add(s);
-  for (const [u, p] of pairs) if (u && p) values.add(`${u}:${p}`);
-  const forms = new Set<string>();
-  for (const v of values) for (const f of secretForms(v)) forms.add(f);
-  const res = [...forms].map((f) => new RegExp(formPattern(f), 'g'));
+  for (const s of [...secrets]) if (typeof s === 'string' && s) values.add(s);
+  for (const [u, p] of [...pairs]) if (u && p) values.add(`${u}:${p}`);
+  const needles = new Set<string>();
+  for (const v of values)
+    for (const f of secretForms(v)) for (const c of percentCaseForms(f)) needles.add(c);
   // Escape-aware matching covers the base64 forms too (JSON may write `/` as `\/` or `\u002f`).
   const escValues = new Set<string>(values);
   for (const v of values) for (const b of base64Forms(v)) escValues.add(b);
-  const collides = (m: string) =>
-    res.some((re) => new RegExp(re.source).test(m)) ||
-    [...escValues].some((v) => escapeSpans(m, v).length > 0);
+  const escChars = [...escValues].map((v) => Array.from(v).map(charForms));
+  let maxSpan = 0;
+  for (const n of needles) maxSpan = Math.max(maxSpan, n.length);
+  for (const cs of escChars) {
+    let len = 0;
+    for (const c of cs)
+      len += Math.max(...c.exact.map((x) => x.length), ...c.ci.map((x) => x.length));
+    maxSpan = Math.max(maxSpan, len);
+  }
+  return { needles: [...needles].sort((a, b) => b.length - a.length), escChars, maxSpan };
+}
+
+function findSpans(text: string, p: Prepared): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const n of p.needles) for (const sp of substringSpans(text, n)) spans.push(sp);
+  for (const cs of p.escChars) for (const sp of escapeSpans(text, cs)) spans.push(sp);
+  return spans;
+}
+
+function redactPrepared(text: string, prep: Prepared): string {
+  let truncated = false;
+  if (text.length > MAX_REDACT_INPUT) {
+    truncated = true;
+    text = text.slice(0, MAX_REDACT_INPUT);
+  }
+  const collides = (m: string) => findSpans(m, prep).length > 0;
   // A marker that contains a configured form would itself leak it; fall back to removal.
   const marker = [REDACTED, '[***]', '[secret removed]', '#'].find((m) => !collides(m)) ?? '';
   const pass = (text: string, marker: string): string => {
-    const spans: Array<[number, number]> = [];
-    for (const re of res) {
-      re.lastIndex = 0;
-      let m: RegExpExecArray | null = re.exec(text);
-      while (m !== null) {
-        spans.push([m.index, m.index + m[0].length]);
-        re.lastIndex = m.index + 1; // overlapping occurrences too
-        m = re.exec(text);
-      }
-    }
-    // \uXXXX, short and percent-UTF-8 escapes of any code unit, mixed with literal chars.
-    for (const v of escValues) for (const sp of escapeSpans(text, v)) spans.push(sp);
+    const spans = findSpans(text, prep);
     let out = text;
     if (spans.length) {
       spans.sort((a, b) => a[0] - b[0]);
@@ -288,6 +357,12 @@ function redactUnsafe(
     const next = pass(out, '');
     if (next === out) return '';
     out = next;
+  }
+  if (truncated) {
+    // The cut may have split an occurrence, leaving an unmatched prefix of a secret at the end.
+    // Such a fragment is shorter than the longest possible occurrence, and redaction never
+    // moves text after the last match, so dropping that many trailing characters removes it.
+    out = out.slice(0, Math.max(0, out.length - prep.maxSpan)) + TRUNCATED;
   }
   return out;
 }

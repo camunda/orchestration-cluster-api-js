@@ -1,7 +1,7 @@
 import { type Clock, liveClock } from './clock';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
-import { redactSecrets } from './secretRedaction';
+import { createRedactor, redactSecrets } from './secretRedaction';
 import { prepareCacheDir, readSecureFile, writeSecureFile } from './secureFileCache';
 import type {
   TelemetryAuthErrorEvent,
@@ -352,9 +352,6 @@ class OAuthManager {
     body.set('client_id', this.cfg.oauth.clientId);
     const secret = this.cfg.oauth.clientSecret.reveal();
     body.set('client_secret', secret);
-    // Value-based: the secret, the id:secret pair (Basic client auth) and any cached token.
-    const redact = (v: string): string =>
-      redactSecrets(v, [secret, this.token?.access_token], [[this.cfg.oauth.clientId, secret]]);
     body.set('audience', this.cfg.tokenAudience);
     if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
@@ -465,6 +462,13 @@ class OAuthManager {
       } catch (e: any) {
         timeout.dispose();
         // Boundary: never keep the raw error — it may hold the request body (#756).
+        // Value-based: the secret, the id:secret pair (Basic client auth) and any cached token.
+        // Snapshotted once here, so every string of this error (message, name, code, causes)
+        // is redacted against the same secret set even if the token cache changes meanwhile.
+        const redact = createRedactor(
+          [secret, this.token?.access_token],
+          [[this.cfg.oauth.clientId, secret]]
+        );
         lastErr = sanitizeTokenRequestError(e, redact, own);
         attempt++;
         if (attempt >= max) break;
