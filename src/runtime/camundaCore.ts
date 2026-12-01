@@ -13,7 +13,11 @@
 // Only the operations you import end up in your bundle.
 import { createClient } from '../gen/client/client.gen';
 import type { Client, Config } from '../gen/client/types.gen';
-import { configuredSecretsForRedaction, createAuthFacade } from './auth';
+import {
+  configuredSecretsForRedaction,
+  createAuthFacade,
+  currentAccessTokenForRedaction,
+} from './auth';
 import { BackpressureManager } from './backpressure';
 import { type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
@@ -34,6 +38,7 @@ import {
   type JobCommandRetryOptions,
   jobCommandHttpClassifier,
 } from './retry';
+import { createRedactor, REDACTED, redactDeep } from './secretRedaction';
 import { attemptMayHaveApplied, installSendTracking, trackSend } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
@@ -215,8 +220,35 @@ export class CamundaCore {
    * existed at wrap time (the initial no-op), silently dropping those events.
    */
   protected readonly _supportLogSink: SupportLogger = {
-    log: (message, addTimestamp) => this._supportLogger.log(message, addTimestamp),
+    log: (message, addTimestamp) => {
+      const r = this._outputRedactor();
+      const safe = redactDeep(message, r);
+      this._supportLogger.log(
+        (safe ?? REDACTED) as string | number | boolean | object,
+        addTimestamp
+      );
+    },
   };
+
+  #redactorCache?: { cfg: object; token: string | undefined; fn: (t: string) => string };
+  /**
+   * The redactor for every output sink (logger, support log): all configured credentials
+   * (client secret, password, mTLS key + passphrase, id:secret pairs) plus the bearer token the
+   * auth facade currently holds. Rebuilt only when the config or the token changes.
+   */
+  protected _outputRedactor(): (text: string) => string {
+    try {
+      const cfg = this._config as object;
+      const token = currentAccessTokenForRedaction(this._auth);
+      const c = this.#redactorCache;
+      if (c && c.cfg === cfg && c.token === token) return c.fn;
+      const fn = createRedactor([...configuredSecretsForRedaction(this._config), token]);
+      this.#redactorCache = { cfg, token, fn };
+      return fn;
+    } catch {
+      return () => REDACTED;
+    }
+  }
 
   // Internal fixed error mode for eventual consistency ('throw' | 'result'). Not user mutable after construction.
   protected readonly _errorMode: 'throw' | 'result';
@@ -255,6 +287,7 @@ export class CamundaCore {
     this._log = createLogger({
       level: opts.log?.level || this._config.logLevel,
       transport: opts.log?.transport,
+      redactor: () => this._outputRedactor(),
     });
     const baseFetch = opts.fetch;
     this._baseFetch = baseFetch;
@@ -347,7 +380,7 @@ export class CamundaCore {
       // diagnostics even though it has no client operation surface. The marker is also immune to
       // minifiers renaming class identifiers and to test-transform (SSR) class re-instantiation.
       const component = opts.__camundaComponent ?? 'CamundaCore';
-      this._supportLogger.log(`${component} constructed`);
+      this._supportLogSink.log(`${component} constructed`);
     } catch {
       /* ignore */
     }
@@ -496,11 +529,11 @@ export class CamundaCore {
       const previouslyEnabled = (this._supportLogger as any).enabled === true; // heuristic
       if (shouldEnable && !previouslyEnabled) {
         this._supportLogger = createSupportLogger(this._config);
-        this._supportLogger.log('Support logger enabled via reconfigure');
+        this._supportLogSink.log('Support logger enabled via reconfigure');
       }
     } else if (next.supportLogger) {
       this._supportLogger = next.supportLogger;
-      this._supportLogger.log('Support logger injected via reconfigure');
+      this._supportLogSink.log('Support logger injected via reconfigure');
     }
     // Emit updated redacted configuration when debug enabled
     this._log.debug(() => {
@@ -553,7 +586,11 @@ export class CamundaCore {
    */
   emitSupportLogPreamble() {
     try {
-      writeSupportLogPreamble(this._supportLogger, this._config as CamundaConfig);
+      writeSupportLogPreamble(
+        this._supportLogSink,
+        this._config as CamundaConfig,
+        this._supportLogger
+      );
     } catch (e) {
       this._log.debug(() => ['supportLog.preamble.error', e]);
     }

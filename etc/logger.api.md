@@ -13,6 +13,7 @@ export function createLogger(opts?: CreateLoggerOptions): Logger;
 interface CreateLoggerOptions {
     // (undocumented)
     level?: LogLevel;
+    redactor?: () => ((text: string) => string) | undefined;
     // (undocumented)
     scope?: string;
     // (undocumented)

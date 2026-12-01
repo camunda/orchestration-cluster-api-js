@@ -4030,6 +4030,7 @@ class CamundaCore {
     logger(scope?: string): Logger;
     // (undocumented)
     onAuthHeaders(h: (headers: Record<string, string>) => Record<string, string> | Promise<Record<string, string>>): void;
+    protected _outputRedactor(): (text: string) => string;
     get random(): RandomSource;
     // Warning: (ae-forgotten-export) The symbol "RandomSource" needs to be exported by the entry point index.d.cts
     //

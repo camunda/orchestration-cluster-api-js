@@ -3715,6 +3715,7 @@ class CamundaCore {
     logger(scope?: string): Logger;
     // (undocumented)
     onAuthHeaders(h: (headers: Record<string, string>) => Record<string, string> | Promise<Record<string, string>>): void;
+    protected _outputRedactor(): (text: string) => string;
     get random(): RandomSource;
     // (undocumented)
     protected _random: RandomSource;
@@ -5606,6 +5607,7 @@ export function createLiveClock(source?: () => number): Clock;
 export interface CreateLoggerOptions {
     // (undocumented)
     level?: LogLevel;
+    redactor?: () => ((text: string) => string) | undefined;
     // (undocumented)
     scope?: string;
     // (undocumented)
