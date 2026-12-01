@@ -251,8 +251,7 @@ function redactEmbedded(value: string, depth: number): string {
 // A colon counts before anything but another colon or the end (`password: x`, `password:x`,
 // `password:hunter2:tail`). A name preceded by `:` (`io.camunda:aws-credential:1`) is a
 // namespaced identifier segment and is excluded by the leading boundary.
-const FIELD_ASSIGN =
-  /(?<![:A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:]))/g;
+const FIELD_ASSIGN = /(?<![:A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:]))/g;
 function mentionsSecretField(value: string): boolean {
   for (const m of value.matchAll(FIELD_ASSIGN)) if (isSecretBodyField(m[1])) return true;
   return false;
