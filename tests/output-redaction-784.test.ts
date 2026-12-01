@@ -55,7 +55,11 @@ function assertClean(value: unknown, held: string[]) {
   }
   for (const v of value as unknown[]) texts.push(String((v as any)?.message ?? ''));
   for (const t of texts)
-    for (const s of held) expect(t.includes(s), `leaked ${s} in ${t.slice(0, 200)}`).toBe(false);
+    for (const s of held)
+      expect(
+        t.includes(s),
+        `leaked ${s} in ${t.slice(Math.max(0, t.indexOf(s) - 300), t.indexOf(s) + 50)}`
+      ).toBe(false);
 }
 
 type Strategy = 'OAUTH' | 'BASIC';
@@ -112,12 +116,40 @@ for (const strategy of ['OAUTH', 'BASIC'] as const)
       client._supportLogSink.log(poisonedError());
       expect(captured.length).toBeGreaterThan(0);
       expect(support.length).toBeGreaterThan(0);
-      assertClean(
-        captured.filter((e: any) => e && typeof e === 'object' && 'level' in e),
-        HELD[strategy]
-      );
+      // Every captured entry: telemetry hook events and log events alike.
+      assertClean(captured, HELD[strategy]);
       assertClean(support, HELD[strategy]);
     });
+
+for (const path of ['constructor', 'configure()'] as const)
+  it(`OAUTH via ${path}: a poisoned token-request failure leaks nothing to authError or logs`, async () => {
+    const captured: unknown[] = [];
+    const push = (e: unknown) => void captured.push(e);
+    const hooks = { requestError: push, authError: push, afterResponse: push };
+    const failingFetch = async () => {
+      throw poisonedError();
+    };
+    const opts = {
+      fetch: failingFetch as any,
+      config: config('OAUTH', 'silly') as any,
+      log: { level: 'silly' as const, transport: push },
+      telemetry: { hooks, mirrorToLog: true },
+    };
+    let client: any;
+    if (path === 'constructor') client = createCamundaClient(opts);
+    else {
+      client = createCamundaClient({ config: config('OAUTH', 'silent') as any });
+      client.configure(opts);
+    }
+    const support: unknown[] = [];
+    client._supportLogger = { log: (m: unknown) => void support.push(m) };
+    await client.getTopology().catch(() => undefined);
+    expect(captured.length).toBeGreaterThan(0);
+    // No token was obtained, so the configured OAuth/mTLS credentials are what the client holds.
+    const held = [CLIENT_SECRET, PASSPHRASE, KEY_LINE];
+    assertClean(captured, held);
+    assertClean(support, held);
+  });
 
 describe('redaction keeps errors usable', () => {
   it('a redacted error keeps its class and name', () => {
