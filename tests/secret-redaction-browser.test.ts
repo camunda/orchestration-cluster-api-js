@@ -21,8 +21,9 @@ describe('secret redaction without Node globals', () => {
     vi.resetModules();
     return import('../src/runtime/secretRedaction');
   };
-  // Non-ASCII so the UTF-8 encoding path is exercised; padded so all four forms differ.
-  const secret = 'pä$$wörd-ü1';
+  // Non-ASCII so the UTF-8 path is exercised; its base64 has '+', '/' and '=' padding so all four
+  // base64 forms differ; '"' and '\\' make the JSON form differ from the raw one.
+  const secret = 'p"w\\ÿä~ä';
   const b64 = Buffer.from(secret, 'utf8').toString('base64');
   const url = b64.replace(/\+/g, '-').replace(/\//g, '_');
   const basic = Buffer.from(`user:${secret}`, 'utf8').toString('base64');
@@ -36,6 +37,14 @@ describe('secret redaction without Node globals', () => {
     percent: encodeURIComponent(secret),
     json: JSON.stringify(secret),
   };
+
+  it('uses a fixture whose encoded forms are all distinct', () => {
+    expect(b64).toMatch(/\+/);
+    expect(b64).toMatch(/\//);
+    expect(b64).toMatch(/=$/);
+    expect(new Set(Object.values(variants)).size).toBe(Object.keys(variants).length);
+    expect(variants.json.slice(1, -1)).not.toBe(secret);
+  });
 
   for (const [name, form] of Object.entries(variants)) {
     it(`redacts the ${name} form`, async () => {
