@@ -248,6 +248,8 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
         ['prose-prefixed form field', `note password=${BODY_PASSWORD}`],
         ['single-quoted key', `{'password': '${BODY_PASSWORD}'}`],
         ['YAML-like field', `password: ${BODY_PASSWORD}`],
+        ['unspaced colon field', `note password:${BODY_PASSWORD}`],
+        ['unquoted-key object', `{password:${BODY_PASSWORD}}`],
       ] as const
     ).flatMap(([label, text]): [string, () => BodyInit][] => [
       [`${label} embedded in a nested JSON string`, () => JSON.stringify({ a: [{ note: text }] })],

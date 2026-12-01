@@ -248,9 +248,11 @@ function redactEmbedded(value: string, depth: number): string {
  * Opaque text that names a credential field followed by `=` or `:` (`note password=hunter2`,
  * `{'password': 'x'}`, `secret: x`): its value cannot be delimited, so callers fail closed.
  */
-// A colon counts only before whitespace or a quote (`password: x`, `'password': 'x'`), so
-// identifiers such as `io.camunda:aws-credential:1` are not taken for an assignment.
-const FIELD_ASSIGN = /([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[\s"']))/g;
+// A colon counts before anything but another colon or the end (`password: x`, `password:x`,
+// `{password:x}`); a name that is itself followed by a further `:`-segment, as in
+// `io.camunda:aws-credential:1`, is a namespaced identifier, not an assignment.
+const FIELD_ASSIGN =
+  /(?<![:A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:])(?![^\s:"'{}[\],;&]*:))/g;
 function mentionsSecretField(value: string): boolean {
   for (const m of value.matchAll(FIELD_ASSIGN)) if (isSecretBodyField(m[1])) return true;
   return false;
