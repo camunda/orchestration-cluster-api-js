@@ -1,3 +1,10 @@
+## [9.3.2](https://github.com/camunda/orchestration-cluster-api-js/compare/v9.3.1...v9.3.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **auth:** keep client secrets out of auth errors and HTTP telemetry (backport [#761](https://github.com/camunda/orchestration-cluster-api-js/issues/761), [#775](https://github.com/camunda/orchestration-cluster-api-js/issues/775)) ([f7a2b73](https://github.com/camunda/orchestration-cluster-api-js/commit/f7a2b73a1531cb28f2336756d30174f6c7af80dd)), closes [#756](https://github.com/camunda/orchestration-cluster-api-js/issues/756) [#774](https://github.com/camunda/orchestration-cluster-api-js/issues/774)
+
 ## [9.3.1](https://github.com/camunda/orchestration-cluster-api-js/compare/v9.3.0...v9.3.1) (2026-11-30)
 
 
