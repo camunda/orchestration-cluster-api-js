@@ -236,7 +236,20 @@ function redactEmbedded(value: string, depth: number): string {
   if (value.includes('=') && WELL_FORMED_FORM.test(value)) {
     return depth >= MAX_EMBEDDED_DEPTH ? BODY_REDACTED : redactFormBody(value, depth + 1);
   }
+  // Opaque text that still carries a JSON-like fragment (`[INFO] {"password":...}`,
+  // `note: {...}`): a quoted key after a bracket means fields we cannot judge by name, so
+  // fail closed and omit the preview rather than log the fragment verbatim.
+  if (hasEmbeddedJsonKey(value)) throw new Error('embedded JSON fragment in opaque text');
   return value;
+}
+
+/**
+ * A `{` or `[` later followed by a quoted name and a colon (escaped quotes included). Linear:
+ * one search for the first bracket, one for a quote-colon after it.
+ */
+function hasEmbeddedJsonKey(value: string): boolean {
+  const open = value.search(/[{[]/);
+  return open >= 0 && /"\s*:/.test(value.slice(open));
 }
 
 /**
