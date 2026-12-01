@@ -2,7 +2,7 @@
 
 import type { Logger } from './logger';
 import { redactProbeSecrets } from './probeSecrets';
-import { redactSecrets } from './secretRedaction';
+import { createRedactor } from './secretRedaction';
 import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
@@ -433,6 +433,8 @@ function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): str
   // The message and its cause chain (undici reports the real reason in `cause`), each redacted.
   // Error text is only ever taken from the error, never from the request body.
   const parts: string[] = [];
+  // One snapshot of the secret set for the whole chain.
+  const redact = createRedactor([...secrets]);
   const seen = new Set<unknown>();
   let cur: any = e;
   for (let i = 0; i < 4 && cur !== undefined && cur !== null && !seen.has(cur); i++) {
@@ -444,7 +446,7 @@ function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): str
     } catch {
       msg = 'unreadable error thrown';
     }
-    parts.push(redactSecrets(msg, secrets));
+    parts.push(redact(msg));
     try {
       cur = typeof cur === 'object' ? cur.cause : undefined;
     } catch {
