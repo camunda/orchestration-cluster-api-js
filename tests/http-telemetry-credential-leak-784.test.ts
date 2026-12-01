@@ -136,6 +136,55 @@ describe('#784 item 4: mTLS key material never reaches telemetry or logs', () =>
       });
 });
 
+describe('#784 item 4: the key loaded for the mTLS agent is redacted after the file changes', () => {
+  const echoAgent: Fetch = async (_i, init) => {
+    const o = (init as any)?.agent?.options ?? {};
+    throw new Error(`tls failure key=${o.key}`);
+  };
+  for (const path of PATHS)
+    for (const change of ['rotated', 'deleted'] as const)
+      it(`${path}: key file ${change} before the first request`, async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'c8-784-rot-'));
+        const file = join(dir, 'client.key');
+        writeFileSync(file, KEY_PEM, { mode: 0o600 });
+        try {
+          const captured: unknown[] = [];
+          const push = (e: unknown) => {
+            captured.push(e);
+          };
+          const cfg = { ...config('file'), CAMUNDA_MTLS_KEY_PATH: file };
+          const opts = {
+            fetch: echoAgent as any,
+            config: cfg as any,
+            log: { level: 'silly' as const, transport: push },
+            telemetry: { hooks: { requestError: push, authError: push }, mirrorToLog: true },
+          };
+          let client: any;
+          if (path === 'constructor') client = createCamundaClient(opts);
+          else {
+            client = createCamundaClient({
+              config: { ...cfg, CAMUNDA_SDK_LOG_LEVEL: 'silent' } as any,
+            });
+            client.configure(opts);
+          }
+          client._supportLogger = { log: push };
+          if (change === 'rotated')
+            writeFileSync(
+              file,
+              '-----BEGIN PRIVATE KEY-----\nb3RoZXIta2V5LW1hdGVyaWFsLXJvdGF0ZWQtNzg0\n-----END PRIVATE KEY-----\n'
+            );
+          else rmSync(file);
+          const err = await client._auth.getAuthHeaders().catch((e: unknown) => e);
+          expect(err).toBeTruthy();
+          expect(captured.some((e: any) => e?.type === 'http.error')).toBe(true);
+          assertNoCredential(captured);
+          assertNoCredential(err);
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      });
+});
+
 describe('#784 item 3: the response status is sanitized before telemetry', () => {
   const leakyStatus: Fetch = async () => {
     const r = new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } });
@@ -175,6 +224,22 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
     ['ArrayBuffer', () => new TextEncoder().encode(payload).buffer as ArrayBuffer],
     ['malformed JSON', () => `{"password":"${BODY_PASSWORD}", "x": `],
     ['free text', () => `my password is ${BODY_PASSWORD}`],
+    [
+      'malformed JSON embedded in a JSON string',
+      () => JSON.stringify({ payload: `{"password":"${BODY_PASSWORD}","unfinished":` }),
+    ],
+    [
+      'malformed JSON embedded in a form value',
+      () => `payload=${encodeURIComponent(`{"password":"${BODY_PASSWORD}","x":`)}`,
+    ],
+    [
+      'form with an invalid UTF-8 escape',
+      () => `payload=%FF${encodeURIComponent(JSON.stringify({ password: BODY_PASSWORD }))}`,
+    ],
+    [
+      'form with an invalid UTF-8 escape in a name',
+      () => `n%FF=${encodeURIComponent(JSON.stringify({ password: BODY_PASSWORD }))}`,
+    ],
   ];
   for (const path of PATHS)
     for (const [name, body] of bodies)

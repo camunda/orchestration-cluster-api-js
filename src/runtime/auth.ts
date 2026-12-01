@@ -558,6 +558,12 @@ export interface AuthFacade {
 
 /** Per-config cache: a file-loaded mTLS key is read once per configuration, not per request. */
 const configuredSecretsCache = new WeakMap<object, string[]>();
+/**
+ * The exact mTLS key material handed to the HTTPS agent, per config. The agent keeps this
+ * snapshot for its lifetime, so it must be redacted even if the key file later changes or
+ * disappears.
+ */
+const loadedMtlsKeys = new WeakMap<object, string>();
 
 /**
  * Every form of an mTLS private key that can appear in foreign text: the whole PEM, the PEM
@@ -615,6 +621,12 @@ export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | und
     if (cfg.mtls?.keyPath && node) keys.push(node.fs.readFileSync(cfg.mtls.keyPath, 'utf8'));
   } catch {
     /* unreadable key file: the agent could not have sent it either */
+  }
+  try {
+    const loaded = cfg && typeof cfg === 'object' ? loadedMtlsKeys.get(cfg) : undefined;
+    if (loaded && !keys.includes(loaded)) keys.push(loaded);
+  } catch {
+    /* ignore */
   }
   for (const k of keys) out.push(...pemSecretForms(k));
   try {
@@ -679,6 +691,12 @@ export function createAuthFacade(
       if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
       if (cfg.mtls.key || cfg.mtls.keyPath)
         material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
+      if (typeof material.key === 'string' && material.key) {
+        // Seed redaction with the exact snapshot the agent retains; drop any cache computed
+        // from a different read of the key file.
+        loadedMtlsKeys.set(cfg, material.key);
+        configuredSecretsCache.delete(cfg);
+      }
       if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
       if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
       nodeAgent = new https.Agent(material);

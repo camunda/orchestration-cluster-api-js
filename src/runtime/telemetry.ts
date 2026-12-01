@@ -196,6 +196,15 @@ const WELL_FORMED_FORM = new RegExp(
   `^${FORM_CHAR}+=${FORM_CHAR}*(?:&${FORM_CHAR}+=${FORM_CHAR}*)*$`
 );
 
+/**
+ * Text that starts like a JSON object or array: `{`, or `[` followed by a JSON value or `]`.
+ * Bracketed prose (`[redacted]`, `[INFO] ...`) is not. Malformed text that looks like JSON has
+ * unknown fields, so callers fail closed on it rather than treat it as an opaque string.
+ */
+function looksLikeJson(t: string): boolean {
+  return t[0] === '{' || /^\[\s*(?:[[{"\]\-0-9]|true|false|null)/.test(t);
+}
+
 /** Parse JSON, or return `undefined` if the text is not valid JSON. */
 function tryParseJson(text: string): unknown {
   try {
@@ -212,9 +221,11 @@ function tryParseJson(text: string): unknown {
  */
 function redactEmbedded(value: string, depth: number): string {
   const text = value.trim();
-  if (text[0] === '{' || text[0] === '[') {
+  if (looksLikeJson(text)) {
     const parsed = tryParseJson(text);
-    if (parsed === null || typeof parsed !== 'object') return value;
+    // Malformed JSON: its fields (and any credential among them) are unknown. Throwing makes
+    // the caller omit the whole preview rather than log the text unredacted.
+    if (parsed === null || typeof parsed !== 'object') throw new Error('unparseable embedded JSON');
     return depth >= MAX_EMBEDDED_DEPTH
       ? BODY_REDACTED
       : JSON.stringify(redactJsonValue(redactProbeSecrets(parsed), depth + 1));
@@ -422,11 +433,19 @@ function inspectRequestBody(body: unknown): BodyInspection {
     budget(depth, t0.length);
     if (t0.length > MAX_BODY_INSPECT_BYTES) throw new InspectionIncomplete();
     const t = t0.trim();
-    if (t[0] === '{' || t[0] === '[') {
+    if (looksLikeJson(t)) {
       const parsed = tryParseJson(t);
       if (parsed !== undefined) walk(parsed, depth + 1);
-      else if (topLevel) throw new InspectionIncomplete(); // malformed JSON: unknown content
+      // Malformed JSON at any depth: unknown content (it may hold a credential field).
+      else throw new InspectionIncomplete();
     } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
+      // URLSearchParams silently tolerates invalid UTF-8 escapes (`%FF`), which would hide
+      // structure; decoding every component first makes such a body uninspected (throws).
+      for (const pair of t.split('&')) {
+        const eq = pair.indexOf('=');
+        decodeFormComponent(pair.slice(0, eq));
+        decodeFormComponent(pair.slice(eq + 1));
+      }
       walk(new URLSearchParams(t), depth + 1);
     } else if (topLevel && t.length > 0) {
       // Free text: its structure (and any credential in it) is unknown.
