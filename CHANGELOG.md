@@ -1,3 +1,10 @@
+# [11.0.0-alpha.25](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.24...v11.0.0-alpha.25) (2026-12-01)
+
+
+### Bug Fixes
+
+* **auth:** keep mTLS key material and opaque-body credentials out of HTTP telemetry ([#799](https://github.com/camunda/orchestration-cluster-api-js/issues/799)) ([25221ac](https://github.com/camunda/orchestration-cluster-api-js/commit/25221acbfe4fa64cdabebe85cec3d13caf34d860)), closes [#784](https://github.com/camunda/orchestration-cluster-api-js/issues/784) [#784](https://github.com/camunda/orchestration-cluster-api-js/issues/784)
+
 # [11.0.0-alpha.24](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.23...v11.0.0-alpha.24) (2026-12-01)
 
 
