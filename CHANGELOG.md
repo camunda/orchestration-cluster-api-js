@@ -1,3 +1,15 @@
+# [11.0.0-alpha.24](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.23...v11.0.0-alpha.24) (2026-12-01)
+
+
+### Bug Fixes
+
+* redact in linear time and cover every OAuth telemetry field ([#800](https://github.com/camunda/orchestration-cluster-api-js/issues/800)) ([340e109](https://github.com/camunda/orchestration-cluster-api-js/commit/340e10951e40753ad6e42944415a068dd6f1c7dd)), closes [#792](https://github.com/camunda/orchestration-cluster-api-js/issues/792)
+
+
+### Features
+
+* **spec-metadata:** expose per-operation cli command naming ([#802](https://github.com/camunda/orchestration-cluster-api-js/issues/802)) ([4a144b7](https://github.com/camunda/orchestration-cluster-api-js/commit/4a144b738420738ebf4e7aaea315d3c63da8c5bc)), closes [#796](https://github.com/camunda/orchestration-cluster-api-js/issues/796)
+
 # [11.0.0-alpha.23](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.22...v11.0.0-alpha.23) (2026-12-01)
 
 
