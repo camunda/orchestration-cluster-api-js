@@ -8,7 +8,7 @@ describe('redaction: escaped base64 and nested escape variants', () => {
   it('redacts a Basic credential whose base64 "/" is JSON-escaped (\\/ and \\u002f)', () => {
     const enc = b64('id:secret???'); // contains '/'
     expect(enc).toContain('/');
-    for (const v of [enc.replace(/\//g, '\\/'), enc.replace(/\//g, '\\u002F')]) {
+    for (const v of [enc.split('/').join('\\/'), enc.split('/').join('\\u002F')]) {
       const out = redactSecrets(`{"h":"Basic ${v}"}`, ['secret???'], [['id', 'secret???']]);
       expect(out).not.toContain(v);
       expect(out).not.toContain(enc.split('/')[0]);
@@ -16,7 +16,7 @@ describe('redaction: escaped base64 and nested escape variants', () => {
   });
   it('redacts a standalone base64 secret with escaped "/"', () => {
     const enc = b64('secret???');
-    const v = enc.replace(/\//g, '\\/');
+    const v = enc.split('/').join('\\/');
     const out = redactSecrets(`x ${v} y`, ['secret???']);
     expect(out).not.toContain(v);
   });

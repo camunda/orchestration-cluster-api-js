@@ -96,7 +96,7 @@ function charForms(cp: string): CharForms {
         const j = attempt(() => JSON.stringify(f).slice(1, -1));
         if (j === undefined || j === f) continue;
         next.add(j);
-        if (j.includes('/')) next.add(j.replace(/\//g, '\\/'));
+        if (j.includes('/')) next.add(j.split('/').join('\\/'));
       }
       for (const n of next) into.add(n);
       cur = [...next];
@@ -365,7 +365,12 @@ function redactPrepared(text: string, prep: Prepared): string {
     const head = out.slice(0, Math.max(0, out.length - prep.maxSpan));
     // The suffix itself (or the suffix joined to the head) could form a secret: try the
     // standard suffix, then the collision-free marker, then nothing.
-    out = [TRUNCATED, marker, ''].map((sfx) => head + sfx).find((c) => !collides(c)) ?? '';
+    // `head` is a prefix of collision-free output and so contains no form; a form in
+    // `head + sfx` must therefore end inside the suffix and start at most maxSpan characters
+    // before it, so only that window needs checking (keeps this O(suffix), not O(input)).
+    const tail = head.slice(Math.max(0, head.length - prep.maxSpan));
+    const sfx = [TRUNCATED, marker, ''].find((c) => !collides(tail + c));
+    out = sfx === undefined ? '' : head + sfx;
   }
   return out;
 }
