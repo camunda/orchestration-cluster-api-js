@@ -1,5 +1,5 @@
 /**
- * Emit a typed operation metadata map (method, path, path params, request body
+ * Emit a typed operation metadata map (method, path, path and query params, request body
  * content types, success status) keyed by operationId, derived from
  * spec-metadata.json. Published via the `./operations` subpath export so
  * consumers (e.g. c8ctl --dry-run) need not hardcode endpoint literals.
@@ -23,6 +23,7 @@ interface OperationSummary {
   path: string;
   method: string;
   pathParams: string[];
+  queryParams?: Array<{ name: string; required: boolean }>;
   requestBodyContentTypes?: string[];
   successStatus?: number;
 }
@@ -100,6 +101,14 @@ function main(): void {
     );
     lines.push(`    path: ${JSON.stringify(op.path)},`);
     lines.push(`    pathParams: ${JSON.stringify(placeholders)},`);
+    const queryParams = (op.queryParams ?? []).map((q) => q.name);
+    const clash = queryParams.find((q) => placeholders.includes(q));
+    if (clash) {
+      throw new Error(
+        `[emit-operation-metadata] ${op.operationId}: '${clash}' is both a path and a query parameter`
+      );
+    }
+    lines.push(`    queryParams: ${JSON.stringify(queryParams)},`);
     lines.push(`    requestBodyContentTypes: ${JSON.stringify(op.requestBodyContentTypes ?? [])},`);
     lines.push(`    successStatus: ${JSON.stringify(op.successStatus ?? 200)},`);
     lines.push('  },');

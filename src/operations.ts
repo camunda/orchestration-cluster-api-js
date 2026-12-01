@@ -17,6 +17,11 @@
  *
  * @module
  */
+import {
+  serializeArrayParam,
+  serializeObjectParam,
+  serializePrimitiveParam,
+} from './gen/core/pathSerializer.gen';
 import { defaultPathSerializer } from './gen/core/utils.gen';
 import { operations } from './gen/operationMetadata.gen';
 
@@ -41,6 +46,12 @@ export interface OperationMeta {
   readonly path: string;
   /** Names of the `{placeholders}` in `path`, in order of appearance. */
   readonly pathParams: readonly string[];
+  /**
+   * Names of the operation's query parameters (`in: query` in the spec). In the
+   * client's flattened method input these are top-level fields alongside the path
+   * parameters; every other input field belongs to the request body.
+   */
+  readonly queryParams: readonly string[];
   /** Content types accepted for the request body; empty when the operation takes no body. */
   readonly requestBodyContentTypes: readonly string[];
   /** HTTP status of a successful response. */
@@ -111,4 +122,94 @@ export function buildOperationUrl<Op extends OperationId>(
   // Join exactly as the client does (base + path, no slash normalisation), so the
   // preview matches the real request even for a base with a trailing slash.
   return base + path;
+}
+
+/** The request {@link buildOperationRequest} derives from an operation input. */
+export interface OperationRequest {
+  /** Upper-case HTTP method. */
+  readonly method: OperationMeta['method'];
+  /** Full URL, including the serialised query string when query parameters are set. */
+  readonly url: string;
+  /**
+   * The request body (unserialised): the input without its path and query parameters.
+   * `undefined` when the operation takes no body.
+   */
+  readonly body: Record<string, unknown> | undefined;
+}
+
+/**
+ * Serialise query parameters exactly as the client's default query serialiser
+ * (`createQuerySerializer` in src/gen/client/utils.gen.ts: arrays form/explode,
+ * objects deepObject/explode, reserved characters encoded), without importing the
+ * client runtime so `./operations` stays small.
+ */
+function serializeOperationQuery(query: Record<string, unknown>): string {
+  const search: string[] = [];
+  for (const name in query) {
+    const value = query[name];
+    if (value === undefined || value === null) continue;
+    let part: string;
+    if (Array.isArray(value)) {
+      part = serializeArrayParam({
+        allowReserved: false,
+        explode: true,
+        name,
+        style: 'form',
+        value,
+      });
+    } else if (typeof value === 'object') {
+      part = serializeObjectParam({
+        allowReserved: false,
+        explode: true,
+        name,
+        style: 'deepObject',
+        value: value as Record<string, unknown>,
+      });
+    } else {
+      part = serializePrimitiveParam({ allowReserved: false, name, value: value as string });
+    }
+    if (part) search.push(part);
+  }
+  return search.join('&');
+}
+
+/**
+ * Split a flattened `CamundaClient` method input into the HTTP request the client
+ * sends: path parameters go into the URL path, query parameters into the query
+ * string (serialised as the client does), and the remaining fields form the body.
+ *
+ * ```ts
+ * buildOperationRequest('searchVariables', { truncateValues: false, filter: {} }, 'http://host:8080/v2');
+ * // { method: 'POST', url: 'http://host:8080/v2/variables/search?truncateValues=false', body: { filter: {} } }
+ * ```
+ *
+ * The body is returned as given; client-side defaults (e.g. a configured default
+ * tenant id) are not applied.
+ */
+export function buildOperationRequest<Op extends OperationId>(
+  op: Op,
+  input: Record<string, unknown> | undefined,
+  restBaseUrl: string,
+  options: BuildOperationUrlOptions = {}
+): OperationRequest {
+  const meta: OperationMeta | undefined = Object.hasOwn(operations, op)
+    ? operations[op]
+    : undefined;
+  if (!meta) throw new Error(`Unknown operation: ${String(op)}`);
+  const rest: Record<string, unknown> = { ...(input ?? {}) };
+  const pathValues: Record<string, unknown> = {};
+  for (const name of meta.pathParams) {
+    pathValues[name] = rest[name];
+    delete rest[name];
+  }
+  const query: Record<string, unknown> = {};
+  for (const name of meta.queryParams) {
+    if (rest[name] !== undefined) query[name] = rest[name];
+    delete rest[name];
+  }
+  let url = buildOperationUrl(op, pathValues as PathParamsOf<Op>, restBaseUrl, options);
+  const search = serializeOperationQuery(query);
+  if (search) url += `?${search}`;
+  const body = meta.requestBodyContentTypes.length > 0 ? rest : undefined;
+  return { method: meta.method, url, body };
 }
