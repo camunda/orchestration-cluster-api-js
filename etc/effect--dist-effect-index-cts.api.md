@@ -2283,6 +2283,7 @@ const AuditLogEntityTypeEnum: {
     readonly USER_TASK: "USER_TASK";
     readonly VARIABLE: "VARIABLE";
     readonly CLIENT: "CLIENT";
+    readonly PROBE: "PROBE";
 };
 
 // @public (undocumented)
@@ -4029,6 +4030,7 @@ class CamundaCore {
     logger(scope?: string): Logger;
     // (undocumented)
     onAuthHeaders(h: (headers: Record<string, string>) => Record<string, string> | Promise<Record<string, string>>): void;
+    protected _outputRedactor(): (text: string) => string;
     get random(): RandomSource;
     // Warning: (ae-forgotten-export) The symbol "RandomSource" needs to be exported by the entry point index.d.cts
     //
@@ -4533,6 +4535,8 @@ interface ClientCallJobContext {
     callOptions?: () => OperationOptions;
     jobKey?: string;
     onTimeoutChanged?: () => void;
+    processInstanceKey?: string;
+    terminalLedger?: object;
 }
 
 // @public
@@ -19808,7 +19812,10 @@ class ThreadPool {
         onComplete: (completionAction?: {
             method: string;
             args: unknown[];
-        }) => void;
+        }, handlerError?: string, terminalActions?: Array<{
+            method: string;
+            args: unknown[];
+        }>) => void;
         onError: (err: Error) => void;
         jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;

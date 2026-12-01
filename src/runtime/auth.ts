@@ -1,6 +1,7 @@
 import { type Clock, liveClock } from './clock';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
+import { createRedactor, redactSecrets } from './secretRedaction';
 import { prepareCacheDir, readSecureFile, writeSecureFile } from './secureFileCache';
 import type {
   TelemetryAuthErrorEvent,
@@ -55,6 +56,9 @@ export interface AuthTokenCacheEntry {
 class TokenRequestError extends Error {
   code?: string;
   status?: number;
+  /** Sanitized inner errors of an `AggregateError`. */
+  errors?: Array<TokenRequestError | CamundaAuthError>;
+  declare cause?: unknown;
   constructor(name: string, message: string, code?: string, status?: number) {
     super(message);
     this.name = name;
@@ -78,11 +82,17 @@ async function snapshotTokenResponse(
   return { ok, status, json: await res.json() };
 }
 
-/** Replace a raw token-request failure with a sanitized error. `secrets` are redacted from the message. */
+/**
+ * Replace a raw token-request failure with a sanitized error. Every retained string is passed
+ * through `redact` (value-based, all encodings). The original error is never kept: an
+ * `AggregateError`'s inner errors and a `cause` are themselves sanitized recursively (bounded),
+ * so their structure and messages survive without any foreign property.
+ */
 function sanitizeTokenRequestError(
   e: unknown,
-  secrets: string[],
-  own: WeakSet<object>
+  redact: (s: string) => string,
+  own: WeakSet<object>,
+  depth = 0
 ): TokenRequestError | CamundaAuthError {
   // Pass through only errors this request constructed itself (identity, not class): a custom
   // fetch can throw or re-throw its own CamundaAuthError/TokenRequestError carrying the body.
@@ -94,6 +104,9 @@ function sanitizeTokenRequestError(
   let code: string | undefined;
   let status: number | undefined;
   let message: string;
+  let inner: unknown[] | undefined;
+  let rawCause: unknown;
+  let hasCause = false;
   if (raw) {
     // Every access to a foreign object (including `instanceof`, which runs a Proxy's
     // getPrototypeOf trap) happens inside this try, so a hostile error cannot escape.
@@ -108,35 +121,41 @@ function sanitizeTokenRequestError(
       if (typeof st === 'number' && Number.isInteger(st)) status = st;
       const rawMessage: unknown = isErr ? raw.message : undefined;
       message = typeof rawMessage === 'string' ? rawMessage : 'non-Error value thrown';
+      if (isErr && depth < 3) {
+        const errs: unknown = raw.errors;
+        if (Array.isArray(errs)) {
+          // Copy indexed entries into a trusted array: never call a foreign `slice` or
+          // iterator, which could be overridden to throw outside this guard.
+          const n = Math.min(Number(errs.length) || 0, 10);
+          const copy: unknown[] = [];
+          for (let i = 0; i < n; i++) copy.push(errs[i]);
+          inner = copy;
+        }
+        rawCause = raw.cause;
+        hasCause = rawCause !== undefined && rawCause !== null;
+      }
     } catch {
       message = 'unreadable error thrown';
+      inner = undefined;
+      hasCause = false;
     }
   } else {
     message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
   }
-  // Every retained string (message, name, code) gets the same redaction.
-  const redact = (v: string): string => {
-    for (const s of secrets) {
-      if (!s) continue;
-      const forms = new Set([
-        s,
-        new URLSearchParams({ x: s }).toString().slice(2),
-        encodeURIComponent(s),
-        // JSON-escaped (e.g. a serialized request body or error echoed into a message).
-        JSON.stringify(s).slice(1, -1),
-      ]);
-      for (const f of forms) v = v.split(f).join('[REDACTED]');
-    }
-    // Any client_secret form field that survived (e.g. a differently encoded value) is cut too.
-    return v
-      .replace(/(client_secret=)[^&\s]*/gi, '$1[REDACTED]')
-      .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, '$1[REDACTED]"');
-  };
   message = redact(message);
   name = redact(name);
   if (code !== undefined) code = redact(code);
   if (message.length > 500) message = `${message.slice(0, 500)}…`;
-  return new TokenRequestError(name, message, code, status);
+  const out = new TokenRequestError(name, message, code, status);
+  // Never reuse `own` for nested errors: an inner error is foreign even if it is ours.
+  const nested = new WeakSet<object>();
+  if (inner) {
+    const errors: Array<TokenRequestError | CamundaAuthError> = [];
+    for (const i of inner) errors.push(sanitizeTokenRequestError(i, redact, nested, depth + 1));
+    out.errors = errors;
+  }
+  if (hasCause) out.cause = sanitizeTokenRequestError(rawCause, redact, nested, depth + 1);
+  return out;
 }
 
 type HeadersHook = (
@@ -147,6 +166,10 @@ type HeadersHook = (
 class OAuthManager {
   private refreshing: Promise<string> | null = null;
   private token: AuthTokenCacheEntry | null = null;
+  /** The cached access token, if any (for output redaction only). */
+  peekAccessToken(): string | undefined {
+    return this.token?.access_token || undefined;
+  }
   private readonly storageKey: string;
   private readonly isBrowser = typeof window !== 'undefined';
   private readonly session: Storage | null;
@@ -348,6 +371,20 @@ class OAuthManager {
     // Durations are measured, not derived from the token clock: `now` below is the injected
     // clock and may be pinned, which would make an elapsed time meaningless or negative.
     const startedAt = liveClock.now();
+    // Every string field of every OAuth telemetry event (endpoint URL, audience, scopes, error
+    // message, retry reason) goes through value-based redaction of the client secret (all
+    // encodings), the id:secret pair and any cached token: a misconfigured URL or audience, or a
+    // hook that serializes the event, must never see a credential. The same snapshot redacts
+    // every error of this request (`this.token` only changes on success, which returns), so
+    // all strings of one error are redacted against one fixed secret set.
+    const tRedact = createRedactor(
+      [
+        secret,
+        this.token?.access_token,
+        ...configuredSecretsForRedaction(this.cfg).filter((v): v is string => !!v),
+      ],
+      [[this.cfg.oauth.clientId, secret]]
+    );
     while (attempt < max) {
       const controller = new AbortController();
       const timeout = liveClock.deadline(this.cfg.oauth.timeoutMs);
@@ -358,8 +395,8 @@ class OAuthManager {
             type: 'auth.start',
             // biome-ignore lint/plugin: telemetry event timestamp: must be real wall-clock so emitted events correlate with external logs, and never drives cadence
             ts: Date.now(),
-            audience: this.cfg.tokenAudience,
-            endpoint: this.cfg.oauth.oauthUrl,
+            audience: tRedact(this.cfg.tokenAudience),
+            endpoint: tRedact(this.cfg.oauth.oauthUrl),
             cache: !!this.token,
             correlationId: this.correlationProvider?.(),
           };
@@ -427,12 +464,12 @@ class OAuthManager {
             type: 'auth.success',
             // biome-ignore lint/plugin: telemetry event timestamp: must be real wall-clock so emitted events correlate with external logs, and never drives cadence
             ts: Date.now(),
-            audience: this.cfg.tokenAudience,
-            endpoint: this.cfg.oauth.oauthUrl,
+            audience: tRedact(this.cfg.tokenAudience),
+            endpoint: tRedact(this.cfg.oauth.oauthUrl),
             cached: false,
             durationMs: liveClock.now() - startedAt,
             expiresInSec: Math.round((entry.expires_at_epoch_ms - now) / 1000),
-            scopes: entry.scope ? String(entry.scope).split(/\s+/) : undefined,
+            scopes: entry.scope ? tRedact(String(entry.scope)).split(/\s+/) : undefined,
             correlationId: this.correlationProvider?.(),
           };
           this.tHooks?.authSuccess?.(evt);
@@ -443,7 +480,8 @@ class OAuthManager {
       } catch (e: any) {
         timeout.dispose();
         // Boundary: never keep the raw error — it may hold the request body (#756).
-        lastErr = sanitizeTokenRequestError(e, [secret], own);
+        // Value-based: the secret, the id:secret pair (Basic client auth) and any cached token.
+        lastErr = sanitizeTokenRequestError(e, tRedact, own);
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
@@ -457,7 +495,7 @@ class OAuthManager {
             ts: Date.now(),
             attempt,
             nextDelayMs: Math.round(sleep),
-            reason: lastErr?.message || 'error',
+            reason: tRedact(lastErr?.message || 'error'),
             domain: 'auth',
             correlationId: this.correlationProvider?.(),
           });
@@ -472,11 +510,11 @@ class OAuthManager {
         type: 'auth.error',
         // biome-ignore lint/plugin: telemetry event timestamp: must be real wall-clock so emitted events correlate with external logs, and never drives cadence
         ts: Date.now(),
-        audience: this.cfg.tokenAudience,
-        endpoint: this.cfg.oauth.oauthUrl,
+        audience: tRedact(this.cfg.tokenAudience),
+        endpoint: tRedact(this.cfg.oauth.oauthUrl),
         durationMs: liveClock.now() - startedAt,
         status: lastErr instanceof TokenRequestError ? lastErr.status : undefined,
-        message: lastErr?.message || 'error',
+        message: tRedact(lastErr?.message || 'error'),
         correlationId: this.correlationProvider?.(),
       };
       this.tHooks?.authError?.(evt);
@@ -520,6 +558,99 @@ export interface AuthFacade {
   registerHeadersHook(h: HeadersHook): void;
   /** test-only helper */
   debug__setTokenExpiry?(epochMs: number): void;
+}
+
+/** Facade -> reader of its current bearer token, kept off the public interface. */
+const facadeTokenReaders = new WeakMap<object, () => string | undefined>();
+
+/** The bearer token a facade currently holds (undefined if none), for output redaction. */
+export function currentAccessTokenForRedaction(facade: AuthFacade): string | undefined {
+  try {
+    return facadeTokenReaders.get(facade)?.();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Per-config cache: a file-loaded mTLS key is read once per configuration, not per request. */
+const configuredSecretsCache = new WeakMap<object, string[]>();
+/**
+ * The exact mTLS key material handed to the HTTPS agent, per config. The agent keeps this
+ * snapshot for its lifetime, so it must be redacted even if the key file later changes or
+ * disappears.
+ */
+const loadedMtlsKeys = new WeakMap<object, string>();
+
+/**
+ * Every form of an mTLS private key that can appear in foreign text: the whole PEM, the PEM
+ * with CRLF line endings, its base64 body joined without line breaks, and each body line
+ * (an error can quote part of the key). Header/footer lines are not secret and are skipped.
+ */
+function pemSecretForms(pem: string): string[] {
+  const out = [pem, pem.trim()];
+  const lines = pem.split(/\r?\n/).map((l) => l.trim());
+  out.push(lines.join('\r\n'));
+  const body = lines.filter((l) => l && !/^-----/.test(l) && !/^[A-Za-z-]+:/.test(l));
+  if (body.length) out.push(body.join(''));
+  for (const l of body) if (l.length >= 16) out.push(l);
+  return out.filter((v) => v.length > 0);
+}
+
+/**
+ * The configured credentials (OAuth client secret, Basic password, mTLS private key — inline
+ * or file-loaded — and its passphrase), for redaction from HTTP error messages only. Lives here
+ * because auth.ts is the only module allowed to `reveal()`. Never throws.
+ */
+export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
+  const cached = cfg && typeof cfg === 'object' ? configuredSecretsCache.get(cfg) : undefined;
+  if (cached) return cached;
+  const out: string[] = [];
+  const add = (f: () => string | undefined) => {
+    try {
+      const v = f();
+      if (typeof v === 'string' && v) out.push(v);
+    } catch {
+      /* unavailable credential: nothing to redact */
+    }
+  };
+  add(() => cfg.oauth?.clientSecret?.reveal());
+  add(() => cfg.auth?.basic?.password?.reveal());
+  add(() => cfg.mtls?.keyPassphrase?.reveal());
+  // `id:secret` pairs travel base64-encoded (HTTP Basic, OAuth client auth); the base64 of the
+  // pair need not contain any encoded form of the secret alone, so redact the pair itself too.
+  add(() => {
+    const s = cfg.oauth?.clientSecret?.reveal();
+    return s ? `${cfg.oauth?.clientId ?? ''}:${s}` : undefined;
+  });
+  add(() => {
+    const s = cfg.auth?.basic?.password?.reveal();
+    return s ? `${cfg.auth?.basic?.username ?? ''}:${s}` : undefined;
+  });
+  const keys: string[] = [];
+  try {
+    const inline = cfg.mtls?.key?.reveal();
+    if (inline) keys.push(inline);
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (cfg.mtls?.keyPath && node) keys.push(node.fs.readFileSync(cfg.mtls.keyPath, 'utf8'));
+  } catch {
+    /* unreadable key file: the agent could not have sent it either */
+  }
+  try {
+    const loaded = cfg && typeof cfg === 'object' ? loadedMtlsKeys.get(cfg) : undefined;
+    if (loaded && !keys.includes(loaded)) keys.push(loaded);
+  } catch {
+    /* ignore */
+  }
+  for (const k of keys) out.push(...pemSecretForms(k));
+  try {
+    if (cfg && typeof cfg === 'object') configuredSecretsCache.set(cfg, out);
+  } catch {
+    /* ignore */
+  }
+  return out;
 }
 
 export function createAuthFacade(
@@ -576,6 +707,12 @@ export function createAuthFacade(
       if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
       if (cfg.mtls.key || cfg.mtls.keyPath)
         material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
+      if (typeof material.key === 'string' && material.key) {
+        // Seed redaction with the exact snapshot the agent retains; drop any cache computed
+        // from a different read of the key file.
+        loadedMtlsKeys.set(cfg, material.key);
+        configuredSecretsCache.delete(cfg);
+      }
       if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
       if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
       nodeAgent = new https.Agent(material);
@@ -584,9 +721,17 @@ export function createAuthFacade(
         (globalThis as any).__CAMUNDA_MTLS_AGENT = nodeAgent;
       } catch {}
     } catch (e) {
+      // Only a redacted message is logged: the raw error may echo key material.
+      let msg = 'unknown error';
+      try {
+        const m: unknown = (e as any)?.message;
+        if (typeof m === 'string') msg = m;
+      } catch {
+        /* ignore */
+      }
       authLogger.warn(
         'Failed to create mTLS agent – proceeding without mTLS',
-        (e as any)?.message || e
+        redactSecrets(msg, [cfg.mtls.key?.reveal(), cfg.mtls.keyPassphrase?.reveal()])
       );
     }
   }
@@ -597,7 +742,7 @@ export function createAuthFacade(
     }
     return fetcher(input, init);
   };
-  return {
+  const facade: AuthFacade = {
     async getAuthHeaders() {
       const h: Record<string, string> = {};
       if (oauth) h.Authorization = `Bearer ${await oauth.getToken(withAgent)}`;
@@ -625,5 +770,7 @@ export function createAuthFacade(
       }
     },
   };
+  facadeTokenReaders.set(facade, () => oauth?.peekAccessToken());
+  return facade;
 }
 // (No default singleton export; auth is instance-scoped via Camunda constructor.)

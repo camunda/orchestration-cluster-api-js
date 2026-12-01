@@ -2296,6 +2296,7 @@ export const AuditLogEntityTypeEnum: {
     readonly USER_TASK: "USER_TASK";
     readonly VARIABLE: "VARIABLE";
     readonly CLIENT: "CLIENT";
+    readonly PROBE: "PROBE";
 };
 
 // @public (undocumented)
@@ -3714,6 +3715,7 @@ class CamundaCore {
     logger(scope?: string): Logger;
     // (undocumented)
     onAuthHeaders(h: (headers: Record<string, string>) => Record<string, string> | Promise<Record<string, string>>): void;
+    protected _outputRedactor(): (text: string) => string;
     get random(): RandomSource;
     // (undocumented)
     protected _random: RandomSource;
@@ -4216,6 +4218,8 @@ interface ClientCallJobContext {
     callOptions?: () => OperationOptions;
     jobKey?: string;
     onTimeoutChanged?: () => void;
+    processInstanceKey?: string;
+    terminalLedger?: object;
 }
 
 // @public
@@ -5603,6 +5607,7 @@ export function createLiveClock(source?: () => number): Clock;
 export interface CreateLoggerOptions {
     // (undocumented)
     level?: LogLevel;
+    redactor?: () => ((text: string) => string) | undefined;
     // (undocumented)
     scope?: string;
     // (undocumented)
@@ -18994,7 +18999,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:f58cdcea03d867c2f88767cb3f1195f6c47c1d2eeedfcd18cf6624bdbda6960f";
+export const SPEC_HASH: "sha256:bf500c6f161bac9e1eca11452fd2fce080ef53f6e6f20f96998ae7294ae2e1c2";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.ts
 //
@@ -19987,7 +19992,10 @@ export class ThreadPool {
         onComplete: (completionAction?: {
             method: string;
             args: unknown[];
-        }) => void;
+        }, handlerError?: string, terminalActions?: Array<{
+            method: string;
+            args: unknown[];
+        }>) => void;
         onError: (err: Error) => void;
         jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;

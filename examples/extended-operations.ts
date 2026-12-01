@@ -376,10 +376,10 @@ async function getVariableHistoryItemExample(variableHistoryItemKey: VariableHis
 
   const item = await camunda.getVariableHistoryItem(
     { variableHistoryItemKey },
-    { consistency: { waitUpToMs: 0 } }
+    { consistency: { waitUpToMs: 5000 } }
   );
 
-  console.log(`${item.name} changed at ${item.timestamp}: ${item.value}`);
+  console.log(`${item.name} = ${item.value}`);
 }
 //#endregion GetVariableHistoryItem
 

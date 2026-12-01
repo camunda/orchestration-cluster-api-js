@@ -4221,10 +4221,10 @@ export class CamundaClientBase extends CamundaCore {
    * 
    *   const item = await camunda.getVariableHistoryItem(
    *     { variableHistoryItemKey },
-   *     { consistency: { waitUpToMs: 0 } }
+   *     { consistency: { waitUpToMs: 5000 } }
    *   );
    * 
-   *   console.log(`${item.name} changed at ${item.timestamp}: ${item.value}`);
+   *   console.log(`${item.name} = ${item.value}`);
    * }
    * ```
    * @operationId getVariableHistoryItem

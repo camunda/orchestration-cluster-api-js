@@ -1444,6 +1444,7 @@ export const AuditLogEntityTypeEnum = {
   USER_TASK: 'USER_TASK',
   VARIABLE: 'VARIABLE',
   CLIENT: 'CLIENT',
+  PROBE: 'PROBE',
 } as const;
 export type AuditLogEntityTypeEnum = (typeof AuditLogEntityTypeEnum)[keyof typeof AuditLogEntityTypeEnum];
 /**
@@ -10451,7 +10452,10 @@ export type CreateProcessInstanceResult = {
      */
     tenantId: TenantId;
     /**
-     * All the variables visible in the root scope.
+     * The result variables of the process instance. Only filled when the request sets
+     * `awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`
+     * to limit which variables are returned.
+     *
      */
     variables: {
         [key: string]: unknown;
@@ -25599,8 +25603,8 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 
 // branding-plugin generated
-// schemaVersion=2.0.0
-// specHash=sha256:f58cdcea03d867c2f88767cb3f1195f6c47c1d2eeedfcd18cf6624bdbda6960f
+// schemaVersion=2.1.0
+// specHash=sha256:bf500c6f161bac9e1eca11452fd2fce080ef53f6e6f20f96998ae7294ae2e1c2
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

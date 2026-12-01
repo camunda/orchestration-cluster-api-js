@@ -1,0 +1,52 @@
+/**
+ * Test fixture: threaded handler whose terminal-command sequence is picked by the job's
+ * `mode` variable (issue #753).
+ * - bigint-complete-then-throw: complete with a BigInt payload (serializable), then throw
+ * - invalid-fail-then-throw: fail with a request the main thread rejects, then throw
+ * - unsendable-complete-then-fail: complete with a circular payload, then a valid fail
+ */
+const handler = async (job, _client) => {
+  const mode = job.variables?.mode;
+  if (mode === 'bigint-complete-then-throw') {
+    await job.complete({ amount: 42n });
+    throw new Error('thrown after bigint complete');
+  }
+  if (mode === 'invalid-fail-then-throw') {
+    await job.fail({ errorMessage: 'x', retries: 0.5 });
+    throw new Error('thrown after invalid fail');
+  }
+  if (mode === 'unsendable-complete-then-fail') {
+    const variables = {};
+    variables.self = variables;
+    await job.complete(variables);
+    await job.fail({ errorMessage: 'handler fail after unsendable complete', retries: 0 });
+    return;
+  }
+  // #763: a command the main thread rejects unsent must not discard a later valid one.
+  if (mode === 'invalid-fail-then-complete') {
+    await job.fail({ errorMessage: 'x', retries: 0.5 });
+    await job.complete({ done: true });
+    return;
+  }
+  if (mode === 'invalid-fail-then-complete-then-throw') {
+    await job.fail({ errorMessage: 'x', retries: 0.5 });
+    await job.complete({ done: true });
+    throw new Error('thrown after valid complete');
+  }
+  // Each terminal command is answered with HTTP 400 by the test: it was sent (rejected), so
+  // no automatic failJob may follow the throw.
+  if (mode === 'rejected-complete-then-throw') {
+    await job.complete({ a: 1 }).catch(() => {});
+    throw new Error('thrown after rejected complete');
+  }
+  if (mode === 'rejected-fail-then-throw') {
+    await job.fail({ errorMessage: 'rejected fail', retries: 0 }).catch(() => {});
+    throw new Error('thrown after rejected fail');
+  }
+  if (mode === 'rejected-error-then-throw') {
+    await job.error({ errorCode: 'E', errorMessage: 'rejected error' }).catch(() => {});
+    throw new Error('thrown after rejected error');
+  }
+  throw new Error(`unknown mode ${mode}`);
+};
+export default handler;

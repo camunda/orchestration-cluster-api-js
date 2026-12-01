@@ -1,3 +1,4 @@
+import { REDACTED, redactDeep } from './secretRedaction';
 // Per-client logger (no global singleton). Construct via createLogger.
 
 // Added 'silly' for deep diagnostics (unsafe: logs HTTP bodies when enabled elsewhere)
@@ -39,12 +40,26 @@ export interface CreateLoggerOptions {
   level?: LogLevel;
   transport?: LogTransport;
   scope?: string;
+  /**
+   * Redactor applied to every log argument (deeply, including error cause chains) before it
+   * reaches the transport or the console. Read per event so credential changes apply.
+   */
+  redactor?: () => ((text: string) => string) | undefined;
 }
 
 export function createLogger(opts: CreateLoggerOptions = {}): Logger {
   let currentLevel: LogLevel = opts.level || 'error';
   let transport: LogTransport | undefined = opts.transport;
   const baseScope = opts.scope || '';
+  function scrub(v: unknown): any {
+    let r: ((text: string) => string) | undefined;
+    try {
+      r = opts.redactor?.();
+    } catch {
+      return REDACTED;
+    }
+    return r ? redactDeep(v, r) : v;
+  }
 
   function isEnabled(need: LogLevel) {
     return ORDER[currentLevel] >= ORDER[need];
@@ -55,7 +70,8 @@ export function createLogger(opts: CreateLoggerOptions = {}): Logger {
   }
   function emit(level: LogLevel, scope: string, rawArgs: any[]) {
     if (!isEnabled(level)) return;
-    const args = evalArgs(rawArgs);
+    const scrubbed = scrub(evalArgs(rawArgs));
+    const args: any[] = Array.isArray(scrubbed) ? scrubbed : [REDACTED];
     // biome-ignore lint/plugin: log event timestamp: must be real wall-clock to correlate with external logs
     const evt: LogEvent = { level, scope, ts: Date.now(), args };
     if (transport) {
@@ -73,6 +89,9 @@ export function createLogger(opts: CreateLoggerOptions = {}): Logger {
   }
   function emitCode(level: LogLevel, scope: string, code: string, msg: string, data?: any) {
     if (!isEnabled(level)) return;
+    const scrubbedMsg = scrub(msg);
+    msg = typeof scrubbedMsg === 'string' ? scrubbedMsg : REDACTED;
+    data = data === undefined ? data : scrub(data);
     // biome-ignore lint/plugin: log event timestamp: must be real wall-clock to correlate with external logs
     const evt: LogEvent = { level, scope, ts: Date.now(), args: [msg], code, data };
     if (transport) {

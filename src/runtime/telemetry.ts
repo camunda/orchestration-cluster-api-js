@@ -1,6 +1,9 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
+
+import { liveClock } from './clock';
 import type { Logger } from './logger';
 import { redactProbeSecrets } from './probeSecrets';
+import { createRedactor } from './secretRedaction';
 import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
@@ -19,6 +22,8 @@ export interface TelemetryOptionsInternal {
   logger?: Logger; // optional, only used for trace mirroring
   mirrorToLog?: boolean; // if true, emit trace level log.code events
   supportLogger?: SupportLogger; // unconditional sink (even when main log level filters)
+  /** Configured credentials (e.g. the OAuth client secret) redacted from error messages. */
+  knownSecrets?: () => (string | undefined)[];
 }
 
 interface BaseEvt {
@@ -102,6 +107,9 @@ export type TelemetryRetryDomainEvent = TelemetryRetryEvent;
 function redactUrl(u: string): string {
   try {
     const url = new URL(u);
+    // Userinfo (`https://user:password@host`) is a credential: never report it.
+    url.username = '';
+    url.password = '';
     if (url.searchParams && Array.from(url.searchParams.keys()).length) {
       const keys = Array.from(new Set(Array.from(url.searchParams.keys())));
       url.search = keys.length ? `?${keys.map((k) => k).join('&')}` : '';
@@ -151,6 +159,18 @@ function isSecretBodyField(name: string): boolean {
 const MAX_EMBEDDED_DEPTH = 4;
 
 /**
+ * Bounds on request-body inspection (secret discovery and previews). A body larger than
+ * `MAX_BODY_INSPECT_BYTES`, nested deeper than `MAX_BODY_INSPECT_DEPTH`, with more than
+ * `MAX_BODY_INSPECT_NODES` values, or taking longer than `MAX_BODY_INSPECT_MS` to walk is not
+ * inspected: it is reported as uninspected, so a failure's error text is withheld and its
+ * preview omitted, rather than buffered or walked without limit.
+ */
+export const MAX_BODY_INSPECT_BYTES = 256 * 1024;
+export const MAX_BODY_INSPECT_DEPTH = 64;
+export const MAX_BODY_INSPECT_NODES = 20_000;
+export const MAX_BODY_INSPECT_MS = 100;
+
+/**
  * Decode a form name or value (`+` is a space). A malformed escape (`%FF` is not valid UTF-8)
  * throws, and the throw is deliberately not caught here: falling back to the raw text would
  * judge an encoded name (`client_%73ecret%FF`) against the credential words and miss it, and
@@ -176,6 +196,18 @@ const WELL_FORMED_FORM = new RegExp(
   `^${FORM_CHAR}+=${FORM_CHAR}*(?:&${FORM_CHAR}+=${FORM_CHAR}*)*$`
 );
 
+/**
+ * Text that may be a JSON object or array: anything starting with `{` or `[`, except an
+ * explicitly recognised bracketed label (`[redacted]`, `[INFO] ...`: a single word inside the
+ * brackets, followed by whitespace or the end). Anything else bracket-leading, valid or not
+ * (`[oops, {"password":...}]`), has unknown fields, so callers fail closed on malformed text
+ * rather than treat it as an opaque string.
+ */
+const BRACKETED_LABEL = /^\[[A-Za-z][A-Za-z0-9_-]*\](?:\s|$)/;
+function looksLikeJson(t: string): boolean {
+  return t[0] === '{' || (t[0] === '[' && !BRACKETED_LABEL.test(t));
+}
+
 /** Parse JSON, or return `undefined` if the text is not valid JSON. */
 function tryParseJson(text: string): unknown {
   try {
@@ -192,9 +224,11 @@ function tryParseJson(text: string): unknown {
  */
 function redactEmbedded(value: string, depth: number): string {
   const text = value.trim();
-  if (text[0] === '{' || text[0] === '[') {
+  if (looksLikeJson(text)) {
     const parsed = tryParseJson(text);
-    if (parsed === null || typeof parsed !== 'object') return value;
+    // Malformed JSON: its fields (and any credential among them) are unknown. Throwing makes
+    // the caller omit the whole preview rather than log the text unredacted.
+    if (parsed === null || typeof parsed !== 'object') throw new Error('unparseable embedded JSON');
     return depth >= MAX_EMBEDDED_DEPTH
       ? BODY_REDACTED
       : JSON.stringify(redactJsonValue(redactProbeSecrets(parsed), depth + 1));
@@ -202,7 +236,46 @@ function redactEmbedded(value: string, depth: number): string {
   if (value.includes('=') && WELL_FORMED_FORM.test(value)) {
     return depth >= MAX_EMBEDDED_DEPTH ? BODY_REDACTED : redactFormBody(value, depth + 1);
   }
+  // Opaque text that still carries a JSON-like fragment (`[INFO] {"password":...}`,
+  // `note: {...}`): a quoted key after a bracket means fields we cannot judge by name, so
+  // fail closed and omit the preview rather than log the fragment verbatim.
+  if (hasEmbeddedJsonKey(value) || mentionsSecretField(value))
+    throw new Error('embedded JSON fragment or credential field in opaque text');
   return value;
+}
+
+/**
+ * Opaque text that names a credential field followed by `=` or `:` (`note password=hunter2`,
+ * `{'password': 'x'}`, `secret: x`): its value cannot be delimited, so callers fail closed.
+ */
+// A colon counts before anything but another colon or the end (`password: x`, `password:x`,
+// `password:hunter2:tail`). A name preceded by `:` is still a candidate (`note:password=x`,
+// `url=x:password:x`, `note:password:735291`). The only exemption is a value that is, as a
+// whole, a probe identifier `<probe-kind>/<template-id>:<version>`
+// (`validate-configuration/io.camunda:aws-credential:1`): a kind, a reverse-DNS namespace
+// (at least one dot), a name and a numeric version, nothing else, and whose name is not itself a credential field.
+const FIELD_ASSIGN = /(?<![A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:]))/g;
+const PROBE_IDENTIFIER =
+  /^[a-z][a-z0-9-]{0,63}\/[a-z][a-z0-9_-]{0,63}(?:\.[a-z][a-z0-9_-]{0,63}){1,8}:([A-Za-z][A-Za-z0-9_.-]{0,127}):\d{1,9}$/;
+function mentionsSecretField(value: string): boolean {
+  // A probe identifier is exempt only when its name is a kebab-case template name
+  // (`aws-credential`); a bare field name (`.../io.camunda:password:735291`,
+  // `x/a.b:clientSecret:1`) still names a credential and fails closed.
+  const probe = PROBE_IDENTIFIER.exec(value.trim());
+  if (probe) return !probe[1].includes('-') && isSecretBodyField(probe[1]);
+  for (const m of value.matchAll(FIELD_ASSIGN)) {
+    if (isSecretBodyField(m[1])) return true;
+  }
+  return false;
+}
+
+/**
+ * A `{` or `[` later followed by a quoted name and a colon (escaped quotes included). Linear:
+ * one search for the first bracket, one for a quote-colon after it.
+ */
+function hasEmbeddedJsonKey(value: string): boolean {
+  const open = value.search(/[{[]/);
+  return open >= 0 && /"\s*:/.test(value.slice(open));
 }
 
 /**
@@ -224,15 +297,17 @@ function redactFormBody(body: string, depth: number): string {
 }
 
 /** Mask the credential fields anywhere in a parsed JSON value. */
-function redactJsonValue(value: unknown, depth: number): unknown {
+function redactJsonValue(value: unknown, depth: number, nesting = 0): unknown {
   if (typeof value === 'string') return redactEmbedded(value, depth);
   if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map((v) => redactJsonValue(v, depth));
+  // Past the nesting cap the subtree is masked whole rather than walked.
+  if (nesting >= MAX_BODY_INSPECT_DEPTH) return BODY_REDACTED;
+  if (Array.isArray(value)) return value.map((v) => redactJsonValue(v, depth, nesting + 1));
   // A null prototype: `JSON.parse` can produce an own `__proto__` key, which a plain object
   // would take as a prototype assignment and silently drop.
   const out: Record<string, unknown> = Object.create(null);
   for (const [k, v] of Object.entries(value)) {
-    out[k] = isSecretBodyField(k) ? BODY_REDACTED : redactJsonValue(v, depth);
+    out[k] = isSecretBodyField(k) ? BODY_REDACTED : redactJsonValue(v, depth, nesting + 1);
   }
   return out;
 }
@@ -276,6 +351,7 @@ function omittedPreview(body: string, contentType: string | null | undefined): s
  */
 export function redactBodyPreview(body: string, contentType?: string | null): string {
   if (!body) return body;
+  if (body.length > MAX_BODY_INSPECT_BYTES) return omittedPreview(body, contentType);
   try {
     const trimmed = body.trim();
     if (trimmed[0] === '{' || trimmed[0] === '[') {
@@ -318,6 +394,296 @@ function headerValue(headers: unknown, name: string): string | undefined {
 
 let globalRequestCounter = 0;
 
+/** Credential-bearing request headers whose values must never reach telemetry or logs. */
+const CREDENTIAL_HEADERS = ['authorization', 'proxy-authorization', 'cookie', 'x-api-key'];
+
+/**
+ * Credentials carried in request headers (init headers and a Request's own headers): each full
+ * value, the token after an auth scheme, and for Basic auth the decoded `user:pass` and password.
+ */
+function headerSecrets(input: unknown, init: RequestInit | undefined): string[] {
+  const out: string[] = [];
+  const sources: unknown[] = [init?.headers];
+  if (typeof Request !== 'undefined' && input instanceof Request) sources.push(input.headers);
+  for (const src of sources) {
+    for (const name of CREDENTIAL_HEADERS) {
+      const v = headerValue(src, name);
+      if (!v) continue;
+      out.push(v);
+      const m = /^\s*(\S+)\s+(.+?)\s*$/.exec(v);
+      if (!m) continue;
+      out.push(m[2]);
+      if (m[1].toLowerCase() === 'basic') {
+        try {
+          const decoded = typeof atob === 'function' ? atob(m[2]) : '';
+          if (decoded) {
+            out.push(decoded);
+            const i = decoded.indexOf(':');
+            if (i >= 0 && i < decoded.length - 1) out.push(decoded.slice(i + 1));
+          }
+        } catch {
+          /* not base64 */
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Outcome of inspecting a request body for credentials. */
+interface BodyInspection {
+  secrets: string[];
+  /** False when the body could not be fully inspected (opaque, malformed, or over a bound). */
+  complete: boolean;
+}
+
+class InspectionIncomplete extends Error {}
+
+/**
+ * Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body, found at
+ * any depth: nested objects, arrays, and strings that are themselves JSON or form encodings.
+ * A secret-named field whose value is a structure contributes every string inside it.
+ *
+ * `complete` is false when the body's content is not known: an opaque body (Blob, File,
+ * ArrayBuffer, typed array, stream), text that is neither JSON nor a well-formed form, JSON
+ * that does not parse, or a body over the byte, depth, value-count or time bound. Such a body
+ * may carry a credential this function cannot find. Never throws.
+ */
+function inspectRequestBody(body: unknown): BodyInspection {
+  const out: string[] = [];
+  let nodes = 0;
+  let bytes = 0;
+  const deadline = liveClock.now() + MAX_BODY_INSPECT_MS;
+  const budget = (depth: number, size = 0): void => {
+    bytes += size;
+    if (
+      ++nodes > MAX_BODY_INSPECT_NODES ||
+      depth > MAX_BODY_INSPECT_DEPTH ||
+      bytes > MAX_BODY_INSPECT_BYTES * 4 ||
+      ((nodes & 255) === 0 && liveClock.now() > deadline)
+    )
+      throw new InspectionIncomplete();
+  };
+  const all = (v: unknown, depth: number): void => {
+    budget(depth);
+    if (typeof v === 'string') {
+      if (v) out.push(v);
+    } else if (Array.isArray(v)) for (const x of v) all(x, depth + 1);
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) all(x, depth + 1);
+  };
+  const text = (t0: string, depth: number, topLevel: boolean): void => {
+    budget(depth, t0.length);
+    if (t0.length > MAX_BODY_INSPECT_BYTES) throw new InspectionIncomplete();
+    const t = t0.trim();
+    if (looksLikeJson(t)) {
+      const parsed = tryParseJson(t);
+      if (parsed !== undefined) walk(parsed, depth + 1);
+      // Malformed JSON at any depth: unknown content (it may hold a credential field).
+      else throw new InspectionIncomplete();
+    } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
+      // URLSearchParams silently tolerates invalid UTF-8 escapes (`%FF`), which would hide
+      // structure; decoding every component first makes such a body uninspected (throws).
+      for (const pair of t.split('&')) {
+        const eq = pair.indexOf('=');
+        decodeFormComponent(pair.slice(0, eq));
+        decodeFormComponent(pair.slice(eq + 1));
+      }
+      walk(new URLSearchParams(t), depth + 1);
+    } else if (topLevel ? t.length > 0 : hasEmbeddedJsonKey(t) || mentionsSecretField(t)) {
+      // Free text at the top, or an embedded string carrying a JSON fragment or a credential
+      // field name: its structure (and any credential in it) is unknown.
+      throw new InspectionIncomplete();
+    }
+  };
+  const walk = (v: unknown, depth: number): void => {
+    budget(depth);
+    if (typeof v === 'string') {
+      text(v, depth, false);
+    } else if (
+      v instanceof URLSearchParams ||
+      (typeof FormData !== 'undefined' && v instanceof FormData)
+    ) {
+      for (const [k, x] of (v as any).entries()) {
+        // A File/Blob entry's content is not read: the body is not fully known.
+        if (typeof x !== 'string') throw new InspectionIncomplete();
+        budget(depth + 1, x.length);
+        if (isSecretBodyField(String(k))) {
+          if (x) out.push(x);
+        } else walk(x, depth + 1);
+      }
+    } else if (Array.isArray(v)) {
+      for (const x of v) walk(x, depth + 1);
+    } else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (isSecretBodyField(k)) all(x, depth + 1);
+        else walk(x, depth + 1);
+      }
+    }
+  };
+  try {
+    if (typeof body === 'string') text(body, 0, true);
+    else if (
+      body instanceof URLSearchParams ||
+      (typeof FormData !== 'undefined' && body instanceof FormData)
+    )
+      walk(body, 0);
+    else if (
+      (typeof Blob !== 'undefined' && body instanceof Blob) ||
+      body instanceof ArrayBuffer ||
+      ArrayBuffer.isView(body) ||
+      (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream) ||
+      (body !== null && typeof body === 'object' && Symbol.asyncIterator in (body as object))
+    )
+      return { secrets: out, complete: false };
+    else if (
+      body !== null &&
+      typeof body === 'object' &&
+      Object.getPrototypeOf(body) === Object.prototype
+    )
+      walk(body, 0);
+    else if (body !== null && body !== undefined) return { secrets: out, complete: false };
+  } catch {
+    // Over a bound, or unreadable: unknown content.
+    return { secrets: out, complete: false };
+  }
+  return { secrets: out, complete: true };
+}
+
+/** Reported instead of the error message when the request's body was not inspected for secrets. */
+/**
+ * The response status as reported to hooks and sinks: an integer HTTP status, or 0. A custom
+ * fetch can return any value as `status`, including a string carrying a credential, and the
+ * status reaches `afterResponse` and the logs before anything else sanitizes it. Never throws.
+ */
+function safeStatus(res: unknown): number {
+  try {
+    const s: unknown = (res as any)?.status;
+    return typeof s === 'number' && Number.isInteger(s) && s >= 0 && s <= 999 ? s : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Read at most `maxBytes` of a (cloned) Request's body as text, within `ms`. Returns undefined
+ * if the body is larger, slower, or unreadable; the stream is cancelled so the clone's buffered
+ * data is released promptly. Never throws.
+ */
+async function readBoundedText(
+  req: Request,
+  maxBytes: number,
+  ms: number
+): Promise<string | undefined> {
+  const len = Number(req.headers.get('content-length'));
+  if (Number.isFinite(len) && len > maxBytes) return undefined;
+  let clone: Request;
+  try {
+    clone = req.clone();
+  } catch {
+    return undefined;
+  }
+  const stream = clone.body;
+  if (!stream) return '';
+  const reader = stream.getReader();
+  const deadline = liveClock.deadline(ms);
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    if (deadline.signal.aborted) resolve('timeout');
+    else deadline.signal.addEventListener('abort', () => resolve('timeout'), { once: true });
+  });
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let ok = false;
+  try {
+    for (;;) {
+      const r = await Promise.race([reader.read(), timedOut]);
+      if (r === 'timeout') break;
+      if (r.done) {
+        ok = true;
+        break;
+      }
+      total += r.value.byteLength;
+      if (total > maxBytes) break;
+      chunks.push(r.value);
+    }
+  } catch {
+    ok = false;
+  } finally {
+    deadline.dispose();
+    // Release the clone's branch of the body whether or not it was read to the end.
+    reader.cancel().catch(() => {});
+  }
+  if (!ok) return undefined;
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    buf.set(c, off);
+    off += c.byteLength;
+  }
+  return new TextDecoder().decode(buf);
+}
+
+const UNINSPECTED_BODY_MESSAGE =
+  'request failed (error message withheld: request body could not be inspected for secrets)';
+
+/**
+ * The error message reported to telemetry hooks and log sinks. A user-supplied fetch can echo
+ * the request (including a token request's `client_secret`) into its rejection, so secret body
+ * values are redacted here, before any hook or sink sees the message. Never throws.
+ */
+function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): string {
+  // The message and its cause chain (undici reports the real reason in `cause`), each redacted.
+  // Error text is only ever taken from the error, never from the request body.
+  const parts: string[] = [];
+  // One snapshot of the secret set for the whole chain.
+  const redact = createRedactor([...secrets]);
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  for (let i = 0; i < 4 && cur !== undefined && cur !== null && !seen.has(cur); i++) {
+    seen.add(cur);
+    let msg: string;
+    try {
+      const m: unknown = cur?.message;
+      msg = typeof m === 'string' && m ? m : String(cur);
+    } catch {
+      msg = 'unreadable error thrown';
+    }
+    parts.push(redact(msg));
+    try {
+      cur = typeof cur === 'object' ? cur.cause : undefined;
+    } catch {
+      cur = undefined;
+    }
+  }
+  return parts.join(' <- cause: ');
+}
+
+/**
+ * Credentials a URL carries: userinfo and the values of query parameters whose names denote a
+ * credential (same rule as body fields). Other query values (`page=1`, `sort=true`) are not
+ * secrets, and redacting them would mangle unrelated text such as `127.0.0.1` in the error.
+ * Never throws.
+ */
+function urlSecrets(u: string): string[] {
+  const out: string[] = [];
+  try {
+    const url = new URL(u);
+    for (const v of [url.username, url.password]) {
+      if (v) {
+        out.push(v);
+        try {
+          out.push(decodeURIComponent(v));
+        } catch {
+          /* raw form already added */
+        }
+      }
+    }
+    for (const [k, v] of url.searchParams.entries()) if (v && isSecretBodyField(k)) out.push(v);
+  } catch {
+    /* not a parseable URL */
+  }
+  return out;
+}
+
 // No-op fast path wrapper
 export function wrapFetch(
   orig: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
@@ -349,6 +715,25 @@ export function wrapFetch(
     if (!msg) return '';
     return msg.replace(/\s+/g, ' ').slice(0, 300);
   }
+  // One redactor per distinct configured secret set, reused across requests (building one
+  // precomputes every variant, which is too costly to repeat per request).
+  let cachedKey: string | undefined;
+  let cachedRedactor: (s: string) => string = (x) => x;
+  function configuredRedactor(): (s: string) => string {
+    try {
+      const known = (opts!.knownSecrets?.() ?? []).filter(
+        (k): k is string => typeof k === 'string' && k.length > 0
+      );
+      const key = JSON.stringify(known);
+      if (key !== cachedKey) {
+        cachedRedactor = known.length ? createRedactor(known) : (x) => x;
+        cachedKey = key;
+      }
+      return cachedRedactor;
+    } catch {
+      return () => '[redacted]';
+    }
+  }
   return async function wrapped(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const attempt = (init as any)?.__camundaAttempt || 1; // future retry integration
     let method: string = 'GET';
@@ -361,7 +746,10 @@ export function wrapFetch(
     else if (typeof URL !== 'undefined' && input instanceof URL) origUrl = input.toString();
     else if (typeof Request !== 'undefined' && input instanceof Request) origUrl = input.url;
     else origUrl = (input as any)?.url || input?.toString?.() || String(input);
-    const redactedUrl = redactUrl(origUrl);
+    // Configured credentials (the OAuth client secret) are redacted by value from every string
+    // this wrapper reports (URL, body and response previews), in all encodings.
+    const configured = configuredRedactor();
+    const redactedUrl = configured(redactUrl(origUrl));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
     // biome-ignore lint/plugin: HTTP span start: duration must report real elapsed time; paired with the same source at both ends so the span stays internally consistent
@@ -373,15 +761,27 @@ export function wrapFetch(
       if (lvl === 'silly' && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
         let body: any = init?.body;
         if (body === undefined && typeof Request !== 'undefined' && input instanceof Request) {
-          try {
-            const cloned = (input as Request).clone();
-            // A multipart Request body is raw boundary-delimited text; reading it as a
-            // FormData lets the per-entry masking below see each field.
-            body = /multipart\/form-data/i.test(cloned.headers.get('content-type') || '')
-              ? await cloned.formData()
-              : await cloned.text();
-          } catch {
-            body = undefined;
+          // The clone is read by bytes and time (`readBoundedText`): a body over the bound —
+          // e.g. an upload — is not buffered for a preview, and the clone is released.
+          const ct = (input as Request).headers.get('content-type') || '';
+          if (/octet-stream/i.test(ct)) bodyPreview = '[binary body omitted]';
+          else {
+            const text = await readBoundedText(
+              input as Request,
+              MAX_BODY_INSPECT_BYTES,
+              MAX_BODY_INSPECT_MS
+            );
+            if (text === undefined)
+              bodyPreview = '[body preview omitted: body over inspection bound]';
+            else if (/multipart\/form-data/i.test(ct)) {
+              // Raw boundary-delimited text; parsed as FormData so the per-entry masking
+              // below sees each field.
+              try {
+                body = await new Response(text, { headers: { 'content-type': ct } }).formData();
+              } catch {
+                bodyPreview = '[multipart body omitted]';
+              }
+            } else body = text;
           }
         }
         if (body !== undefined && body !== null) {
@@ -398,11 +798,12 @@ export function wrapFetch(
               // value that is itself a structure is masked by the same rules.
               if (isSecretBodyField(String(k))) entries.push(`${k}=${BODY_REDACTED}`);
               else {
-                const value = typeof v === 'string' ? redactEmbedded(v, 0).slice(0, 200) : '[File]';
+                const value =
+                  typeof v === 'string' ? configured(redactEmbedded(v, 0)).slice(0, 200) : '[File]';
                 entries.push(`${k}=${value}`);
               }
             }
-            bodyPreview = entries.join('&');
+            bodyPreview = configured(entries.join('&'));
           } else if (body instanceof Blob) {
             bodyPreview = `[Blob size=${(body as Blob).size}]`;
           } else if (body instanceof ArrayBuffer) {
@@ -424,7 +825,7 @@ export function wrapFetch(
               (typeof Request !== 'undefined' && input instanceof Request
                 ? headerValue(input.headers, 'content-type')
                 : undefined);
-            bodyPreview = redactBodyPreview(rawText, contentType);
+            bodyPreview = configured(redactBodyPreview(rawText, contentType));
           }
           if (bodyPreview && bodyPreview.length > 4000)
             bodyPreview = `${bodyPreview.slice(0, 4000)}…`;
@@ -453,17 +854,48 @@ export function wrapFetch(
     } catch {
       /* swallow */
     }
+    // Secrets the request carries. An init body is already in memory and is inspected now.
+    // A Request's own body is a stream: it is never cloned or buffered for inspection (an
+    // upload would be held in memory), so if such a request fails its secrets are unknown
+    // and the error message is withheld. An init body overrides the Request's body, as in fetch().
+    let secrets: (string | undefined)[] = [];
+    let bodyUninspected = false;
+    try {
+      const reqBody: unknown = init?.body;
+      if (reqBody === undefined || reqBody === null) {
+        bodyUninspected =
+          typeof Request !== 'undefined' && input instanceof Request && input.body !== null;
+      } else {
+        const inspected = inspectRequestBody(reqBody);
+        secrets = inspected.secrets;
+        bodyUninspected = !inspected.complete;
+      }
+    } catch {
+      bodyUninspected = true;
+    }
+    secrets.push(...urlSecrets(origUrl));
+    try {
+      secrets.push(...headerSecrets(input, init));
+    } catch {
+      bodyUninspected = true;
+    }
+    try {
+      secrets.push(...(opts.knownSecrets?.() ?? []));
+    } catch {
+      /* no configured secrets available */
+    }
     try {
       const res = await orig(input, init);
       // biome-ignore lint/plugin: HTTP span end: paired with the start read above, same source
       const end = Date.now();
+      const status = safeStatus(res);
       const endEvt: TelemetryHttpEndEvent = {
         type: 'http.end',
         ts: end,
         method,
         url: redactedUrl,
         attempt,
-        status: res.status,
+        status,
         durationMs: end - start,
         requestId,
         correlationId,
@@ -488,7 +920,7 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = redactBodyPreview(text, ctype);
+              const safe = configured(redactBodyPreview(text, ctype));
               respPreview = safe.slice(0, 4000);
               if (safe.length > 4000) respPreview += '…';
             } catch {
@@ -504,7 +936,7 @@ export function wrapFetch(
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = redactBodyPreview(text, ctype);
+                const safe = configured(redactBodyPreview(text, ctype));
                 respPreview = safe.slice(0, 200); // shorter for unknown types
                 if (safe.length > 200) respPreview += '…';
               }
@@ -514,7 +946,7 @@ export function wrapFetch(
           }
           if (respPreview) {
             logger!.silly(() => [
-              `op=${method} ${redactedUrl} http.response requestId=${requestId} status=${res.status} size=${originalSize} preview=${respPreview}`,
+              `op=${method} ${redactedUrl} http.response requestId=${requestId} status=${status} size=${originalSize} preview=${respPreview}`,
             ]);
           }
         }
@@ -541,7 +973,7 @@ export function wrapFetch(
         url: redactedUrl,
         attempt,
         errorKind: e?.name === 'AbortError' ? 'abort' : 'network',
-        message: e?.message || String(e),
+        message: bodyUninspected ? UNINSPECTED_BODY_MESSAGE : safeErrorMessage(e, secrets),
         durationMs: end - start,
         requestId,
         correlationId,

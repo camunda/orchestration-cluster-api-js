@@ -255,7 +255,8 @@ export const zAuditLogEntityTypeEnum = /*#__PURE__*/ (() => z.enum([
     'USER',
     'USER_TASK',
     'VARIABLE',
-    'CLIENT'
+    'CLIENT',
+    'PROBE'
 ]).register(z.globalRegistry, {
     description: 'The type of entity affected by the operation.'
 }))();
@@ -6003,7 +6004,7 @@ export const zCreateProcessInstanceResult = /*#__PURE__*/ (() => z.object({
     }),
     tenantId: zTenantId,
     variables: z.record(z.string(), z.unknown()).register(z.globalRegistry, {
-        description: 'All the variables visible in the root scope.'
+        description: 'The result variables of the process instance. Only filled when the request sets\n`awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`\nto limit which variables are returned.\n'
     }),
     processDefinitionKey: zProcessDefinitionKey,
     processInstanceKey: zProcessInstanceKey,
