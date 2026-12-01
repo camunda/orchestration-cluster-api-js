@@ -201,6 +201,9 @@ function isWellFormedForm(text: string): boolean {
   }
 }
 
+/** Loosely form-shaped text: starts with a `name=` pair whose name has no space, `&` or `=`. */
+const FORM_SHAPED = /^[^\s&=]+=/;
+
 /** Parse JSON, or return `undefined` if the text is not valid JSON. */
 function tryParseJson(text: string): unknown {
   try {
@@ -412,13 +415,18 @@ function inspectRequestBody(body: unknown): BodyInspection {
     if (t[0] === '{' || t[0] === '[') {
       const parsed = tryParseJson(t);
       if (parsed !== undefined) walk(parsed, depth + 1);
-      // Malformed JSON at the top: unknown content (it may hold a credential field).
-      else if (topLevel) throw new InspectionIncomplete();
+      // Malformed JSON at any depth: unknown content (it may hold a credential field).
+      else throw new InspectionIncomplete();
     } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
       // Form-shaped but with an invalid UTF-8 escape: parsing would alter values, so the
       // raw credential text is not known.
       if (!isWellFormedForm(t)) throw new InspectionIncomplete();
       walk(new URLSearchParams(t), depth + 1);
+    } else if (!topLevel && FORM_SHAPED.test(t)) {
+      // Nested text shaped like `name=value` that is not a well-formed form (a malformed
+      // escape such as `%GG`, a raw space, ...): its pair boundaries, and any credential
+      // field in it, are not known.
+      throw new InspectionIncomplete();
     } else if (topLevel && t.length > 0) {
       // Free text: its structure (and any credential in it) is unknown.
       throw new InspectionIncomplete();

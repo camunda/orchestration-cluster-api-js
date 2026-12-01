@@ -46,6 +46,17 @@ describe('#799 opaque request bodies withhold the error message', () => {
     ['invalid UTF-8 form escape', () => `password=raw%FF${secret}`],
     ['nested invalid UTF-8 form escape', () => JSON.stringify({ q: `password=raw%FF${secret}` })],
     ['malformed JSON', () => `{"password":"${secret}"`],
+    ['nested malformed JSON', () => JSON.stringify({ payload: `{"password":"${secret}"` })],
+    [
+      'doubly nested malformed JSON',
+      () => JSON.stringify({ a: JSON.stringify({ payload: `[{"password":"${secret}"` }) }),
+    ],
+    ['nested malformed form', () => JSON.stringify({ payload: `password=raw%GG${secret}` })],
+    ['nested form with raw space', () => JSON.stringify({ payload: `password=a b${secret}` })],
+    [
+      'form value carrying malformed form',
+      () => `payload=${encodeURIComponent(`password=raw%GG${secret}`)}`,
+    ],
     [
       'FormData file entry',
       () => {
