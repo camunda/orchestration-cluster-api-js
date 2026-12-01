@@ -21,7 +21,7 @@ import {
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { isProvablyUnsent } from './sendTracking';
 import type { ThreadPool } from './threadPool';
-import { projectValidationFailure } from './validationLogging';
+import { classifyDispatchError, projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
 
@@ -165,25 +165,6 @@ type ResolvedThreadedJobWorkerConfig = ThreadedJobWorkerConfig & {
 let _workerCounter = 0;
 
 const DEFAULT_LONGPOLL_TIMEOUT = 0;
-
-/**
- * A fixed, payload-free label for a dispatch failure.
- *
- * Job variables are untrusted and a schema transform can throw any value, so the label is
- * chosen from a closed set with `instanceof` and `typeof` and never read off the thrown
- * value (`constructor.name` is an arbitrary property: it can carry payload content, or
- * throw). `instanceof` can itself throw on an exotic value, so that is contained too.
- */
-function classifyDispatchError(err: unknown): string {
-  try {
-    if (err instanceof RangeError) return 'RangeError';
-    if (err instanceof TypeError) return 'TypeError';
-    if (err instanceof Error) return 'Error';
-  } catch {
-    return 'unknown';
-  }
-  return typeof err;
-}
 
 /**
  * A job worker that runs handler logic in a shared pool of worker_threads,
@@ -794,7 +775,7 @@ export class ThreadedJobWorker {
     } catch (prepErr) {
       this._log.error('job.prepare.error', {
         jobKey: raw.jobKey,
-        error: (prepErr as any)?.message,
+        errorType: classifyDispatchError(prepErr),
       });
       this._failValidation(raw as ActivatedJobResult, 'Job could not be prepared for the handler');
       return;

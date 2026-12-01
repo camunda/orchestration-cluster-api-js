@@ -17,7 +17,7 @@ import {
   nextActivationRetryDelayMs,
 } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
-import { projectValidationFailure } from './validationLogging';
+import { classifyDispatchError, projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
 
@@ -465,7 +465,7 @@ export class JobWorker {
     } catch (prepErr) {
       this._log.error('job.prepare.error', {
         jobKey: raw.jobKey,
-        error: (prepErr as any)?.message,
+        errorType: classifyDispatchError(prepErr),
       });
       await this._failValidation(
         raw as ActivatedJobResult,

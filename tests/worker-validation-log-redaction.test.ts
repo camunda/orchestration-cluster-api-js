@@ -208,5 +208,36 @@ describe.each(['JobWorker', 'ThreadedJobWorker'] as const)(
       expect(text, 'an undeclared header name reached the log').not.toContain(UNDECLARED_KEY);
       expect(failed.length).toBe(1);
     });
+
+    it.each(['variables', 'headers'] as const)(
+      'does not log the message of a %s schema that throws',
+      async (surface) => {
+        const throwing = z
+          .object({})
+          .passthrough()
+          .transform((v: any) => {
+            throw new Error(`boom ${SECRET_VALUE} ${JSON.stringify(v)}`);
+          });
+        const { worker, events, failed } = makeWorker(
+          surface === 'variables' ? { inputSchema: throwing } : { customHeadersSchema: throwing }
+        );
+
+        await worker._handleJob({
+          jobKey: '3',
+          retries: 3,
+          variables: surface === 'variables' ? badPayload() : {},
+          customHeaders: surface === 'headers' ? badHeaders() : {},
+        });
+        await new Promise((r) => setTimeout(r, 0));
+
+        const text = renderedText(events);
+        expect(text, 'the preparation failure must still be reported').toContain(
+          'job.prepare.error'
+        );
+        expect(text, 'the thrown message reached the log').not.toContain(SECRET_VALUE);
+        expect(text, 'payload keys reached the log').not.toContain(UNDECLARED_KEY);
+        expect(failed.length).toBe(1);
+      }
+    );
   }
 );
