@@ -1,3 +1,10 @@
+## [9.3.3](https://github.com/camunda/orchestration-cluster-api-js/compare/v9.3.2...v9.3.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** update dependency vitest to v4 [security] ([#498](https://github.com/camunda/orchestration-cluster-api-js/issues/498)) ([95e26d2](https://github.com/camunda/orchestration-cluster-api-js/commit/95e26d23a93ba5ab039f0ce9422bce8d85d54bad))
+
 ## [9.3.2](https://github.com/camunda/orchestration-cluster-api-js/compare/v9.3.1...v9.3.2) (2026-12-01)
 
 
