@@ -1,0 +1,83 @@
+/**
+ * Types of the spec metadata published from
+ * `@camunda8/orchestration-cluster-api/spec-metadata`: the `spec-metadata.json`
+ * written by camunda-schema-bundler. Fields are documented as the bundler emits
+ * them; every object also admits fields a newer bundler adds (passed through
+ * unchanged), typed as `unknown`.
+ *
+ * @module
+ */
+
+/** A query parameter of an operation. */
+export interface SpecOperationQueryParam {
+  readonly name: string;
+  readonly required: boolean;
+  readonly [field: string]: unknown;
+}
+
+/** Metadata of one operation, as emitted by camunda-schema-bundler. */
+export interface SpecOperationMetadata<Id extends string = string> {
+  /** The operationId in the OpenAPI spec. */
+  readonly operationId: Id;
+  /**
+   * Path template relative to the operation's effective OpenAPI server (not always the
+   * REST base URL: e.g. `getClusterStatus` is served from the root server). To build a
+   * request URL, use `buildOperationUrl` from `./operations`.
+   */
+  readonly path: string;
+  /** Lower-case HTTP method. */
+  readonly method: string;
+  readonly tags: readonly string[];
+  readonly summary?: string;
+  readonly description?: string;
+  readonly eventuallyConsistent: boolean;
+  readonly hasRequestBody: boolean;
+  readonly requestBodyUnion: boolean;
+  /**
+   * True when the operation has a request body and no path/query parameters. Says nothing
+   * about encoding: see `requestBodyContentTypes`.
+   */
+  readonly bodyOnly: boolean;
+  /** Names of the path parameters. */
+  readonly pathParams: readonly string[];
+  readonly queryParams: readonly SpecOperationQueryParam[];
+  /** For union request bodies: the component schema names of the variants. */
+  readonly requestBodyUnionRefs: readonly string[];
+  readonly optionalTenantIdInBody: boolean;
+  readonly optionalTenantIdInBodyVariants: readonly string[];
+  readonly optionalTenantIdsInBody: boolean;
+  /** Source YAML file of the operation, relative to the upstream spec directory. */
+  readonly sourceFile: string;
+  /** Content types of the request body; empty when there is none. */
+  readonly requestBodyContentTypes: readonly string[];
+  /** Component schema name of the request body, when it is a `$ref`. */
+  readonly requestBodySchemaRef?: string;
+  /** Component schema name of the JSON success response, when it is a `$ref`. */
+  readonly successResponseSchemaRef?: string;
+  /** HTTP status of the success response. */
+  readonly successStatus?: number;
+  /**
+   * Every `x-*` key of the operation, e.g. `x-added-in-version` (the earliest
+   * server version with the operation) and `x-scope` (`'cluster-wide'` for
+   * operator/admin endpoints).
+   */
+  readonly vendorExtensions?: { readonly [key: string]: unknown };
+  readonly [field: string]: unknown;
+}
+
+/** The spec metadata document emitted by camunda-schema-bundler. */
+export interface SpecMetadata<Id extends string = string> {
+  /** Version of the metadata format. */
+  readonly schemaVersion: string;
+  /** SHA-256 hash of the upstream spec the SDK was generated from. */
+  readonly specHash: string;
+  /** Every operation of the spec. */
+  readonly operations: readonly SpecOperationMetadata<Id>[];
+  /** Integrity counters. */
+  readonly integrity?: { readonly [counter: string]: number };
+  /**
+   * Further sections (`semanticKeys`, `unions`, `arrays`, `eventuallyConsistentOps`,
+   * `deprecatedEnumMembers`, `semanticProviders`, …), passed through as emitted.
+   */
+  readonly [section: string]: unknown;
+}
