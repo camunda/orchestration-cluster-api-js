@@ -27,6 +27,7 @@ const KEY_LINES = [
 ];
 const KEY_PEM = `-----BEGIN PRIVATE KEY-----\n${KEY_LINES.join('\n')}\n-----END PRIVATE KEY-----\n`;
 const BODY_PASSWORD = 'b0dy-p4ssw0rd-784';
+const NUMERIC_PASSWORD = '735291';
 const CERT = '-----BEGIN CERTIFICATE-----\nnot-a-real-cert\n-----END CERTIFICATE-----\n';
 
 const tmp = mkdtempSync(join(tmpdir(), 'c8-784-'));
@@ -255,6 +256,12 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
         ['colon-prefixed form field', `note:password=${BODY_PASSWORD}`],
         ['colon-prefixed YAML-like field', `a:secret: ${BODY_PASSWORD}`],
         ['colon-prefixed colon field', `url=x:password:${BODY_PASSWORD}`],
+        ['colon-prefixed numeric password', `note:password:${NUMERIC_PASSWORD}`],
+        ['namespaced numeric password', `io.camunda:password:${NUMERIC_PASSWORD}`],
+        [
+          'probe-like numeric password with tail',
+          `validate-configuration/io.camunda:password:${NUMERIC_PASSWORD} x`,
+        ],
       ] as const
     ).flatMap(([label, text]): [string, () => BodyInit][] => [
       [`${label} embedded in a nested JSON string`, () => JSON.stringify({ a: [{ note: text }] })],
@@ -287,7 +294,7 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
         const errs = captured.filter((e: any) => e?.type === 'http.error') as any[];
         expect(errs).toHaveLength(1);
         expect(errs[0].message).toMatch(/withheld/);
-        assertNoCredential(captured, [BODY_PASSWORD]);
+        assertNoCredential(captured, [BODY_PASSWORD, NUMERIC_PASSWORD]);
       });
 });
 

@@ -250,17 +250,17 @@ function redactEmbedded(value: string, depth: number): string {
  */
 // A colon counts before anything but another colon or the end (`password: x`, `password:x`,
 // `password:hunter2:tail`). A name preceded by `:` is still a candidate (`note:password=x`,
-// `url=x:password:x`); only the namespaced-identifier shape `ns:name:<digits>`
-// (`io.camunda:aws-credential:1`) is skipped, by `NAMESPACED_VERSION`.
+// `url=x:password:x`, `note:password:735291`). The only exemption is a value that is, as a
+// whole, a probe identifier `<probe-kind>/<template-id>:<version>`
+// (`validate-configuration/io.camunda:aws-credential:1`): a kind, a reverse-DNS namespace
+// (at least one dot), a name and a numeric version, nothing else.
 const FIELD_ASSIGN = /(?<![A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:]))/g;
-const NAMESPACED_VERSION = /:\d+(?![A-Za-z0-9_.:-])/y;
+const PROBE_IDENTIFIER =
+  /^[a-z][a-z0-9-]{0,63}\/[a-z][a-z0-9_-]{0,63}(?:\.[a-z][a-z0-9_-]{0,63}){1,8}:[A-Za-z][A-Za-z0-9_.-]{0,127}:\d{1,9}$/;
 function mentionsSecretField(value: string): boolean {
+  if (PROBE_IDENTIFIER.test(value.trim())) return false;
   for (const m of value.matchAll(FIELD_ASSIGN)) {
-    if (!isSecretBodyField(m[1])) continue;
-    const start = m.index ?? 0;
-    NAMESPACED_VERSION.lastIndex = start + m[1].length;
-    if (value[start - 1] === ':' && NAMESPACED_VERSION.test(value)) continue;
-    return true;
+    if (isSecretBodyField(m[1])) return true;
   }
   return false;
 }
