@@ -197,12 +197,15 @@ const WELL_FORMED_FORM = new RegExp(
 );
 
 /**
- * Text that starts like a JSON object or array: `{`, or `[` followed by a JSON value or `]`.
- * Bracketed prose (`[redacted]`, `[INFO] ...`) is not. Malformed text that looks like JSON has
- * unknown fields, so callers fail closed on it rather than treat it as an opaque string.
+ * Text that may be a JSON object or array: anything starting with `{` or `[`, except an
+ * explicitly recognised bracketed label (`[redacted]`, `[INFO] ...`: a single word inside the
+ * brackets, followed by whitespace or the end). Anything else bracket-leading, valid or not
+ * (`[oops, {"password":...}]`), has unknown fields, so callers fail closed on malformed text
+ * rather than treat it as an opaque string.
  */
+const BRACKETED_LABEL = /^\[[A-Za-z][A-Za-z0-9_-]*\](?:\s|$)/;
 function looksLikeJson(t: string): boolean {
-  return t[0] === '{' || /^\[\s*(?:[[{"\]\-0-9]|true|false|null)/.test(t);
+  return t[0] === '{' || (t[0] === '[' && !BRACKETED_LABEL.test(t));
 }
 
 /** Parse JSON, or return `undefined` if the text is not valid JSON. */

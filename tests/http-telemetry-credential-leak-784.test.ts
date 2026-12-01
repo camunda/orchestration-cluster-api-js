@@ -232,6 +232,15 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
       'malformed JSON embedded in a form value',
       () => `payload=${encodeURIComponent(`{"password":"${BODY_PASSWORD}","x":`)}`,
     ],
+    ['malformed array', () => `[oops, {"password":"${BODY_PASSWORD}"}]`],
+    [
+      'malformed array embedded in a JSON string',
+      () => JSON.stringify({ payload: `[oops, {"password":"${BODY_PASSWORD}"}]` }),
+    ],
+    [
+      'malformed array embedded in a form value',
+      () => `payload=${encodeURIComponent(`[oops, {"password":"${BODY_PASSWORD}"}]`)}`,
+    ],
     [
       'form with an invalid UTF-8 escape',
       () => `payload=%FF${encodeURIComponent(JSON.stringify({ password: BODY_PASSWORD }))}`,
