@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCamundaClient, Tag } from '../src';
 
 describe('tag demo', () => {
-  it.skip('has type safety', { timeout: 20000 }, async () => {
+  it.skip('has type safety (round-trip against a live engine)', { timeout: 20000 }, async () => {
     const camunda = createCamundaClient();
     const res = await camunda.deployResourcesFromFiles([
       './tests-integration/fixtures/test-process.bpmn',
@@ -24,7 +24,7 @@ describe('tag demo', () => {
     await camunda.cancelProcessInstance({ processInstanceKey: process.processInstanceKey });
   });
 
-  it('has type safety', { timeout: 20000 }, async () => {
+  it('has type safety (Tag.fromString validation)', { timeout: 20000 }, async () => {
     // Application lifecycle: startup
     expect(() => Tag.fromString('test:!@#$%^&')).toThrow();
 
