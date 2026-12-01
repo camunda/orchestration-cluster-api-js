@@ -249,11 +249,19 @@ function redactEmbedded(value: string, depth: number): string {
  * `{'password': 'x'}`, `secret: x`): its value cannot be delimited, so callers fail closed.
  */
 // A colon counts before anything but another colon or the end (`password: x`, `password:x`,
-// `password:hunter2:tail`). A name preceded by `:` (`io.camunda:aws-credential:1`) is a
-// namespaced identifier segment and is excluded by the leading boundary.
-const FIELD_ASSIGN = /(?<![:A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:]))/g;
+// `password:hunter2:tail`). A name preceded by `:` is still a candidate (`note:password=x`,
+// `url=x:password:x`); only the namespaced-identifier shape `ns:name:<digits>`
+// (`io.camunda:aws-credential:1`) is skipped, by `NAMESPACED_VERSION`.
+const FIELD_ASSIGN = /(?<![A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:]))/g;
+const NAMESPACED_VERSION = /:\d+(?![A-Za-z0-9_.:-])/y;
 function mentionsSecretField(value: string): boolean {
-  for (const m of value.matchAll(FIELD_ASSIGN)) if (isSecretBodyField(m[1])) return true;
+  for (const m of value.matchAll(FIELD_ASSIGN)) {
+    if (!isSecretBodyField(m[1])) continue;
+    const start = m.index ?? 0;
+    NAMESPACED_VERSION.lastIndex = start + m[1].length;
+    if (value[start - 1] === ':' && NAMESPACED_VERSION.test(value)) continue;
+    return true;
+  }
   return false;
 }
 
