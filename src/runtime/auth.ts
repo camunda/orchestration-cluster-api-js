@@ -518,15 +518,59 @@ export interface AuthFacade {
 }
 
 /**
- * The configured credentials (OAuth client secret, Basic password), for redaction from HTTP
- * error messages only. Lives here because auth.ts is the only module allowed to `reveal()`.
+ * The exact mTLS private key handed to the HTTPS agent, per config. The agent keeps this
+ * snapshot for its lifetime, so it is redacted even if the key file later changes.
+ */
+const loadedMtlsKeys = new WeakMap<object, string>();
+
+/**
+ * Every form of a PEM private key that can appear in foreign text: the whole PEM (as given,
+ * trimmed, and with CRLF line endings), its base64 body joined without line breaks, and each
+ * body line (an error can quote part of the key). Header/footer lines are not secret.
+ */
+function pemSecretForms(pem: string): string[] {
+  const out = [pem, pem.trim()];
+  const lines = pem.split(/\r?\n/).map((l) => l.trim());
+  out.push(lines.join('\r\n'));
+  const body = lines.filter((l) => l && !/^-----/.test(l) && !/^[A-Za-z-]+:/.test(l));
+  if (body.length) out.push(body.join(''));
+  for (const l of body) if (l.length >= 16) out.push(l);
+  return out.filter((v) => v.length > 0);
+}
+
+/**
+ * The configured credentials (OAuth client secret, Basic password, mTLS private key — inline
+ * or file-loaded — and its passphrase), for redaction from HTTP error messages only. Lives here
+ * because auth.ts is the only module allowed to `reveal()`. Never throws.
  */
 export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
+  const out: string[] = [];
+  const add = (f: () => string | undefined) => {
+    try {
+      const v = f();
+      if (typeof v === 'string' && v) out.push(v);
+    } catch {
+      /* unavailable credential: nothing to redact */
+    }
+  };
+  add(() => cfg.oauth?.clientSecret?.reveal());
+  add(() => cfg.auth?.basic?.password?.reveal());
+  add(() => cfg.mtls?.keyPassphrase?.reveal());
+  const keys: string[] = [];
   try {
-    return [cfg.oauth?.clientSecret?.reveal(), cfg.auth?.basic?.password?.reveal()];
+    const inline = cfg.mtls?.key?.reveal();
+    if (inline) keys.push(inline);
   } catch {
-    return [];
+    /* ignore */
   }
+  try {
+    const loaded = cfg && typeof cfg === 'object' ? loadedMtlsKeys.get(cfg) : undefined;
+    if (loaded && !keys.includes(loaded)) keys.push(loaded);
+  } catch {
+    /* ignore */
+  }
+  for (const k of keys) out.push(...pemSecretForms(k));
+  return out;
 }
 
 export function createAuthFacade(
@@ -576,6 +620,8 @@ export function createAuthFacade(
       if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
       if (cfg.mtls.key || cfg.mtls.keyPath)
         material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
+      // Seed redaction with the exact key snapshot the agent retains (file-loaded keys included).
+      if (typeof material.key === 'string' && material.key) loadedMtlsKeys.set(cfg, material.key);
       if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
       if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
       nodeAgent = new https.Agent(material);

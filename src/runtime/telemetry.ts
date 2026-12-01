@@ -360,40 +360,59 @@ function headerSecrets(input: unknown, init: RequestInit | undefined): string[] 
   return out;
 }
 
+/** Outcome of inspecting a request body for credentials. */
+interface BodyInspection {
+  secrets: string[];
+  /** False when the body's content is not fully known (opaque, malformed, or unreadable). */
+  complete: boolean;
+}
+
+class InspectionIncomplete extends Error {}
+
 /**
  * Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body, found at
  * any depth: nested objects, arrays, and strings that are themselves JSON or form encodings.
  * A secret-named field whose value is a structure contributes every string inside it.
+ *
+ * `complete` is false when the body's content is not known: an opaque body (Blob, File,
+ * ArrayBuffer, typed array, stream, or any other non-plain object), a FormData file entry,
+ * top-level text that is neither JSON nor a well-formed form, or JSON that does not parse.
+ * Such a body may carry a credential this function cannot find. Never throws.
  */
-function requestBodySecrets(body: unknown): string[] {
+function inspectRequestBody(body: unknown): BodyInspection {
   const out: string[] = [];
   const all = (v: unknown, depth: number): void => {
-    if (depth > 100) return;
+    if (depth > 100) throw new InspectionIncomplete();
     if (typeof v === 'string') {
       if (v) out.push(v);
     } else if (Array.isArray(v)) for (const x of v) all(x, depth + 1);
     else if (v && typeof v === 'object') for (const x of Object.values(v)) all(x, depth + 1);
   };
+  const text = (t0: string, depth: number, topLevel: boolean): void => {
+    const t = t0.trim();
+    if (t[0] === '{' || t[0] === '[') {
+      const parsed = tryParseJson(t);
+      if (parsed !== undefined) walk(parsed, depth + 1);
+      // Malformed JSON at the top: unknown content (it may hold a credential field).
+      else if (topLevel) throw new InspectionIncomplete();
+    } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
+      walk(new URLSearchParams(t), depth + 1);
+    } else if (topLevel && t.length > 0) {
+      // Free text: its structure (and any credential in it) is unknown.
+      throw new InspectionIncomplete();
+    }
+  };
   const walk = (v: unknown, depth: number): void => {
-    if (depth > 100) return;
+    if (depth > 100) throw new InspectionIncomplete();
     if (typeof v === 'string') {
-      const t = v.trim();
-      if (t[0] === '{' || t[0] === '[') {
-        const parsed = tryParseJson(t);
-        if (parsed !== undefined) walk(parsed, depth + 1);
-      } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
-        try {
-          walk(new URLSearchParams(t), depth + 1);
-        } catch {
-          /* not a form */
-        }
-      }
+      text(v, depth, false);
     } else if (
       v instanceof URLSearchParams ||
       (typeof FormData !== 'undefined' && v instanceof FormData)
     ) {
       for (const [k, x] of (v as any).entries()) {
-        if (typeof x !== 'string') continue;
+        // A File/Blob entry's content is not read: the body is not fully known.
+        if (typeof x !== 'string') throw new InspectionIncomplete();
         if (isSecretBodyField(String(k))) {
           if (x) out.push(x);
         } else walk(x, depth + 1);
@@ -408,15 +427,24 @@ function requestBodySecrets(body: unknown): string[] {
     }
   };
   try {
-    if (typeof body === 'string') {
-      const t = body.trim();
-      if (t[0] === '{' || t[0] === '[') walk(t, 0);
-      else walk(new URLSearchParams(t), 0);
-    } else walk(body, 0);
+    if (typeof body === 'string') text(body, 0, true);
+    else if (
+      body instanceof URLSearchParams ||
+      (typeof FormData !== 'undefined' && body instanceof FormData)
+    )
+      walk(body, 0);
+    else if (
+      body !== null &&
+      typeof body === 'object' &&
+      (Object.getPrototypeOf(body) === Object.prototype || Array.isArray(body))
+    )
+      walk(body, 0);
+    // Blob, ArrayBuffer, typed arrays, streams, async iterables and other opaque bodies.
+    else if (body !== null && body !== undefined) return { secrets: out, complete: false };
   } catch {
-    /* unreadable body: fall back to the field-name patterns */
+    return { secrets: out, complete: false };
   }
-  return out;
+  return { secrets: out, complete: true };
 }
 
 /** Reported instead of the error message when the request's body was not inspected for secrets. */
@@ -626,7 +654,9 @@ export function wrapFetch(
         bodyUninspected =
           typeof Request !== 'undefined' && input instanceof Request && input.body !== null;
       } else {
-        secrets = requestBodySecrets(reqBody);
+        const inspected = inspectRequestBody(reqBody);
+        secrets = inspected.secrets;
+        bodyUninspected = !inspected.complete;
       }
     } catch {
       bodyUninspected = true;
