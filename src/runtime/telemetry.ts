@@ -201,8 +201,11 @@ function isWellFormedForm(text: string): boolean {
   }
 }
 
-/** Loosely form-shaped text: starts with a `name=` pair whose name has no space, `&` or `=`. */
-const FORM_SHAPED = /^[^\s&=]+=/;
+/**
+ * Loosely form-shaped text: contains a `name=` pair (at the start or after a `&`, possibly
+ * after a leading space-separated word) whose name has no space, `&` or `=`.
+ */
+const FORM_SHAPED = /(?:^|[&\s])[^\s&=]+=/;
 
 /** Parse JSON, or return `undefined` if the text is not valid JSON. */
 function tryParseJson(text: string): unknown {

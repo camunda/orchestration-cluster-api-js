@@ -52,6 +52,9 @@ describe('#799 opaque request bodies withhold the error message', () => {
       () => JSON.stringify({ a: JSON.stringify({ payload: `[{"password":"${secret}"` }) }),
     ],
     ['nested malformed form', () => JSON.stringify({ payload: `password=raw%GG${secret}` })],
+    ['nested malformed form, leading &', () => JSON.stringify({ payload: `&password=raw%GG${secret}` })],
+    ['nested malformed form, text before pair', () => JSON.stringify({ payload: `note x&password=a b${secret}` })],
+    ['nested malformed form, space before pair', () => JSON.stringify({ payload: `note password=a b${secret}` })],
     ['nested form with raw space', () => JSON.stringify({ payload: `password=a b${secret}` })],
     [
       'form value carrying malformed form',
