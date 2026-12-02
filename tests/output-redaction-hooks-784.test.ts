@@ -167,3 +167,20 @@ describe('#804 review round 2: remaining output channels', () => {
     }
   });
 });
+
+describe('#804 review round 3: credential-bearing inherited keys', () => {
+  const variants: Array<[string, (p: any) => void]> = [
+    ['string data key', (p) => (p[SECRET] = 'safe')],
+    ['symbol data key', (p) => (p[Symbol(SECRET)] = 'safe')],
+    ['string method key', (p) => (p[SECRET] = () => 'safe')],
+    ['string accessor key', (p) => Object.defineProperty(p, `x-${SECRET}`, { get: () => 1 })],
+  ];
+  for (const [name, plant] of variants) {
+    it(`withholds an error whose prototype has a ${name} carrying a credential`, () => {
+      class Keyed extends Error {}
+      plant(Keyed.prototype);
+      const out = redactDeep({ e: new Keyed('boom') }, redact);
+      expect(inspect(out, { showHidden: true, depth: Infinity })).not.toContain(SECRET);
+    });
+  }
+});
