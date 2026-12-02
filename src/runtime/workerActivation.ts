@@ -10,9 +10,9 @@
 // never is, and never takes an HTTP permit-gate slot here either: the slot counter is not
 // the HTTP gate's counter. The worker mutates this state only through the kernel.
 //
-// LEGACY profile (`CAMUNDA_SDK_BACKPRESSURE_PROFILE=LEGACY`): the AIMD is observe-only, so
-// backpressure never lowers the activation request size. Other profiles use the tuned
-// contract AIMD (shed ~10% per signal, floor `max(1, maxParallelJobs / 4)`, recover a
+// Workers run the AIMD observe-only in every profile for now (see workerActivationObserveOnly),
+// so backpressure never lowers the activation request size. With `observeOnly: false` the
+// adapter uses the tuned contract AIMD (shed ~10% per signal, floor `max(1, maxParallelJobs / 4)`, recover a
 // quarter of capacity every 16 healthy activations), so a routine 429/503 on Camunda 8 does
 // not pin the request size at 1
 // (https://github.com/camunda/orchestration-cluster-api-csharp/pull/614).
@@ -39,19 +39,20 @@ export const ACTIVATION_RECOVERY_WINDOW = 16;
 export interface WorkerActivationOptions {
   /** Worker capacity (`maxParallelJobs`). */
   capacity: number;
-  /** LEGACY profile: backpressure is observed but never lowers the activation size. */
+  /** Observe-only: backpressure is observed but never lowers the activation size. */
   observeOnly: boolean;
 }
 
-/** Read the LEGACY (observe-only) flag from a client, tolerating minimal test doubles. */
-export function clientBackpressureObserveOnly(client: unknown): boolean {
-  try {
-    const getConfig = (client as { getConfig?: () => any })?.getConfig;
-    if (typeof getConfig !== 'function') return false;
-    return getConfig.call(client)?.backpressure?.observeOnly === true;
-  } catch {
-    return false;
-  }
+/**
+ * Whether a worker's activation AIMD is observe-only. Interim policy, mirroring
+ * https://github.com/camunda/orchestration-cluster-api-csharp/pull/614: in EVERY profile
+ * (including the default BALANCED) backpressure is observed but never lowers
+ * `maxJobsToActivate`, so worker throughput matches 10.4.x. The HTTP permit gate still
+ * applies the profile. The tuned active path (`observeOnly: false`) stays available to the
+ * adapter and is unit-tested, pending the Camunda 8 performance A/B.
+ */
+export function workerActivationObserveOnly(_client: unknown): boolean {
+  return true;
 }
 
 function statusOf(err: any): number | undefined {
@@ -83,7 +84,7 @@ export class WorkerActivation {
     return this._slots.capacity;
   }
 
-  /** The AIMD activation limit (equals capacity under LEGACY). */
+  /** The AIMD activation limit (equals capacity when observe-only). */
   get activationLimit(): number {
     return this._aimd.currentLimit;
   }

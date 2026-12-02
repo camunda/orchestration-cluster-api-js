@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import { activationFloor } from '../src/runtime/contractKernel';
+import { WorkerActivation } from '../src/runtime/workerActivation';
 
 /**
  * Regression guard for the worker activation AIMD (contract kernel §2, camunda/orchestration-cluster-api-js#772).
@@ -30,7 +31,7 @@ const unavailable = () =>
   );
 
 async function runActivations(opts: {
-  profile?: string;
+  profile?: string | undefined;
   failWhen: (call: number) => boolean;
 }): Promise<number[]> {
   const requested: number[] = [];
@@ -78,29 +79,39 @@ describe('worker activation AIMD under routine Camunda 8 backpressure', () => {
     vi.restoreAllMocks();
   });
 
-  it('1 in 10 activations answered 503: the request size stays at or above half capacity', async () => {
-    const requested = await runActivations({ failWhen: (n) => n % 10 === 0 });
-    expect(requested[0]).toBe(CAPACITY);
-    expect(Math.min(...requested)).toBeGreaterThanOrEqual(CAPACITY / 2);
-    const mean = requested.reduce((a, b) => a + b, 0) / requested.length;
+  for (const profile of [undefined, 'BALANCED', 'CONSERVATIVE', 'AGGRESSIVE', 'LEGACY']) {
+    it(`profile ${profile ?? '(default)'}: 1 in 10 activations answered 503 keeps the pre-PR request size (capacity)`, async () => {
+      const requested = await runActivations({ profile, failWhen: (n) => n % 10 === 0 });
+      expect(new Set(requested)).toEqual(new Set([CAPACITY]));
+    });
+    it(`profile ${profile ?? '(default)'}: sustained 503 never lowers the request size`, async () => {
+      const requested = await runActivations({ profile, failWhen: () => true });
+      expect(new Set(requested)).toEqual(new Set([CAPACITY]));
+    });
+  }
+});
+
+describe('WorkerActivation active (non observe-only) AIMD path', () => {
+  const backpressure = Object.assign(new Error('503'), { status: 503 });
+
+  it('1 in 10 activations answered 503: the request size stays at or above half capacity', () => {
+    const a = new WorkerActivation({ capacity: CAPACITY, observeOnly: false });
+    const sizes: number[] = [];
+    for (let n = 1; n <= ROUNDS; n++) {
+      sizes.push(a.nextBatchSize());
+      if (n % 10 === 0) a.onActivationError(backpressure);
+      else a.onActivationSuccess();
+    }
+    expect(sizes[0]).toBe(CAPACITY);
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(CAPACITY / 2);
+    const mean = sizes.reduce((x, y) => x + y, 0) / sizes.length;
     expect(mean).toBeGreaterThanOrEqual((CAPACITY * 3) / 4);
   });
 
-  it('sustained 503: the request size bottoms out at the activation floor max(1, capacity/4), never 1', async () => {
-    const requested = await runActivations({ failWhen: () => true });
-    const floor = activationFloor(CAPACITY);
-    expect(floor).toBe(8);
-    expect(Math.min(...requested)).toBe(floor);
-    expect(requested.at(-1)).toBe(floor);
-  });
-
-  it('LEGACY profile is observe-only: backpressure never lowers the request size', async () => {
-    const routine = await runActivations({
-      profile: 'LEGACY',
-      failWhen: (n) => n % 10 === 0,
-    });
-    expect(new Set(routine)).toEqual(new Set([CAPACITY]));
-    const sustained = await runActivations({ profile: 'LEGACY', failWhen: () => true });
-    expect(new Set(sustained)).toEqual(new Set([CAPACITY]));
+  it('sustained 503: bottoms out at the floor max(1, capacity/4), never 1', () => {
+    const a = new WorkerActivation({ capacity: CAPACITY, observeOnly: false });
+    for (let n = 0; n < ROUNDS; n++) a.onActivationError(backpressure);
+    expect(activationFloor(CAPACITY)).toBe(8);
+    expect(a.nextBatchSize()).toBe(8);
   });
 });

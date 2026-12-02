@@ -18,7 +18,7 @@ import {
 } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { classifyDispatchError, projectValidationFailure } from './validationLogging';
-import { clientBackpressureObserveOnly, WorkerActivation } from './workerActivation';
+import { WorkerActivation, workerActivationObserveOnly } from './workerActivation';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
 
@@ -220,7 +220,7 @@ export class JobWorker {
     this._maxParallelJobs = this._cfg.maxParallelJobs;
     this._activation = new WorkerActivation({
       capacity: this._maxParallelJobs,
-      observeOnly: clientBackpressureObserveOnly(client),
+      observeOnly: workerActivationObserveOnly(client),
     });
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
     this._name = cfg.workerName || `worker-${cfg.jobType}-${++_workerCounter}`;
