@@ -433,6 +433,53 @@ describe('redactBodyPreview', () => {
   });
 
   describe('a structure carried inside a string value', () => {
+    describe('a malformed structure held by a string is masked whole (#805)', () => {
+      const variants: [string, string][] = [
+        ['form with a bad escape', `password=raw%GG${SECRET}`],
+        ['form with a raw space', `a=1&password=${SECRET} tail`],
+        ['form after a leading &', `&password=${SECRET} x`],
+        ['form after a leading word', `note password=${SECRET}%GG`],
+        ['truncated JSON', `{"password":"${SECRET}`],
+        ['malformed JSON array', `[{"token":"${SECRET}"},]`],
+      ];
+      for (const [name, payload] of variants) {
+        it(`${name}: redactBodyPreview`, () => {
+          const out = redactBodyPreview(JSON.stringify({ payload, keep: 'visible' }));
+          expect(out).not.toContain(SECRET);
+          expect(out).toContain('visible');
+        });
+        it(`${name}: in a form value`, () => {
+          const out = redactBodyPreview(`payload=${encodeURIComponent(payload)}&keep=1`);
+          expect(out).not.toContain(SECRET);
+          expect(out).not.toContain(encodeURIComponent(SECRET));
+        });
+        it(`${name}: silly-level http.body through wrapFetch`, async () => {
+          const lines: string[] = [];
+          const logger: any = {
+            level: () => 'silly',
+            scope: () => logger,
+            silly: (fn: any) =>
+              lines.push((typeof fn === 'function' ? fn() : [fn]).map(String).join(' ')),
+            trace: () => {},
+            debug: () => {},
+            info: () => {},
+            warn: () => {},
+            error: () => {},
+          };
+          const orig = vi.fn(async () => new Response('{}', { status: 200 }));
+          const wrapped = wrapFetch(orig as any, { logger, mirrorToLog: true });
+          await wrapped('https://mock.local/v2/thing', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ payload }),
+          });
+          const all = lines.join('\n');
+          expect(all).toContain('http.body');
+          expect(all).not.toContain(SECRET);
+        });
+      }
+    });
+
     it('masks credentials in JSON held by a string, at the depth it is nested', () => {
       const inner = JSON.stringify({ password: SECRET, keep: 'visible' });
       const twice = JSON.stringify({ wrapped: inner });
@@ -548,7 +595,10 @@ describe('redactBodyPreview', () => {
   });
 
   it('leaves a body with no credential field untouched', () => {
-    const body = JSON.stringify({ processDefinitionKey: '123', variables: { a: 1 } });
+    const body = JSON.stringify({
+      processDefinitionKey: '123',
+      variables: { a: 1 },
+    });
     expect(redactBodyPreview(body)).toBe(body);
   });
 });
@@ -576,12 +626,18 @@ describe('silly-level previews through wrapFetch', () => {
     // would survive as a trailing fragment unless each entry is redacted before the join.
     const lines: string[] = [];
     const orig = vi.fn(async () => new Response('{}', { status: 200 }));
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
 
     const form = new FormData();
     form.set('grant_type', 'client_credentials');
     form.set('password', `prefix&${SECRET}`);
-    await wrapped('https://mock.local/v2/thing', { method: 'POST', body: form as any });
+    await wrapped('https://mock.local/v2/thing', {
+      method: 'POST',
+      body: form as any,
+    });
 
     const all = lines.join('\n');
     expect(all).toContain('http.body');
@@ -594,12 +650,18 @@ describe('silly-level previews through wrapFetch', () => {
     // of a multipart Request is raw multipart text that per-entry masking never sees.
     const lines: string[] = [];
     const orig = vi.fn(async () => new Response('{}', { status: 200 }));
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
 
     const form = new FormData();
     form.set('grant_type', 'client_credentials');
     form.set('password', SECRET);
-    const req = new Request('https://mock.local/v2/thing', { method: 'POST', body: form });
+    const req = new Request('https://mock.local/v2/thing', {
+      method: 'POST',
+      body: form,
+    });
     await wrapped(req);
 
     const all = lines.join('\n');
@@ -611,12 +673,17 @@ describe('silly-level previews through wrapFetch', () => {
   it('logs only the size and media type of a request body with an unencoded ampersand', async () => {
     const lines: string[] = [];
     const orig = vi.fn(async () => new Response('{}', { status: 200 }));
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
     const body = `grant_type=password&username=u&password=prefix&${SECRET}`;
 
     await wrapped('https://login.example.com/oauth/token', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+      },
       body,
     });
     // The same through a Request, whose content type lives on the Request itself.
@@ -642,7 +709,10 @@ describe('silly-level previews through wrapFetch', () => {
   it('reads the content type from a Headers instance and from a pair list', async () => {
     const lines: string[] = [];
     const orig = vi.fn(async () => new Response('{}', { status: 200 }));
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
     await wrapped('https://mock.local/a', {
       method: 'POST',
       headers: new Headers({ 'Content-Type': 'text/csv' }),
@@ -669,7 +739,10 @@ describe('silly-level previews through wrapFetch', () => {
           headers: { 'Content-Type': 'text/plain; charset=utf-8' },
         })
     );
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
     await wrapped('https://mock.local/v2/thing', { method: 'GET' });
     const all = lines.join('\n');
     expect(all).toContain('http.response');
@@ -689,7 +762,10 @@ describe('silly-level previews through wrapFetch', () => {
           headers: { 'Content-Type': 'application/x-custom' },
         })
     );
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
     await wrapped('https://mock.local/v2/thing', { method: 'GET' });
     const all = lines.join('\n');
     expect(all).not.toContain(SECRET);
@@ -703,7 +779,10 @@ describe('silly-level previews through wrapFetch', () => {
     const body = `grant_type=x&client_%73ecret%FF=${SECRET}`;
     const form = { 'Content-Type': 'application/x-www-form-urlencoded' };
     const orig = vi.fn(async () => new Response(body, { status: 200, headers: form }));
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
 
     await wrapped('https://login.example.com/oauth/token', {
       method: 'POST',
@@ -720,7 +799,10 @@ describe('silly-level previews through wrapFetch', () => {
     // A string entry of a FormData that holds the same form.
     const fd = new FormData();
     fd.append('payload', body);
-    await wrapped('https://login.example.com/oauth/token', { method: 'POST', body: fd });
+    await wrapped('https://login.example.com/oauth/token', {
+      method: 'POST',
+      body: fd,
+    });
 
     const all = lines.join('\n');
     expect(all).not.toContain(SECRET);
@@ -731,10 +813,22 @@ describe('silly-level previews through wrapFetch', () => {
   it('still previews the non-text bodies, which carry no text to redact', async () => {
     const lines: string[] = [];
     const orig = vi.fn(async () => new Response('{}', { status: 200 }));
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
-    await wrapped('https://mock.local/a', { method: 'POST', body: new Blob(['abc']) as any });
-    await wrapped('https://mock.local/b', { method: 'POST', body: new Uint8Array(3) as any });
-    await wrapped('https://mock.local/c', { method: 'POST', body: new ArrayBuffer(5) as any });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
+    await wrapped('https://mock.local/a', {
+      method: 'POST',
+      body: new Blob(['abc']) as any,
+    });
+    await wrapped('https://mock.local/b', {
+      method: 'POST',
+      body: new Uint8Array(3) as any,
+    });
+    await wrapped('https://mock.local/c', {
+      method: 'POST',
+      body: new ArrayBuffer(5) as any,
+    });
     const all = lines.join('\n');
     expect(all).toContain('preview=[Blob size=3]');
     expect(all).toContain('preview=[Uint8Array length=3]');
@@ -744,11 +838,17 @@ describe('silly-level previews through wrapFetch', () => {
   it('masks by key a structure carried in a FormData string entry, and a JSON object body', async () => {
     const lines: string[] = [];
     const orig = vi.fn(async () => new Response('{}', { status: 200 }));
-    const wrapped = wrapFetch(orig as any, { logger: sillyLogger(lines), mirrorToLog: true });
+    const wrapped = wrapFetch(orig as any, {
+      logger: sillyLogger(lines),
+      mirrorToLog: true,
+    });
     const form = new FormData();
     form.set('meta', JSON.stringify({ password: SECRET, keep: 'visible' }));
     form.set('file', new Blob(['x']), 'x.bin');
-    await wrapped('https://mock.local/a', { method: 'POST', body: form as any });
+    await wrapped('https://mock.local/a', {
+      method: 'POST',
+      body: form as any,
+    });
     await wrapped('https://mock.local/b', {
       method: 'POST',
       body: { client_secret: SECRET, keep: 'visible2' } as any,
@@ -765,7 +865,11 @@ describe('silly-level previews through wrapFetch', () => {
     const orig = vi.fn(
       async () =>
         new Response(
-          JSON.stringify({ access_token: TOKEN, expires_in: 300, token_type: 'Bearer' }),
+          JSON.stringify({
+            access_token: TOKEN,
+            expires_in: 300,
+            token_type: 'Bearer',
+          }),
           {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
@@ -798,7 +902,11 @@ describe('silly-level previews through a real client', () => {
       const url = typeof input === 'string' ? input : input.url;
       if (url.includes('/oauth/token')) {
         return new Response(
-          JSON.stringify({ access_token: TOKEN, expires_in: 300, token_type: 'Bearer' }),
+          JSON.stringify({
+            access_token: TOKEN,
+            expires_in: 300,
+            token_type: 'Bearer',
+          }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }

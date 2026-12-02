@@ -182,6 +182,31 @@ const WELL_FORMED_FORM = new RegExp(
   `^${FORM_CHAR}+=${FORM_CHAR}*(?:&${FORM_CHAR}+=${FORM_CHAR}*)*$`
 );
 
+/**
+ * True when `text` is a well-formed form body whose every name and value also decodes as
+ * valid UTF-8. `URLSearchParams` silently turns an invalid escape (`%FF`) into U+FFFD, so the
+ * parsed value would differ from the raw text an error can echo; such a body is not "known".
+ */
+function isWellFormedForm(text: string): boolean {
+  if (!WELL_FORMED_FORM.test(text)) return false;
+  try {
+    for (const pair of text.split('&')) {
+      const eq = pair.indexOf('=');
+      decodeFormComponent(pair.slice(0, eq));
+      decodeFormComponent(pair.slice(eq + 1));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Loosely form-shaped text: contains a `name=` pair (at the start or after a `&`, possibly
+ * after a leading space-separated word) whose name has no space, `&` or `=`.
+ */
+const FORM_SHAPED = /(?:^|[&\s])[^\s&=]+=/;
+
 /** Parse JSON, or return `undefined` if the text is not valid JSON. */
 function tryParseJson(text: string): unknown {
   try {
@@ -194,12 +219,16 @@ function tryParseJson(text: string): unknown {
 /**
  * Redact a string that is a value inside a parsed structure. If it is itself a parseable
  * structure (a JSON object or array, or a well-formed form encoding) its credential fields
- * are masked by name; any other string is returned unchanged.
+ * are masked by name. Malformed JSON and form-shaped text that is not a well-formed form are
+ * masked whole; any other string is returned unchanged.
  */
 function redactEmbedded(value: string, depth: number): string {
   const text = value.trim();
   if (text[0] === '{' || text[0] === '[') {
     const parsed = tryParseJson(text);
+    // Malformed (or truncated) embedded JSON: its fields, and any credential among them, are
+    // not known, so it is masked whole rather than echoed.
+    if (parsed === undefined) return BODY_REDACTED;
     if (parsed === null || typeof parsed !== 'object') return value;
     return depth >= MAX_EMBEDDED_DEPTH
       ? BODY_REDACTED
@@ -208,6 +237,10 @@ function redactEmbedded(value: string, depth: number): string {
   if (value.includes('=') && WELL_FORMED_FORM.test(value)) {
     return depth >= MAX_EMBEDDED_DEPTH ? BODY_REDACTED : redactFormBody(value, depth + 1);
   }
+  // Text shaped like `name=value` that is not a well-formed form (a malformed escape such as
+  // `%GG`, a raw space, ...): its pair boundaries, and any credential field in it, are not
+  // known, so it is masked whole. Mirrors the nested FORM_SHAPED rule in inspectRequestBody.
+  if (FORM_SHAPED.test(text)) return BODY_REDACTED;
   return value;
 }
 
@@ -360,40 +393,67 @@ function headerSecrets(input: unknown, init: RequestInit | undefined): string[] 
   return out;
 }
 
+/** Outcome of inspecting a request body for credentials. */
+interface BodyInspection {
+  secrets: string[];
+  /** False when the body's content is not fully known (opaque, malformed, or unreadable). */
+  complete: boolean;
+}
+
+class InspectionIncomplete extends Error {}
+
 /**
  * Values of secret-named fields (e.g. `client_secret`) in a form or JSON request body, found at
  * any depth: nested objects, arrays, and strings that are themselves JSON or form encodings.
  * A secret-named field whose value is a structure contributes every string inside it.
+ *
+ * `complete` is false when the body's content is not known: an opaque body (Blob, File,
+ * ArrayBuffer, typed array, stream, or any other non-plain object), a FormData file entry,
+ * top-level text that is neither JSON nor a well-formed form, or JSON that does not parse.
+ * Such a body may carry a credential this function cannot find. Never throws.
  */
-function requestBodySecrets(body: unknown): string[] {
+function inspectRequestBody(body: unknown): BodyInspection {
   const out: string[] = [];
   const all = (v: unknown, depth: number): void => {
-    if (depth > 100) return;
+    if (depth > 100) throw new InspectionIncomplete();
     if (typeof v === 'string') {
       if (v) out.push(v);
     } else if (Array.isArray(v)) for (const x of v) all(x, depth + 1);
     else if (v && typeof v === 'object') for (const x of Object.values(v)) all(x, depth + 1);
   };
+  const text = (t0: string, depth: number, topLevel: boolean): void => {
+    const t = t0.trim();
+    if (t[0] === '{' || t[0] === '[') {
+      const parsed = tryParseJson(t);
+      if (parsed !== undefined) walk(parsed, depth + 1);
+      // Malformed JSON at any depth: unknown content (it may hold a credential field).
+      else throw new InspectionIncomplete();
+    } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
+      // Form-shaped but with an invalid UTF-8 escape: parsing would alter values, so the
+      // raw credential text is not known.
+      if (!isWellFormedForm(t)) throw new InspectionIncomplete();
+      walk(new URLSearchParams(t), depth + 1);
+    } else if (!topLevel && FORM_SHAPED.test(t)) {
+      // Nested text shaped like `name=value` that is not a well-formed form (a malformed
+      // escape such as `%GG`, a raw space, ...): its pair boundaries, and any credential
+      // field in it, are not known.
+      throw new InspectionIncomplete();
+    } else if (topLevel && t.length > 0) {
+      // Free text: its structure (and any credential in it) is unknown.
+      throw new InspectionIncomplete();
+    }
+  };
   const walk = (v: unknown, depth: number): void => {
-    if (depth > 100) return;
+    if (depth > 100) throw new InspectionIncomplete();
     if (typeof v === 'string') {
-      const t = v.trim();
-      if (t[0] === '{' || t[0] === '[') {
-        const parsed = tryParseJson(t);
-        if (parsed !== undefined) walk(parsed, depth + 1);
-      } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
-        try {
-          walk(new URLSearchParams(t), depth + 1);
-        } catch {
-          /* not a form */
-        }
-      }
+      text(v, depth, false);
     } else if (
       v instanceof URLSearchParams ||
       (typeof FormData !== 'undefined' && v instanceof FormData)
     ) {
       for (const [k, x] of (v as any).entries()) {
-        if (typeof x !== 'string') continue;
+        // A File/Blob entry's content is not read: the body is not fully known.
+        if (typeof x !== 'string') throw new InspectionIncomplete();
         if (isSecretBodyField(String(k))) {
           if (x) out.push(x);
         } else walk(x, depth + 1);
@@ -408,15 +468,24 @@ function requestBodySecrets(body: unknown): string[] {
     }
   };
   try {
-    if (typeof body === 'string') {
-      const t = body.trim();
-      if (t[0] === '{' || t[0] === '[') walk(t, 0);
-      else walk(new URLSearchParams(t), 0);
-    } else walk(body, 0);
+    if (typeof body === 'string') text(body, 0, true);
+    else if (
+      body instanceof URLSearchParams ||
+      (typeof FormData !== 'undefined' && body instanceof FormData)
+    )
+      walk(body, 0);
+    else if (
+      body !== null &&
+      typeof body === 'object' &&
+      (Object.getPrototypeOf(body) === Object.prototype || Array.isArray(body))
+    )
+      walk(body, 0);
+    // Blob, ArrayBuffer, typed arrays, streams, async iterables and other opaque bodies.
+    else if (body !== null && body !== undefined) return { secrets: out, complete: false };
   } catch {
-    /* unreadable body: fall back to the field-name patterns */
+    return { secrets: out, complete: false };
   }
-  return out;
+  return { secrets: out, complete: true };
 }
 
 /** Reported instead of the error message when the request's body was not inspected for secrets. */
@@ -527,6 +596,36 @@ export function wrapFetch(
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
     const start = Date.now();
+    // Secrets the request carries. An init body is already in memory and is inspected now.
+    // A Request's own body is a stream: it is never cloned or buffered for inspection (an
+    // upload would be held in memory), so if such a request fails its secrets are unknown
+    // and the error message is withheld. An init body overrides the Request's body, as in fetch().
+    let secrets: (string | undefined)[] = [];
+    let bodyUninspected = false;
+    try {
+      const reqBody: unknown = init?.body;
+      if (reqBody === undefined || reqBody === null) {
+        bodyUninspected =
+          typeof Request !== 'undefined' && input instanceof Request && input.body !== null;
+      } else {
+        const inspected = inspectRequestBody(reqBody);
+        secrets = inspected.secrets;
+        bodyUninspected = !inspected.complete;
+      }
+    } catch {
+      bodyUninspected = true;
+    }
+    secrets.push(...urlSecrets(origUrl));
+    try {
+      secrets.push(...headerSecrets(input, init));
+    } catch {
+      bodyUninspected = true;
+    }
+    try {
+      secrets.push(...(opts.knownSecrets?.() ?? []));
+    } catch {
+      /* no configured secrets available */
+    }
     // Unsafe deep diagnostics: capture body when log level 'silly'. Only handles readily serializable bodies.
     let bodyPreview: string | undefined;
     try {
@@ -559,7 +658,12 @@ export function wrapFetch(
               // value that is itself a structure is masked by the same rules.
               if (isSecretBodyField(String(k))) entries.push(`${k}=${BODY_REDACTED}`);
               else {
-                const value = typeof v === 'string' ? redactEmbedded(v, 0).slice(0, 200) : '[File]';
+                // Known secrets are masked before the per-entry cap: a cap first could leave a
+                // partial secret that no longer matches any known form.
+                const value =
+                  typeof v === 'string'
+                    ? redactSecrets(redactEmbedded(v, 0), secrets).slice(0, 200)
+                    : '[File]';
                 entries.push(`${k}=${value}`);
               }
             }
@@ -587,6 +691,9 @@ export function wrapFetch(
                 : undefined);
             bodyPreview = redactBodyPreview(rawText, contentType);
           }
+          // Known credentials (configured, header, URL and body-field values) are masked
+          // wherever they sit, including under a non-credential field name.
+          if (bodyPreview) bodyPreview = redactSecrets(bodyPreview, secrets);
           if (bodyPreview && bodyPreview.length > 4000)
             bodyPreview = `${bodyPreview.slice(0, 4000)}…`;
         }
@@ -613,34 +720,6 @@ export function wrapFetch(
       }
     } catch {
       /* swallow */
-    }
-    // Secrets the request carries. An init body is already in memory and is inspected now.
-    // A Request's own body is a stream: it is never cloned or buffered for inspection (an
-    // upload would be held in memory), so if such a request fails its secrets are unknown
-    // and the error message is withheld. An init body overrides the Request's body, as in fetch().
-    let secrets: (string | undefined)[] = [];
-    let bodyUninspected = false;
-    try {
-      const reqBody: unknown = init?.body;
-      if (reqBody === undefined || reqBody === null) {
-        bodyUninspected =
-          typeof Request !== 'undefined' && input instanceof Request && input.body !== null;
-      } else {
-        secrets = requestBodySecrets(reqBody);
-      }
-    } catch {
-      bodyUninspected = true;
-    }
-    secrets.push(...urlSecrets(origUrl));
-    try {
-      secrets.push(...headerSecrets(input, init));
-    } catch {
-      bodyUninspected = true;
-    }
-    try {
-      secrets.push(...(opts.knownSecrets?.() ?? []));
-    } catch {
-      /* no configured secrets available */
     }
     try {
       const res = await orig(input, init);
@@ -676,7 +755,7 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = redactBodyPreview(text, ctype);
+              const safe = redactSecrets(redactBodyPreview(text, ctype), secrets);
               respPreview = safe.slice(0, 4000);
               if (safe.length > 4000) respPreview += '…';
             } catch {
@@ -692,7 +771,7 @@ export function wrapFetch(
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = redactBodyPreview(text, ctype);
+                const safe = redactSecrets(redactBodyPreview(text, ctype), secrets);
                 respPreview = safe.slice(0, 200); // shorter for unknown types
                 if (safe.length > 200) respPreview += '…';
               }

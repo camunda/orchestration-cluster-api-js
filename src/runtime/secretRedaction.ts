@@ -59,9 +59,12 @@ export function secretForms(s: string): string[] {
   return [...forms].sort((a, b) => b.length - a.length);
 }
 
+/** Field names whose value is cut from foreign text whatever the value is. */
+const SECRET_NAMES = 'client_?secret|password|passwd|passphrase|key_?passphrase';
+
 /**
  * Replace every recognised form of each secret in `text`, then cut any surviving
- * `client_secret` form field or (possibly multiply escaped) JSON member. Never throws.
+ * `client_secret`/`password`/`passphrase` form field or (possibly multiply escaped) JSON member. Never throws.
  */
 export function redactSecrets(text: string, secrets: readonly (string | undefined)[]): string {
   let v = typeof text === 'string' ? text : '';
@@ -72,8 +75,11 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
     if (typeof s === 'string' && s) for (const f of secretForms(s)) forms.add(f);
   for (const f of [...forms].sort((a, b) => b.length - a.length)) v = v.split(f).join(REDACTED);
   v = v
-    .replace(/(client_secret=)[^&\s]*/gi, `$1${REDACTED}`)
-    .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, `$1${REDACTED}"`);
+    .replace(new RegExp(`(\\b(?:${SECRET_NAMES})=)[^&\\s]*`, 'gi'), `$1${REDACTED}`)
+    .replace(
+      new RegExp(`("(?:${SECRET_NAMES})"\\s*:\\s*")(?:[^"\\\\]|\\\\.)*"`, 'gi'),
+      `$1${REDACTED}"`
+    );
   return cutEscapedSecretMembers(v);
 }
 
@@ -83,7 +89,7 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
  * the key is discarded. Linear scan, no backtracking.
  */
 function cutEscapedSecretMembers(v: string): string {
-  const key = /"client_?secret/gi;
+  const key = new RegExp(`"(?:${SECRET_NAMES})`, 'gi');
   let m: RegExpExecArray | null = key.exec(v);
   while (m) {
     if (m.index > 0 && v[m.index - 1] === '\\') {
