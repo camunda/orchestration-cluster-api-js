@@ -27,9 +27,7 @@ const KEY_LINES = [
 ];
 const KEY_PEM = `-----BEGIN PRIVATE KEY-----\n${KEY_LINES.join('\n')}\n-----END PRIVATE KEY-----\n`;
 const BODY_PASSWORD = 'b0dy-p4ssw0rd-784';
-// Longer than the 13-digit Date.now() `ts` on every captured event, so the wall clock can never
-// contain it. A 6-digit value matched `ts` whenever the run crossed such a millisecond.
-const NUMERIC_PASSWORD = '73529184061937245';
+const NUMERIC_PASSWORD = '735291';
 const CERT = '-----BEGIN CERTIFICATE-----\nnot-a-real-cert\n-----END CERTIFICATE-----\n';
 
 const tmp = mkdtempSync(join(tmpdir(), 'c8-784-'));
@@ -54,6 +52,11 @@ function leakForms(s: string): string[] {
   return [...forms];
 }
 
+// The epoch-millisecond `ts` on every event is the wall clock, not request data, yet a numeric
+// credential can occur in it by chance (1796167735291 contains 735291). Mask it before searching,
+// in raw, inspected and JSON-escaped forms alike.
+const EPOCH_MS_TS = /(\bts\\*["']?\s*:\s*)\d{13}(?!\d)/g;
+
 function assertNoCredential(value: unknown, extra: string[] = []) {
   const texts = [inspect(value, { depth: Infinity, showHidden: true, getters: true })];
   try {
@@ -61,7 +64,7 @@ function assertNoCredential(value: unknown, extra: string[] = []) {
   } catch {
     /* circular */
   }
-  for (const t of texts)
+  for (const t of texts.map((s) => s.replace(EPOCH_MS_TS, '$1<ts>')))
     for (const c of [...CREDENTIALS, ...extra])
       for (const f of leakForms(c))
         expect(t.includes(f), `leaked form of a credential: ${f}`).toBe(false);
