@@ -61,6 +61,11 @@ export function createLogger(opts: CreateLoggerOptions = {}): Logger {
     return r ? redactDeep(v, r) : v;
   }
 
+  function scrubText(t: string): string {
+    const s = scrub(t);
+    return typeof s === 'string' ? s : REDACTED;
+  }
+
   function isEnabled(need: LogLevel) {
     return ORDER[currentLevel] >= ORDER[need];
   }
@@ -70,6 +75,7 @@ export function createLogger(opts: CreateLoggerOptions = {}): Logger {
   }
   function emit(level: LogLevel, scope: string, rawArgs: any[]) {
     if (!isEnabled(level)) return;
+    scope = scrubText(scope);
     const scrubbed = scrub(evalArgs(rawArgs));
     const args: any[] = Array.isArray(scrubbed) ? scrubbed : [REDACTED];
     // biome-ignore lint/plugin: log event timestamp: must be real wall-clock to correlate with external logs
@@ -89,8 +95,9 @@ export function createLogger(opts: CreateLoggerOptions = {}): Logger {
   }
   function emitCode(level: LogLevel, scope: string, code: string, msg: string, data?: any) {
     if (!isEnabled(level)) return;
-    const scrubbedMsg = scrub(msg);
-    msg = typeof scrubbedMsg === 'string' ? scrubbedMsg : REDACTED;
+    scope = scrubText(scope);
+    code = scrubText(code);
+    msg = scrubText(msg);
     data = data === undefined ? data : scrub(data);
     // biome-ignore lint/plugin: log event timestamp: must be real wall-clock to correlate with external logs
     const evt: LogEvent = { level, scope, ts: Date.now(), args: [msg], code, data };
