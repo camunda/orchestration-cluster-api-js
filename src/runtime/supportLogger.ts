@@ -73,7 +73,7 @@ export class CamundaSupportLogger implements SupportLogger {
   private enabled: boolean;
   private filepath: string;
 
-  constructor(config: CamundaConfig) {
+  constructor(config: CamundaConfig, opts: { emitPreamble?: boolean } = {}) {
     const enabled = !!config.supportLog?.enabled;
     this.enabled = enabled;
     this.filepath =
@@ -98,8 +98,9 @@ export class CamundaSupportLogger implements SupportLogger {
         );
       }
     }
-    // Emit preamble immediately for the built-in logger (maintains existing behavior)
-    writeSupportLogPreamble(this, config);
+    // Emit preamble immediately for the built-in logger (maintains existing behavior) unless the
+    // owner routes it through its own redacting sink instead (`emitPreamble: false`).
+    if (opts.emitPreamble !== false) writeSupportLogPreamble(this, config);
   }
 
   log(message: string | number | boolean | object, addTimestamp = true): void {
@@ -124,18 +125,24 @@ function isNode(): boolean {
 
 export function createSupportLogger(
   config: CamundaConfig,
-  injected?: SupportLogger
+  injected?: SupportLogger,
+  opts: { emitPreamble?: boolean } = {}
 ): SupportLogger {
   if (injected) return injected;
   if (!isNode()) return new NoopSupportLogger();
   if (!config.supportLog?.enabled) return new NoopSupportLogger();
-  return new CamundaSupportLogger(config);
+  return new CamundaSupportLogger(config, opts);
 }
 
 // Reusable preamble emission allowing custom injected loggers to receive the standard header & config dump.
 // Guarded to run only once per logger instance.
-export function writeSupportLogPreamble(logger: SupportLogger, config: CamundaConfig) {
-  const anyLogger = logger;
+export function writeSupportLogPreamble(
+  logger: SupportLogger,
+  config: CamundaConfig,
+  /** Object that carries the once-only marker (the underlying logger when `logger` is a delegating sink). */
+  markerTarget: object = logger
+) {
+  const anyLogger = markerTarget;
   if ((anyLogger as any).__preambleEmitted) return;
   (anyLogger as any).__preambleEmitted = true;
   try {

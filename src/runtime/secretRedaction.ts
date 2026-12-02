@@ -582,3 +582,209 @@ function cutEscapedSecretMembers(v: string, marker: string): string {
   }
   return v;
 }
+
+const NATIVE_ERROR_PROTOS: ReadonlySet<object> = new Set(
+  [EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError, AggregateError].map(
+    (c) => c.prototype
+  )
+);
+function isNativeErrorProto(p: object): boolean {
+  return NATIVE_ERROR_PROTOS.has(p);
+}
+
+/** Maximum nesting depth {@link redactDeep} descends before replacing a value with a marker. */
+export const MAX_REDACT_DEPTH = 8;
+
+/** True when a key on a non-native prototype of `v` (a subclass field/getter/method name) would be altered by `redact`, i.e. names a credential. */
+function inheritedKeyLeaks(v: object, redact: (text: string) => string): boolean {
+  for (
+    let proto = Object.getPrototypeOf(v);
+    proto && proto !== Error.prototype && proto !== Object.prototype && !isNativeErrorProto(proto);
+    proto = Object.getPrototypeOf(proto)
+  ) {
+    for (const k of Reflect.ownKeys(proto)) {
+      const text = typeof k === 'symbol' ? k.description : k;
+      if (text !== undefined && redact(text) !== text) return true;
+    }
+    // `util.inspect` prints the constructor's name (and any `Symbol.toStringTag`) as the prefix.
+    for (const key of ['constructor', Symbol.toStringTag] as const) {
+      try {
+        const d = Object.getOwnPropertyDescriptor(proto, key);
+        if (!d) continue;
+        if (!('value' in d)) return true; // an accessor could compute anything: fail closed
+        const val = key === 'constructor' && typeof d.value === 'function' ? d.value.name : d.value;
+        if (typeof val === 'string' && redact(val) !== val) return true;
+      } catch {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Deep-sanitize an arbitrary value (a log argument, a support-log message, an error) for
+ * output: every string reachable from it — including an Error's `message`, `stack`, nested
+ * `cause` chain, `AggregateError.errors` and any own enumerable property — is passed through
+ * `redact`. Errors are rebuilt with their original prototype (so `instanceof`, `name`,
+ * `util.inspect` and `JSON.stringify` keep working) but carry only redacted text; their
+ * original `toJSON`/`inspect` are never invoked. Cycles are preserved, depth is bounded by
+ * {@link MAX_REDACT_DEPTH}. Never throws; on internal failure returns {@link REDACTED}.
+ */
+export function redactDeep(value: unknown, redact: (text: string) => string): unknown {
+  const seen = new WeakMap<object, unknown>();
+  const walk = (v: unknown, depth: number): unknown => {
+    if (typeof v === 'string') return redact(v);
+    if (typeof v === 'bigint' || typeof v === 'number') {
+      const s = String(v);
+      return redact(s) === s ? v : REDACTED;
+    }
+    // A symbol's description can carry a credential; a callable can reach state (or a custom
+    // inspect hook) the sanitized copy does not carry, so it is withheld whole.
+    if (typeof v === 'symbol') {
+      const d = v.description;
+      return d === undefined || redact(d) === d ? v : Symbol(redact(d));
+    }
+    if (typeof v === 'function') return '[Function]';
+    if (v === null || typeof v !== 'object') return v;
+    if (seen.has(v)) return seen.get(v);
+    if (depth >= MAX_REDACT_DEPTH) return '[Truncated]';
+    // Fresh instances: drop own (possibly credential-bearing) properties and hooks; a regexp
+    // whose source embeds a credential is withheld entirely.
+    if (v instanceof Date) return new Date(v.getTime());
+    if (v instanceof RegExp) {
+      const s = `/${v.source}/${v.flags}`;
+      return redact(s) === s ? new RegExp(v.source, v.flags) : REDACTED;
+    }
+    if (Array.isArray(v)) {
+      const out: unknown[] = [];
+      seen.set(v, out);
+      for (const x of v) out.push(walk(x, depth + 1));
+      return out;
+    }
+    if (v instanceof Map) {
+      const out = new Map();
+      seen.set(v, out);
+      for (const [k, x] of v) out.set(walk(k, depth + 1), walk(x, depth + 1));
+      return out;
+    }
+    if (v instanceof Set) {
+      const out = new Set();
+      seen.set(v, out);
+      for (const x of v) out.add(walk(x, depth + 1));
+      return out;
+    }
+    const isErr = v instanceof Error;
+    // An inherited key (string or symbol description) that carries a credential stays reachable
+    // on the retained prototype (e.g. via `inspect(err, { showHidden: true })`), so renaming it
+    // on the copy is not enough: withhold the whole error.
+    if (isErr && inheritedKeyLeaks(v, redact)) {
+      seen.set(v, REDACTED);
+      return REDACTED;
+    }
+    // Errors keep their prototype; any other class instance becomes a plain object (its
+    // methods could reach private state the copy does not carry, e.g. a custom inspect).
+    const out: Record<string, unknown> = Object.create(
+      isErr ? Object.getPrototypeOf(v) : Object.prototype
+    );
+    seen.set(v, out);
+    const src = v as Record<string, unknown>;
+    if (isErr) {
+      const def = (k: string, enumerable: boolean) => {
+        let raw: unknown;
+        try {
+          raw = src[k];
+        } catch {
+          return;
+        }
+        if (raw === undefined && !(k in src)) return;
+        Object.defineProperty(out, k, {
+          value: walk(raw, depth + 1),
+          enumerable,
+          writable: true,
+          configurable: true,
+        });
+      };
+      def(
+        'name',
+        Object.hasOwn(src, 'name') && Object.prototype.propertyIsEnumerable.call(src, 'name')
+      );
+      def('message', false);
+      def('stack', false);
+      if (Object.hasOwn(src, 'cause')) def('cause', false);
+      if (Object.hasOwn(src, 'errors')) def('errors', false);
+      // Shadow inherited serialization hooks: a subclass's toJSON / custom inspect could
+      // return raw state the sanitized copy does not carry.
+      for (const hook of ['toJSON', Symbol.for('nodejs.util.inspect.custom')]) {
+        Object.defineProperty(out, hook, {
+          value: undefined,
+          enumerable: false,
+          writable: true,
+          configurable: true,
+        });
+      }
+      // Shadow inherited coercion hooks too (`String(err)`, `'%s'` formatting): coercion of the
+      // copy uses only its redacted name and message.
+      const coerce = function (this: Record<string, unknown>): string {
+        const name = typeof this.name === 'string' ? this.name : 'Error';
+        const msg = typeof this.message === 'string' ? this.message : '';
+        return msg ? `${name}: ${msg}` : name;
+      };
+      for (const hook of ['toString', Symbol.toPrimitive]) {
+        Object.defineProperty(out, hook, {
+          value: coerce,
+          enumerable: false,
+          writable: true,
+          configurable: true,
+        });
+      }
+      // Shadow every other non-method property a user-defined prototype contributes (data and
+      // accessors, string and symbol keys): the copy keeps the prototype for `instanceof`, but
+      // inherited state (`prototype.config = { password }`) must not reach output unredacted.
+      for (
+        let proto = Object.getPrototypeOf(v);
+        proto &&
+        proto !== Error.prototype &&
+        proto !== Object.prototype &&
+        !isNativeErrorProto(proto);
+        proto = Object.getPrototypeOf(proto)
+      ) {
+        for (const k of Reflect.ownKeys(proto)) {
+          if (k === 'constructor' || Object.hasOwn(out, k)) continue;
+          const d = Object.getOwnPropertyDescriptor(proto, k);
+          if (!d || typeof d.value === 'function') continue;
+          let raw: unknown;
+          try {
+            raw = d.get ? d.get.call(src) : d.value;
+          } catch {
+            raw = undefined;
+          }
+          Object.defineProperty(out, k, {
+            value: walk(raw, depth + 1),
+            enumerable: false,
+            writable: true,
+            configurable: true,
+          });
+        }
+      }
+    }
+    for (const k of Object.keys(src)) {
+      if (isErr && (k === 'message' || k === 'stack' || k === 'cause' || k === 'errors')) continue;
+      let raw: unknown;
+      try {
+        raw = src[k];
+      } catch {
+        continue;
+      }
+      // Own toJSON/inspect hooks could re-expose the raw value: drop them.
+      if (typeof raw === 'function') continue;
+      out[redact(k)] = walk(raw, depth + 1);
+    }
+    return out;
+  };
+  try {
+    return walk(value, 0);
+  } catch {
+    return REDACTED;
+  }
+}

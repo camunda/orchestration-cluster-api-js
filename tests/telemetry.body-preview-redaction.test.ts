@@ -461,6 +461,28 @@ describe('redactBodyPreview', () => {
       expect(redactBodyPreview(value)).not.toContain(SECRET);
     });
 
+    it('does not log an embedded string whose JSON fragment follows a label or prose', () => {
+      const frag = JSON.stringify({ password: SECRET });
+      for (const inner of [
+        `[INFO] ${frag}`,
+        `note: ${frag}`,
+        `[x] see ${frag} ok`,
+        `prefix [${frag}]`,
+      ]) {
+        for (const body of [
+          JSON.stringify({ payload: inner }),
+          JSON.stringify([inner]),
+          `payload=${encodeURIComponent(inner)}&b=2`,
+        ]) {
+          const out = redactBodyPreview(body);
+          expect(out, body).not.toContain(SECRET);
+          expect(out, body).not.toContain(encodeURIComponent(SECRET));
+        }
+      }
+      // Plain labelled prose with no JSON key stays readable.
+      expect(redactBodyPreview(JSON.stringify({ msg: '[INFO] all good' }))).toContain('all good');
+    });
+
     it('masks credentials in a form value that itself holds JSON', () => {
       const body = `payload=${encodeURIComponent(JSON.stringify({ client_secret: SECRET }))}`;
       const out = redactBodyPreview(body);
