@@ -52,6 +52,11 @@ function leakForms(s: string): string[] {
   return [...forms];
 }
 
+// The epoch-millisecond `ts` on every event is the wall clock, not request data, yet a numeric
+// credential can occur in it by chance (1796167735291 contains 735291). Mask it before searching,
+// in raw, inspected and JSON-escaped forms alike.
+const EPOCH_MS_TS = /(\bts\\*["']?\s*:\s*)\d{13}(?!\d)/g;
+
 function assertNoCredential(value: unknown, extra: string[] = []) {
   const texts = [inspect(value, { depth: Infinity, showHidden: true, getters: true })];
   try {
@@ -59,7 +64,7 @@ function assertNoCredential(value: unknown, extra: string[] = []) {
   } catch {
     /* circular */
   }
-  for (const t of texts)
+  for (const t of texts.map((s) => s.replace(EPOCH_MS_TS, '$1<ts>')))
     for (const c of [...CREDENTIALS, ...extra])
       for (const f of leakForms(c))
         expect(t.includes(f), `leaked form of a credential: ${f}`).toBe(false);
