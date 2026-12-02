@@ -1,3 +1,10 @@
+# [11.0.0-alpha.27](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.26...v11.0.0-alpha.27) (2026-12-02)
+
+
+### Features
+
+* **runtime:** extract the contract kernel and replay the golden traces ([#817](https://github.com/camunda/orchestration-cluster-api-js/issues/817)) ([bf55abc](https://github.com/camunda/orchestration-cluster-api-js/commit/bf55abc116df1fc5fbff964347b6a646d8f9940f)), closes [#772](https://github.com/camunda/orchestration-cluster-api-js/issues/772) [#772](https://github.com/camunda/orchestration-cluster-api-js/issues/772)
+
 # [11.0.0-alpha.26](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.25...v11.0.0-alpha.26) (2026-12-02)
 
 
