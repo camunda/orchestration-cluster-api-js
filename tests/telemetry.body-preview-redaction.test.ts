@@ -653,6 +653,64 @@ describe('silly-level previews through wrapFetch', () => {
     }
   });
 
+  describe('a configured secret that rewrites a field name does not unmask the field', () => {
+    // Secret `token` turns `access_token` into `access_[REDACTED]`; the field must stay masked.
+    const ISSUED = 'IssuedTokenValue9876';
+    const make = (lines: string[], resp?: Response) =>
+      wrapFetch(
+        vi.fn(async () => resp ?? new Response('{}', { status: 200 })) as any,
+        { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => ['token'] } as any
+      );
+    for (const ctype of ['application/json', 'text/plain', 'application/x-unknown']) {
+      it(`in a ${ctype} response preview`, async () => {
+        const lines: string[] = [];
+        const resp = new Response(
+          JSON.stringify({ access_token: ISSUED, nested: { id_token: ISSUED } }),
+          {
+            status: 200,
+            headers: { 'content-type': ctype },
+          }
+        );
+        await make(lines, resp)('https://mock.local/oauth/token');
+        expect(lines.join('\n')).toContain('http.response');
+        expect(lines.join('\n')).not.toContain(ISSUED);
+      });
+    }
+    it('in a JSON request body', async () => {
+      const lines: string[] = [];
+      await make(lines)('https://mock.local/v2/thing', {
+        method: 'POST',
+        body: JSON.stringify({ refresh_token: ISSUED }),
+        headers: { 'content-type': 'application/json' },
+      });
+      expect(lines.join('\n')).toContain('http.body');
+      expect(lines.join('\n')).not.toContain(ISSUED);
+    });
+    it('in a FormData entry holding a JSON value', async () => {
+      const lines: string[] = [];
+      const form = new FormData();
+      form.set('payload', JSON.stringify({ access_token: ISSUED }));
+      await make(lines)('https://mock.local/v2/thing', { method: 'POST', body: form as any });
+      expect(lines.join('\n')).toContain('http.body');
+      expect(lines.join('\n')).not.toContain(ISSUED);
+    });
+  });
+
+  it('redacts a configured secret containing = and & from the URL before stripping query values', async () => {
+    const lines: string[] = [];
+    const S = 'prefix=value&DoNotExpose792';
+    await wrapFetch(
+      vi.fn(async () => new Response('{}', { status: 200 })) as any,
+      {
+        logger: sillyLogger(lines),
+        mirrorToLog: true,
+        knownSecrets: () => [S],
+      } as any
+    )(`https://api.test/?${S}`);
+    expect(lines.join('\n')).toContain('api.test');
+    expect(lines.join('\n')).not.toContain('DoNotExpose792');
+  });
+
   it('redacts a credential in a Request whose body is multipart FormData', async () => {
     // The generated transport hands fetch a Request, not an init body, and `clone().text()`
     // of a multipart Request is raw multipart text that per-entry masking never sees.

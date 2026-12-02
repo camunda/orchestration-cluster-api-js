@@ -2,7 +2,7 @@
 
 import type { Logger } from './logger';
 import { redactProbeSecrets } from './probeSecrets';
-import { createRedactor } from './secretRedaction';
+import { createRedactor, REDACTED } from './secretRedaction';
 import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
@@ -147,6 +147,10 @@ const SECRET_FIELD_WORDS = [
 const BODY_REDACTED = '[redacted]';
 
 function isSecretBodyField(name: string): boolean {
+  // A name that value-redaction of a configured secret has rewritten (`access_token` with
+  // secret `token` becomes `access_[REDACTED]`) can no longer be classified by its words, so it
+  // is treated as a credential: fail closed.
+  if (name.includes(REDACTED)) return true;
   const n = name.toLowerCase().replace(/[\s_.-]/g, '');
   return /tokens?$/.test(n) || SECRET_FIELD_WORDS.some((w) => n.includes(w));
 }
@@ -548,7 +552,9 @@ export function wrapFetch(
     // Configured credentials (the OAuth client secret) are redacted by value from every string
     // this wrapper reports (URL, body and response previews), in all encodings.
     const configured = configuredRedactor();
-    const redactedUrl = configured(redactUrl(origUrl));
+    // Value-match configured secrets before stripping query values: stripping first could split
+    // a secret containing `=` or `&` (keeping its suffix as a parameter name).
+    const redactedUrl = configured(redactUrl(configured(origUrl)));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
     // biome-ignore lint/plugin: HTTP span start: duration must report real elapsed time; paired with the same source at both ends so the span stays internally consistent
