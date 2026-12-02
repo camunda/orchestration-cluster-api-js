@@ -414,3 +414,53 @@ describe('#784 item 2: Request-clone inspection is bounded by bytes and time', (
       assertNoCredential(rebuilt.captured, [BODY_PASSWORD]);
     });
 });
+
+describe('#804 review round 5: bounded reads and short key lines', () => {
+  for (const path of PATHS)
+    it(`${path}: a Request body of continuously ready empty chunks does not stall the request`, async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        pull(c) {
+          c.enqueue(new Uint8Array(0));
+        },
+      });
+      const req = new Request('https://api.test/v2/thing', {
+        method: 'POST',
+        body: stream,
+        headers: { 'content-type': 'application/json' },
+        duplex: 'half',
+      } as RequestInit);
+      const failing: Fetch = async () => {
+        throw new Error('failed');
+      };
+      const rebuilt = build(path, 'inline', failing);
+      const started = performance.now();
+      await expect(rebuilt.client._fetch(req)).rejects.toThrow();
+      expect(performance.now() - started).toBeLessThan(MAX_BODY_INSPECT_MS + 2000);
+    });
+
+  for (const path of PATHS)
+    it(`${path}: a short final PEM body line is redacted when quoted alone`, async () => {
+      const LAST = 'Qk7=';
+      const pem = `-----BEGIN PRIVATE KEY-----\n${KEY_LINES[0]}\n${LAST}\n-----END PRIVATE KEY-----\n`;
+      const quote: Fetch = async () => {
+        throw new Error(`bad key tail ${LAST}`);
+      };
+      const captured: unknown[] = [];
+      const push = (e: unknown) => void captured.push(e);
+      const opts = {
+        fetch: quote as any,
+        config: { ...config('inline'), CAMUNDA_MTLS_KEY: pem } as any,
+        log: { level: 'silly' as const, transport: push },
+        telemetry: { hooks: { requestError: push, authError: push }, mirrorToLog: true },
+      };
+      let client: any;
+      if (path === 'constructor') client = createCamundaClient(opts);
+      else {
+        client = createCamundaClient({ config: config('inline', 'silent') as any });
+        client.configure(opts);
+      }
+      await expect(client._fetch('https://api.test/v2/thing')).rejects.toThrow();
+      expect(captured.length).toBeGreaterThan(0);
+      expect(inspect(captured, { depth: Infinity })).not.toContain(LAST);
+    });
+});

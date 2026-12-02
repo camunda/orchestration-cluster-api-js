@@ -598,6 +598,7 @@ async function readBoundedText(
   if (!stream) return '';
   const reader = stream.getReader();
   const deadline = liveClock.deadline(ms);
+  const deadlineAt = liveClock.now() + ms;
   const timedOut = new Promise<'timeout'>((resolve) => {
     if (deadline.signal.aborted) resolve('timeout');
     else deadline.signal.addEventListener('abort', () => resolve('timeout'), { once: true });
@@ -607,6 +608,9 @@ async function readBoundedText(
   let ok = false;
   try {
     for (;;) {
+      // Checked every iteration: a stream of always-ready (e.g. empty) chunks resolves in
+      // microtasks, so the timer callback alone could never interrupt this loop.
+      if (deadline.signal.aborted || liveClock.now() >= deadlineAt) break;
       const r = await Promise.race([reader.read(), timedOut]);
       if (r === 'timeout') break;
       if (r.done) {

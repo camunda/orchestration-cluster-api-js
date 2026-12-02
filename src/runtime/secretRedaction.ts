@@ -584,6 +584,18 @@ function inheritedKeyLeaks(v: object, redact: (text: string) => string): boolean
       const text = typeof k === 'symbol' ? k.description : k;
       if (text !== undefined && redact(text) !== text) return true;
     }
+    // `util.inspect` prints the constructor's name (and any `Symbol.toStringTag`) as the prefix.
+    for (const key of ['constructor', Symbol.toStringTag] as const) {
+      try {
+        const d = Object.getOwnPropertyDescriptor(proto, key);
+        if (!d) continue;
+        if (!('value' in d)) return true; // an accessor could compute anything: fail closed
+        const val = key === 'constructor' && typeof d.value === 'function' ? d.value.name : d.value;
+        if (typeof val === 'string' && redact(val) !== val) return true;
+      } catch {
+        return true;
+      }
+    }
   }
   return false;
 }
