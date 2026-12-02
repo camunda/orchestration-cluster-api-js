@@ -14,6 +14,7 @@ import {
   acquirePermit,
   type HttpGateParams,
   type HttpGateState,
+  MAX_GATE_DURATION_MS,
   MAX_SLOTS,
   makeCappedHttpGate,
   makeHttpGate,
@@ -141,6 +142,18 @@ export class BackpressureManager {
       decayQuietMs: this.cfg.decayQuietMs,
       unlimitedAfterMs: this.cfg.unlimitedAfterHealthyMs,
     };
+    // The kernel models gate durations up to MAX_GATE_DURATION_MS (one day) and clamps
+    // longer ones. Never shorten a configured duration silently: warn so the operator sees
+    // that, e.g., the gate returns to unlimited after one day rather than the configured time.
+    for (const key of ['recoveryIntervalMs', 'decayQuietMs', 'unlimitedAfterHealthyMs'] as const) {
+      const v = this.cfg[key];
+      if (typeof v === 'number' && v > MAX_GATE_DURATION_MS) {
+        this.logger?.warn?.(() => [
+          'backpressure.config.clamped',
+          { key, configuredMs: v, effectiveMs: MAX_GATE_DURATION_MS },
+        ]);
+      }
+    }
     // A configured cap above the kernel's slot range (MAX_SLOTS) cannot be modelled as a
     // pre-cap without silently lowering it, so such a gate starts Unlimited: the configured
     // concurrency stays reachable, and the kernel caps (at MAX_SLOTS) only after backpressure.
