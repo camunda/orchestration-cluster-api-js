@@ -27,7 +27,10 @@ const KEY_LINES = [
 ];
 const KEY_PEM = `-----BEGIN PRIVATE KEY-----\n${KEY_LINES.join('\n')}\n-----END PRIVATE KEY-----\n`;
 const BODY_PASSWORD = 'b0dy-p4ssw0rd-784';
-const NUMERIC_PASSWORD = '735291';
+// Long enough that it cannot occur by chance in a millisecond timestamp, duration or id in
+// the captured events (a 6-digit value matched an event's epoch-ms `ts` in CI), and still a
+// safe JSON integer.
+const NUMERIC_PASSWORD = '864209753186420';
 const CERT = '-----BEGIN CERTIFICATE-----\nnot-a-real-cert\n-----END CERTIFICATE-----\n';
 
 const tmp = mkdtempSync(join(tmpdir(), 'c8-784-'));
