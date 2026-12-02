@@ -14,6 +14,7 @@ import {
   acquirePermit,
   type HttpGateParams,
   type HttpGateState,
+  MAX_SLOTS,
   makeCappedHttpGate,
   makeHttpGate,
   onHttpBackpressure,
@@ -135,8 +136,11 @@ export class BackpressureManager {
       decayQuietMs: this.cfg.decayQuietMs,
       unlimitedAfterMs: this.cfg.unlimitedAfterHealthyMs,
     };
+    // A configured cap above the kernel's slot range (MAX_SLOTS) cannot be modelled as a
+    // pre-cap without silently lowering it, so such a gate starts Unlimited: the configured
+    // concurrency stays reachable, and the kernel caps (at MAX_SLOTS) only after backpressure.
     this.gate =
-      initialMax !== null && initialMax !== undefined && initialMax > 0
+      initialMax !== null && initialMax !== undefined && initialMax > 0 && initialMax <= MAX_SLOTS
         ? makeCappedHttpGate(params)
         : makeHttpGate(params);
   }

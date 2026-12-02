@@ -48,3 +48,19 @@ describe('Backpressure tuning', () => {
     expect(['soft', 'severe']).toContain(state.severity);
   });
 });
+
+describe('Backpressure configured cap above the kernel slot range', () => {
+  it('does not silently lower a configured INITIAL_MAX above 10000', async () => {
+    const { BackpressureManager } = await import('../src/runtime/backpressure');
+    for (const initialMaxConcurrency of [10_001, 20_000]) {
+      const bp = new BackpressureManager({ config: { initialMaxConcurrency } } as any);
+      const permits = [];
+      for (let i = 0; i < initialMaxConcurrency; i++) permits.push(await bp.acquire());
+      expect(permits.length).toBe(initialMaxConcurrency);
+      expect(bp.getState().waiters).toBe(0);
+    }
+    // At or below the bound the pre-cap is still enforced exactly.
+    const capped = new BackpressureManager({ config: { initialMaxConcurrency: 10_000 } } as any);
+    expect(capped.getState().permitsMax).toBe(10_000);
+  });
+});

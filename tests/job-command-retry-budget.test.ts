@@ -6,7 +6,10 @@ import { createCamundaClient } from '../src';
  * The SDK's configured retry policy must still hold at the adapter boundary: budgets above
  * 100, exhaustion metadata at any budget, and the configured delay maximum / zero delay.
  */
-function makeClient(cfg: { max: number; base: number; maxDelay: number }) {
+function makeClient(
+  cfg: { max: number; base: number; maxDelay: number },
+  clock?: { now(): number; sleep(ms: number): Promise<void>; deadline(ms: number): any }
+) {
   const calls = { n: 0 };
   const fetchMock = vi.fn(async () => {
     calls.n++;
@@ -25,6 +28,7 @@ function makeClient(cfg: { max: number; base: number; maxDelay: number }) {
       CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
     } as any,
     fetch: fetchMock as unknown as typeof fetch,
+    ...(clock ? { clock } : {}),
   } as any);
   return { client, calls };
 }
@@ -44,11 +48,21 @@ describe('job-command retry: configured policy survives the kernel boundary', ()
 
   it('the configured maximum delay caps the wait even when below the base delay', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.999);
-    const { client, calls } = makeClient({ max: 3, base: 1000, maxDelay: 10 });
-    const t0 = Date.now();
+    // Record the requested retry delays on an injected clock instead of timing wall-clock.
+    const slept: number[] = [];
+    const clock = {
+      now: () => 0,
+      sleep: async (ms: number) => {
+        slept.push(ms);
+        await Promise.resolve();
+      },
+      deadline: () => ({ signal: new AbortController().signal, dispose: () => {} }),
+    };
+    const { client, calls } = makeClient({ max: 3, base: 1000, maxDelay: 10 }, clock);
     await client.completeJob({ jobKey: '1' as any }).catch(() => {});
     expect(calls.n).toBe(3);
-    expect(Date.now() - t0).toBeLessThan(500);
+    expect(slept.length).toBeGreaterThanOrEqual(2);
+    for (const ms of slept) expect(ms).toBeLessThanOrEqual(10);
   });
 });
 
