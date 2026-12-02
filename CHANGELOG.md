@@ -1,3 +1,10 @@
+## [10.4.4](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.4.3...v10.4.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* backport linear-time redaction and OAuth telemetry coverage to stable/10 ([#816](https://github.com/camunda/orchestration-cluster-api-js/issues/816)) ([bbc0cbd](https://github.com/camunda/orchestration-cluster-api-js/commit/bbc0cbdba3dcba7777c25b84ea3e6f01aa7b74a8)), closes [#800](https://github.com/camunda/orchestration-cluster-api-js/issues/800) [#810](https://github.com/camunda/orchestration-cluster-api-js/issues/810)
+
 ## [10.4.3](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.4.2...v10.4.3) (2026-12-02)
 
 
