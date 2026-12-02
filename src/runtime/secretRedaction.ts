@@ -34,12 +34,34 @@ function base64(s: string): string | undefined {
   }
 }
 
-/** Standard and URL-safe base64 of `s`, padded and unpadded. Never throws. */
+/**
+ * Base64 of `s` taking each UTF-16 code unit as one byte (Latin-1), i.e. what `btoa(s)` produces
+ * (browser HTTP Basic). Only defined when every code unit is <= 0xFF, as `btoa` throws otherwise.
+ */
+function base64Latin1(s: string): string | undefined {
+  try {
+    for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 0xff) return undefined;
+    if (typeof Buffer !== 'undefined') return Buffer.from(s, 'latin1').toString('base64');
+    return btoa(s);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Standard and URL-safe base64 of `s`, padded and unpadded, for both the UTF-8 encoding and the
+ * Latin-1 (`btoa`) encoding, which differ for non-ASCII input. Never throws.
+ */
 function base64Forms(s: string): string[] {
-  const b64 = base64(s);
-  if (!b64) return [];
-  const url = b64.replace(/\+/g, '-').replace(/\//g, '_');
-  return [b64, b64.replace(/=+$/, ''), url, url.replace(/=+$/, '')].filter((f) => f.length > 0);
+  const out = new Set<string>();
+  for (const b64 of [base64(s), base64Latin1(s)]) {
+    if (!b64) continue;
+    const url = b64.replace(/\+/g, '-').replace(/\//g, '_');
+    for (const f of [b64, b64.replace(/=+$/, ''), url, url.replace(/=+$/, '')]) {
+      if (f.length > 0) out.add(f);
+    }
+  }
+  return [...out];
 }
 
 const JSON_SHORT: Record<string, string> = {

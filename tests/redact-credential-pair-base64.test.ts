@@ -50,3 +50,27 @@ describe('credential pair redaction', () => {
     });
   }
 });
+
+describe('btoa (Latin-1) base64 of non-ASCII credentials', () => {
+  // Browser Basic auth uses btoa(pair), which encodes each code unit as one byte, unlike UTF-8.
+  for (const pair of ['user:pä55', 'ü:ñé-secret', 'a:ÿ+/?>']) {
+    it(`redacts every btoa form of ${JSON.stringify(pair)} without Buffer`, () => {
+      const redact = createRedactor([pair]);
+      const std = btoa(pair);
+      const url = std.replace(/\+/g, '-').replace(/\//g, '_');
+      const forms = [std, std.replace(/=+$/, ''), url, url.replace(/=+$/, '')];
+      const g = globalThis as { Buffer?: unknown };
+      const saved = g.Buffer;
+      try {
+        g.Buffer = undefined;
+        const bufferFree = createRedactor([pair]);
+        for (const f of forms) {
+          expect(bufferFree(`Authorization: Basic ${f} end`)).not.toContain(f);
+        }
+      } finally {
+        g.Buffer = saved;
+      }
+      for (const f of forms) expect(redact(`x=${f}&y`)).not.toContain(f);
+    });
+  }
+});
