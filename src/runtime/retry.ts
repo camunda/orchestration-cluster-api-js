@@ -2,8 +2,8 @@
 // Allows pluggable strategy via CamundaClient.configure in future.
 import { type Clock, liveClock } from './clock';
 import {
-  MAX_ATTEMPTS,
   step as contractStep,
+  MAX_ATTEMPTS,
   type RetryCommand,
   type StepArgs,
 } from './contractKernel';
