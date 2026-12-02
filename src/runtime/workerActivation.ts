@@ -63,13 +63,23 @@ function statusOf(err: any): number | undefined {
 export class WorkerActivation {
   private _slots: SlotState;
   private _aimd: BackpressureState;
+  /** Configured capacity; may exceed the kernel's MAX_SLOTS bound. */
+  private _capacity: number;
+  /** In-flight count when the capacity exceeds MAX_SLOTS (the kernel slot machine cannot model it). */
+  private _bigInFlight = 0;
+  private _observeOnly: boolean;
 
   constructor(opts: WorkerActivationOptions) {
-    const capacity = Math.max(1, Math.min(MAX_SLOTS, Math.trunc(opts.capacity) || 1));
-    this._slots = makeSlotState(capacity);
+    // Preserve the SDK's configured capacity: above the kernel's MAX_SLOTS bound the adapter
+    // keeps the slot count itself with the kernel's exact semantics (never silently narrowed).
+    const capacity = Math.max(1, Math.trunc(opts.capacity) || 1);
+    this._capacity = capacity;
+    this._observeOnly = opts.observeOnly;
+    const kCap = Math.min(MAX_SLOTS, capacity);
+    this._slots = makeSlotState(kCap);
     this._aimd = makeBackpressure({
-      minLimit: activationFloor(capacity),
-      maxLimit: capacity,
+      minLimit: activationFloor(kCap),
+      maxLimit: kCap,
       recoveryWindow: ACTIVATION_RECOVERY_WINDOW,
       observeOnly: opts.observeOnly,
     });
@@ -77,16 +87,20 @@ export class WorkerActivation {
 
   /** Activated jobs not yet settled (the kernel's `inFlight`). */
   get inFlight(): number {
-    return this._slots.inFlight;
+    return this._big ? this._bigInFlight : this._slots.inFlight;
   }
 
   get capacity(): number {
-    return this._slots.capacity;
+    return this._capacity;
+  }
+
+  private get _big(): boolean {
+    return this._capacity > MAX_SLOTS;
   }
 
   /** The AIMD activation limit (equals capacity when observe-only). */
   get activationLimit(): number {
-    return this._aimd.currentLimit;
+    return this._big && this._observeOnly ? this._capacity : this._aimd.currentLimit;
   }
 
   /** Kernel snapshots, for diagnostics and tests. */
@@ -100,11 +114,24 @@ export class WorkerActivation {
    */
   nextBatchSize(outstanding = 0): number {
     if (!admitsRpc(this._aimd, 'activate', outstanding)) return 0;
+    if (this._big) {
+      if (this._slots.stopped) return 0;
+      return Math.max(0, Math.min(this._capacity - this._bigInFlight, this.activationLimit));
+    }
     return requestedBatchSize(this._slots, this._aimd.currentLimit);
   }
 
   /** Take slots for activated jobs. Returns how many were taken. */
   reserve(count: number): number {
+    if (this._big) {
+      if (this._slots.stopped) return 0;
+      const taken = Math.max(
+        0,
+        Math.min(Math.trunc(count) || 0, this._capacity - this._bigInFlight)
+      );
+      this._bigInFlight += taken;
+      return taken;
+    }
     const r = reserveSlots(this._slots, count);
     this._slots = r.state;
     return r.taken;
@@ -112,6 +139,12 @@ export class WorkerActivation {
 
   /** Free slots for settled (or abandoned) jobs. True when the poller should wake now. */
   release(count = 1): boolean {
+    if (this._big) {
+      const c = Math.max(0, Math.trunc(count) || 0);
+      const wasFull = this._bigInFlight === this._capacity;
+      this._bigInFlight = Math.max(0, this._bigInFlight - c);
+      return !this._slots.stopped && wasFull && this._bigInFlight < this._capacity;
+    }
     const r = releaseSlots(this._slots, count);
     this._slots = r.state;
     return r.wakePoller;

@@ -51,3 +51,13 @@ describe('job-command retry: configured policy survives the kernel boundary', ()
     expect(Date.now() - t0).toBeLessThan(500);
   });
 });
+
+describe('unboundedRetryDelayMs (delays above the kernel bound)', () => {
+  it('keeps the configured delay range instead of the kernel 600000 ms bound', async () => {
+    const { unboundedRetryDelayMs } = await import('../src/runtime/retry');
+    expect(unboundedRetryDelayMs(1, 900_000, 1_200_000)).toBe(900_000);
+    expect(unboundedRetryDelayMs(2, 900_000, 1_200_000)).toBe(1_200_000);
+    expect(unboundedRetryDelayMs(3, 700_000, 5_000_000)).toBe(2_800_000);
+    expect(unboundedRetryDelayMs(1, 1_000_000, 10)).toBe(1_000_000);
+  });
+});

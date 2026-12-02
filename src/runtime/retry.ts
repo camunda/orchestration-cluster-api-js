@@ -4,6 +4,7 @@ import { type Clock, liveClock } from './clock';
 import {
   step as contractStep,
   MAX_ATTEMPTS,
+  MAX_POSITIVE_MS,
   type RetryCommand,
   type StepArgs,
 } from './contractKernel';
@@ -549,7 +550,11 @@ export async function executeJobCommandWithRetry<T>(
         const ceiling =
           policy.baseDelayMs <= 0 || policy.maxDelayMs <= 0
             ? 0
-            : Math.min(decision.delayMs, policy.maxDelayMs);
+            : policy.baseDelayMs > MAX_POSITIVE_MS || policy.maxDelayMs > MAX_POSITIVE_MS
+              ? // The kernel's delay domain stops at MAX_POSITIVE_MS; the SDK accepts more. Above
+                // that bound the adapter keeps the same exponential formula, unclamped.
+                unboundedRetryDelayMs(kAttempt, policy.baseDelayMs, policy.maxDelayMs)
+              : Math.min(decision.delayMs, policy.maxDelayMs);
         let delay = Math.floor(rand() * ceiling);
         // A within-lease retry must start before deadline - margin.
         if (unfencedUncertain && deadline !== undefined && marginValid) {
@@ -597,6 +602,17 @@ export async function executeJobCommandWithRetry<T>(
  * non-extensible) is wrapped in a mutable error with the same name, message and status,
  * keeping the original as `cause`, so the classification is never lost.
  */
+/** `baseMs * 2^(attempt-1)` capped at `max(maxDelayMs, baseMs)`: the kernel's formula without its bound. */
+export function unboundedRetryDelayMs(attempt: number, baseMs: number, maxDelayMs: number): number {
+  const max = Math.max(maxDelayMs, baseMs);
+  let d = baseMs;
+  for (let i = 2; i <= attempt; i++) {
+    if (d > max / 2) return max;
+    d *= 2;
+  }
+  return Math.min(d, max);
+}
+
 function tagJobCommandError(e: any, tags: Record<string, unknown>): any {
   if (!e || typeof e !== 'object') return e;
   let target = e;

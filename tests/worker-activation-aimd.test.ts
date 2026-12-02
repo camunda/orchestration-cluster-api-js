@@ -115,3 +115,21 @@ describe('WorkerActivation active (non observe-only) AIMD path', () => {
     expect(a.nextBatchSize()).toBe(8);
   });
 });
+
+describe('WorkerActivation preserves configured capacity beyond the kernel slot bound', () => {
+  for (const capacity of [10_000, 10_001, 20_001]) {
+    it(`capacity ${capacity}: requests, reserves and releases the full configured capacity`, () => {
+      const w = new WorkerActivation({ capacity, observeOnly: true });
+      expect(w.capacity).toBe(capacity);
+      expect(w.nextBatchSize()).toBe(capacity);
+      w.onActivationError({ status: 503 });
+      expect(w.nextBatchSize()).toBe(capacity);
+      expect(w.reserve(capacity + 5)).toBe(capacity);
+      expect(w.nextBatchSize()).toBe(0);
+      expect(w.release(1)).toBe(true);
+      expect(w.nextBatchSize()).toBe(1);
+      expect(w.release(capacity * 2)).toBe(false);
+      expect(w.inFlight).toBe(0);
+    });
+  }
+});
