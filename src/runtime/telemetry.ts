@@ -135,6 +135,19 @@ function redactUrl(u: string): string {
 }
 
 /**
+ * A URL with its query, fragment and userinfo dropped: only the origin and path. Used when the
+ * URL holds a configured secret, whose span may cross the query's delimiters.
+ */
+function urlWithoutQuery(u: string): string {
+  try {
+    const url = new URL(u);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return u.split(/[?#]/)[0].replace(/^([^/?#]*\/\/)[^/?#]*@/, '$1');
+  }
+}
+
+/**
  * Whether a body field name denotes a credential.
  *
  * The name is normalised first (lower-cased, with `_`, `-`, `.` and whitespace removed), so
@@ -567,9 +580,20 @@ export function wrapFetch(
     // Configured credentials (the OAuth client secret) are redacted by value from every string
     // this wrapper reports (URL, body and response previews), in all encodings.
     const configured = configuredRedactor();
-    // Value-match configured secrets before stripping query values: stripping first could split
-    // a secret containing `=` or `&` (keeping its suffix as a parameter name).
-    const redactedUrl = configured(redactUrl(configured(origUrl)));
+    // Structure is always read from the original text, never from value-redacted text: a
+    // configured secret can match a delimiter (`?`, `=`, `&`) or part of a field name, and
+    // redacting it first would change what the structural masking sees. When a configured
+    // secret occurs at all, its position relative to the structure is unknown, so the part it
+    // could straddle is withheld: the URL's query (and fragment) are dropped.
+    const redactedUrl = configured(
+      configured(origUrl) === origUrl ? redactUrl(origUrl) : urlWithoutQuery(origUrl)
+    );
+    // A body preview: structural masking of the original text; withheld whole if it contains
+    // a configured secret (see above).
+    const previewOf = (text: string, contentType: string | null | undefined): string =>
+      configured(text) === text
+        ? configured(redactBodyPreview(text, contentType))
+        : omittedPreview(text, contentType);
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
     // biome-ignore lint/plugin: HTTP span start: duration must report real elapsed time; paired with the same source at both ends so the span stays internally consistent
@@ -604,12 +628,18 @@ export function wrapFetch(
               // A FormData is already parsed: mask each entry by its name, before joining
               // (the joined string has no escaping, so it could not be parsed back). A string
               // value that is itself a structure is masked by the same rules.
-              if (isSecretBodyField(String(k))) entries.push(`${k}=${BODY_REDACTED}`);
+              // A name or value holding a configured secret is masked whole: its structure is
+              // not read from value-redacted text.
+              const name = String(k);
+              if (isSecretBodyField(name) || configured(name) !== name)
+                entries.push(`${configured(name)}=${BODY_REDACTED}`);
               else {
                 const value =
-                  typeof v === 'string'
-                    ? configured(redactEmbedded(configured(v), 0)).slice(0, 200)
-                    : '[File]';
+                  typeof v !== 'string'
+                    ? '[File]'
+                    : configured(v) !== v
+                      ? BODY_REDACTED
+                      : configured(redactEmbedded(v, 0)).slice(0, 200);
                 entries.push(`${k}=${value}`);
               }
             }
@@ -627,8 +657,6 @@ export function wrapFetch(
               bodyPreview = '[Unstringifiable object body]';
             }
           }
-          // Configured secrets are redacted by value first, before structural masking can split
-          // one (e.g. a secret containing `&` or `=`) and leave a suffix behind.
           // Redact before the size cap: truncating first would cut a structure out of
           // parseability and defeat the structural parse.
           if (rawText) {
@@ -637,7 +665,7 @@ export function wrapFetch(
               (typeof Request !== 'undefined' && input instanceof Request
                 ? headerValue(input.headers, 'content-type')
                 : undefined);
-            bodyPreview = configured(redactBodyPreview(configured(rawText), contentType));
+            bodyPreview = previewOf(rawText, contentType);
           }
           if (bodyPreview && bodyPreview.length > 4000)
             bodyPreview = `${bodyPreview.slice(0, 4000)}…`;
@@ -729,7 +757,7 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = configured(redactBodyPreview(configured(text), ctype));
+              const safe = previewOf(text, ctype);
               respPreview = safe.slice(0, 4000);
               if (safe.length > 4000) respPreview += '…';
             } catch {
@@ -745,7 +773,7 @@ export function wrapFetch(
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = configured(redactBodyPreview(configured(text), ctype));
+                const safe = previewOf(text, ctype);
                 respPreview = safe.slice(0, 200); // shorter for unknown types
                 if (safe.length > 200) respPreview += '…';
               }
