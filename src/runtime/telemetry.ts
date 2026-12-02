@@ -1,8 +1,8 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
 
-import type { Logger } from "./logger";
-import { redactSecrets } from "./secretRedaction";
-import type { SupportLogger } from "./supportLogger";
+import type { Logger } from './logger';
+import { redactSecrets } from './secretRedaction';
+import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
   beforeRequest?(e: TelemetryHttpStartEvent): void;
@@ -30,13 +30,13 @@ interface BaseEvt {
   requestId: string;
 }
 export interface TelemetryHttpStartEvent extends BaseEvt {
-  type: "http.start";
+  type: 'http.start';
   method: string;
   url: string;
   attempt: number;
 }
 export interface TelemetryHttpEndEvent extends BaseEvt {
-  type: "http.end";
+  type: 'http.end';
   method: string;
   url: string;
   attempt: number;
@@ -44,16 +44,16 @@ export interface TelemetryHttpEndEvent extends BaseEvt {
   durationMs: number;
 }
 export interface TelemetryHttpErrorEvent extends BaseEvt {
-  type: "http.error";
+  type: 'http.error';
   method: string;
   url: string;
   attempt: number;
-  errorKind: "network" | "abort";
+  errorKind: 'network' | 'abort';
   message: string;
   durationMs: number;
 }
 export interface TelemetryAuthStartEvent {
-  type: "auth.start";
+  type: 'auth.start';
   ts: number;
   correlationId?: string;
   audience: string;
@@ -61,7 +61,7 @@ export interface TelemetryAuthStartEvent {
   cache: boolean;
 }
 export interface TelemetryAuthSuccessEvent {
-  type: "auth.success";
+  type: 'auth.success';
   ts: number;
   correlationId?: string;
   audience: string;
@@ -72,7 +72,7 @@ export interface TelemetryAuthSuccessEvent {
   scopes?: string[];
 }
 export interface TelemetryAuthErrorEvent {
-  type: "auth.error";
+  type: 'auth.error';
   ts: number;
   correlationId?: string;
   audience: string;
@@ -82,19 +82,23 @@ export interface TelemetryAuthErrorEvent {
   message: string;
 }
 export interface TelemetryRetryEvent {
-  type: "retry";
+  type: 'retry';
   ts: number;
   correlationId?: string;
   attempt: number;
   nextDelayMs: number;
   reason: string;
-  domain: "auth";
+  domain: 'auth';
 }
 
 export type TelemetryHttpEvent =
-  TelemetryHttpStartEvent | TelemetryHttpEndEvent | TelemetryHttpErrorEvent;
+  | TelemetryHttpStartEvent
+  | TelemetryHttpEndEvent
+  | TelemetryHttpErrorEvent;
 export type TelemetryAuthEvent =
-  TelemetryAuthStartEvent | TelemetryAuthSuccessEvent | TelemetryAuthErrorEvent;
+  | TelemetryAuthStartEvent
+  | TelemetryAuthSuccessEvent
+  | TelemetryAuthErrorEvent;
 export type TelemetryRetryDomainEvent = TelemetryRetryEvent;
 
 // Shallow URL redaction: strip query parameter values
@@ -102,11 +106,11 @@ function redactUrl(u: string): string {
   try {
     const url = new URL(u);
     // Userinfo (`https://user:password@host`) is a credential: never report it.
-    url.username = "";
-    url.password = "";
+    url.username = '';
+    url.password = '';
     if (url.searchParams && Array.from(url.searchParams.keys()).length) {
       const keys = Array.from(new Set(Array.from(url.searchParams.keys())));
-      url.search = keys.length ? `?${keys.map((k) => k).join("&")}` : "";
+      url.search = keys.length ? `?${keys.map((k) => k).join('&')}` : '';
     }
     return url.toString();
   } catch {
@@ -126,23 +130,23 @@ function redactUrl(u: string): string {
  * matched, since entity keys (`processDefinitionKey`) are everywhere in the API.
  */
 const SECRET_FIELD_WORDS = [
-  "password",
-  "passwd",
-  "passphrase",
-  "secret",
-  "credential",
-  "assertion",
-  "apikey",
-  "privatekey",
-  "authorization",
-  "bearer",
-  "cookie",
+  'password',
+  'passwd',
+  'passphrase',
+  'secret',
+  'credential',
+  'assertion',
+  'apikey',
+  'privatekey',
+  'authorization',
+  'bearer',
+  'cookie',
 ];
 
-const BODY_REDACTED = "[redacted]";
+const BODY_REDACTED = '[redacted]';
 
 function isSecretBodyField(name: string): boolean {
-  const n = name.toLowerCase().replace(/[\s_.-]/g, "");
+  const n = name.toLowerCase().replace(/[\s_.-]/g, '');
   return /tokens?$/.test(n) || SECRET_FIELD_WORDS.some((w) => n.includes(w));
 }
 
@@ -160,7 +164,7 @@ const MAX_EMBEDDED_DEPTH = 4;
  * body is omitted.
  */
 function decodeFormComponent(raw: string): string {
-  return decodeURIComponent(raw.replace(/\+/g, " "));
+  return decodeURIComponent(raw.replace(/\+/g, ' '));
 }
 
 /**
@@ -175,7 +179,7 @@ function decodeFormComponent(raw: string): string {
  */
 const FORM_CHAR = "(?:[A-Za-z0-9*\\-._~!'()+]|%[0-9A-Fa-f]{2})";
 const WELL_FORMED_FORM = new RegExp(
-  `^${FORM_CHAR}+=${FORM_CHAR}*(?:&${FORM_CHAR}+=${FORM_CHAR}*)*$`,
+  `^${FORM_CHAR}+=${FORM_CHAR}*(?:&${FORM_CHAR}+=${FORM_CHAR}*)*$`
 );
 
 /**
@@ -186,8 +190,8 @@ const WELL_FORMED_FORM = new RegExp(
 function isWellFormedForm(text: string): boolean {
   if (!WELL_FORMED_FORM.test(text)) return false;
   try {
-    for (const pair of text.split("&")) {
-      const eq = pair.indexOf("=");
+    for (const pair of text.split('&')) {
+      const eq = pair.indexOf('=');
       decodeFormComponent(pair.slice(0, eq));
       decodeFormComponent(pair.slice(eq + 1));
     }
@@ -220,20 +224,18 @@ function tryParseJson(text: string): unknown {
  */
 function redactEmbedded(value: string, depth: number): string {
   const text = value.trim();
-  if (text[0] === "{" || text[0] === "[") {
+  if (text[0] === '{' || text[0] === '[') {
     const parsed = tryParseJson(text);
     // Malformed (or truncated) embedded JSON: its fields, and any credential among them, are
     // not known, so it is masked whole rather than echoed.
     if (parsed === undefined) return BODY_REDACTED;
-    if (parsed === null || typeof parsed !== "object") return value;
+    if (parsed === null || typeof parsed !== 'object') return value;
     return depth >= MAX_EMBEDDED_DEPTH
       ? BODY_REDACTED
       : JSON.stringify(redactJsonValue(parsed, depth + 1));
   }
-  if (value.includes("=") && WELL_FORMED_FORM.test(value)) {
-    return depth >= MAX_EMBEDDED_DEPTH
-      ? BODY_REDACTED
-      : redactFormBody(value, depth + 1);
+  if (value.includes('=') && WELL_FORMED_FORM.test(value)) {
+    return depth >= MAX_EMBEDDED_DEPTH ? BODY_REDACTED : redactFormBody(value, depth + 1);
   }
   // Text shaped like `name=value` that is not a well-formed form (a malformed escape such as
   // `%GG`, a raw space, ...): its pair boundaries, and any credential field in it, are not
@@ -248,23 +250,22 @@ function redactEmbedded(value: string, depth: number): string {
  */
 function redactFormBody(body: string, depth: number): string {
   return body
-    .split("&")
+    .split('&')
     .map((pair) => {
-      const eq = pair.indexOf("=");
+      const eq = pair.indexOf('=');
       const rawName = pair.slice(0, eq);
-      if (isSecretBodyField(decodeFormComponent(rawName)))
-        return `${rawName}=${BODY_REDACTED}`;
+      if (isSecretBodyField(decodeFormComponent(rawName))) return `${rawName}=${BODY_REDACTED}`;
       const value = decodeFormComponent(pair.slice(eq + 1));
       const inner = redactEmbedded(value, depth);
       return inner === value ? pair : `${rawName}=${encodeURIComponent(inner)}`;
     })
-    .join("&");
+    .join('&');
 }
 
 /** Mask the credential fields anywhere in a parsed JSON value. */
 function redactJsonValue(value: unknown, depth: number): unknown {
-  if (typeof value === "string") return redactEmbedded(value, depth);
-  if (value === null || typeof value !== "object") return value;
+  if (typeof value === 'string') return redactEmbedded(value, depth);
+  if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((v) => redactJsonValue(v, depth));
   // A null prototype: `JSON.parse` can produce an own `__proto__` key, which a plain object
   // would take as a prototype assignment and silently drop.
@@ -277,22 +278,16 @@ function redactJsonValue(value: unknown, depth: number): unknown {
 
 /** The media type of a Content-Type header value, or `unknown` if it is not one. Parameters are dropped. */
 function mediaTypeOf(contentType: string | null | undefined): string {
-  const base = (contentType ?? "").split(";")[0].trim().toLowerCase();
-  return base.length <= 100 &&
-    /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(base)
+  const base = (contentType ?? '').split(';')[0].trim().toLowerCase();
+  return base.length <= 100 && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(base)
     ? base
-    : "unknown";
+    : 'unknown';
 }
 
 /** What the preview says in place of a body whose structure cannot be trusted. */
-function omittedPreview(
-  body: string,
-  contentType: string | null | undefined,
-): string {
+function omittedPreview(body: string, contentType: string | null | undefined): string {
   const bytes =
-    typeof TextEncoder !== "undefined"
-      ? new TextEncoder().encode(body).length
-      : body.length;
+    typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(body).length : body.length;
   return `[body preview omitted: ${bytes} bytes, content-type=${mediaTypeOf(contentType)}]`;
 }
 
@@ -318,16 +313,13 @@ function omittedPreview(
  * unencoded `&` is followed by text that happens to read as `name=value`, which is
  * indistinguishable from a second field.
  */
-export function redactBodyPreview(
-  body: string,
-  contentType?: string | null,
-): string {
+export function redactBodyPreview(body: string, contentType?: string | null): string {
   if (!body) return body;
   try {
     const trimmed = body.trim();
-    if (trimmed[0] === "{" || trimmed[0] === "[") {
+    if (trimmed[0] === '{' || trimmed[0] === '[') {
       const parsed = tryParseJson(trimmed);
-      if (parsed !== null && typeof parsed === "object") {
+      if (parsed !== null && typeof parsed === 'object') {
         return JSON.stringify(redactJsonValue(parsed, 0));
       }
     } else if (WELL_FORMED_FORM.test(body)) {
@@ -336,7 +328,7 @@ export function redactBodyPreview(
     return omittedPreview(body, contentType);
   } catch {
     // Never let redaction failure hand the caller the unredacted body.
-    return "[body preview omitted: redaction failed]";
+    return '[body preview omitted: redaction failed]';
   }
 }
 
@@ -344,14 +336,13 @@ export function redactBodyPreview(
 function headerValue(headers: unknown, name: string): string | undefined {
   try {
     if (!headers) return undefined;
-    if (typeof (headers as Headers).get === "function") {
+    if (typeof (headers as Headers).get === 'function') {
       return (headers as Headers).get(name) ?? undefined;
     }
     const wanted = name.toLowerCase();
     if (Array.isArray(headers)) {
       for (const pair of headers) {
-        if (Array.isArray(pair) && String(pair[0]).toLowerCase() === wanted)
-          return String(pair[1]);
+        if (Array.isArray(pair) && String(pair[0]).toLowerCase() === wanted) return String(pair[1]);
       }
       return undefined;
     }
@@ -367,25 +358,16 @@ function headerValue(headers: unknown, name: string): string | undefined {
 let globalRequestCounter = 0;
 
 /** Credential-bearing request headers whose values must never reach telemetry or logs. */
-const CREDENTIAL_HEADERS = [
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "x-api-key",
-];
+const CREDENTIAL_HEADERS = ['authorization', 'proxy-authorization', 'cookie', 'x-api-key'];
 
 /**
  * Credentials carried in request headers (init headers and a Request's own headers): each full
  * value, the token after an auth scheme, and for Basic auth the decoded `user:pass` and password.
  */
-function headerSecrets(
-  input: unknown,
-  init: RequestInit | undefined,
-): string[] {
+function headerSecrets(input: unknown, init: RequestInit | undefined): string[] {
   const out: string[] = [];
   const sources: unknown[] = [init?.headers];
-  if (typeof Request !== "undefined" && input instanceof Request)
-    sources.push(input.headers);
+  if (typeof Request !== 'undefined' && input instanceof Request) sources.push(input.headers);
   for (const src of sources) {
     for (const name of CREDENTIAL_HEADERS) {
       const v = headerValue(src, name);
@@ -394,14 +376,13 @@ function headerSecrets(
       const m = /^\s*(\S+)\s+(.+?)\s*$/.exec(v);
       if (!m) continue;
       out.push(m[2]);
-      if (m[1].toLowerCase() === "basic") {
+      if (m[1].toLowerCase() === 'basic') {
         try {
-          const decoded = typeof atob === "function" ? atob(m[2]) : "";
+          const decoded = typeof atob === 'function' ? atob(m[2]) : '';
           if (decoded) {
             out.push(decoded);
-            const i = decoded.indexOf(":");
-            if (i >= 0 && i < decoded.length - 1)
-              out.push(decoded.slice(i + 1));
+            const i = decoded.indexOf(':');
+            if (i >= 0 && i < decoded.length - 1) out.push(decoded.slice(i + 1));
           }
         } catch {
           /* not base64 */
@@ -435,20 +416,19 @@ function inspectRequestBody(body: unknown): BodyInspection {
   const out: string[] = [];
   const all = (v: unknown, depth: number): void => {
     if (depth > 100) throw new InspectionIncomplete();
-    if (typeof v === "string") {
+    if (typeof v === 'string') {
       if (v) out.push(v);
     } else if (Array.isArray(v)) for (const x of v) all(x, depth + 1);
-    else if (v && typeof v === "object")
-      for (const x of Object.values(v)) all(x, depth + 1);
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) all(x, depth + 1);
   };
   const text = (t0: string, depth: number, topLevel: boolean): void => {
     const t = t0.trim();
-    if (t[0] === "{" || t[0] === "[") {
+    if (t[0] === '{' || t[0] === '[') {
       const parsed = tryParseJson(t);
       if (parsed !== undefined) walk(parsed, depth + 1);
       // Malformed JSON at any depth: unknown content (it may hold a credential field).
       else throw new InspectionIncomplete();
-    } else if (t.includes("=") && WELL_FORMED_FORM.test(t)) {
+    } else if (t.includes('=') && WELL_FORMED_FORM.test(t)) {
       // Form-shaped but with an invalid UTF-8 escape: parsing would alter values, so the
       // raw credential text is not known.
       if (!isWellFormedForm(t)) throw new InspectionIncomplete();
@@ -465,22 +445,22 @@ function inspectRequestBody(body: unknown): BodyInspection {
   };
   const walk = (v: unknown, depth: number): void => {
     if (depth > 100) throw new InspectionIncomplete();
-    if (typeof v === "string") {
+    if (typeof v === 'string') {
       text(v, depth, false);
     } else if (
       v instanceof URLSearchParams ||
-      (typeof FormData !== "undefined" && v instanceof FormData)
+      (typeof FormData !== 'undefined' && v instanceof FormData)
     ) {
       for (const [k, x] of (v as any).entries()) {
         // A File/Blob entry's content is not read: the body is not fully known.
-        if (typeof x !== "string") throw new InspectionIncomplete();
+        if (typeof x !== 'string') throw new InspectionIncomplete();
         if (isSecretBodyField(String(k))) {
           if (x) out.push(x);
         } else walk(x, depth + 1);
       }
     } else if (Array.isArray(v)) {
       for (const x of v) walk(x, depth + 1);
-    } else if (v && typeof v === "object") {
+    } else if (v && typeof v === 'object') {
       for (const [k, x] of Object.entries(v)) {
         if (isSecretBodyField(k)) all(x, depth + 1);
         else walk(x, depth + 1);
@@ -488,21 +468,20 @@ function inspectRequestBody(body: unknown): BodyInspection {
     }
   };
   try {
-    if (typeof body === "string") text(body, 0, true);
+    if (typeof body === 'string') text(body, 0, true);
     else if (
       body instanceof URLSearchParams ||
-      (typeof FormData !== "undefined" && body instanceof FormData)
+      (typeof FormData !== 'undefined' && body instanceof FormData)
     )
       walk(body, 0);
     else if (
       body !== null &&
-      typeof body === "object" &&
+      typeof body === 'object' &&
       (Object.getPrototypeOf(body) === Object.prototype || Array.isArray(body))
     )
       walk(body, 0);
     // Blob, ArrayBuffer, typed arrays, streams, async iterables and other opaque bodies.
-    else if (body !== null && body !== undefined)
-      return { secrets: out, complete: false };
+    else if (body !== null && body !== undefined) return { secrets: out, complete: false };
   } catch {
     return { secrets: out, complete: false };
   }
@@ -511,43 +490,36 @@ function inspectRequestBody(body: unknown): BodyInspection {
 
 /** Reported instead of the error message when the request's body was not inspected for secrets. */
 const UNINSPECTED_BODY_MESSAGE =
-  "request failed (error message withheld: request body could not be inspected for secrets)";
+  'request failed (error message withheld: request body could not be inspected for secrets)';
 
 /**
  * The error message reported to telemetry hooks and log sinks. A user-supplied fetch can echo
  * the request (including a token request's `client_secret`) into its rejection, so secret body
  * values are redacted here, before any hook or sink sees the message. Never throws.
  */
-function safeErrorMessage(
-  e: any,
-  secrets: readonly (string | undefined)[],
-): string {
+function safeErrorMessage(e: any, secrets: readonly (string | undefined)[]): string {
   // The message and its cause chain (undici reports the real reason in `cause`), each redacted.
   // Error text is only ever taken from the error, never from the request body.
   const parts: string[] = [];
   const seen = new Set<unknown>();
   let cur: any = e;
-  for (
-    let i = 0;
-    i < 4 && cur !== undefined && cur !== null && !seen.has(cur);
-    i++
-  ) {
+  for (let i = 0; i < 4 && cur !== undefined && cur !== null && !seen.has(cur); i++) {
     seen.add(cur);
     let msg: string;
     try {
       const m: unknown = cur?.message;
-      msg = typeof m === "string" && m ? m : String(cur);
+      msg = typeof m === 'string' && m ? m : String(cur);
     } catch {
-      msg = "unreadable error thrown";
+      msg = 'unreadable error thrown';
     }
     parts.push(redactSecrets(msg, secrets));
     try {
-      cur = typeof cur === "object" ? cur.cause : undefined;
+      cur = typeof cur === 'object' ? cur.cause : undefined;
     } catch {
       cur = undefined;
     }
   }
-  return parts.join(" <- cause: ");
+  return parts.join(' <- cause: ');
 }
 
 /**
@@ -570,8 +542,7 @@ function urlSecrets(u: string): string[] {
         }
       }
     }
-    for (const [k, v] of url.searchParams.entries())
-      if (v && isSecretBodyField(k)) out.push(v);
+    for (const [k, v] of url.searchParams.entries()) if (v && isSecretBodyField(k)) out.push(v);
   } catch {
     /* not a parseable URL */
   }
@@ -581,55 +552,45 @@ function urlSecrets(u: string): string[] {
 // No-op fast path wrapper
 export function wrapFetch(
   orig: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
-  opts: TelemetryOptionsInternal | undefined,
+  opts: TelemetryOptionsInternal | undefined
 ) {
-  if (!opts || (!opts.hooks && !opts.correlation && !opts.mirrorToLog))
-    return orig;
+  if (!opts || (!opts.hooks && !opts.correlation && !opts.mirrorToLog)) return orig;
   const hooks = opts.hooks;
-  const logger = opts.logger?.scope("telemetry");
+  const logger = opts.logger?.scope('telemetry');
   const mirror = !!opts.mirrorToLog && !!logger;
   function mirrorLog(evt: TelemetryHttpEvent) {
     if (!mirror) return;
     const opName = `${evt.method} ${evt.url}`;
-    if (evt.type === "http.end") {
+    if (evt.type === 'http.end') {
       logger!.trace(() => [
         `op=${opName} http.end method=${evt.method} status=${(evt as TelemetryHttpEndEvent).status} url=${evt.url} attempt=${evt.attempt} duration=${(evt as TelemetryHttpEndEvent).durationMs}ms requestId=${evt.requestId}`,
       ]);
-    } else if (evt.type === "http.error") {
+    } else if (evt.type === 'http.error') {
       const e = evt as TelemetryHttpErrorEvent;
       logger!.trace(() => [
         `op=${opName} http.error method=${e.method} url=${e.url} attempt=${e.attempt} kind=${e.errorKind} msg=${sanitize(e.message)} duration=${e.durationMs}ms requestId=${e.requestId}`,
       ]);
-    } else if (evt.type === "http.start") {
+    } else if (evt.type === 'http.start') {
       logger!.trace(() => [
         `op=${opName} http.start method=${evt.method} url=${evt.url} attempt=${evt.attempt} requestId=${evt.requestId}`,
       ]);
     }
   }
   function sanitize(msg: string) {
-    if (!msg) return "";
-    return msg.replace(/\s+/g, " ").slice(0, 300);
+    if (!msg) return '';
+    return msg.replace(/\s+/g, ' ').slice(0, 300);
   }
-  return async function wrapped(
-    input: RequestInfo | URL,
-    init?: RequestInit,
-  ): Promise<Response> {
+  return async function wrapped(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const attempt = (init as any)?.__camundaAttempt || 1; // future retry integration
-    let method: string = "GET";
+    let method: string = 'GET';
     if (init?.method) method = init.method;
-    else if (
-      typeof Request !== "undefined" &&
-      input instanceof Request &&
-      input.method
-    )
+    else if (typeof Request !== 'undefined' && input instanceof Request && input.method)
       method = input.method; // fallback
     method = method.toUpperCase();
     let origUrl: string;
-    if (typeof input === "string") origUrl = input;
-    else if (typeof URL !== "undefined" && input instanceof URL)
-      origUrl = input.toString();
-    else if (typeof Request !== "undefined" && input instanceof Request)
-      origUrl = input.url;
+    if (typeof input === 'string') origUrl = input;
+    else if (typeof URL !== 'undefined' && input instanceof URL) origUrl = input.toString();
+    else if (typeof Request !== 'undefined' && input instanceof Request) origUrl = input.url;
     else origUrl = (input as any)?.url || input?.toString?.() || String(input);
     const redactedUrl = redactUrl(origUrl);
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
@@ -645,9 +606,7 @@ export function wrapFetch(
       const reqBody: unknown = init?.body;
       if (reqBody === undefined || reqBody === null) {
         bodyUninspected =
-          typeof Request !== "undefined" &&
-          input instanceof Request &&
-          input.body !== null;
+          typeof Request !== 'undefined' && input instanceof Request && input.body !== null;
       } else {
         const inspected = inspectRequestBody(reqBody);
         secrets = inspected.secrets;
@@ -671,23 +630,14 @@ export function wrapFetch(
     let bodyPreview: string | undefined;
     try {
       const lvl = logger?.level?.();
-      if (
-        lvl === "silly" &&
-        (method === "POST" || method === "PUT" || method === "PATCH")
-      ) {
+      if (lvl === 'silly' && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
         let body: any = init?.body;
-        if (
-          body === undefined &&
-          typeof Request !== "undefined" &&
-          input instanceof Request
-        ) {
+        if (body === undefined && typeof Request !== 'undefined' && input instanceof Request) {
           try {
             const cloned = (input as Request).clone();
             // A multipart Request body is raw boundary-delimited text; reading it as a
             // FormData lets the per-entry masking below see each field.
-            body = /multipart\/form-data/i.test(
-              cloned.headers.get("content-type") || "",
-            )
+            body = /multipart\/form-data/i.test(cloned.headers.get('content-type') || '')
               ? await cloned.formData()
               : await cloned.text();
           } catch {
@@ -698,48 +648,41 @@ export function wrapFetch(
           // Text that still has to go through `redactBodyPreview`. The other previews below
           // are built here from structure (FormData entries) or carry no text (a size).
           let rawText: string | undefined;
-          if (typeof body === "string") rawText = body;
+          if (typeof body === 'string') rawText = body;
           else if (body instanceof URLSearchParams) rawText = body.toString();
-          else if (
-            typeof FormData !== "undefined" &&
-            body instanceof FormData
-          ) {
+          else if (typeof FormData !== 'undefined' && body instanceof FormData) {
             const entries: string[] = [];
             for (const [k, v] of (body as any).entries()) {
               // A FormData is already parsed: mask each entry by its name, before joining
               // (the joined string has no escaping, so it could not be parsed back). A string
               // value that is itself a structure is masked by the same rules.
-              if (isSecretBodyField(String(k)))
-                entries.push(`${k}=${BODY_REDACTED}`);
+              if (isSecretBodyField(String(k))) entries.push(`${k}=${BODY_REDACTED}`);
               else {
-                const value =
-                  typeof v === "string"
-                    ? redactEmbedded(v, 0).slice(0, 200)
-                    : "[File]";
+                const value = typeof v === 'string' ? redactEmbedded(v, 0).slice(0, 200) : '[File]';
                 entries.push(`${k}=${value}`);
               }
             }
-            bodyPreview = entries.join("&");
+            bodyPreview = entries.join('&');
           } else if (body instanceof Blob) {
             bodyPreview = `[Blob size=${(body as Blob).size}]`;
           } else if (body instanceof ArrayBuffer) {
             bodyPreview = `[ArrayBuffer byteLength=${(body as ArrayBuffer).byteLength}]`;
           } else if (body instanceof Uint8Array) {
             bodyPreview = `[Uint8Array length=${(body as Uint8Array).length}]`;
-          } else if (typeof body === "object") {
+          } else if (typeof body === 'object') {
             try {
               rawText = JSON.stringify(body);
             } catch {
-              bodyPreview = "[Unstringifiable object body]";
+              bodyPreview = '[Unstringifiable object body]';
             }
           }
           // Redact before the size cap: truncating first would cut a structure out of
           // parseability and defeat the structural parse.
           if (rawText) {
             const contentType =
-              headerValue(init?.headers, "content-type") ??
-              (typeof Request !== "undefined" && input instanceof Request
-                ? headerValue(input.headers, "content-type")
+              headerValue(init?.headers, 'content-type') ??
+              (typeof Request !== 'undefined' && input instanceof Request
+                ? headerValue(input.headers, 'content-type')
                 : undefined);
             bodyPreview = redactBodyPreview(rawText, contentType);
           }
@@ -754,7 +697,7 @@ export function wrapFetch(
       /* swallow body preview errors */
     }
     const startEvt: TelemetryHttpStartEvent = {
-      type: "http.start",
+      type: 'http.start',
       ts: start,
       method,
       url: redactedUrl,
@@ -765,7 +708,7 @@ export function wrapFetch(
     try {
       hooks?.beforeRequest?.(startEvt);
       mirrorLog(startEvt);
-      if (bodyPreview && logger?.level?.() === "silly") {
+      if (bodyPreview && logger?.level?.() === 'silly') {
         logger!.silly(() => [
           `op=${method} ${redactedUrl} http.body requestId=${requestId} size=${bodyPreview.length} preview=${bodyPreview}`,
         ]);
@@ -777,7 +720,7 @@ export function wrapFetch(
       const res = await orig(input, init);
       const end = Date.now();
       const endEvt: TelemetryHttpEndEvent = {
-        type: "http.end",
+        type: 'http.end',
         ts: end,
         method,
         url: redactedUrl,
@@ -795,11 +738,11 @@ export function wrapFetch(
       }
       // Unsafe deep diagnostics: response body preview when level=silly
       try {
-        if (logger?.level?.() === "silly") {
+        if (logger?.level?.() === 'silly') {
           let respPreview: string | undefined;
           // Clone so we do not consume original body
           const cloned = res.clone();
-          const ctype = cloned.headers.get("Content-Type") || "";
+          const ctype = cloned.headers.get('Content-Type') || '';
           let originalSize: number;
           if (/^(application\/json|text\/)/i.test(ctype)) {
             // Attempt text read for JSON or text
@@ -807,31 +750,25 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = redactSecrets(
-                redactBodyPreview(text, ctype),
-                secrets,
-              );
+              const safe = redactSecrets(redactBodyPreview(text, ctype), secrets);
               respPreview = safe.slice(0, 4000);
-              if (safe.length > 4000) respPreview += "…";
+              if (safe.length > 4000) respPreview += '…';
             } catch {
               respPreview = undefined;
             }
           } else if (/multipart\//i.test(ctype)) {
-            respPreview = "[multipart body omitted]";
+            respPreview = '[multipart body omitted]';
           } else if (/octet-stream|binary/i.test(ctype)) {
-            respPreview = "[binary body omitted]";
+            respPreview = '[binary body omitted]';
           } else {
             // Fallback: attempt text anyway, may succeed
             try {
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = redactSecrets(
-                  redactBodyPreview(text, ctype),
-                  secrets,
-                );
+                const safe = redactSecrets(redactBodyPreview(text, ctype), secrets);
                 respPreview = safe.slice(0, 200); // shorter for unknown types
-                if (safe.length > 200) respPreview += "…";
+                if (safe.length > 200) respPreview += '…';
               }
             } catch {
               /* ignore */
@@ -850,7 +787,7 @@ export function wrapFetch(
       try {
         const opName = `${endEvt.method} ${endEvt.url}`;
         opts.supportLogger?.log(
-          `op=${opName} http.end method=${endEvt.method} status=${endEvt.status} url=${endEvt.url} attempt=${endEvt.attempt} durationMs=${endEvt.durationMs} requestId=${endEvt.requestId}`,
+          `op=${opName} http.end method=${endEvt.method} status=${endEvt.status} url=${endEvt.url} attempt=${endEvt.attempt} durationMs=${endEvt.durationMs} requestId=${endEvt.requestId}`
         );
       } catch {
         /* ignore */
@@ -859,15 +796,13 @@ export function wrapFetch(
     } catch (e: any) {
       const end = Date.now();
       const errEvt: TelemetryHttpErrorEvent = {
-        type: "http.error",
+        type: 'http.error',
         ts: end,
         method,
         url: redactedUrl,
         attempt,
-        errorKind: e?.name === "AbortError" ? "abort" : "network",
-        message: bodyUninspected
-          ? UNINSPECTED_BODY_MESSAGE
-          : safeErrorMessage(e, secrets),
+        errorKind: e?.name === 'AbortError' ? 'abort' : 'network',
+        message: bodyUninspected ? UNINSPECTED_BODY_MESSAGE : safeErrorMessage(e, secrets),
         durationMs: end - start,
         requestId,
         correlationId,
@@ -881,7 +816,7 @@ export function wrapFetch(
       try {
         const opName = `${errEvt.method} ${errEvt.url}`;
         opts.supportLogger?.log(
-          `op=${opName} http.error method=${errEvt.method} url=${errEvt.url} attempt=${errEvt.attempt} kind=${errEvt.errorKind} msg=${sanitize(errEvt.message)} durationMs=${errEvt.durationMs} requestId=${errEvt.requestId}`,
+          `op=${opName} http.error method=${errEvt.method} url=${errEvt.url} attempt=${errEvt.attempt} kind=${errEvt.errorKind} msg=${sanitize(errEvt.message)} durationMs=${errEvt.durationMs} requestId=${errEvt.requestId}`
         );
       } catch {
         /* ignore */
@@ -902,10 +837,7 @@ export function getCorrelation() {
 }
 
 // Utility exposed to client: runs function with correlation ID
-export async function withCorrelation<T>(
-  id: string,
-  fn: () => Promise<T> | T,
-): Promise<T> {
+export async function withCorrelation<T>(id: string, fn: () => Promise<T> | T): Promise<T> {
   const prev = store.current;
   store.current = id;
   try {

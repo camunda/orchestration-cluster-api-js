@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { wrapFetch } from "../src/runtime/telemetry";
-import { redactSecrets } from "../src/runtime/secretRedaction";
+import { describe, expect, it } from 'vitest';
+import { redactSecrets } from '../src/runtime/secretRedaction';
+import { wrapFetch } from '../src/runtime/telemetry';
 
 /**
  * PR 805 (backport of #799): a password must never reach telemetry. Body previews (request and
@@ -9,21 +9,19 @@ import { redactSecrets } from "../src/runtime/secretRedaction";
  * credential-named fields (password=, client_secret=, "password": ...) are cut from error text.
  */
 
-const PW = "Hunter2-Pw-805";
-const CS = "Client-Secret-805";
-const PASSPHRASE = "Mtls-Passphrase-805";
-const KEY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC805keyline";
+const PW = 'Hunter2-Pw-805';
+const CS = 'Client-Secret-805';
+const PASSPHRASE = 'Mtls-Passphrase-805';
+const KEY = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC805keyline';
 const KNOWN = [PW, CS, PASSPHRASE, KEY];
 
 function sillyLogger(lines: string[]) {
   const l: any = {
-    level: () => "silly",
+    level: () => 'silly',
     scope: () => l,
-    silly: (f: () => unknown[]) => lines.push(f().map(String).join(" ")),
+    silly: (f: () => unknown[]) => lines.push(f().map(String).join(' ')),
     trace: (...a: any[]) =>
-      lines.push(
-        (typeof a[0] === "function" ? a[0]() : a).map(String).join(" "),
-      ),
+      lines.push((typeof a[0] === 'function' ? a[0]() : a).map(String).join(' ')),
     debug: () => {},
     info: () => {},
     warn: () => {},
@@ -42,29 +40,29 @@ function assertClean(all: string) {
 
 const bodies: [string, string, string][] = [
   [
-    "form password grant",
-    "application/x-www-form-urlencoded",
+    'form password grant',
+    'application/x-www-form-urlencoded',
     `grant_type=password&username=u&password=${encodeURIComponent(PW)}&client_secret=${CS}`,
   ],
   [
-    "JSON password field",
-    "application/json",
-    JSON.stringify({ username: "u", password: PW, keyPassphrase: PASSPHRASE }),
+    'JSON password field',
+    'application/json',
+    JSON.stringify({ username: 'u', password: PW, keyPassphrase: PASSPHRASE }),
   ],
   // Known secrets under innocuous names: only value-based redaction can catch these.
   [
-    "JSON innocuous names",
-    "application/json",
+    'JSON innocuous names',
+    'application/json',
     JSON.stringify({ note: `pw ${PW}`, k: KEY, p: PASSPHRASE, c: CS }),
   ],
   [
-    "form innocuous names",
-    "application/x-www-form-urlencoded",
+    'form innocuous names',
+    'application/x-www-form-urlencoded',
     `note=${encodeURIComponent(PW)}&k=${KEY}&c=${CS}&p=${PASSPHRASE}`,
   ],
 ];
 
-describe("PR 805: passwords never reach telemetry", () => {
+describe('PR 805: passwords never reach telemetry', () => {
   for (const [name, ctype, body] of bodies) {
     it(`request and response previews: ${name}`, async () => {
       const lines: string[] = [];
@@ -74,10 +72,7 @@ describe("PR 805: passwords never reach telemetry", () => {
           new Response(body, {
             status: 400,
             headers: {
-              "Content-Type":
-                ctype === "application/json"
-                  ? "application/json"
-                  : "text/plain",
+              'Content-Type': ctype === 'application/json' ? 'application/json' : 'text/plain',
             },
           })) as any,
         {
@@ -85,15 +80,15 @@ describe("PR 805: passwords never reach telemetry", () => {
           logger: sillyLogger(lines),
           mirrorToLog: true,
           knownSecrets: () => KNOWN,
-        },
+        }
       );
-      await wrapped("https://idp.test/token", {
-        method: "POST",
+      await wrapped('https://idp.test/token', {
+        method: 'POST',
         body,
-        headers: { "content-type": ctype },
+        headers: { 'content-type': ctype },
       });
-      expect(lines.some((l) => l.includes("http.body"))).toBe(true);
-      assertClean(lines.join("\n") + JSON.stringify(events));
+      expect(lines.some((l) => l.includes('http.body'))).toBe(true);
+      assertClean(lines.join('\n') + JSON.stringify(events));
     });
 
     it(`error events: ${name}`, async () => {
@@ -102,9 +97,7 @@ describe("PR 805: passwords never reach telemetry", () => {
       const support: string[] = [];
       const wrapped = wrapFetch(
         (async () => {
-          throw new Error(
-            `token request failed: ${body} password=${PW} "password":"${PW}"`,
-          );
+          throw new Error(`token request failed: ${body} password=${PW} "password":"${PW}"`);
         }) as any,
         {
           hooks: { requestError: (e: any) => events.push(e) } as any,
@@ -112,24 +105,22 @@ describe("PR 805: passwords never reach telemetry", () => {
           mirrorToLog: true,
           supportLogger: { log: (m: string) => support.push(m) } as any,
           knownSecrets: () => KNOWN,
-        },
+        }
       );
       await expect(
-        wrapped("https://idp.test/token", {
-          method: "POST",
+        wrapped('https://idp.test/token', {
+          method: 'POST',
           body,
-          headers: { "content-type": ctype },
-        }),
+          headers: { 'content-type': ctype },
+        })
       ).rejects.toThrow();
       expect(events.length).toBe(1);
-      assertClean(
-        lines.join("\n") + JSON.stringify(events) + support.join("\n"),
-      );
+      assertClean(lines.join('\n') + JSON.stringify(events) + support.join('\n'));
     });
   }
 
-  it("cuts credential-named members of unknown value from error text", () => {
-    const other = "unknown-pw-805";
+  it('cuts credential-named members of unknown value from error text', () => {
+    const other = 'unknown-pw-805';
     for (const t of [
       `password=${other}&x=1`,
       `"password":"${other}"`,
