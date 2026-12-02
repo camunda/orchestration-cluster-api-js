@@ -586,7 +586,9 @@ export function wrapFetch(
               if (isSecretBodyField(String(k))) entries.push(`${k}=${BODY_REDACTED}`);
               else {
                 const value =
-                  typeof v === 'string' ? configured(redactEmbedded(v, 0)).slice(0, 200) : '[File]';
+                  typeof v === 'string'
+                    ? configured(redactEmbedded(configured(v), 0)).slice(0, 200)
+                    : '[File]';
                 entries.push(`${k}=${value}`);
               }
             }
@@ -604,6 +606,8 @@ export function wrapFetch(
               bodyPreview = '[Unstringifiable object body]';
             }
           }
+          // Configured secrets are redacted by value first, before structural masking can split
+          // one (e.g. a secret containing `&` or `=`) and leave a suffix behind.
           // Redact before the size cap: truncating first would cut a structure out of
           // parseability and defeat the structural parse.
           if (rawText) {
@@ -612,7 +616,7 @@ export function wrapFetch(
               (typeof Request !== 'undefined' && input instanceof Request
                 ? headerValue(input.headers, 'content-type')
                 : undefined);
-            bodyPreview = configured(redactBodyPreview(rawText, contentType));
+            bodyPreview = configured(redactBodyPreview(configured(rawText), contentType));
           }
           if (bodyPreview && bodyPreview.length > 4000)
             bodyPreview = `${bodyPreview.slice(0, 4000)}…`;
@@ -704,7 +708,7 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = configured(redactBodyPreview(text, ctype));
+              const safe = configured(redactBodyPreview(configured(text), ctype));
               respPreview = safe.slice(0, 4000);
               if (safe.length > 4000) respPreview += '…';
             } catch {
@@ -720,7 +724,7 @@ export function wrapFetch(
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = configured(redactBodyPreview(text, ctype));
+                const safe = configured(redactBodyPreview(configured(text), ctype));
                 respPreview = safe.slice(0, 200); // shorter for unknown types
                 if (safe.length > 200) respPreview += '…';
               }

@@ -610,6 +610,49 @@ describe('silly-level previews through wrapFetch', () => {
     expect(all).not.toContain(SECRET.slice(0, 5));
   });
 
+  describe('a configured secret containing structural characters is redacted before masking', () => {
+    const S = 'password=prefix&tail=DoNotExpose792';
+    const make = (lines: string[], resp?: Response) =>
+      wrapFetch(
+        vi.fn(async () => resp ?? new Response('{}', { status: 200 })) as any,
+        {
+          logger: sillyLogger(lines),
+          mirrorToLog: true,
+          knownSecrets: () => [S],
+        } as any
+      );
+    it('in a FormData entry value', async () => {
+      const lines: string[] = [];
+      const form = new FormData();
+      form.set('note', S);
+      await make(lines)('https://mock.local/v2/thing', { method: 'POST', body: form as any });
+      expect(lines.join('\n')).toContain('http.body');
+      expect(lines.join('\n')).not.toContain('DoNotExpose792');
+    });
+    it('in a string request body', async () => {
+      const lines: string[] = [];
+      await make(lines)('https://mock.local/v2/thing', {
+        method: 'POST',
+        body: `a=1&note=${S}`,
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      });
+      expect(lines.join('\n')).toContain('http.body');
+      expect(lines.join('\n')).not.toContain('DoNotExpose792');
+    });
+    for (const ctype of ['text/plain', 'application/x-www-form-urlencoded']) {
+      it(`in a ${ctype} response preview`, async () => {
+        const lines: string[] = [];
+        const resp = new Response(`a=1&note=${S}`, {
+          status: 200,
+          headers: { 'content-type': ctype },
+        });
+        await make(lines, resp)('https://mock.local/v2/thing');
+        expect(lines.join('\n')).toContain('http.response');
+        expect(lines.join('\n')).not.toContain('DoNotExpose792');
+      });
+    }
+  });
+
   it('redacts a credential in a Request whose body is multipart FormData', async () => {
     // The generated transport hands fetch a Request, not an init body, and `clone().text()`
     // of a multipart Request is raw multipart text that per-entry masking never sees.
