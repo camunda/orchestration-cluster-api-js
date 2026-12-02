@@ -561,6 +561,15 @@ function cutEscapedSecretMembers(v: string, marker: string): string {
   return v;
 }
 
+const NATIVE_ERROR_PROTOS: ReadonlySet<object> = new Set(
+  [EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError, AggregateError].map(
+    (c) => c.prototype
+  )
+);
+function isNativeErrorProto(p: object): boolean {
+  return NATIVE_ERROR_PROTOS.has(p);
+}
+
 /** Maximum nesting depth {@link redactDeep} descends before replacing a value with a marker. */
 export const MAX_REDACT_DEPTH = 8;
 
@@ -672,6 +681,35 @@ export function redactDeep(value: unknown, redact: (text: string) => string): un
           writable: true,
           configurable: true,
         });
+      }
+      // Shadow every other non-method property a user-defined prototype contributes (data and
+      // accessors, string and symbol keys): the copy keeps the prototype for `instanceof`, but
+      // inherited state (`prototype.config = { password }`) must not reach output unredacted.
+      for (
+        let proto = Object.getPrototypeOf(v);
+        proto &&
+        proto !== Error.prototype &&
+        proto !== Object.prototype &&
+        !isNativeErrorProto(proto);
+        proto = Object.getPrototypeOf(proto)
+      ) {
+        for (const k of Reflect.ownKeys(proto)) {
+          if (k === 'constructor' || Object.hasOwn(out, k)) continue;
+          const d = Object.getOwnPropertyDescriptor(proto, k);
+          if (!d || typeof d.value === 'function') continue;
+          let raw: unknown;
+          try {
+            raw = d.get ? d.get.call(src) : d.value;
+          } catch {
+            raw = undefined;
+          }
+          Object.defineProperty(out, k, {
+            value: walk(raw, depth + 1),
+            enumerable: false,
+            writable: true,
+            configurable: true,
+          });
+        }
       }
     }
     for (const k of Object.keys(src)) {

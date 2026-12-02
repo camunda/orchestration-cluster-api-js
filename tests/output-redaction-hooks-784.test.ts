@@ -103,3 +103,67 @@ describe('#784 client internals', () => {
     expect(count(b)).toBe(1);
   });
 });
+
+describe('#804 review round 2: remaining output channels', () => {
+  it('sanitizes data and accessors inherited from an Error subclass prototype', () => {
+    class Inherit extends Error {}
+    (Inherit.prototype as any).config = { password: SECRET };
+    Object.defineProperty(Inherit.prototype, 'leaky', { get: () => SECRET, configurable: true });
+    (Inherit.prototype as any)[Symbol('k')] = SECRET;
+    const out = redactDeep(new Inherit('boom'), redact) as any;
+    expect(inspect(out, { showHidden: true, depth: Infinity })).not.toContain(SECRET);
+    expect(JSON.stringify(out.config)).not.toContain(SECRET);
+    expect(String(out.leaky)).not.toContain(SECRET);
+    expect(out).toBeInstanceOf(Inherit);
+    expect(out.message).toBe('boom');
+  });
+
+  it('redacts logger scope and code metadata in both emission paths', () => {
+    const events: any[] = [];
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: 'https://api.test',
+        CAMUNDA_AUTH_STRATEGY: 'BASIC',
+        CAMUNDA_BASIC_AUTH_USERNAME: 'u',
+        CAMUNDA_BASIC_AUTH_PASSWORD: SECRET,
+        CAMUNDA_SDK_LOG_LEVEL: 'trace',
+      } as any,
+      log: { level: 'trace', transport: (e: any) => void events.push(e) },
+    } as any);
+    const scoped = client.logger(SECRET);
+    scoped.error('failed');
+    scoped.scope(SECRET).warn('x');
+    scoped.code('error', SECRET, 'failed');
+    client.logger().code('error', `E-${SECRET}`, 'failed');
+    expect(events.length).toBeGreaterThanOrEqual(4);
+    expect(JSON.stringify(events)).not.toContain(SECRET);
+  });
+
+  it('redacts configured secrets in the built-in file support log preamble', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sl-804-'));
+    const file = path.join(dir, 'support.log');
+    try {
+      createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'https://api.test',
+          CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+          CAMUNDA_CLIENT_ID: 'id',
+          CAMUNDA_CLIENT_SECRET: SECRET,
+          CAMUNDA_OAUTH_URL: `https://auth.test/${SECRET}/token`,
+          CAMUNDA_TOKEN_AUDIENCE: `aud-${SECRET}`,
+          CAMUNDA_SUPPORT_LOG_ENABLED: true,
+          CAMUNDA_SUPPORT_LOG_FILE_PATH: file,
+        } as any,
+      });
+      const text = fs.readFileSync(file, 'utf8');
+      expect(text).toContain('Camunda Support Debugging');
+      expect(text.split('Camunda Support Debugging')).toHaveLength(2);
+      expect(text).not.toContain(SECRET);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

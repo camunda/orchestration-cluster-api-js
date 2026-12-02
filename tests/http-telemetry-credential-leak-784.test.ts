@@ -289,6 +289,8 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
         },
       ],
     ]),
+    ['numeric password field', () => `{"password":${NUMERIC_PASSWORD}}`],
+    ['nested numeric clientSecret', () => `{"a":[{"clientSecret":${NUMERIC_PASSWORD}}]}`],
     [
       'form with an invalid UTF-8 escape',
       () => `payload=%FF${encodeURIComponent(JSON.stringify({ password: BODY_PASSWORD }))}`,

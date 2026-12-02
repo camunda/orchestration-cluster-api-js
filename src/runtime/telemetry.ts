@@ -475,6 +475,11 @@ function inspectRequestBody(body: unknown): BodyInspection {
     budget(depth);
     if (typeof v === 'string') {
       if (v) out.push(v);
+    } else if (typeof v === 'number' || typeof v === 'bigint') {
+      // A numeric credential (`{"password":735291}`) is not collected as a string secret
+      // (redacting every occurrence of a short number would mangle unrelated text): the body's
+      // credential is unknown to the redactor, so the error text must be withheld.
+      throw new InspectionIncomplete();
     } else if (Array.isArray(v)) for (const x of v) all(x, depth + 1);
     else if (v && typeof v === 'object') for (const x of Object.values(v)) all(x, depth + 1);
   };

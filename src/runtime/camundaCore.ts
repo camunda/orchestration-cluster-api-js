@@ -370,7 +370,12 @@ export class CamundaCore {
     this._validation.attachLogger(this._log);
     this._errorMode = (opts as any).errorMode === 'result' ? 'result' : 'throw';
     // Support logger initialization (after config hydration & before major components start emitting)
-    this._supportLogger = createSupportLogger(this._config, opts.supportLogger);
+    // The built-in logger's preamble goes through the redacting sink (configured credentials can
+    // also appear inside non-secret keys, e.g. an OAuth URL), never straight to the file.
+    this._supportLogger = createSupportLogger(this._config, opts.supportLogger, {
+      emitPreamble: false,
+    });
+    if (!opts.supportLogger) this.emitSupportLogPreamble();
     try {
       // Report the component actually constructed. The `__camundaComponent` discriminator is
       // authoritative: `CamundaCore` defaults to `'CamundaCore'` and `CamundaClientBase` passes
@@ -528,7 +533,8 @@ export class CamundaCore {
       const shouldEnable = this._config.supportLog?.enabled;
       const previouslyEnabled = (this._supportLogger as any).enabled === true; // heuristic
       if (shouldEnable && !previouslyEnabled) {
-        this._supportLogger = createSupportLogger(this._config);
+        this._supportLogger = createSupportLogger(this._config, undefined, { emitPreamble: false });
+        this.emitSupportLogPreamble();
         this._supportLogSink.log('Support logger enabled via reconfigure');
       }
     } else if (next.supportLogger) {
