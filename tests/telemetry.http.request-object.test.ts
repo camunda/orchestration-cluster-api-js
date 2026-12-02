@@ -35,7 +35,7 @@ describe('telemetry http Request object', () => {
         CAMUNDA_OAUTH_URL: 'https://auth.test/oauth/token',
         CAMUNDA_AUTH_STRATEGY: 'OAUTH',
         CAMUNDA_CLIENT_ID: 'id',
-        CAMUNDA_CLIENT_SECRET: 'secret',
+        CAMUNDA_CLIENT_SECRET: 's3cr3t-value',
         CAMUNDA_SDK_LOG_LEVEL: 'silent',
       } as any,
     });

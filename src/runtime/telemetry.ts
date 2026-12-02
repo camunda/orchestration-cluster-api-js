@@ -2,7 +2,7 @@
 
 import type { Logger } from './logger';
 import { redactProbeSecrets } from './probeSecrets';
-import { createRedactor } from './secretRedaction';
+import { createRedactor, REDACTED } from './secretRedaction';
 import type { SupportLogger } from './supportLogger';
 
 export interface TelemetryHooks {
@@ -115,9 +115,32 @@ function redactUrl(u: string): string {
     }
     return url.toString();
   } catch {
-    return u;
+    // Unparseable (relative, or made invalid by value redaction): strip lexically rather than
+    // report it unchanged — drop the fragment, any userinfo, and every query value.
+    const noFrag = u.split('#')[0];
+    const q = noFrag.indexOf('?');
+    const base = (q < 0 ? noFrag : noFrag.slice(0, q)).replace(/^([^/?#]*\/\/)[^/?#]*@/, '$1');
+    if (q < 0) return base;
+    const keys = Array.from(
+      new Set(
+        noFrag
+          .slice(q + 1)
+          .split('&')
+          .map((p) => p.split('=')[0])
+          .filter((k) => k.length > 0)
+      )
+    );
+    return keys.length ? `${base}?${keys.join('&')}` : base;
   }
 }
+
+/**
+ * What is reported in place of a URL that holds a configured secret. The secret's span relative
+ * to the URL's structure (userinfo, path segments, query delimiters) is unknown, and both URL
+ * parsing (which resolves `..` and re-encodes) and lexical stripping can split it so that value
+ * redaction no longer matches the remainder, so the whole URL is withheld: fail closed.
+ */
+const URL_WITHHELD = '[url redacted: contains a configured secret]';
 
 /**
  * Whether a body field name denotes a credential.
@@ -147,6 +170,10 @@ const SECRET_FIELD_WORDS = [
 const BODY_REDACTED = '[redacted]';
 
 function isSecretBodyField(name: string): boolean {
+  // A name that value-redaction of a configured secret has rewritten (`access_token` with
+  // secret `token` becomes `access_[REDACTED]`) can no longer be classified by its words, so it
+  // is treated as a credential: fail closed.
+  if (name.includes(REDACTED)) return true;
   const n = name.toLowerCase().replace(/[\s_.-]/g, '');
   return /tokens?$/.test(n) || SECRET_FIELD_WORDS.some((w) => n.includes(w));
 }
@@ -514,6 +541,25 @@ export function wrapFetch(
     if (!msg) return '';
     return msg.replace(/\s+/g, ' ').slice(0, 300);
   }
+  // One redactor per distinct configured secret set, reused across requests (building one
+  // precomputes every variant, which is too costly to repeat per request).
+  let cachedKey: string | undefined;
+  let cachedRedactor: (s: string) => string = (x) => x;
+  function configuredRedactor(): (s: string) => string {
+    try {
+      const known = (opts!.knownSecrets?.() ?? []).filter(
+        (k): k is string => typeof k === 'string' && k.length > 0
+      );
+      const key = JSON.stringify(known);
+      if (key !== cachedKey) {
+        cachedRedactor = known.length ? createRedactor(known) : (x) => x;
+        cachedKey = key;
+      }
+      return cachedRedactor;
+    } catch {
+      return () => '[redacted]';
+    }
+  }
   return async function wrapped(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const attempt = (init as any)?.__camundaAttempt || 1; // future retry integration
     let method: string = 'GET';
@@ -526,7 +572,23 @@ export function wrapFetch(
     else if (typeof URL !== 'undefined' && input instanceof URL) origUrl = input.toString();
     else if (typeof Request !== 'undefined' && input instanceof Request) origUrl = input.url;
     else origUrl = (input as any)?.url || input?.toString?.() || String(input);
-    const redactedUrl = redactUrl(origUrl);
+    // Configured credentials (the OAuth client secret) are redacted by value from every string
+    // this wrapper reports (URL, body and response previews), in all encodings.
+    const configured = configuredRedactor();
+    // Structure is always read from the original text, never from value-redacted text: a
+    // configured secret can match a delimiter (`?`, `=`, `&`) or part of a field name, and
+    // redacting it first would change what the structural masking sees. When a configured
+    // secret occurs at all, its position relative to the structure is unknown, so the part it
+    // could straddle is withheld: the whole URL.
+    const redactedUrl = configured(
+      configured(origUrl) === origUrl ? redactUrl(origUrl) : URL_WITHHELD
+    );
+    // A body preview: structural masking of the original text; withheld whole if it contains
+    // a configured secret (see above).
+    const previewOf = (text: string, contentType: string | null | undefined): string =>
+      configured(text) === text
+        ? configured(redactBodyPreview(text, contentType))
+        : configured(omittedPreview(text, contentType));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
     // biome-ignore lint/plugin: HTTP span start: duration must report real elapsed time; paired with the same source at both ends so the span stays internally consistent
@@ -561,13 +623,22 @@ export function wrapFetch(
               // A FormData is already parsed: mask each entry by its name, before joining
               // (the joined string has no escaping, so it could not be parsed back). A string
               // value that is itself a structure is masked by the same rules.
-              if (isSecretBodyField(String(k))) entries.push(`${k}=${BODY_REDACTED}`);
+              // A name or value holding a configured secret is masked whole: its structure is
+              // not read from value-redacted text.
+              const name = String(k);
+              if (isSecretBodyField(name) || configured(name) !== name)
+                entries.push(`${configured(name)}=${BODY_REDACTED}`);
               else {
-                const value = typeof v === 'string' ? redactEmbedded(v, 0).slice(0, 200) : '[File]';
+                const value =
+                  typeof v !== 'string'
+                    ? '[File]'
+                    : configured(v) !== v
+                      ? BODY_REDACTED
+                      : configured(redactEmbedded(v, 0)).slice(0, 200);
                 entries.push(`${k}=${value}`);
               }
             }
-            bodyPreview = entries.join('&');
+            bodyPreview = configured(entries.join('&'));
           } else if (body instanceof Blob) {
             bodyPreview = `[Blob size=${(body as Blob).size}]`;
           } else if (body instanceof ArrayBuffer) {
@@ -589,7 +660,7 @@ export function wrapFetch(
               (typeof Request !== 'undefined' && input instanceof Request
                 ? headerValue(input.headers, 'content-type')
                 : undefined);
-            bodyPreview = redactBodyPreview(rawText, contentType);
+            bodyPreview = previewOf(rawText, contentType);
           }
           if (bodyPreview && bodyPreview.length > 4000)
             bodyPreview = `${bodyPreview.slice(0, 4000)}…`;
@@ -681,7 +752,7 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = redactBodyPreview(text, ctype);
+              const safe = previewOf(text, ctype);
               respPreview = safe.slice(0, 4000);
               if (safe.length > 4000) respPreview += '…';
             } catch {
@@ -697,7 +768,7 @@ export function wrapFetch(
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = redactBodyPreview(text, ctype);
+                const safe = previewOf(text, ctype);
                 respPreview = safe.slice(0, 200); // shorter for unknown types
                 if (safe.length > 200) respPreview += '…';
               }

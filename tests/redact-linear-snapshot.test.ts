@@ -59,7 +59,10 @@ describe('redaction: linear-time matching', () => {
     const t0 = performance.now();
     const out = redactSecrets(text, [secret, `${'a'.repeat(40)}b`]);
     expect(performance.now() - t0).toBeLessThan(5000);
-    expect(out).toBe(text);
+    // Nothing to redact; the work budget may cap a costly secret set below MAX_REDACT_INPUT.
+    if (out.endsWith(TRUNCATED)) {
+      expect(text.startsWith(out.slice(0, -TRUNCATED.length))).toBe(true);
+    } else expect(out).toBe(text);
   });
 
   it('inputs over the cap are truncated, and a secret split by the cut does not leak a prefix', () => {

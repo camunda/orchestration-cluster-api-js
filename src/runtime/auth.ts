@@ -367,6 +367,16 @@ class OAuthManager {
     // Durations are measured, not derived from the token clock: `now` below is the injected
     // clock and may be pinned, which would make an elapsed time meaningless or negative.
     const startedAt = liveClock.now();
+    // Every string field of every OAuth telemetry event (endpoint URL, audience, scopes, error
+    // message, retry reason) goes through value-based redaction of the client secret (all
+    // encodings), the id:secret pair and any cached token: a misconfigured URL or audience, or a
+    // hook that serializes the event, must never see a credential. The same snapshot redacts
+    // every error of this request (`this.token` only changes on success, which returns), so
+    // all strings of one error are redacted against one fixed secret set.
+    const tRedact = createRedactor(
+      [secret, this.token?.access_token],
+      [[this.cfg.oauth.clientId, secret]]
+    );
     while (attempt < max) {
       const controller = new AbortController();
       const timeout = liveClock.deadline(this.cfg.oauth.timeoutMs);
@@ -377,8 +387,8 @@ class OAuthManager {
             type: 'auth.start',
             // biome-ignore lint/plugin: telemetry event timestamp: must be real wall-clock so emitted events correlate with external logs, and never drives cadence
             ts: Date.now(),
-            audience: this.cfg.tokenAudience,
-            endpoint: this.cfg.oauth.oauthUrl,
+            audience: tRedact(this.cfg.tokenAudience),
+            endpoint: tRedact(this.cfg.oauth.oauthUrl),
             cache: !!this.token,
             correlationId: this.correlationProvider?.(),
           };
@@ -446,12 +456,12 @@ class OAuthManager {
             type: 'auth.success',
             // biome-ignore lint/plugin: telemetry event timestamp: must be real wall-clock so emitted events correlate with external logs, and never drives cadence
             ts: Date.now(),
-            audience: this.cfg.tokenAudience,
-            endpoint: this.cfg.oauth.oauthUrl,
+            audience: tRedact(this.cfg.tokenAudience),
+            endpoint: tRedact(this.cfg.oauth.oauthUrl),
             cached: false,
             durationMs: liveClock.now() - startedAt,
             expiresInSec: Math.round((entry.expires_at_epoch_ms - now) / 1000),
-            scopes: entry.scope ? String(entry.scope).split(/\s+/) : undefined,
+            scopes: entry.scope ? tRedact(String(entry.scope)).split(/\s+/) : undefined,
             correlationId: this.correlationProvider?.(),
           };
           this.tHooks?.authSuccess?.(evt);
@@ -463,13 +473,7 @@ class OAuthManager {
         timeout.dispose();
         // Boundary: never keep the raw error — it may hold the request body (#756).
         // Value-based: the secret, the id:secret pair (Basic client auth) and any cached token.
-        // Snapshotted once here, so every string of this error (message, name, code, causes)
-        // is redacted against the same secret set even if the token cache changes meanwhile.
-        const redact = createRedactor(
-          [secret, this.token?.access_token],
-          [[this.cfg.oauth.clientId, secret]]
-        );
-        lastErr = sanitizeTokenRequestError(e, redact, own);
+        lastErr = sanitizeTokenRequestError(e, tRedact, own);
         attempt++;
         if (attempt >= max) break;
         const delay = base * 2 ** (attempt - 1);
@@ -483,7 +487,7 @@ class OAuthManager {
             ts: Date.now(),
             attempt,
             nextDelayMs: Math.round(sleep),
-            reason: lastErr?.message || 'error',
+            reason: tRedact(lastErr?.message || 'error'),
             domain: 'auth',
             correlationId: this.correlationProvider?.(),
           });
@@ -498,11 +502,11 @@ class OAuthManager {
         type: 'auth.error',
         // biome-ignore lint/plugin: telemetry event timestamp: must be real wall-clock so emitted events correlate with external logs, and never drives cadence
         ts: Date.now(),
-        audience: this.cfg.tokenAudience,
-        endpoint: this.cfg.oauth.oauthUrl,
+        audience: tRedact(this.cfg.tokenAudience),
+        endpoint: tRedact(this.cfg.oauth.oauthUrl),
         durationMs: liveClock.now() - startedAt,
         status: lastErr instanceof TokenRequestError ? lastErr.status : undefined,
-        message: lastErr?.message || 'error',
+        message: tRedact(lastErr?.message || 'error'),
         correlationId: this.correlationProvider?.(),
       };
       this.tHooks?.authError?.(evt);
@@ -554,7 +558,14 @@ export interface AuthFacade {
  */
 export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
   try {
-    return [cfg.oauth?.clientSecret?.reveal(), cfg.auth?.basic?.password?.reveal()];
+    const clientSecret = cfg.oauth?.clientSecret?.reveal();
+    const password = cfg.auth?.basic?.password?.reveal();
+    const out: (string | undefined)[] = [clientSecret, password];
+    // `id:secret` pairs travel base64-encoded (HTTP Basic, OAuth client auth); the base64 of the
+    // pair need not contain any encoded form of the secret alone, so redact the pair itself too.
+    if (clientSecret) out.push(`${cfg.oauth?.clientId ?? ''}:${clientSecret}`);
+    if (password) out.push(`${cfg.auth?.basic?.username ?? ''}:${password}`);
+    return out;
   } catch {
     return [];
   }

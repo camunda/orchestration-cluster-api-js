@@ -589,6 +589,184 @@ describe('silly-level previews through wrapFetch', () => {
     expect(all).toContain('grant_type=client_credentials');
   });
 
+  it('redacts a configured secret in a non-credential FormData value before truncating it', async () => {
+    // Truncating to 200 characters first would leave a partial secret the joined-preview
+    // redactor can no longer recognise.
+    const lines: string[] = [];
+    const orig = vi.fn(async () => new Response('{}', { status: 200 }));
+    const wrapped = wrapFetch(
+      orig as any,
+      {
+        logger: sillyLogger(lines),
+        mirrorToLog: true,
+        knownSecrets: () => [SECRET],
+      } as any
+    );
+    const form = new FormData();
+    form.set('note', `${'x'.repeat(195)}${SECRET}`);
+    await wrapped('https://mock.local/v2/thing', { method: 'POST', body: form as any });
+    const all = lines.join('\n');
+    expect(all).toContain('http.body');
+    expect(all).not.toContain(SECRET.slice(0, 5));
+  });
+
+  describe('a configured secret containing structural characters is redacted before masking', () => {
+    const S = 'password=prefix&tail=DoNotExpose792';
+    const make = (lines: string[], resp?: Response) =>
+      wrapFetch(
+        vi.fn(async () => resp ?? new Response('{}', { status: 200 })) as any,
+        {
+          logger: sillyLogger(lines),
+          mirrorToLog: true,
+          knownSecrets: () => [S],
+        } as any
+      );
+    it('in a FormData entry value', async () => {
+      const lines: string[] = [];
+      const form = new FormData();
+      form.set('note', S);
+      await make(lines)('https://mock.local/v2/thing', { method: 'POST', body: form as any });
+      expect(lines.join('\n')).toContain('http.body');
+      expect(lines.join('\n')).not.toContain('DoNotExpose792');
+    });
+    it('in a string request body', async () => {
+      const lines: string[] = [];
+      await make(lines)('https://mock.local/v2/thing', {
+        method: 'POST',
+        body: `a=1&note=${S}`,
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      });
+      expect(lines.join('\n')).toContain('http.body');
+      expect(lines.join('\n')).not.toContain('DoNotExpose792');
+    });
+    for (const ctype of ['text/plain', 'application/x-www-form-urlencoded']) {
+      it(`in a ${ctype} response preview`, async () => {
+        const lines: string[] = [];
+        const resp = new Response(`a=1&note=${S}`, {
+          status: 200,
+          headers: { 'content-type': ctype },
+        });
+        await make(lines, resp)('https://mock.local/v2/thing');
+        expect(lines.join('\n')).toContain('http.response');
+        expect(lines.join('\n')).not.toContain('DoNotExpose792');
+      });
+    }
+  });
+
+  describe('a configured secret that rewrites a field name does not unmask the field', () => {
+    // Secret `token` turns `access_token` into `access_[REDACTED]`; the field must stay masked.
+    const ISSUED = 'IssuedTokenValue9876';
+    const make = (lines: string[], resp?: Response) =>
+      wrapFetch(
+        vi.fn(async () => resp ?? new Response('{}', { status: 200 })) as any,
+        { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => ['token'] } as any
+      );
+    for (const ctype of ['application/json', 'text/plain', 'application/x-unknown']) {
+      it(`in a ${ctype} response preview`, async () => {
+        const lines: string[] = [];
+        const resp = new Response(
+          JSON.stringify({ access_token: ISSUED, nested: { id_token: ISSUED } }),
+          {
+            status: 200,
+            headers: { 'content-type': ctype },
+          }
+        );
+        await make(lines, resp)('https://mock.local/oauth/token');
+        expect(lines.join('\n')).toContain('http.response');
+        expect(lines.join('\n')).not.toContain(ISSUED);
+      });
+    }
+    it('in a JSON request body', async () => {
+      const lines: string[] = [];
+      await make(lines)('https://mock.local/v2/thing', {
+        method: 'POST',
+        body: JSON.stringify({ refresh_token: ISSUED }),
+        headers: { 'content-type': 'application/json' },
+      });
+      expect(lines.join('\n')).toContain('http.body');
+      expect(lines.join('\n')).not.toContain(ISSUED);
+    });
+    it('in a FormData entry holding a JSON value', async () => {
+      const lines: string[] = [];
+      const form = new FormData();
+      form.set('payload', JSON.stringify({ access_token: ISSUED }));
+      await make(lines)('https://mock.local/v2/thing', { method: 'POST', body: form as any });
+      expect(lines.join('\n')).toContain('http.body');
+      expect(lines.join('\n')).not.toContain(ISSUED);
+    });
+  });
+
+  it('redacts a configured secret containing = and & from the URL before stripping query values', async () => {
+    const lines: string[] = [];
+    const S = 'prefix=value&DoNotExpose792';
+    await wrapFetch(
+      vi.fn(async () => new Response('{}', { status: 200 })) as any,
+      {
+        logger: sillyLogger(lines),
+        mirrorToLog: true,
+        knownSecrets: () => [S],
+      } as any
+    )(`https://api.test/?${S}`);
+    expect(lines.join('\n')).toContain('url redacted');
+    expect(lines.join('\n')).not.toContain('DoNotExpose792');
+  });
+
+  it.each([
+    ['dot segment', 'prefix/../DoNotExpose792', 'https://api.test/prefix/../DoNotExpose792?x=1'],
+    ['encoded character', 'a b/DoNotExpose792', 'https://api.test/a b/DoNotExpose792'],
+    ['userinfo', 'u:p@x/../DoNotExpose792', 'https://u:p@x/../DoNotExpose792'],
+  ])(
+    'does not normalise a URL holding a configured secret before redacting it (%s)',
+    async (_n, S, url) => {
+      const lines: string[] = [];
+      await wrapFetch(
+        vi.fn(async () => new Response('{}', { status: 200 })) as any,
+        { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => [S] } as any
+      )(url);
+      expect(lines.join('\n')).toContain('http.');
+      expect(lines.join('\n')).not.toContain('DoNotExpose792');
+    }
+  );
+
+  it('redacts a configured secret in the media type of an omitted request and response preview', async () => {
+    const lines: string[] = [];
+    const S = 'secret792';
+    await wrapFetch(
+      vi.fn(
+        async () =>
+          new Response(`echoed ${S}`, {
+            status: 200,
+            headers: { 'Content-Type': `text/${S}` },
+          })
+      ) as any,
+      { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => [S] } as any
+    )('https://api.test/x', {
+      method: 'POST',
+      body: `echoed ${S}`,
+      headers: { 'Content-Type': `application/${S}` },
+    });
+    const out = lines.join('\n');
+    expect(out).toContain('body preview omitted');
+    expect(out).not.toContain(S);
+  });
+
+  it.each([
+    ['query value', 'https://auth.test/?credential=IssuedTokenValue9876'],
+    ['userinfo password', 'https://user:IssuedTokenValue9876@auth.test/x'],
+    ['relative URL query value', '/auth/x?credential=IssuedTokenValue9876'],
+  ])(
+    'strips credentials from a URL that does not parse after secret redaction (%s)',
+    async (_n, url) => {
+      const lines: string[] = [];
+      await wrapFetch(
+        vi.fn(async () => new Response('{}', { status: 200 })) as any,
+        { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => ['auth'] } as any
+      )(url);
+      expect(lines.join('\n')).toContain('http.');
+      expect(lines.join('\n')).not.toContain('IssuedTokenValue9876');
+    }
+  );
+
   it('redacts a credential in a Request whose body is multipart FormData', async () => {
     // The generated transport hands fetch a Request, not an init body, and `clone().text()`
     // of a multipart Request is raw multipart text that per-entry masking never sees.
@@ -839,5 +1017,88 @@ describe('silly-level previews through a real client', () => {
     expect(text).toContain('http.body');
     expect(text, 'CAMUNDA_CLIENT_SECRET reached a silly-level log line').not.toContain(SECRET);
     expect(text, 'the issued access token reached a silly-level log line').not.toContain(TOKEN);
+  });
+});
+
+describe('configured-secret redaction never changes the structure masking relies on', () => {
+  function sillyLogger(sink: string[]) {
+    const self: any = {
+      level: () => 'silly',
+      scope: () => self,
+      silly: (fn: any) => {
+        const args = typeof fn === 'function' ? fn() : [fn];
+        sink.push(args.map(String).join(' '));
+      },
+      trace: () => {},
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+    };
+    return self;
+  }
+  const ISSUED = 'IssuedValue9876';
+  const run = async (
+    secret: string,
+    input: string,
+    init?: RequestInit,
+    resp?: Response
+  ): Promise<string> => {
+    const lines: string[] = [];
+    await wrapFetch(
+      vi.fn(async () => resp ?? new Response('{}', { status: 200 })) as any,
+      { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => [secret] } as any
+    )(input, init);
+    return lines.join('\n');
+  };
+  it.each([
+    ['ED', JSON.stringify({ CREDENTIAL: ISSUED })],
+    ['DEN', JSON.stringify({ CREDENTIAL: ISSUED })],
+    ['_', `access_token=${ISSUED}`],
+  ])(
+    'a key altered by secret %s keeps its credential classification (request)',
+    async (s, body) => {
+      const all = await run(s, 'https://mock.local/v2/thing', { method: 'POST', body });
+      expect(all).toContain('http.body');
+      expect(all).not.toContain(ISSUED);
+    }
+  );
+  it('a key altered by a secret keeps its classification (response)', async () => {
+    const resp = new Response(JSON.stringify({ CREDENTIAL: ISSUED }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    const all = await run('ED', 'https://mock.local/v2/thing', undefined, resp);
+    expect(all).toContain('http.response');
+    expect(all).not.toContain(ISSUED);
+  });
+  it.each(['?', '=', '&', '/'])(
+    'a URL delimiter matched by secret %s does not expose a query value',
+    async (s) => {
+      const all = await run(s, `https://api.test/path?credential=${ISSUED}&a=b`);
+      expect(all).toContain('url redacted');
+      expect(all).not.toContain(ISSUED);
+    }
+  );
+  it('a FormData value whose embedded form is altered by a secret is masked', async () => {
+    const form = new FormData();
+    form.set('payload', `access_token=${ISSUED}&note=ClientSecret792`);
+    const all = await run('ClientSecret792', 'https://mock.local/v2/thing', {
+      method: 'POST',
+      body: form as any,
+    });
+    expect(all).toContain('http.body');
+    expect(all).not.toContain(ISSUED);
+    expect(all).not.toContain('ClientSecret792');
+  });
+  it('a JSON body nesting a form altered by a secret is masked', async () => {
+    const body = JSON.stringify({ payload: `access_token=${ISSUED}&note=ClientSecret792` });
+    const all = await run('ClientSecret792', 'https://mock.local/v2/thing', {
+      method: 'POST',
+      body,
+    });
+    expect(all).toContain('http.body');
+    expect(all).not.toContain(ISSUED);
+    expect(all).not.toContain('ClientSecret792');
   });
 });
