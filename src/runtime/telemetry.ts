@@ -135,17 +135,12 @@ function redactUrl(u: string): string {
 }
 
 /**
- * A URL with its query, fragment and userinfo dropped: only the origin and path. Used when the
- * URL holds a configured secret, whose span may cross the query's delimiters.
+ * What is reported in place of a URL that holds a configured secret. The secret's span relative
+ * to the URL's structure (userinfo, path segments, query delimiters) is unknown, and both URL
+ * parsing (which resolves `..` and re-encodes) and lexical stripping can split it so that value
+ * redaction no longer matches the remainder, so the whole URL is withheld: fail closed.
  */
-function urlWithoutQuery(u: string): string {
-  try {
-    const url = new URL(u);
-    return `${url.origin}${url.pathname}`;
-  } catch {
-    return u.split(/[?#]/)[0].replace(/^([^/?#]*\/\/)[^/?#]*@/, '$1');
-  }
-}
+const URL_WITHHELD = '[url redacted: contains a configured secret]';
 
 /**
  * Whether a body field name denotes a credential.
@@ -584,16 +579,16 @@ export function wrapFetch(
     // configured secret can match a delimiter (`?`, `=`, `&`) or part of a field name, and
     // redacting it first would change what the structural masking sees. When a configured
     // secret occurs at all, its position relative to the structure is unknown, so the part it
-    // could straddle is withheld: the URL's query (and fragment) are dropped.
+    // could straddle is withheld: the whole URL.
     const redactedUrl = configured(
-      configured(origUrl) === origUrl ? redactUrl(origUrl) : urlWithoutQuery(origUrl)
+      configured(origUrl) === origUrl ? redactUrl(origUrl) : URL_WITHHELD
     );
     // A body preview: structural masking of the original text; withheld whole if it contains
     // a configured secret (see above).
     const previewOf = (text: string, contentType: string | null | undefined): string =>
       configured(text) === text
         ? configured(redactBodyPreview(text, contentType))
-        : omittedPreview(text, contentType);
+        : configured(omittedPreview(text, contentType));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
     // biome-ignore lint/plugin: HTTP span start: duration must report real elapsed time; paired with the same source at both ends so the span stays internally consistent

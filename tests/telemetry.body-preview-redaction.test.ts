@@ -707,8 +707,47 @@ describe('silly-level previews through wrapFetch', () => {
         knownSecrets: () => [S],
       } as any
     )(`https://api.test/?${S}`);
-    expect(lines.join('\n')).toContain('api.test');
+    expect(lines.join('\n')).toContain('url redacted');
     expect(lines.join('\n')).not.toContain('DoNotExpose792');
+  });
+
+  it.each([
+    ['dot segment', 'prefix/../DoNotExpose792', 'https://api.test/prefix/../DoNotExpose792?x=1'],
+    ['encoded character', 'a b/DoNotExpose792', 'https://api.test/a b/DoNotExpose792'],
+    ['userinfo', 'u:p@x/../DoNotExpose792', 'https://u:p@x/../DoNotExpose792'],
+  ])(
+    'does not normalise a URL holding a configured secret before redacting it (%s)',
+    async (_n, S, url) => {
+      const lines: string[] = [];
+      await wrapFetch(
+        vi.fn(async () => new Response('{}', { status: 200 })) as any,
+        { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => [S] } as any
+      )(url);
+      expect(lines.join('\n')).toContain('http.');
+      expect(lines.join('\n')).not.toContain('DoNotExpose792');
+    }
+  );
+
+  it('redacts a configured secret in the media type of an omitted request and response preview', async () => {
+    const lines: string[] = [];
+    const S = 'secret792';
+    await wrapFetch(
+      vi.fn(
+        async () =>
+          new Response(`echoed ${S}`, {
+            status: 200,
+            headers: { 'Content-Type': `text/${S}` },
+          })
+      ) as any,
+      { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => [S] } as any
+    )('https://api.test/x', {
+      method: 'POST',
+      body: `echoed ${S}`,
+      headers: { 'Content-Type': `application/${S}` },
+    });
+    const out = lines.join('\n');
+    expect(out).toContain('body preview omitted');
+    expect(out).not.toContain(S);
   });
 
   it.each([
@@ -1037,7 +1076,7 @@ describe('configured-secret redaction never changes the structure masking relies
     'a URL delimiter matched by secret %s does not expose a query value',
     async (s) => {
       const all = await run(s, `https://api.test/path?credential=${ISSUED}&a=b`);
-      expect(all).toContain('api.test');
+      expect(all).toContain('url redacted');
       expect(all).not.toContain(ISSUED);
     }
   );
