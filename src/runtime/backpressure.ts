@@ -1,8 +1,28 @@
 // Adaptive semaphore-based global backpressure controller.
 // Escalates on broker backpressure signals, throttles initiating operations.
 // Exempt operations (e.g., job completion/failure) bypass acquire.
+//
+// This is the language adapter for the contract kernel's HTTP permit gate
+// (src/runtime/contractKernel.ts, `Http_Gate_State` in camunda/orchestration-cluster-api-ada).
+// Every permit count, scale, recovery and generation decision is made by the kernel; this
+// class keeps only what the contract leaves to the adapter: the waiter queue, the sleep
+// (backoff-at-floor), the clock, and logging. It must not keep a second copy of the gate
+// arithmetic.
 
 import { liveClock } from './clock';
+import {
+  acquirePermit,
+  type HttpGateParams,
+  type HttpGateState,
+  MAX_GATE_DURATION_MS,
+  MAX_SLOTS,
+  makeCappedHttpGate,
+  makeHttpGate,
+  onHttpBackpressure,
+  onHttpHealthy,
+  releasePermit,
+  toGateMs,
+} from './contractKernel';
 import type { Logger } from './logger';
 
 export interface BackpressureConfig {
@@ -39,6 +59,11 @@ export type BackpressureSeverity = 'healthy' | 'soft' | 'severe';
 export interface HttpPermit {
   counted: boolean;
   generation: number;
+  /**
+   * Set on a permit granted while Unlimited after the kernel's slot range was exhausted.
+   * The manager tracks these itself so their occupancy survives a switch to Capped.
+   */
+  overflow?: boolean;
 }
 
 export interface BackpressureManagerOptions {
@@ -49,9 +74,16 @@ export interface BackpressureManagerOptions {
 }
 
 interface Waiter {
-  resolve: () => void;
+  resolve: (permit: HttpPermit) => void;
   reject: (e: any) => void;
   signal?: AbortSignal;
+  onAbort?: () => void;
+}
+
+/** Map a float factor (e.g. 0.7) to the kernel's integer ratio over 100. */
+function percent(f: number | undefined, fallback: number): number {
+  const v = typeof f === 'number' && Number.isFinite(f) ? f : fallback;
+  return Math.round(v * 100);
 }
 
 export class BackpressureManager {
@@ -59,18 +91,11 @@ export class BackpressureManager {
   private now: () => number;
   private sleep: (ms: number) => Promise<void>;
   private cfg: Required<BackpressureConfig>;
-  private severity: BackpressureSeverity = 'healthy';
-  private consecutive = 0;
-  private lastEventAt = 0;
-  private permitsCurrent = 0;
-  private permitsMax: number | null; // null => unlimited
-  /** Bumped when leaving Unlimited so pre-cap tokens cannot release a later epoch. */
-  private generation = 0;
+  /** Kernel state. Mutated only through contractKernel transitions. */
+  private gate: HttpGateState;
   private waiters: Waiter[] = [];
-  private lastRecoverCheck = 0;
   private observeOnly = false;
-  private healthySince = 0; // timestamp when severity last became healthy
-  private backoffMs = 0; // current backoff delay in ms (0 = no backoff)
+  private backoffMs = 0; // current backoff delay in ms (0 = no backoff) — adapter policy (sleep)
 
   constructor(opts: BackpressureManagerOptions = {}) {
     this.logger = opts.logger;
@@ -95,21 +120,68 @@ export class BackpressureManager {
       ...opts.config,
     } as Required<BackpressureConfig>;
     this.observeOnly = !!this.cfg.observeOnly;
-    this.permitsMax =
-      this.cfg.enabled === false || this.observeOnly ? null : this.cfg.initialMaxConcurrency; // often null
+    const initialMax = this.cfg.initialMaxConcurrency;
+    const growNum = percent(this.cfg.healthyRecoveryMultiplier, 1.5);
+    const params: Partial<HttpGateParams> = {
+      observeOnly: this.observeOnly,
+      // The bootstrap cap: where the gate starts when pre-capped, where it lands on the
+      // first backpressure signal after Unlimited, and the ceiling of additive recovery.
+      bootstrap: initialMax ?? 16,
+      floor: this.cfg.floorConcurrency,
+      softNum: percent(this.cfg.reduceFactor, 0.7),
+      softDen: 100,
+      severeNum: percent(this.cfg.severeReduceFactor, 0.5),
+      severeDen: 100,
+      growNum,
+      growDen: 100,
+      // A multiplier <= 1 means no multiplicative growth.
+      growEnabled: growNum > 100,
+      severeThreshold: this.cfg.severeThreshold,
+      recoveryIntervalMs: this.cfg.recoveryIntervalMs,
+      recoveryStep: this.cfg.recoveryStep,
+      decayQuietMs: this.cfg.decayQuietMs,
+      unlimitedAfterMs: this.cfg.unlimitedAfterHealthyMs,
+    };
+    // The kernel models gate durations up to MAX_GATE_DURATION_MS (one day) and clamps
+    // longer ones. Never shorten a configured duration silently: warn so the operator sees
+    // that, e.g., the gate returns to unlimited after one day rather than the configured time.
+    for (const key of ['recoveryIntervalMs', 'decayQuietMs', 'unlimitedAfterHealthyMs'] as const) {
+      const v = this.cfg[key];
+      if (typeof v === 'number' && v > MAX_GATE_DURATION_MS) {
+        this.logger?.warn?.(() => [
+          'backpressure.config.clamped',
+          { key, configuredMs: v, effectiveMs: MAX_GATE_DURATION_MS },
+        ]);
+      }
+    }
+    // A configured cap above the kernel's slot range (MAX_SLOTS) cannot be modelled as a
+    // pre-cap without silently lowering it, so such a gate starts Unlimited: the configured
+    // concurrency stays reachable, and the kernel caps (at MAX_SLOTS) only after backpressure.
+    this.gate =
+      initialMax !== null && initialMax !== undefined && initialMax > 0 && initialMax <= MAX_SLOTS
+        ? makeCappedHttpGate(params)
+        : makeHttpGate(params);
   }
 
   isEnabled() {
     return this.cfg.enabled !== false && !this.observeOnly;
   }
 
+  /** True when the gate currently caps initiating calls. */
+  private capped(): boolean {
+    return this.isEnabled() && !this.gate.unlimited;
+  }
+
   getState() {
+    const capped = this.capped();
     return {
-      severity: this.severity,
-      consecutive: this.consecutive,
-      // When disabled, report unlimited semantics explicitly
-      permitsMax: this.cfg.enabled === false ? null : this.permitsMax,
-      permitsCurrent: this.cfg.enabled === false ? 0 : this.permitsCurrent,
+      severity: this.gate.severity as BackpressureSeverity,
+      consecutive: this.gate.consecutive,
+      // Unlimited, observe-only and disabled all report unlimited semantics (null).
+      permitsMax: capped ? this.gate.permitsMax : null,
+      // Every live counted permit that counts against the cap: this epoch's in-flight plus
+      // calls carried over from an earlier epoch (kernel `inFlight + carried`).
+      permitsCurrent: capped ? this.gate.inFlight + this.gate.carried + this.overflowLive : 0,
       waiters: this.waiters.length,
       backoffMs: this.backoffMs,
     };
@@ -135,20 +207,39 @@ export class BackpressureManager {
     }
   }
 
-  async acquire(signal?: AbortSignal): Promise<HttpPermit> {
-    if (this.observeOnly) return this.uncountedPermit(); // never gate in observe-only mode
-    if (!this.isEnabled()) return this.uncountedPermit();
-    if (this.permitsMax === null) return this.uncountedPermit(); // unlimited fast path
-    // Backoff-at-floor: delay before acquiring to rate-limit at floor
-    if (this.backoffMs > 0) {
-      await this.sleep(this.backoffMs);
-      // Re-check after sleep — may have gone unlimited
-      if (this.permitsMax === null) return this.uncountedPermit();
+  /** Live permits issued beyond the kernel's slot range (see `HttpPermit.overflow`). */
+  private overflowLive = 0;
+
+  /** One kernel acquire. Returns the token when a permit was granted. */
+  private tryAcquire(): HttpPermit | undefined {
+    // Overflow permits still occupy capacity after a switch to Capped: admit nothing new
+    // until total live occupancy drops below the cap.
+    if (
+      this.overflowLive > 0 &&
+      this.capped() &&
+      this.gate.inFlight + this.gate.carried + this.overflowLive >= this.gate.permitsMax
+    ) {
+      return undefined;
     }
-    // Attempt immediate acquire
-    if (this.permitsCurrent < (this.permitsMax || 0)) {
-      this.permitsCurrent++;
-      return this.countedPermit();
+    const r = acquirePermit(this.gate);
+    this.gate = r.state;
+    return r.acquired ? r.token : undefined;
+  }
+
+  async acquire(signal?: AbortSignal): Promise<HttpPermit> {
+    // Disabled: the gate is not consulted at all.
+    if (this.cfg.enabled === false && !this.observeOnly) return this.uncountedPermit();
+    // Backoff-at-floor: delay before acquiring to rate-limit at floor
+    if (this.backoffMs > 0 && this.capped()) {
+      await this.sleep(this.backoffMs);
+    }
+    // Attempt immediate acquire (Unlimited and observe-only always grant).
+    const token = this.tryAcquire();
+    if (token) return token;
+    if (!this.capped()) {
+      // Kernel saturation while uncapped: never block, but track occupancy.
+      this.overflowLive++;
+      return { ...this.uncountedPermit(), overflow: true };
     }
     // Fail-fast if waiter queue is at capacity
     if (this.waiters.length >= this.cfg.maxWaiters) {
@@ -160,11 +251,7 @@ export class BackpressureManager {
     }
     // Queue
     return new Promise<HttpPermit>((resolve, reject) => {
-      const waiter: Waiter = {
-        resolve: () => resolve(this.countedPermit()),
-        reject,
-        signal,
-      };
+      const waiter: Waiter = { resolve, reject, signal };
       if (signal) {
         if (signal.aborted) {
           reject(signal.reason || new Error('aborted'));
@@ -174,6 +261,7 @@ export class BackpressureManager {
           this.waiters = this.waiters.filter((w) => w !== waiter);
           reject(signal.reason || new Error('aborted'));
         };
+        waiter.onAbort = onAbort;
         signal.addEventListener('abort', onAbort, { once: true });
       }
       this.waiters.push(waiter);
@@ -181,31 +269,40 @@ export class BackpressureManager {
   }
 
   /**
-   * Release a permit. Without a token this is the legacy single-counter
-   * decrement (used by recovery to wake a waiter after the cap grows). With
-   * a token, only a counted permit from the current generation decrements.
+   * Release a permit: hand back the token `acquire()` returned. The kernel consumes
+   * it (`counted` is cleared), so releasing the same token twice is a no-op, and a token
+   * from an earlier generation drains only carried-over occupancy.
    */
   release(permit?: HttpPermit) {
-    if (!this.isEnabled()) return; // disabled or observeOnly (we don't track permits in observeOnly)
-    if (this.permitsMax === null) return;
-    if (permit !== undefined) {
-      const counted = permit.counted && permit.generation === this.generation;
-      permit.counted = false;
-      if (!counted) return;
+    if (this.cfg.enabled === false && !this.observeOnly) return;
+    if (!permit) return;
+    if (permit.overflow) {
+      permit.overflow = false;
+      this.overflowLive--;
+      this.wakeWaiters();
+      return;
     }
-    if (this.permitsCurrent > 0) this.permitsCurrent--;
+    const r = releasePermit(this.gate, permit);
+    this.gate = r.state;
+    permit.counted = r.token.counted;
     this.wakeWaiters();
   }
 
-  /** Admit queued waiters up to the current cap without decrementing occupancy. */
+  /** Admit queued waiters while the kernel grants permits. */
   private wakeWaiters() {
-    if (this.permitsMax === null) return;
-    while (this.waiters.length && this.permitsCurrent < this.permitsMax) {
-      const next = this.waiters.shift();
-      if (!next) break;
-      this.permitsCurrent++;
+    while (this.waiters.length) {
+      let token = this.tryAcquire();
+      if (!token) {
+        if (this.capped()) break;
+        // Uncapped but the kernel's slot range is exhausted: a queued waiter must not
+        // stay blocked after the gate leaves Capped; admit it as overflow, as acquire() would.
+        this.overflowLive++;
+        token = { ...this.uncountedPermit(), overflow: true };
+      }
+      const next = this.waiters.shift() as Waiter;
+      if (next.signal && next.onAbort) next.signal.removeEventListener('abort', next.onAbort);
       try {
-        next.resolve();
+        next.resolve(token);
       } catch {
         /* ignore waiter resolve errors */
       }
@@ -213,46 +310,22 @@ export class BackpressureManager {
   }
 
   private uncountedPermit(): HttpPermit {
-    return { counted: false, generation: this.generation };
-  }
-
-  private countedPermit(): HttpPermit {
-    return { counted: true, generation: this.generation };
+    return { counted: false, generation: this.gate.generation };
   }
 
   recordBackpressure() {
     if (!this.cfg.enabled && !this.observeOnly) return;
-    const now = this.now();
-    this.lastEventAt = now;
-    this.consecutive++;
-    this.healthySince = 0; // reset sustained-healthy timer on any backpressure event
-    if (!this.observeOnly) {
-      if (this.permitsMax === null) {
-        this.permitsMax = 16;
-        // New epoch: Unlimited-era (and earlier-capped) tokens must not
-        // decrement this generation's occupancy. SPARK On_Http_Backpressure
-        // increments Generation and leaves In_Flight at 0 because Unlimited
-        // acquires never counted.
-        this.generation = (this.generation + 1) >>> 0;
-        this.permitsCurrent = 0;
-      }
-    }
-    const prevSeverity = this.severity;
-    if (this.consecutive >= this.cfg.severeThreshold) {
-      this.severity = 'severe';
-      if (!this.observeOnly) this.scalePermits(this.cfg.severeReduceFactor);
-    } else if (this.severity === 'healthy') {
-      this.severity = 'soft';
-      if (!this.observeOnly) this.scalePermits(this.cfg.reduceFactor);
-    } else if (this.severity === 'soft') {
-      if (!this.observeOnly) this.scalePermits(this.cfg.reduceFactor);
+    const prevSeverity = this.gate.severity;
+    const prevMax = this.capped() ? this.gate.permitsMax : null;
+    this.gate = onHttpBackpressure(this.gate, toGateMs(this.now()));
+    if (this.capped() && this.gate.permitsMax !== prevMax) {
+      this.log('permits.scale', { max: this.gate.permitsMax });
     }
     // Escalate backoff when stuck at floor + severe
     if (
-      !this.observeOnly &&
-      this.permitsMax !== null &&
-      this.permitsMax <= this.cfg.floorConcurrency &&
-      this.severity === 'severe'
+      this.capped() &&
+      this.gate.permitsMax <= this.gate.floor &&
+      this.gate.severity === 'severe'
     ) {
       if (this.backoffMs === 0) {
         this.backoffMs = this.cfg.backoffInitialMs;
@@ -261,8 +334,8 @@ export class BackpressureManager {
       }
       this.log('backoff.escalate', { delayMs: this.backoffMs });
     }
-    if (this.severity !== prevSeverity)
-      this.log('severity', { severity: this.severity }, prevSeverity);
+    if (this.gate.severity !== prevSeverity)
+      this.log('severity', { severity: this.gate.severity }, prevSeverity);
   }
 
   recordHealthyHint() {
@@ -273,93 +346,19 @@ export class BackpressureManager {
       this.backoffMs = 0;
       this.log('backoff.clear', { reason: 'healthy-hint' });
     }
-    const now = this.now();
+    const prevSeverity = this.gate.severity;
+    const prevUnlimited = this.gate.unlimited;
+    const prevMax = this.gate.permitsMax;
     // Passive recovery check piggy-backed
-    this.maybeRecover(now);
-  }
-
-  private scalePermits(factor: number) {
-    if (this.permitsMax === null) return;
-    const next = Math.max(this.cfg.floorConcurrency, Math.ceil(this.permitsMax * factor));
-    if (next < this.permitsMax) {
-      this.permitsMax = next;
-      this.log('permits.scale', { max: this.permitsMax });
+    this.gate = onHttpHealthy(this.gate, toGateMs(this.now()));
+    if (this.gate.severity !== prevSeverity) {
+      this.log('severity', { severity: this.gate.severity }, prevSeverity);
     }
-  }
-
-  private maybeRecover(now = this.now()) {
-    if (this.permitsMax === null || this.observeOnly) return; // unlimited or observe-only
-    if (now - this.lastRecoverCheck < this.cfg.recoveryIntervalMs) return;
-    this.lastRecoverCheck = now;
-    // Decay severity if quiet
-    if (now - this.lastEventAt > this.cfg.decayQuietMs) {
-      const prev = this.severity;
-      if (this.severity === 'severe') this.severity = 'soft';
-      else if (this.severity === 'soft') {
-        this.severity = 'healthy';
-        this.healthySince = now;
-      }
-      if (this.severity === 'healthy') this.consecutive = 0;
-      if (prev !== this.severity) {
-        // Clear backoff when severity improves
-        if (this.backoffMs > 0) {
-          this.backoffMs = 0;
-          this.log('backoff.clear', { reason: 'severity-decay' });
-        }
-        this.log('severity', { severity: this.severity }, prev);
-      }
+    if (!prevUnlimited && this.gate.unlimited) {
+      this.log('permits.unlimited', { reason: 'sustained-healthy' }, this.gate.severity);
+    } else if (this.gate.permitsMax !== prevMax) {
+      this.log('permits.recover', { max: this.gate.permitsMax }, this.gate.severity);
     }
-    // Recovery: grow permits back toward and beyond the bootstrap cap.
-    // Phase 1 (soft/recovering): additive increase (+recoveryStep) up to bootstrap cap.
-    // Phase 2 (healthy): multiplicative increase (×healthyRecoveryMultiplier) beyond bootstrap cap.
-    // Phase 3 (sustained healthy): return to unlimited after unlimitedAfterHealthyMs.
-    if (this.permitsMax !== null) {
-      const bootstrapCap = this.cfg.initialMaxConcurrency ?? 16;
-      if (this.severity !== 'healthy') {
-        // Phase 1: additive recovery while not yet healthy
-        if (this.permitsMax < bootstrapCap) {
-          this.permitsMax = Math.min(bootstrapCap, this.permitsMax + this.cfg.recoveryStep);
-          // Clear backoff when leaving floor
-          if (this.permitsMax > this.cfg.floorConcurrency && this.backoffMs > 0) {
-            this.backoffMs = 0;
-            this.log('backoff.clear', { reason: 'left-floor' });
-          }
-          this.log('permits.recover', { max: this.permitsMax, phase: 'additive' }, this.severity);
-          this.wakeWaiters();
-        }
-      } else {
-        // Phase 3: sustained healthy → return to unlimited
-        if (this.healthySince > 0 && now - this.healthySince >= this.cfg.unlimitedAfterHealthyMs) {
-          this.permitsMax = null;
-          this.permitsCurrent = 0;
-          // New epoch so a later Capped acquire is a different generation;
-          // releasing a pre-Unlimited token is then a no-op.
-          this.generation = (this.generation + 1) >>> 0;
-          this.backoffMs = 0;
-          // Drain all waiters since we're now unlimited
-          while (this.waiters.length) {
-            const w = this.waiters.shift();
-            try {
-              w?.resolve();
-            } catch {
-              /* ignore */
-            }
-          }
-          this.log('permits.unlimited', { reason: 'sustained-healthy' }, this.severity);
-          return;
-        }
-        // Phase 2: multiplicative growth while healthy
-        const next = Math.ceil(this.permitsMax * this.cfg.healthyRecoveryMultiplier);
-        if (next > this.permitsMax) {
-          this.permitsMax = next;
-          this.log(
-            'permits.recover',
-            { max: this.permitsMax, phase: 'multiplicative' },
-            this.severity
-          );
-          this.wakeWaiters();
-        }
-      }
-    }
+    this.wakeWaiters();
   }
 }

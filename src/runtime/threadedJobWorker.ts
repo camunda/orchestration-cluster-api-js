@@ -22,6 +22,7 @@ import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { isProvablyUnsent } from './sendTracking';
 import type { ThreadPool } from './threadPool';
 import { classifyDispatchError, projectValidationFailure } from './validationLogging';
+import { WorkerActivation, workerActivationObserveOnly } from './workerActivation';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
 
@@ -181,7 +182,10 @@ export class ThreadedJobWorker {
   private _maxParallelJobs: number;
   private _jobTimeoutMs: number;
   private _name: string;
-  private _activeJobs = 0;
+  /** Kernel-backed activation slots and AIMD limit (see workerActivation.ts). */
+  private _activation: WorkerActivation;
+  /** The pending poll wait is a capacity wait (the worker was full). */
+  private _waitingForCapacity = false;
   /** Commands / failJobs still settling after their permit was released (awaited by stopGracefully). */
   private readonly _backgroundSettlements = new Set<Promise<unknown>>();
   private _stopped = false;
@@ -213,6 +217,10 @@ export class ThreadedJobWorker {
       withLease: cfg.withLease ?? false,
     };
     this._maxParallelJobs = this._cfg.maxParallelJobs;
+    this._activation = new WorkerActivation({
+      capacity: this._maxParallelJobs,
+      observeOnly: workerActivationObserveOnly(client),
+    });
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
     this._name = cfg.workerName || `threaded-worker-${cfg.jobType}-${++_workerCounter}`;
     this._log = this._client.logger().scope(`worker:${this._name}`);
@@ -234,7 +242,7 @@ export class ThreadedJobWorker {
     return this._name;
   }
   get activeJobs() {
-    return this._activeJobs;
+    return this._activation.inFlight;
   }
   get stopped() {
     return this._stopped;
@@ -331,7 +339,7 @@ export class ThreadedJobWorker {
           this._pollWait?.abort();
           this._pollWait = null;
         },
-        activeJobs: () => this._activeJobs,
+        activeJobs: () => this._activation.inFlight,
         backgroundSettlements: () => this._backgroundSettlements.size,
         inFlightActivation: () => this._inFlightActivation,
         log: this._log,
@@ -350,7 +358,11 @@ export class ThreadedJobWorker {
   private _drainQueue() {
     this._log.trace(() => [
       'drain.start',
-      { queued: this._jobQueue.length, idle: this._pool.idleCount, active: this._activeJobs },
+      {
+        queued: this._jobQueue.length,
+        idle: this._pool.idleCount,
+        active: this._activation.inFlight,
+      },
     ]);
     if (this._hardStopped) {
       this._releaseQueuedJobs();
@@ -505,7 +517,7 @@ export class ThreadedJobWorker {
             jobKey: raw.jobKey,
             hasAction: !!completionAction,
             method: completionAction?.method,
-            active: this._activeJobs,
+            active: this._activation.inFlight,
           },
         ]);
         // Every terminal command the handler issued, in order (older threads report only
@@ -638,7 +650,11 @@ export class ThreadedJobWorker {
     // Rejects when stop() aborts the wait; nothing to do in that case.
     void this._client.clock.sleep(delayMs, wait.signal).then(
       () => {
-        if (this._pollWait === wait) this._pollWait = null;
+        // A release may have replaced this wait after its timer fired but before this callback
+        // ran; the replacement owns the next poll, so a stale callback must not poll too.
+        if (this._pollWait !== wait) return;
+        this._pollWait = null;
+        this._waitingForCapacity = false;
         void this._poll();
       },
       () => {}
@@ -650,15 +666,11 @@ export class ThreadedJobWorker {
     // Belt and braces: the start gate already held the first poll until the pool
     // was ready, so by here this resolves immediately.
     await this._pool.ready;
-    if (this._activeJobs >= this._maxParallelJobs) {
-      this._scheduleNext(this._cfg.pollIntervalMs);
-      return;
-    }
-    // Activate up to the concurrency headroom. Jobs that arrive when all
-    // threads are busy are queued in _jobQueue and dispatched via _drainQueue
-    // as threads become idle, keeping the pipeline full.
-    const batchSize = this._maxParallelJobs - this._activeJobs;
+    // Batch size is the contract kernel's: min(free activation slots, AIMD activation
+    // limit). 0 means full (or not admitted): wait for a slot to free up.
+    const batchSize = this._activation.nextBatchSize(0);
     if (batchSize <= 0) {
+      this._waitingForCapacity = true;
       this._scheduleNext(this._cfg.pollIntervalMs);
       return;
     }
@@ -682,6 +694,7 @@ export class ThreadedJobWorker {
       // A successful poll (jobs or an empty long-poll) proves connectivity —
       // clear the failure streak so the next error starts backoff from the floor.
       this._consecutiveActivationErrors = 0;
+      this._activation.onActivationSuccess();
       result = activation?.jobs || [];
       this._log.debug(() => ['activation.response', { jobs: result.length }]);
     } catch (e) {
@@ -705,6 +718,9 @@ export class ThreadedJobWorker {
         return;
       }
       this._consecutiveActivationErrors += 1;
+      // A 429/503 that survived the HTTP retries feeds the activation AIMD (observe-only
+      // under the LEGACY profile).
+      this._activation.onActivationError(e);
       // nextActivationRetryDelayMs is the single source of truth shared with
       // JobWorker so the two implementations cannot drift. When backoff is
       // disabled (pollBackoffMinMs <= 0) it falls back to the normal poll interval
@@ -725,7 +741,7 @@ export class ThreadedJobWorker {
       this._scheduleNext(this._cfg.pollIntervalMs);
       return;
     }
-    this._activeJobs += result.length;
+    this._activation.reserve(result.length);
     this._scheduleNext(0);
     for (const raw of result) {
       this._handleJob(raw as ActivatedJobResult & Partial<EnrichedActivatedJob>);
@@ -735,7 +751,7 @@ export class ThreadedJobWorker {
   private _handleJob(raw: ActivatedJobResult & Partial<EnrichedActivatedJob>) {
     this._log.trace(() => [
       'job.handle',
-      { jobKey: raw.jobKey, active: this._activeJobs, queued: this._jobQueue.length },
+      { jobKey: raw.jobKey, active: this._activation.inFlight, queued: this._jobQueue.length },
     ]);
     if (this._stopped) {
       this._log.trace(() => ['job.handle.stopped', { jobKey: raw.jobKey }]);
@@ -812,8 +828,23 @@ export class ThreadedJobWorker {
   }
 
   private _decrementOnce() {
-    const was = this._activeJobs;
-    this._activeJobs = Math.max(0, this._activeJobs - 1);
-    this._log.trace(() => ['job.active', { was, now: this._activeJobs }]);
+    const was = this._activation.inFlight;
+    this._releaseSlot();
+    this._log.trace(() => ['job.active', { was, now: this._activation.inFlight }]);
+  }
+
+  /**
+   * Free one activation slot through the kernel. When the worker was full and now has room
+   * (kernel `wakePoller`), cut the capacity wait short and poll now instead of waiting out
+   * `pollIntervalMs`.
+   */
+  private _releaseSlot() {
+    const wake = this._activation.release(1);
+    if (wake && !this._stopped && this._waitingForCapacity && this._pollWait) {
+      this._waitingForCapacity = false;
+      this._pollWait.abort();
+      this._pollWait = null;
+      this._scheduleNext(0);
+    }
   }
 }

@@ -89,7 +89,7 @@ describe('ThreadedJobWorker stop with queued jobs', () => {
   for (const how of ['stop', 'drain-after-stop'] as const) {
     it(`releases every queued job's permit (${how})`, () => {
       const { worker } = makeWorker();
-      worker._activeJobs = 3;
+      worker._activation.reserve(3);
       for (const k of ['1', '2', '3']) {
         worker._handleJob({ jobKey: k, retries: 1, variables: {}, customHeaders: {} });
       }
@@ -108,7 +108,7 @@ describe('ThreadedJobWorker stop with queued jobs', () => {
 
   it('graceful stop keeps dispatching queued jobs to threads that become idle', async () => {
     const { worker } = makeWorker();
-    worker._activeJobs = 2;
+    worker._activation.reserve(2);
     for (const k of ['1', '2']) {
       worker._handleJob({ jobKey: k, retries: 1, variables: {}, customHeaders: {} });
     }
@@ -128,7 +128,7 @@ describe('ThreadedJobWorker stop with queued jobs', () => {
 
   it('graceful stop releases still-queued permits only once it times out', async () => {
     const { worker } = makeWorker();
-    worker._activeJobs = 2;
+    worker._activation.reserve(2);
     for (const k of ['1', '2']) {
       worker._handleJob({ jobKey: k, retries: 1, variables: {}, customHeaders: {} });
     }
@@ -146,7 +146,7 @@ describe('ThreadedJobWorker stop with queued jobs', () => {
         throw new Error('schema exploded');
       },
     };
-    worker._activeJobs = 1;
+    worker._activation.reserve(1);
     worker._handleJob({ jobKey: '9', retries: 1, variables: {}, customHeaders: {} });
     await new Promise((r) => setTimeout(r, 0));
     expect(failed.length).toBe(1);

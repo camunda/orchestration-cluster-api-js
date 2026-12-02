@@ -18,6 +18,7 @@ import {
 } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { classifyDispatchError, projectValidationFailure } from './validationLogging';
+import { WorkerActivation, workerActivationObserveOnly } from './workerActivation';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
 
@@ -186,7 +187,10 @@ export class JobWorker {
   private _maxParallelJobs: number;
   private _jobTimeoutMs: number;
   private _name: string;
-  private _activeJobs = 0;
+  /** Kernel-backed activation slots and AIMD limit (see workerActivation.ts). */
+  private _activation: WorkerActivation;
+  /** The pending poll wait is a capacity wait (the worker was full). */
+  private _waitingForCapacity = false;
   /** Handler-error settlements running after their slot was released (awaited by stopGracefully). */
   private readonly _backgroundSettlements = new Set<Promise<unknown>>();
   private _stopped = false;
@@ -214,6 +218,10 @@ export class JobWorker {
       withLease: cfg.withLease ?? false,
     };
     this._maxParallelJobs = this._cfg.maxParallelJobs;
+    this._activation = new WorkerActivation({
+      capacity: this._maxParallelJobs,
+      observeOnly: workerActivationObserveOnly(client),
+    });
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
     this._name = cfg.workerName || `worker-${cfg.jobType}-${++_workerCounter}`;
     this._log = this._client.logger().scope(`worker:${this._name}`);
@@ -238,7 +246,7 @@ export class JobWorker {
     return this._name;
   }
   get activeJobs() {
-    return this._activeJobs;
+    return this._activation.inFlight;
   }
   get stopped() {
     return this._stopped;
@@ -307,7 +315,7 @@ export class JobWorker {
           this._pollWait?.abort();
           this._pollWait = null;
         },
-        activeJobs: () => this._activeJobs,
+        activeJobs: () => this._activation.inFlight,
         backgroundSettlements: () => this._backgroundSettlements.size,
         inFlightActivation: () => this._inFlightActivation,
         log: this._log,
@@ -323,7 +331,11 @@ export class JobWorker {
     // Rejects when stop() aborts the wait; nothing to do in that case.
     void this._client.clock.sleep(delayMs, wait.signal).then(
       () => {
-        if (this._pollWait === wait) this._pollWait = null;
+        // A release may have replaced this wait after its timer fired but before this callback
+        // ran; the replacement owns the next poll, so a stale callback must not poll too.
+        if (this._pollWait !== wait) return;
+        this._pollWait = null;
+        this._waitingForCapacity = false;
         void this._poll();
       },
       () => {}
@@ -333,16 +345,14 @@ export class JobWorker {
   private async _poll() {
     if (this._stopped) return;
     // If at capacity, defer
-    if (this._activeJobs >= this._maxParallelJobs) {
-      this._scheduleNext(this._cfg.pollIntervalMs);
-      return;
-    }
-    const batchSize = this._maxParallelJobs - this._activeJobs;
+    // Batch size is the contract kernel's: min(free activation slots, AIMD activation
+    // limit). 0 means full (or not admitted): wait for a slot to free up.
+    const batchSize = this._activation.nextBatchSize(0);
     if (batchSize <= 0) {
+      this._waitingForCapacity = true;
       this._scheduleNext(this._cfg.pollIntervalMs);
       return;
     }
-    // Activation body shape inferred – using common fields
     const body = {
       type: this._cfg.jobType,
       worker: this._name,
@@ -366,6 +376,7 @@ export class JobWorker {
       // A successful poll (jobs or an empty long-poll) proves connectivity —
       // clear the failure streak so the next error starts backoff from the floor.
       this._consecutiveActivationErrors = 0;
+      this._activation.onActivationSuccess();
       result = activation?.jobs || [];
       this._log.debug(() => ['activation.response', { jobs: result.length }]);
     } catch (e) {
@@ -390,6 +401,9 @@ export class JobWorker {
         return;
       }
       this._consecutiveActivationErrors += 1;
+      // A 429/503 that survived the HTTP retries feeds the activation AIMD (observe-only
+      // under the LEGACY profile).
+      this._activation.onActivationError(e);
       // nextActivationRetryDelayMs is the single source of truth shared with
       // ThreadedJobWorker so the two implementations cannot drift. When backoff
       // is disabled (pollBackoffMinMs <= 0) it falls back to the normal poll
@@ -411,7 +425,7 @@ export class JobWorker {
       this._scheduleNext(this._cfg.pollIntervalMs);
       return;
     }
-    this._activeJobs += result.length;
+    this._activation.reserve(result.length);
     // Immediately schedule next poll (long polling already provided delay)
     this._scheduleNext(0);
     for (const raw of result) {
@@ -588,7 +602,22 @@ export class JobWorker {
   }
 
   private _decrementOnce() {
-    this._activeJobs = Math.max(0, this._activeJobs - 1);
+    this._releaseSlot();
+  }
+
+  /**
+   * Free one activation slot through the kernel. When the worker was full and now has room
+   * (kernel `wakePoller`), cut the capacity wait short and poll now instead of waiting out
+   * `pollIntervalMs`.
+   */
+  private _releaseSlot() {
+    const wake = this._activation.release(1);
+    if (wake && !this._stopped && this._waitingForCapacity && this._pollWait) {
+      this._waitingForCapacity = false;
+      this._pollWait.abort();
+      this._pollWait = null;
+      this._scheduleNext(0);
+    }
   }
 }
 

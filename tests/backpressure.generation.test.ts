@@ -25,25 +25,33 @@ function makeCapped(overrides: Record<string, unknown> = {}) {
 }
 
 describe('Generation-tagged permits', () => {
-  it('unlimited acquire does not increment occupancy and its release is a no-op after cap', async () => {
+  // Contract (camunda/orchestration-cluster-api-ada spec/README.md item 6): live calls are
+  // not forgotten. An Unlimited acquire is counted in `carried` and keeps counting against
+  // the cap after the gate leaves Unlimited; its release drains `carried` only.
+  it('an Unlimited acquire is carried into the capped epoch and its release drains only carried', async () => {
     const bp = new BackpressureManager({
       now: () => 0,
       sleep: async () => {},
       config: { initialMaxConcurrency: null },
     });
     const unlimited = await bp.acquire();
-    expect(unlimited.counted).toBe(false);
+    expect(unlimited.counted).toBe(true);
+    expect(bp.getState().permitsMax).toBeNull();
     expect(bp.getState().permitsCurrent).toBe(0);
 
     bp.recordBackpressure();
     expect(bp.getState().permitsMax).toBe(12);
-    expect(bp.getState().permitsCurrent).toBe(0);
+    expect(bp.getState().permitsCurrent).toBe(1);
 
     const capped = await bp.acquire();
     expect(capped.counted).toBe(true);
-    expect(bp.getState().permitsCurrent).toBe(1);
+    expect(capped.generation).toBe(unlimited.generation + 1);
+    expect(bp.getState().permitsCurrent).toBe(2);
 
     bp.release(unlimited);
+    expect(unlimited.counted).toBe(false);
+    expect(bp.getState().permitsCurrent).toBe(1);
+    bp.release(unlimited); // second release of the same token is a no-op
     expect(bp.getState().permitsCurrent).toBe(1);
 
     bp.release(capped);
@@ -95,7 +103,8 @@ describe('Generation-tagged permits', () => {
     bp.recordBackpressure();
     const next = await bp.acquire();
     expect(next.counted).toBe(true);
-    expect(bp.getState().permitsCurrent).toBe(1);
+    // `old` is still live: it was carried across both epochs.
+    expect(bp.getState().permitsCurrent).toBe(2);
 
     bp.release(old);
     expect(bp.getState().permitsCurrent).toBe(1);
@@ -118,7 +127,7 @@ describe('Generation-tagged permits', () => {
     expect(bp.getState().permitsMax).toBeNull();
 
     const first = await bp.acquire();
-    expect(first.counted).toBe(false);
+    expect(first.counted).toBe(true); // counted in kernel `carried`
     expect(bp.getState().permitsCurrent).toBe(0);
 
     bp.recordBackpressure();
@@ -126,12 +135,12 @@ describe('Generation-tagged permits', () => {
     expect(bp.getState().severity).toBe('soft');
   });
 
-  it('legacy release() without a token still decrements (recovery / waiter drain)', async () => {
+  it('release() without a token is a no-op (the kernel only releases the token it issued)', async () => {
     const bp = makeCapped();
     bp.recordBackpressure();
     await bp.acquire();
     expect(bp.getState().permitsCurrent).toBe(1);
     bp.release();
-    expect(bp.getState().permitsCurrent).toBe(0);
+    expect(bp.getState().permitsCurrent).toBe(1);
   });
 });

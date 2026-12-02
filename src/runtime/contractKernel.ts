@@ -1,0 +1,602 @@
+// Camunda contract kernel — a pure TypeScript port of the SPARK-proved state machines in
+// camunda/orchestration-cluster-api-ada `src/camunda_contract.ads` / `.adb`.
+//
+// Every transition is a pure function `(state, args) -> { state, ...output }`: no clocks, no
+// timers, no queues, no randomness. Time is an argument (`nowMs`). Waiter queues, sleeps,
+// mutexes and the jitter draw stay in the adapters (BackpressureManager, JobWorker,
+// executeJobCommandWithRetry). The adapters must mutate kernel state only through these
+// functions — they must not keep a second copy of the arithmetic.
+//
+// Conformance: tests/contract-traces.test.ts replays the golden traces vendored under
+// tests/contract/traces (pinned commit recorded in tests/contract/SOURCE.md).
+//
+// Two kernels, two counters: the HTTP permit gate (`HttpGateState`) and the worker slot
+// machine (`SlotState`) are independent. Completing / failing / throwing a job never goes
+// through the HTTP gate, and is never admitted against the worker activation AIMD.
+
+// ---------------------------------------------------------------------------------------
+// Ranges (Ada subtypes). Values are clamped into range at the adapter boundary.
+// ---------------------------------------------------------------------------------------
+
+export const MAX_SLOTS = 10_000; // Positive_Slots'Last / Slot_Count'Last
+export const MAX_ATTEMPTS = 100; // Attempt_Count'Last
+export const MAX_POSITIVE_MS = 600_000; // Positive_Ms'Last
+export const MAX_RECOVERY_THRESHOLD = 10_000; // Recovery_Threshold'Last
+export const GATE_MS_LAST = 1_000_000_000; // Gate_Ms'Last (wrapping clock)
+export const MAX_GATE_DURATION_MS = 86_400_000; // Gate_Duration_Ms'Last
+export const GATE_GENERATION_LAST = 1_000_000_000; // Gate_Generation'Last
+
+function clampInt(v: number, lo: number, hi: number): number {
+  const n = Number.isFinite(v) ? Math.trunc(v) : lo;
+  return n < lo ? lo : Math.min(n, hi);
+}
+
+const idiv = (a: number, b: number) => Math.trunc(a / b);
+
+// ---------------------------------------------------------------------------------------
+// §1 Worker in-flight (activation) slots
+// ---------------------------------------------------------------------------------------
+
+export interface SlotState {
+  readonly capacity: number;
+  readonly inFlight: number;
+  readonly stopped: boolean;
+}
+
+export function makeSlotState(capacity: number): SlotState {
+  return { capacity: clampInt(capacity, 1, MAX_SLOTS), inFlight: 0, stopped: false };
+}
+
+export function freeSlots(s: SlotState): number {
+  return s.capacity - s.inFlight;
+}
+
+/** `min(capacity - inFlight, permitted)`, or 0 once stopped. */
+export function requestedBatchSize(s: SlotState, permitted: number): number {
+  const p = clampInt(permitted, 1, MAX_SLOTS);
+  const free = s.capacity - s.inFlight;
+  if (s.stopped) return 0;
+  return Math.min(free, p);
+}
+
+export function reserveSlots(s: SlotState, count: number): { state: SlotState; taken: number } {
+  const c = clampInt(count, 0, MAX_SLOTS);
+  const free = s.capacity - s.inFlight;
+  if (s.stopped) return { state: s, taken: 0 };
+  if (c <= free) return { state: { ...s, inFlight: s.inFlight + c }, taken: c };
+  return { state: { ...s, inFlight: s.capacity }, taken: free };
+}
+
+/** Clamps at 0. `wakePoller` = not stopped and the worker was full and now has room. */
+export function releaseSlots(
+  s: SlotState,
+  count: number
+): { state: SlotState; wakePoller: boolean } {
+  const c = clampInt(count, 0, MAX_SLOTS);
+  const wasFull = s.inFlight === s.capacity;
+  const inFlight = c >= s.inFlight ? 0 : s.inFlight - c;
+  const state = { ...s, inFlight };
+  return { state, wakePoller: !s.stopped && wasFull && inFlight < s.capacity };
+}
+
+export function markStopped(s: SlotState): SlotState {
+  return { ...s, stopped: true };
+}
+
+export function isDrained(s: SlotState): boolean {
+  return s.stopped && s.inFlight === 0;
+}
+
+// ---------------------------------------------------------------------------------------
+// §2 AIMD backpressure (worker activation limit) and the RPC-scoped gate
+// ---------------------------------------------------------------------------------------
+
+export interface BackpressureState {
+  readonly minLimit: number;
+  readonly maxLimit: number;
+  readonly currentLimit: number;
+  readonly healthyStreak: number;
+  readonly recoveryWindow: number;
+  /** LEGACY profile: backpressure never lowers `currentLimit`. */
+  readonly observeOnly: boolean;
+}
+
+/** `max(1, capacity / 4)` — the activation floor for a worker with `capacity` slots. */
+export function activationFloor(capacity: number): number {
+  const c = clampInt(capacity, 1, MAX_SLOTS);
+  return Math.max(1, idiv(c, 4));
+}
+
+export function makeBackpressure(
+  args: {
+    minLimit?: number;
+    maxLimit?: number;
+    recoveryWindow?: number;
+    observeOnly?: boolean;
+  } = {}
+): BackpressureState {
+  const maxLimit = clampInt(args.maxLimit ?? 32, 1, MAX_SLOTS);
+  const minLimit = clampInt(args.minLimit ?? 8, 1, maxLimit);
+  return {
+    minLimit,
+    maxLimit,
+    currentLimit: maxLimit,
+    healthyStreak: 0,
+    recoveryWindow: clampInt(args.recoveryWindow ?? 16, 1, MAX_RECOVERY_THRESHOLD),
+    observeOnly: args.observeOnly ?? false,
+  };
+}
+
+/** Shed ~10% (round to nearest, at least one), never below `minLimit`. Streak is kept. */
+export function onBackpressure(b: BackpressureState): BackpressureState {
+  if (b.observeOnly) return b;
+  const reduced = Math.min(b.currentLimit - 1, idiv(b.currentLimit * 9 + 5, 10));
+  return { ...b, currentLimit: Math.max(reduced, b.minLimit) };
+}
+
+/** Every `recoveryWindow` healthy calls, grow by `ceil(maxLimit / 4)` (clamped). */
+export function onHealthy(b: BackpressureState): BackpressureState {
+  const step = idiv(b.maxLimit + 3, 4);
+  if (b.healthyStreak + 1 >= b.recoveryWindow) {
+    const grown = Math.min(b.currentLimit + step, b.maxLimit);
+    return { ...b, healthyStreak: 0, currentLimit: grown };
+  }
+  return { ...b, healthyStreak: b.healthyStreak + 1 };
+}
+
+export type RpcKind = 'activate' | 'complete' | 'fail' | 'throw';
+
+/** Only `activate` is admitted against the AIMD limit. */
+export function usesBackpressureGate(rpc: RpcKind): boolean {
+  return rpc === 'activate';
+}
+
+export function admitsRpc(b: BackpressureState, rpc: RpcKind, outstanding: number): boolean {
+  return rpc === 'activate' ? outstanding < b.currentLimit : true;
+}
+
+// ---------------------------------------------------------------------------------------
+// §3 Job lease
+// ---------------------------------------------------------------------------------------
+
+export type LeaseStatus = 'held' | 'lost' | 'settled';
+export type SettleKind = 'complete' | 'fail' | 'throw';
+
+export function maySettle(l: LeaseStatus): boolean {
+  return l === 'held';
+}
+
+export function settle(
+  l: LeaseStatus,
+  _kind: SettleKind
+): { state: LeaseStatus; permitted: boolean } {
+  const permitted = l === 'held';
+  return { state: permitted ? 'settled' : l, permitted };
+}
+
+export function expireLease(l: LeaseStatus): LeaseStatus {
+  return l === 'held' ? 'lost' : l;
+}
+
+// ---------------------------------------------------------------------------------------
+// §4 Retry / backoff and the per-call Step decision
+// ---------------------------------------------------------------------------------------
+
+export function isRetryableStatus(status: number): boolean {
+  return status === 0 || status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+export function isBackpressureStatus(status: number): boolean {
+  return status === 429 || status === 503;
+}
+
+/** Proven not applied: 429, 503, or a transport error before the request was sent (status 0). */
+export function isJobCommandRetryable(status: number, requestSent: boolean): boolean {
+  return status === 429 || status === 503 || (status === 0 && !requestSent);
+}
+
+/** May have been applied: a transport error after send, or any 5xx except 503. */
+export function isJobCommandOutcomeUnknown(status: number, requestSent: boolean): boolean {
+  return (status === 0 && requestSent) || (status >= 500 && status !== 503);
+}
+
+/** Deterministic exponential delay `baseMs * 2^(attempt-1)`, capped at `maxDelayMs`. */
+export function retryDelayMs(attempt: number, baseMs: number, maxDelayMs: number): number {
+  const a = clampInt(attempt, 1, MAX_ATTEMPTS);
+  const base = clampInt(baseMs, 1, MAX_POSITIVE_MS);
+  const max = clampInt(maxDelayMs, base, MAX_POSITIVE_MS);
+  let d = base;
+  for (let i = 2; i <= a; i++) {
+    if (d > idiv(max, 2)) return max;
+    d *= 2;
+  }
+  return d;
+}
+
+export type CallClass = 'ordinary' | 'jobCommand';
+export type RetryCommand = 'complete' | 'fail' | 'throw';
+export type RetryAction = 'done' | 'retry' | 'giveUp';
+export type GiveUpReason = 'none' | 'exhausted' | 'outcomeUnknown' | 'notFound' | 'terminal';
+
+export interface StepArgs {
+  class: CallClass;
+  attempt: number;
+  /** HTTP status; 0 = transport error. Use a negative value for a non-HTTP, non-transport failure. */
+  status: number;
+  requestSent: boolean;
+  maxAttempts: number;
+  baseMs: number;
+  maxDelayMs: number;
+  command?: RetryCommand;
+  /** A job lease token was sent with the command. */
+  fenced?: boolean;
+  /** An earlier attempt of this call had an unknown outcome. */
+  sawUnknown?: boolean;
+  /** Now is before `deadline - leaseMarginMs` and the `within-lease` switch is on. */
+  withinCutoff?: boolean;
+}
+
+export interface RetryDecision {
+  action: RetryAction;
+  reason: GiveUpReason;
+  delayMs: number;
+  nextAttempt: number;
+}
+
+/** One retry decision for ordinary calls and job commands (contract item 7). */
+export function step(args: StepArgs): RetryDecision {
+  const attempt = clampInt(args.attempt, 1, MAX_ATTEMPTS);
+  const maxAttempts = clampInt(args.maxAttempts, 1, MAX_ATTEMPTS);
+  const baseMs = clampInt(args.baseMs, 1, MAX_POSITIVE_MS);
+  const maxDelayMs = clampInt(args.maxDelayMs, baseMs, MAX_POSITIVE_MS);
+  const { status, requestSent } = args;
+  const command = args.command ?? 'complete';
+  const fenced = args.fenced ?? false;
+  const sawUnknown = args.sawUnknown ?? false;
+  const withinCutoff = args.withinCutoff ?? false;
+
+  const retryNow = (): RetryDecision => ({
+    action: 'retry',
+    reason: 'none',
+    delayMs: retryDelayMs(attempt, baseMs, maxDelayMs),
+    nextAttempt: attempt + 1,
+  });
+  const stop = (reason: GiveUpReason): RetryDecision => ({
+    action: 'giveUp',
+    reason,
+    delayMs: 0,
+    nextAttempt: attempt,
+  });
+  const success = (): RetryDecision => ({
+    action: 'done',
+    reason: 'none',
+    delayMs: 0,
+    nextAttempt: attempt,
+  });
+
+  const unknownNow = sawUnknown || isJobCommandOutcomeUnknown(status, requestSent);
+  const maySendRetry = command === 'complete' || fenced || !unknownNow || withinCutoff;
+
+  if (status >= 200 && status <= 299) return success();
+
+  if (args.class === 'jobCommand') {
+    if (attempt > 1 && (status === 404 || (status === 409 && fenced))) return success();
+    if (
+      (isJobCommandRetryable(status, requestSent) ||
+        isJobCommandOutcomeUnknown(status, requestSent)) &&
+      maySendRetry
+    ) {
+      if (attempt < maxAttempts && attempt < MAX_ATTEMPTS) return retryNow();
+      return stop(unknownNow ? 'outcomeUnknown' : 'exhausted');
+    }
+    if (status === 404) return stop('notFound');
+    if (
+      isJobCommandOutcomeUnknown(status, requestSent) ||
+      (sawUnknown && isJobCommandRetryable(status, requestSent))
+    ) {
+      return stop('outcomeUnknown');
+    }
+    return stop('terminal');
+  }
+
+  if (isRetryableStatus(status)) {
+    if (attempt < maxAttempts && attempt < MAX_ATTEMPTS) return retryNow();
+    return stop('exhausted');
+  }
+  return stop('terminal');
+}
+
+// ---------------------------------------------------------------------------------------
+// §5 HTTP permit gate (generation-tagged permits)
+// ---------------------------------------------------------------------------------------
+
+export type GateSeverity = 'healthy' | 'soft' | 'severe';
+
+export interface HttpGateParams {
+  observeOnly: boolean;
+  bootstrap: number;
+  floor: number;
+  softNum: number;
+  softDen: number;
+  severeNum: number;
+  severeDen: number;
+  growNum: number;
+  growDen: number;
+  growEnabled: boolean;
+  severeThreshold: number;
+  recoveryIntervalMs: number;
+  recoveryStep: number;
+  decayQuietMs: number;
+  unlimitedAfterMs: number;
+  unlimitedImmediate: boolean;
+}
+
+export interface HttpGateState extends Readonly<HttpGateParams> {
+  readonly unlimited: boolean;
+  readonly permitsMax: number;
+  readonly inFlight: number;
+  readonly carried: number;
+  readonly consecutive: number;
+  readonly severity: GateSeverity;
+  readonly lastEventMs: number;
+  readonly lastRecoverMs: number;
+  readonly healthySinceMs: number;
+  readonly hasHealthySince: boolean;
+  readonly generation: number;
+}
+
+/** Returned by {@link acquirePermit}; hand it back to {@link releasePermit}. */
+export interface PermitToken {
+  counted: boolean;
+  generation: number;
+}
+
+export const DEFAULT_HTTP_GATE_PARAMS: HttpGateParams = {
+  observeOnly: false,
+  bootstrap: 16,
+  floor: 1,
+  softNum: 7,
+  softDen: 10,
+  severeNum: 1,
+  severeDen: 2,
+  growNum: 3,
+  growDen: 2,
+  growEnabled: true,
+  severeThreshold: 3,
+  recoveryIntervalMs: 1_000,
+  recoveryStep: 1,
+  decayQuietMs: 2_000,
+  unlimitedAfterMs: 30_000,
+  unlimitedImmediate: false,
+};
+
+/** Clamp adapter-supplied knobs into the kernel's ranges. */
+function normalizeGateParams(p: HttpGateParams): HttpGateParams {
+  const bootstrap = clampInt(p.bootstrap, 1, MAX_SLOTS);
+  const softDen = clampInt(p.softDen, 1, 100);
+  const severeDen = clampInt(p.severeDen, 1, 100);
+  const growDen = clampInt(p.growDen, 1, 100);
+  const growNum = clampInt(p.growNum, 2, 1_000);
+  return {
+    observeOnly: !!p.observeOnly,
+    bootstrap,
+    floor: clampInt(p.floor, 1, bootstrap),
+    softNum: clampInt(p.softNum, 1, softDen),
+    softDen,
+    severeNum: clampInt(p.severeNum, 1, severeDen),
+    severeDen,
+    growNum,
+    growDen,
+    growEnabled: !!p.growEnabled && growNum > growDen,
+    severeThreshold: clampInt(p.severeThreshold, 1, MAX_RECOVERY_THRESHOLD),
+    recoveryIntervalMs: clampInt(p.recoveryIntervalMs, 1, MAX_GATE_DURATION_MS),
+    recoveryStep: clampInt(p.recoveryStep, 0, MAX_SLOTS),
+    decayQuietMs: clampInt(p.decayQuietMs, 1, MAX_GATE_DURATION_MS),
+    unlimitedAfterMs: clampInt(p.unlimitedAfterMs, 1, MAX_GATE_DURATION_MS),
+    unlimitedImmediate: !!p.unlimitedImmediate,
+  };
+}
+
+/** A new gate. It starts Unlimited. */
+export function makeHttpGate(params: Partial<HttpGateParams> = {}): HttpGateState {
+  const p = normalizeGateParams({ ...DEFAULT_HTTP_GATE_PARAMS, ...params });
+  return {
+    ...p,
+    unlimited: true,
+    permitsMax: p.bootstrap,
+    inFlight: 0,
+    carried: 0,
+    consecutive: 0,
+    severity: 'healthy',
+    lastEventMs: 0,
+    lastRecoverMs: 0,
+    healthySinceMs: 0,
+    hasHealthySince: false,
+    generation: 0,
+  };
+}
+
+/**
+ * A new gate that starts Capped at `bootstrap` (generation 0) instead of Unlimited.
+ *
+ * JS adapter extension: the SDK's default profiles pre-cap the gate at t=0
+ * (`CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX`, default 16). Every later transition is the
+ * contract's. Equivalent to the state {@link makeHttpGate} reaches on leaving Unlimited,
+ * without a backpressure event (no severity change, no generation bump).
+ */
+export function makeCappedHttpGate(params: Partial<HttpGateParams> = {}): HttpGateState {
+  const g = makeHttpGate(params);
+  return g.observeOnly ? g : { ...g, unlimited: false };
+}
+
+/** Reduce an adapter clock (ms) to the kernel's wrapping `Gate_Ms` clock. */
+export function toGateMs(nowMs: number): number {
+  const n = Math.floor(Number.isFinite(nowMs) ? nowMs : 0);
+  const m = n % (GATE_MS_LAST + 1);
+  return m < 0 ? m + GATE_MS_LAST + 1 : m;
+}
+
+/** Modular distance from `since` to `now` on the wrapping `Gate_Ms` clock. */
+export function elapsedMs(now: number, since: number): number {
+  return now >= since ? now - since : now + (GATE_MS_LAST - since) + 1;
+}
+
+export function acquirePermit(g: HttpGateState): {
+  state: HttpGateState;
+  acquired: boolean;
+  token: PermitToken;
+} {
+  const generation = g.generation;
+  if (g.observeOnly || g.unlimited) {
+    if (g.inFlight + g.carried < MAX_SLOTS) {
+      return {
+        state: { ...g, carried: g.carried + 1 },
+        acquired: true,
+        token: { counted: true, generation },
+      };
+    }
+    return { state: g, acquired: false, token: { counted: false, generation } };
+  }
+  if (g.inFlight + g.carried < g.permitsMax) {
+    return {
+      state: { ...g, inFlight: g.inFlight + 1 },
+      acquired: true,
+      token: { counted: true, generation },
+    };
+  }
+  return { state: g, acquired: false, token: { counted: false, generation } };
+}
+
+/**
+ * Consume `token` (counted and generation as they were before the call). A second release
+ * of the same token is a no-op. A previous-generation token drains `carried` only.
+ */
+export function releasePermit(
+  g: HttpGateState,
+  token: PermitToken
+): { state: HttpGateState; token: PermitToken } {
+  const out: PermitToken = { counted: false, generation: token.generation };
+  if (!token.counted) return { state: g, token: out };
+  if (g.unlimited || token.generation !== g.generation) {
+    return { state: g.carried > 0 ? { ...g, carried: g.carried - 1 } : g, token: out };
+  }
+  if (g.inFlight > 0) return { state: { ...g, inFlight: g.inFlight - 1 }, token: out };
+  if (g.carried > 0) return { state: { ...g, carried: g.carried - 1 }, token: out };
+  return { state: g, token: out };
+}
+
+function scaleDown(permits: number, num: number, den: number): number {
+  const raw = idiv(permits * num + den - 1, den);
+  return raw < 1 ? 1 : Math.min(raw, permits);
+}
+
+function scaleUp(permits: number, num: number, den: number): number {
+  const raw = idiv(permits * num + den - 1, den);
+  return raw > MAX_SLOTS ? MAX_SLOTS : Math.max(raw, permits);
+}
+
+export function onHttpBackpressure(gate: HttpGateState, nowMs: number): HttpGateState {
+  const g: { -readonly [K in keyof HttpGateState]: HttpGateState[K] } = { ...gate };
+  g.lastEventMs = nowMs;
+  g.hasHealthySince = false;
+  g.healthySinceMs = 0;
+  if (g.consecutive < Number.MAX_SAFE_INTEGER) g.consecutive += 1;
+
+  if (g.observeOnly) {
+    if (g.consecutive >= g.severeThreshold) g.severity = 'severe';
+    else if (g.severity === 'healthy') g.severity = 'soft';
+    return g;
+  }
+
+  if (g.unlimited) {
+    g.permitsMax = g.bootstrap;
+    g.unlimited = false;
+    g.generation += 1;
+  }
+
+  let next: number;
+  if (g.consecutive >= g.severeThreshold) {
+    g.severity = 'severe';
+    next = scaleDown(g.permitsMax, g.severeNum, g.severeDen);
+  } else {
+    if (g.severity === 'healthy') g.severity = 'soft';
+    next = scaleDown(g.permitsMax, g.softNum, g.softDen);
+  }
+  if (next < g.floor) next = g.floor;
+  if (next < g.permitsMax) {
+    const kept = Math.min(g.inFlight, next);
+    g.carried += g.inFlight - kept;
+    g.inFlight = kept;
+    g.permitsMax = next;
+  }
+  return g;
+}
+
+function maybeRecover(gate: HttpGateState, nowMs: number): HttpGateState {
+  if (gate.observeOnly || gate.unlimited) return gate;
+  if (elapsedMs(nowMs, gate.lastRecoverMs) < gate.recoveryIntervalMs) return gate;
+  const g: { -readonly [K in keyof HttpGateState]: HttpGateState[K] } = { ...gate };
+  g.lastRecoverMs = nowMs;
+
+  if (elapsedMs(nowMs, g.lastEventMs) > g.decayQuietMs) {
+    if (g.severity === 'severe') g.severity = 'soft';
+    else if (g.severity === 'soft') {
+      g.severity = 'healthy';
+      g.hasHealthySince = true;
+      g.healthySinceMs = nowMs;
+      g.consecutive = 0;
+    }
+  }
+
+  if (g.severity !== 'healthy') {
+    if (g.permitsMax < g.bootstrap) {
+      g.permitsMax = Math.min(g.bootstrap, g.permitsMax + g.recoveryStep, MAX_SLOTS);
+    }
+    return g;
+  }
+  if (
+    g.hasHealthySince &&
+    g.generation <= GATE_GENERATION_LAST - 2 &&
+    (g.unlimitedImmediate || elapsedMs(nowMs, g.healthySinceMs) >= g.unlimitedAfterMs)
+  ) {
+    g.carried += g.inFlight;
+    g.inFlight = 0;
+    g.generation += 1;
+    g.unlimited = true;
+    return g;
+  }
+  if (g.growEnabled) g.permitsMax = scaleUp(g.permitsMax, g.growNum, g.growDen);
+  return g;
+}
+
+export function onHttpHealthy(g: HttpGateState, nowMs: number): HttpGateState {
+  return maybeRecover(g, nowMs);
+}
+
+export function gateIsUnlimited(g: HttpGateState): boolean {
+  return g.unlimited;
+}
+
+/** 0 when Unlimited. */
+export function gatePermitsMax(g: HttpGateState): number {
+  return g.unlimited ? 0 : g.permitsMax;
+}
+
+export interface GateSnapshot {
+  unlimited: boolean;
+  permitsMax: number;
+  /** Current-epoch counted permits (excludes `carried`). */
+  inFlight: number;
+  severity: GateSeverity;
+  consecutive: number;
+}
+
+export function gateSnapshot(g: HttpGateState): GateSnapshot {
+  return {
+    unlimited: g.unlimited,
+    permitsMax: gatePermitsMax(g),
+    inFlight: g.unlimited ? 0 : g.inFlight,
+    severity: g.severity,
+    consecutive: g.consecutive,
+  };
+}

@@ -183,11 +183,11 @@ describe('Backoff-at-floor', () => {
     expect(backoff).toBeGreaterThan(0);
 
     // Acquire should call sleep with the backoff delay
-    await bp.acquire();
+    const permit = await bp.acquire();
     expect(sleptMs).toBe(backoff);
 
     // Release and acquire again — should sleep again
-    bp.release();
+    bp.release(permit);
     await bp.acquire();
     expect(sleptMs).toBe(backoff * 2);
   });
