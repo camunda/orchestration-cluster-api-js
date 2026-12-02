@@ -92,4 +92,30 @@ describe('Backpressure configured cap above the kernel slot range', () => {
     expect(admitted).toBe(true);
     expect(bp.getState().permitsCurrent).toBe(1);
   });
+
+  it('admits queued waiters when the gate returns to Unlimited at kernel saturation', async () => {
+    const { BackpressureManager } = await import('../src/runtime/backpressure');
+    let t = 1_000_000;
+    const bp = new BackpressureManager({
+      config: { initialMaxConcurrency: 20_000, unlimitedAfterHealthyMs: 1000 },
+      now: () => t,
+    } as any);
+    const permits = [];
+    for (let i = 0; i < 10_020; i++) permits.push(await bp.acquire());
+    bp.recordBackpressure(); // Unlimited -> Capped
+    // All slots stay live: queue several waiters.
+    const pending = [bp.acquire(), bp.acquire(), bp.acquire()];
+    await Promise.resolve();
+    expect(bp.getState().waiters).toBe(3);
+    // Sustained health returns the gate to Unlimited while the kernel is still saturated.
+    for (let i = 0; i < 200 && bp.getState().permitsMax !== null; i++) {
+      t += 1000;
+      bp.recordHealthyHint();
+    }
+    expect(bp.getState().permitsMax).toBeNull();
+    const admitted = await Promise.all(pending);
+    expect(admitted).toHaveLength(3);
+    expect(bp.getState().waiters).toBe(0);
+    for (const p of [...permits, ...admitted]) bp.release(p);
+  });
 });

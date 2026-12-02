@@ -278,8 +278,14 @@ export class BackpressureManager {
   /** Admit queued waiters while the kernel grants permits. */
   private wakeWaiters() {
     while (this.waiters.length) {
-      const token = this.tryAcquire();
-      if (!token) break;
+      let token = this.tryAcquire();
+      if (!token) {
+        if (this.capped()) break;
+        // Uncapped but the kernel's slot range is exhausted: a queued waiter must not
+        // stay blocked after the gate leaves Capped; admit it as overflow, as acquire() would.
+        this.overflowLive++;
+        token = { ...this.uncountedPermit(), overflow: true };
+      }
       const next = this.waiters.shift() as Waiter;
       if (next.signal && next.onAbort) next.signal.removeEventListener('abort', next.onAbort);
       try {
