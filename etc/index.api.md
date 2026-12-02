@@ -18999,7 +18999,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:bf500c6f161bac9e1eca11452fd2fce080ef53f6e6f20f96998ae7294ae2e1c2";
+export const SPEC_HASH: "sha256:d7ccaafb971131271da216b26f55d85ef7766309f590ced8ba6eefbf6d087cf6";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.ts
 //
@@ -22238,6 +22238,7 @@ export const VariableHistoryItemVariableOperationTypeEnum: {
     readonly JOB_FAILURE: "JOB_FAILURE";
     readonly JOB_ERROR: "JOB_ERROR";
     readonly EXECUTION_LISTENER_COMPLETION: "EXECUTION_LISTENER_COMPLETION";
+    readonly TASK_LISTENER_COMPLETION: "TASK_LISTENER_COMPLETION";
     readonly MESSAGE_CORRELATION: "MESSAGE_CORRELATION";
     readonly SIGNAL_BROADCAST: "SIGNAL_BROADCAST";
     readonly CONDITIONAL_EVALUATION: "CONDITIONAL_EVALUATION";

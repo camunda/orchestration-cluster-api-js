@@ -13258,6 +13258,7 @@ export const VariableHistoryItemVariableOperationTypeEnum = {
   JOB_FAILURE: 'JOB_FAILURE',
   JOB_ERROR: 'JOB_ERROR',
   EXECUTION_LISTENER_COMPLETION: 'EXECUTION_LISTENER_COMPLETION',
+  TASK_LISTENER_COMPLETION: 'TASK_LISTENER_COMPLETION',
   MESSAGE_CORRELATION: 'MESSAGE_CORRELATION',
   SIGNAL_BROADCAST: 'SIGNAL_BROADCAST',
   CONDITIONAL_EVALUATION: 'CONDITIONAL_EVALUATION',
@@ -25604,7 +25605,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:bf500c6f161bac9e1eca11452fd2fce080ef53f6e6f20f96998ae7294ae2e1c2
+// specHash=sha256:d7ccaafb971131271da216b26f55d85ef7766309f590ced8ba6eefbf6d087cf6
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

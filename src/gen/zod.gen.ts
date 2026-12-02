@@ -8503,6 +8503,7 @@ export const zVariableHistoryItemVariableOperationTypeEnum = /*#__PURE__*/ (() =
     'JOB_FAILURE',
     'JOB_ERROR',
     'EXECUTION_LISTENER_COMPLETION',
+    'TASK_LISTENER_COMPLETION',
     'MESSAGE_CORRELATION',
     'SIGNAL_BROADCAST',
     'CONDITIONAL_EVALUATION',
