@@ -595,15 +595,7 @@ function isNativeErrorProto(p: object): boolean {
 /** Maximum nesting depth {@link redactDeep} descends before replacing a value with a marker. */
 export const MAX_REDACT_DEPTH = 8;
 
-/**
- * Deep-sanitize an arbitrary value (a log argument, a support-log message, an error) for
- * output: every string reachable from it — including an Error's `message`, `stack`, nested
- * `cause` chain, `AggregateError.errors` and any own enumerable property — is passed through
- * `redact`. Errors are rebuilt with their original prototype (so `instanceof`, `name`,
- * `util.inspect` and `JSON.stringify` keep working) but carry only redacted text; their
- * original `toJSON`/`inspect` are never invoked. Cycles are preserved, depth is bounded by
- * {@link MAX_REDACT_DEPTH}. Never throws; on internal failure returns {@link REDACTED}.
- */
+/** True when a key on a non-native prototype of `v` (a subclass field/getter/method name) would be altered by `redact`, i.e. names a credential. */
 function inheritedKeyLeaks(v: object, redact: (text: string) => string): boolean {
   for (
     let proto = Object.getPrototypeOf(v);
@@ -618,6 +610,15 @@ function inheritedKeyLeaks(v: object, redact: (text: string) => string): boolean
   return false;
 }
 
+/**
+ * Deep-sanitize an arbitrary value (a log argument, a support-log message, an error) for
+ * output: every string reachable from it — including an Error's `message`, `stack`, nested
+ * `cause` chain, `AggregateError.errors` and any own enumerable property — is passed through
+ * `redact`. Errors are rebuilt with their original prototype (so `instanceof`, `name`,
+ * `util.inspect` and `JSON.stringify` keep working) but carry only redacted text; their
+ * original `toJSON`/`inspect` are never invoked. Cycles are preserved, depth is bounded by
+ * {@link MAX_REDACT_DEPTH}. Never throws; on internal failure returns {@link REDACTED}.
+ */
 export function redactDeep(value: unknown, redact: (text: string) => string): unknown {
   const seen = new WeakMap<object, unknown>();
   const walk = (v: unknown, depth: number): unknown => {
