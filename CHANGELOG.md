@@ -1,3 +1,10 @@
+## [10.4.3](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.4.2...v10.4.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **auth:** backport createRedactor and probeSecrets to stable/10 ([#811](https://github.com/camunda/orchestration-cluster-api-js/issues/811)) ([78d1d32](https://github.com/camunda/orchestration-cluster-api-js/commit/78d1d32af264922fb7bff195db42fd54458072e2)), closes [#809](https://github.com/camunda/orchestration-cluster-api-js/issues/809)
+
 ## [10.4.2](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.4.1...v10.4.2) (2026-12-01)
 
 
