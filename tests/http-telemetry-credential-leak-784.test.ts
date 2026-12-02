@@ -27,7 +27,9 @@ const KEY_LINES = [
 ];
 const KEY_PEM = `-----BEGIN PRIVATE KEY-----\n${KEY_LINES.join('\n')}\n-----END PRIVATE KEY-----\n`;
 const BODY_PASSWORD = 'b0dy-p4ssw0rd-784';
-const NUMERIC_PASSWORD = '735291';
+// Longer than the 13-digit Date.now() `ts` on every captured event, so the wall clock can never
+// contain it. A 6-digit value matched `ts` whenever the run crossed such a millisecond.
+const NUMERIC_PASSWORD = '73529184061937245';
 const CERT = '-----BEGIN CERTIFICATE-----\nnot-a-real-cert\n-----END CERTIFICATE-----\n';
 
 const tmp = mkdtempSync(join(tmpdir(), 'c8-784-'));
