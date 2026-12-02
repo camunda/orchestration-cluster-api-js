@@ -1,3 +1,15 @@
+# [11.0.0-alpha.26](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.25...v11.0.0-alpha.26) (2026-12-02)
+
+
+### Bug Fixes
+
+* **runtime:** keep a dead worker thread from stranding tasks or permits ([#771](https://github.com/camunda/orchestration-cluster-api-js/issues/771)) ([114ea0f](https://github.com/camunda/orchestration-cluster-api-js/commit/114ea0f59d60a31b885d7ac426a40b1140ccba3b)), closes [#769](https://github.com/camunda/orchestration-cluster-api-js/issues/769)
+
+
+### Features
+
+* add example coverage for getVariableHistoryItem ([#770](https://github.com/camunda/orchestration-cluster-api-js/issues/770)) ([a184503](https://github.com/camunda/orchestration-cluster-api-js/commit/a1845036091fcda3709a35c539e2dec4d57d1c29))
+
 # [11.0.0-alpha.25](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.24...v11.0.0-alpha.25) (2026-12-01)
 
 
