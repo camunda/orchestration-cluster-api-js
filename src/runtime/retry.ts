@@ -602,7 +602,7 @@ export async function executeJobCommandWithRetry<T>(
  * non-extensible) is wrapped in a mutable error with the same name, message and status,
  * keeping the original as `cause`, so the classification is never lost.
  */
-/** `baseMs * 2^(attempt-1)` capped at `max(maxDelayMs, baseMs)`: the kernel's formula without its bound. */
+/** `baseMs * 2^(attempt-1)` capped at `maxDelayMs` (`baseMs` is clamped to it): the kernel's formula without its bound. */
 export function unboundedRetryDelayMs(attempt: number, baseMs: number, maxDelayMs: number): number {
   // The configured maximum always caps the delay, as in the in-bound branch.
   const max = maxDelayMs;
