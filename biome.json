@@ -19,6 +19,8 @@
       "!docs/CONFIG_REFERENCE.md",
       "!rest-api.source.yaml",
       "!external-spec",
+      "!tests/contract/traces",
+      "!tests/contract/schema.json",
       "!docker"
     ]
   },
