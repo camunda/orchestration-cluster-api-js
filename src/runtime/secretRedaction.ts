@@ -603,6 +603,13 @@ export function redactDeep(value: unknown, redact: (text: string) => string): un
       const s = String(v);
       return redact(s) === s ? v : REDACTED;
     }
+    // A symbol's description can carry a credential; a callable can reach state (or a custom
+    // inspect hook) the sanitized copy does not carry, so it is withheld whole.
+    if (typeof v === 'symbol') {
+      const d = v.description;
+      return d === undefined || redact(d) === d ? v : Symbol(redact(d));
+    }
+    if (typeof v === 'function') return '[Function]';
     if (v === null || typeof v !== 'object') return v;
     if (seen.has(v)) return seen.get(v);
     if (depth >= MAX_REDACT_DEPTH) return '[Truncated]';
@@ -668,6 +675,21 @@ export function redactDeep(value: unknown, redact: (text: string) => string): un
       for (const hook of ['toJSON', Symbol.for('nodejs.util.inspect.custom')]) {
         Object.defineProperty(out, hook, {
           value: undefined,
+          enumerable: false,
+          writable: true,
+          configurable: true,
+        });
+      }
+      // Shadow inherited coercion hooks too (`String(err)`, `'%s'` formatting): coercion of the
+      // copy uses only its redacted name and message.
+      const coerce = function (this: Record<string, unknown>): string {
+        const name = typeof this.name === 'string' ? this.name : 'Error';
+        const msg = typeof this.message === 'string' ? this.message : '';
+        return msg ? `${name}: ${msg}` : name;
+      };
+      for (const hook of ['toString', Symbol.toPrimitive]) {
+        Object.defineProperty(out, hook, {
+          value: coerce,
           enumerable: false,
           writable: true,
           configurable: true,
