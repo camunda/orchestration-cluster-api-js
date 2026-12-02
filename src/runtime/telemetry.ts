@@ -115,7 +115,22 @@ function redactUrl(u: string): string {
     }
     return url.toString();
   } catch {
-    return u;
+    // Unparseable (relative, or made invalid by value redaction): strip lexically rather than
+    // report it unchanged — drop the fragment, any userinfo, and every query value.
+    const noFrag = u.split('#')[0];
+    const q = noFrag.indexOf('?');
+    const base = (q < 0 ? noFrag : noFrag.slice(0, q)).replace(/^([^/?#]*\/\/)[^/?#]*@/, '$1');
+    if (q < 0) return base;
+    const keys = Array.from(
+      new Set(
+        noFrag
+          .slice(q + 1)
+          .split('&')
+          .map((p) => p.split('=')[0])
+          .filter((k) => k.length > 0)
+      )
+    );
+    return keys.length ? `${base}?${keys.join('&')}` : base;
   }
 }
 

@@ -711,6 +711,23 @@ describe('silly-level previews through wrapFetch', () => {
     expect(lines.join('\n')).not.toContain('DoNotExpose792');
   });
 
+  it.each([
+    ['query value', 'https://auth.test/?credential=IssuedTokenValue9876'],
+    ['userinfo password', 'https://user:IssuedTokenValue9876@auth.test/x'],
+    ['relative URL query value', '/auth/x?credential=IssuedTokenValue9876'],
+  ])(
+    'strips credentials from a URL that does not parse after secret redaction (%s)',
+    async (_n, url) => {
+      const lines: string[] = [];
+      await wrapFetch(
+        vi.fn(async () => new Response('{}', { status: 200 })) as any,
+        { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => ['auth'] } as any
+      )(url);
+      expect(lines.join('\n')).toContain('http.');
+      expect(lines.join('\n')).not.toContain('IssuedTokenValue9876');
+    }
+  );
+
   it('redacts a credential in a Request whose body is multipart FormData', async () => {
     // The generated transport hands fetch a Request, not an init body, and `clone().text()`
     // of a multipart Request is raw multipart text that per-entry masking never sees.
