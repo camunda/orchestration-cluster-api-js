@@ -38,6 +38,37 @@ describe('#784 redactDeep special objects and inherited hooks', () => {
     const out = redactDeep({ e: new Leaky('boom') }, redact);
     expect(texts(out)).not.toContain(SECRET);
   });
+
+  it('shadows inherited primitive-coercion hooks (toString, Symbol.toPrimitive) on Error subclasses', () => {
+    class Coercing extends Error {
+      toString() {
+        return SECRET;
+      }
+      [Symbol.toPrimitive]() {
+        return SECRET;
+      }
+    }
+    const out = redactDeep(new Coercing('boom'), redact) as Error;
+    expect(String(out)).not.toContain(SECRET);
+    expect(`${out}`).not.toContain(SECRET);
+    expect(out.toString()).toBe('Error: boom');
+    expect(out).toBeInstanceOf(Coercing);
+  });
+
+  it('redacts symbol descriptions and withholds callables at the top level and nested', () => {
+    const fn = Object.assign((a: unknown) => a, { [inspect.custom]: () => SECRET });
+    for (const v of [Symbol(SECRET), fn, [Symbol(SECRET), fn], new Map([[fn, Symbol(SECRET)]])]) {
+      const out = redactDeep(v, redact);
+      expect(inspect(out, { depth: Infinity, showHidden: true })).not.toContain(SECRET);
+      expect(
+        String(
+          Array.isArray(out) ? out.map(String) : typeof out === 'symbol' ? out.toString() : out
+        )
+      ).not.toContain(SECRET);
+    }
+    const safe = Symbol('ok');
+    expect(redactDeep(safe, redact)).toBe(safe);
+  });
 });
 
 describe('#784 client internals', () => {
