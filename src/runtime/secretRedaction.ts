@@ -604,6 +604,20 @@ export const MAX_REDACT_DEPTH = 8;
  * original `toJSON`/`inspect` are never invoked. Cycles are preserved, depth is bounded by
  * {@link MAX_REDACT_DEPTH}. Never throws; on internal failure returns {@link REDACTED}.
  */
+function inheritedKeyLeaks(v: object, redact: (text: string) => string): boolean {
+  for (
+    let proto = Object.getPrototypeOf(v);
+    proto && proto !== Error.prototype && proto !== Object.prototype && !isNativeErrorProto(proto);
+    proto = Object.getPrototypeOf(proto)
+  ) {
+    for (const k of Reflect.ownKeys(proto)) {
+      const text = typeof k === 'symbol' ? k.description : k;
+      if (text !== undefined && redact(text) !== text) return true;
+    }
+  }
+  return false;
+}
+
 export function redactDeep(value: unknown, redact: (text: string) => string): unknown {
   const seen = new WeakMap<object, unknown>();
   const walk = (v: unknown, depth: number): unknown => {
@@ -648,6 +662,13 @@ export function redactDeep(value: unknown, redact: (text: string) => string): un
       return out;
     }
     const isErr = v instanceof Error;
+    // An inherited key (string or symbol description) that carries a credential stays reachable
+    // on the retained prototype (e.g. via `inspect(err, { showHidden: true })`), so renaming it
+    // on the copy is not enough: withhold the whole error.
+    if (isErr && inheritedKeyLeaks(v, redact)) {
+      seen.set(v, REDACTED);
+      return REDACTED;
+    }
     // Errors keep their prototype; any other class instance becomes a plain object (its
     // methods could reach private state the copy does not carry, e.g. a custom inspect).
     const out: Record<string, unknown> = Object.create(
