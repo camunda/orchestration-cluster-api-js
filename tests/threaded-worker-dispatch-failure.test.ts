@@ -119,7 +119,7 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
     const worker = makeWorker(pool, client);
 
     // One permit taken, as `_poll` does for an activated batch.
-    worker._activeJobs = 1;
+    worker._activation.reserve(1);
 
     worker._handleJob({
       jobKey: '77',
@@ -154,7 +154,7 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
     const { client, failed } = stubClient(log);
     const { pool } = stubPool();
     const worker = makeWorker(pool, client);
-    worker._activeJobs = 1;
+    worker._activation.reserve(1);
 
     worker._handleJob({
       jobKey: '78',
@@ -187,7 +187,7 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
       },
     } as any;
     const worker = makeWorker(pool, client);
-    worker._activeJobs = 1;
+    worker._activation.reserve(1);
 
     worker._handleJob({ jobKey: '81', retries: 4, variables: { ok: true }, customHeaders: {} });
     await vi.waitFor(() => expect(worker.activeJobs).toBe(0));
@@ -220,7 +220,7 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
       },
     } as any;
     const worker = makeWorker(pool, client);
-    worker._activeJobs = 2;
+    worker._activation.reserve(2);
 
     worker._handleJob({ jobKey: '82', retries: 2, variables: { ok: true }, customHeaders: {} });
     // Deterministic signal: the dispatch promise has settled and the worker's rejection
@@ -240,7 +240,7 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
       throw new Error('pool refused the job');
     });
     const worker = makeWorker(pool, client);
-    worker._activeJobs = 1;
+    worker._activation.reserve(1);
 
     worker._handleJob({ jobKey: '79', retries: 2, variables: { ok: true }, customHeaders: {} });
     await vi.waitFor(() => expect(worker.activeJobs).toBe(0));
@@ -270,7 +270,7 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
       const { client, failed } = stubClient(log);
       const { pool, dispatched } = stubPool();
       const worker = makeWorker(pool, client);
-      worker._activeJobs = 1;
+      worker._activation.reserve(1);
 
       worker._handleJob({
         jobKey: '90',
@@ -299,7 +299,7 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
     const { client, failed } = stubClient(log);
     const { pool, dispatched } = stubPool();
     const worker = makeWorker(pool, client);
-    worker._activeJobs = 1;
+    worker._activation.reserve(1);
 
     worker._handleJob({ jobKey: '80', retries: 2, variables: { a: 1 }, customHeaders: { h: 'x' } });
 

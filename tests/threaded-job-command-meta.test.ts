@@ -85,7 +85,7 @@ describe('job-command error metadata across the thread boundary', () => {
           pollIntervalMs: 10_000,
           autoStart: false,
         } as any);
-        worker._activeJobs = 1;
+        worker._activation.reserve(1);
         worker._handleJob({ jobKey: '9', retries: 3, variables: {}, customHeaders: {} });
         await vi.waitFor(() => expect(worker.activeJobs).toBe(0));
         expect(failed).toEqual([]);

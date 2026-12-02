@@ -119,7 +119,7 @@ describe('ThreadPool: a dead thread strands nothing', () => {
 
     // Three permits taken, as `_poll` does for an activated batch: the first job kills
     // the only thread; the other two are queued behind it.
-    worker._activeJobs = 3;
+    worker._activation.reserve(3);
     worker._handleJob(job('die', { die: true }));
     worker._handleJob(job('a'));
     worker._handleJob(job('b'));
@@ -163,7 +163,7 @@ describe('ThreadPool: a failed respawn is retried', () => {
       autoStart: false,
     } as any) as any;
 
-    worker._activeJobs = 2;
+    worker._activation.reserve(2);
     worker._handleJob(job('die', { die: true }));
     worker._handleJob(job('a'));
 

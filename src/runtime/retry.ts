@@ -1,6 +1,7 @@
 // Generic HTTP retry abstraction.
 // Allows pluggable strategy via CamundaClient.configure in future.
 import { type Clock, liveClock } from './clock';
+import { step as contractStep, type RetryCommand, type StepArgs } from './contractKernel';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
 import { setSendGuard, wasSendAttempted } from './sendTracking';
@@ -338,6 +339,27 @@ function deadlineMs(d: number | string | null | undefined): number | undefined {
   return undefined;
 }
 
+/**
+ * Map a failed job-command attempt to the contract kernel's `(status, requestSent)` inputs.
+ * Status 0 is a transport error (`requestSent` tells whether the body may have reached the
+ * broker). A failure that is neither HTTP nor transport — validation, serialization, a
+ * request interceptor before send — maps to -1, which the kernel treats as terminal.
+ * @internal
+ */
+export function jobCommandKernelInputs(err: any): { status: number; requestSent: boolean } {
+  const status = statusOf(err);
+  if (status !== undefined) return { status, requestSent: true };
+  if (isRequestNotSentError(err)) return { status: 0, requestSent: false };
+  if (isJobCommandOutcomeUnknown(err)) return { status: 0, requestSent: true };
+  return { status: -1, requestSent: false };
+}
+
+const KERNEL_COMMAND: Record<string, RetryCommand> = {
+  completeJob: 'complete',
+  failJob: 'fail',
+  throwJobError: 'throw',
+};
+
 export interface JobCommandExecution {
   opId: string;
   /** The command's request body (`jobKey`, `jobLeaseToken`). */
@@ -459,32 +481,52 @@ export async function executeJobCommandWithRetry<T>(
         }
         lastError = e;
         const cls = classifyJobCommandError(e);
-        if (attempt > 1 && !exec.signal?.aborted) {
+        // Cancellation stays in the adapter: once the caller aborted, no retry is sent.
+        if (exec.signal?.aborted) {
+          throw tagJobCommandError(e, {
+            operationId: exec.opId,
+            attempts: attempt,
+            outcomeUnknown: anyUnknown || cls === 'unknown' ? true : undefined,
+          });
+        }
+        // The retry decision is the contract kernel's Step (one decision, no second status
+        // table). The adapter supplies the clock-derived `withinCutoff` and draws the jitter.
+        const kernelArgs: StepArgs = {
+          class: 'jobCommand',
+          attempt,
+          ...jobCommandKernelInputs(e),
+          maxAttempts: policy.maxAttempts,
+          baseMs: policy.baseDelayMs,
+          maxDelayMs: policy.maxDelayMs,
+          command: KERNEL_COMMAND[exec.opId] ?? 'complete',
+          fenced,
+          sawUnknown: anyUnknown,
+          withinCutoff: unknownRetryAllowed(),
+        };
+        const decision = contractStep(kernelArgs);
+        if (cls === 'unknown') anyUnknown = true;
+        if (decision.action === 'done') {
           if (cls === 'not-found') {
             opts.logger?.debug(() => [
               'job.command.retry.notFound',
               { jobKey, operation: exec.opId, attempt, detail: 'first attempt landed or job gone' },
             ]);
-            return undefined;
-          }
-          if (fenced && statusOf(e) === 409) {
+          } else {
             opts.logger?.info(() => [
               'job.command.retry.superseded',
               { jobKey, operation: exec.opId, attempt, detail: 'job was re-activated' },
             ]);
-            return undefined;
           }
+          return undefined;
         }
-        if (cls === 'unknown') anyUnknown = true;
         // Once any attempt had an unknown outcome, an unfenced fail/error may only be retried
         // within the lease, even when the latest attempt was proven not applied (429/503).
         const unfencedUncertain = unfencedUnknownGate();
-        const retryable =
-          !exec.signal?.aborted &&
-          (cls === 'not-applied' || cls === 'unknown') &&
-          (!unfencedUncertain || unknownRetryAllowed());
-        const exhausted = retryable && attempt >= policy.maxAttempts;
-        if (!retryable || exhausted) {
+        if (decision.action === 'giveUp') {
+          // Exhausted: the kernel would have retried with one more attempt available.
+          const exhausted =
+            attempt < 100 &&
+            contractStep({ ...kernelArgs, maxAttempts: attempt + 1 }).action === 'retry';
           throw tagJobCommandError(e, {
             operationId: exec.opId,
             attempts: attempt,
@@ -493,8 +535,8 @@ export async function executeJobCommandWithRetry<T>(
           });
         }
         opts.onRetryable?.(jobCommandHttpClassifier(e).reason);
-        const exp = policy.baseDelayMs * 2 ** (attempt - 1);
-        let delay = Math.floor(rand() * Math.min(exp, policy.maxDelayMs));
+        // Full jitter under the kernel's deterministic exponential ceiling.
+        let delay = Math.floor(rand() * decision.delayMs);
         // A within-lease retry must start before deadline - margin.
         if (unfencedUncertain && deadline !== undefined && marginValid) {
           delay = Math.max(0, Math.min(delay, deadline - margin - clock.now() - 1));

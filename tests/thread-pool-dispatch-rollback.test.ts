@@ -135,7 +135,7 @@ describe('ThreadPool.dispatch rollback when postMessage fails', () => {
       pollIntervalMs: 10_000,
       autoStart: false,
     } as any);
-    worker._activeJobs = 1;
+    worker._activation.reserve(1);
     worker._handleJob({ jobKey: '7', retries: 3, variables: { ok: true }, customHeaders: {} });
     // Wait on the condition (permit released), not on a fixed delay.
     await vi.waitFor(() => expect(worker.activeJobs).toBe(0));
@@ -279,10 +279,10 @@ describe('ThreadPool readiness notification after a failed dispatch', () => {
     } as any);
     // The pool holds one readiness callback; the worker constructed last owns it.
     const waiting: any = new ThreadedJobWorker(client, pool, { ...cfg, jobType: 'waiting' } as any);
-    waiting._activeJobs = 1;
+    waiting._activation.reserve(1);
     waiting._jobQueue.push({ raw: { jobKey: '2', retries: 1, variables: {}, customHeaders: {} } });
 
-    failing._activeJobs = 1;
+    failing._activation.reserve(1);
     failing._handleJob({ jobKey: '1', retries: 3, variables: { ok: true }, customHeaders: {} });
 
     await vi.waitFor(() => expect(failing.activeJobs).toBe(0));
@@ -313,7 +313,7 @@ describe('ThreadPool readiness notification after a failed dispatch', () => {
       autoStart: false,
       jobType: 'long-queue',
     } as any);
-    worker._activeJobs = queued;
+    worker._activation.reserve(queued);
     for (let i = 0; i < queued; i++) {
       worker._jobQueue.push({
         raw: { jobKey: String(i), retries: 1, variables: {}, customHeaders: {} },
