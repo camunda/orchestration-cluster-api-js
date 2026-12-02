@@ -604,8 +604,9 @@ export async function executeJobCommandWithRetry<T>(
  */
 /** `baseMs * 2^(attempt-1)` capped at `max(maxDelayMs, baseMs)`: the kernel's formula without its bound. */
 export function unboundedRetryDelayMs(attempt: number, baseMs: number, maxDelayMs: number): number {
-  const max = Math.max(maxDelayMs, baseMs);
-  let d = baseMs;
+  // The configured maximum always caps the delay, as in the in-bound branch.
+  const max = maxDelayMs;
+  let d = Math.min(baseMs, max);
   for (let i = 2; i <= attempt; i++) {
     if (d > max / 2) return max;
     d *= 2;
