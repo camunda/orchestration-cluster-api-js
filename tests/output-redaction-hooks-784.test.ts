@@ -184,3 +184,18 @@ describe('#804 review round 3: credential-bearing inherited keys', () => {
     });
   }
 });
+
+describe('#804 review round 5: constructor names', () => {
+  it('withholds an Error whose subclass constructor name carries a credential', () => {
+    const Named = { [SECRET]: class extends Error {} }[SECRET];
+    const out = redactDeep({ e: new Named('boom') }, redact);
+    expect(texts(out)).not.toContain(SECRET);
+  });
+
+  it('withholds an Error whose prototype Symbol.toStringTag carries a credential', () => {
+    class Tagged extends Error {}
+    Object.defineProperty(Tagged.prototype, Symbol.toStringTag, { value: SECRET });
+    const out = redactDeep({ e: new Tagged('boom') }, redact);
+    expect(texts(out)).not.toContain(SECRET);
+  });
+});
