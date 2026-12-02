@@ -1,0 +1,53 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createCamundaClient } from '../src';
+
+/**
+ * The contract kernel models a bounded retry (attempts <= 100, delay floor/ceiling clamps).
+ * The SDK's configured retry policy must still hold at the adapter boundary: budgets above
+ * 100, exhaustion metadata at any budget, and the configured delay maximum / zero delay.
+ */
+function makeClient(cfg: { max: number; base: number; maxDelay: number }) {
+  const calls = { n: 0 };
+  const fetchMock = vi.fn(async () => {
+    calls.n++;
+    return new Response(JSON.stringify({ status: 503 }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/problem+json' },
+    });
+  });
+  const client = createCamundaClient({
+    config: {
+      CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+      CAMUNDA_AUTH_STRATEGY: 'NONE',
+      CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: cfg.max,
+      CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: cfg.base,
+      CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: cfg.maxDelay,
+      CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
+    } as any,
+    fetch: fetchMock as unknown as typeof fetch,
+  } as any);
+  return { client, calls };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('job-command retry: configured policy survives the kernel boundary', () => {
+  for (const max of [4, 99, 100, 101, 150]) {
+    it(`budget ${max}: every attempt is sent and exhaustion is flagged`, async () => {
+      const { client, calls } = makeClient({ max, base: 0, maxDelay: 0 });
+      const e: any = await client.completeJob({ jobKey: '1' as any }).catch((x) => x);
+      expect(calls.n).toBe(max);
+      expect(e.retriesExhausted).toBe(true);
+      expect(e.outcomeUnknown).toBeUndefined();
+    });
+  }
+
+  it('the configured maximum delay caps the wait even when below the base delay', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    const { client, calls } = makeClient({ max: 3, base: 1000, maxDelay: 10 });
+    const t0 = Date.now();
+    await client.completeJob({ jobKey: '1' as any }).catch(() => {});
+    expect(calls.n).toBe(3);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+});

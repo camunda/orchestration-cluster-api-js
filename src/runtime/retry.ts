@@ -1,7 +1,12 @@
 // Generic HTTP retry abstraction.
 // Allows pluggable strategy via CamundaClient.configure in future.
 import { type Clock, liveClock } from './clock';
-import { step as contractStep, type RetryCommand, type StepArgs } from './contractKernel';
+import {
+  MAX_ATTEMPTS,
+  step as contractStep,
+  type RetryCommand,
+  type StepArgs,
+} from './contractKernel';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
 import { setSendGuard, wasSendAttempted } from './sendTracking';
@@ -491,11 +496,15 @@ export async function executeJobCommandWithRetry<T>(
         }
         // The retry decision is the contract kernel's Step (one decision, no second status
         // table). The adapter supplies the clock-derived `withinCutoff` and draws the jitter.
+        const kAttempt = Math.min(attempt, MAX_ATTEMPTS - 1);
         const kernelArgs: StepArgs = {
           class: 'jobCommand',
-          attempt,
+          // The kernel models a bounded attempt counter (MAX_ATTEMPTS = 100); the SDK accepts larger
+          // budgets. The adapter owns the budget: below it, present an attempt the kernel can still
+          // retry from; at it, present the budget as spent. The delay is capped below either way.
+          attempt: kAttempt,
           ...jobCommandKernelInputs(e),
-          maxAttempts: policy.maxAttempts,
+          maxAttempts: attempt < policy.maxAttempts ? MAX_ATTEMPTS : kAttempt,
           baseMs: policy.baseDelayMs,
           maxDelayMs: policy.maxDelayMs,
           command: KERNEL_COMMAND[exec.opId] ?? 'complete',
@@ -525,8 +534,7 @@ export async function executeJobCommandWithRetry<T>(
         if (decision.action === 'giveUp') {
           // Exhausted: the kernel would have retried with one more attempt available.
           const exhausted =
-            attempt < 100 &&
-            contractStep({ ...kernelArgs, maxAttempts: attempt + 1 }).action === 'retry';
+            contractStep({ ...kernelArgs, maxAttempts: kAttempt + 1 }).action === 'retry';
           throw tagJobCommandError(e, {
             operationId: exec.opId,
             attempts: attempt,
@@ -536,7 +544,13 @@ export async function executeJobCommandWithRetry<T>(
         }
         opts.onRetryable?.(jobCommandHttpClassifier(e).reason);
         // Full jitter under the kernel's deterministic exponential ceiling.
-        let delay = Math.floor(rand() * decision.delayMs);
+        // The kernel floors base at 1 ms and raises the ceiling to at least base; the SDK's
+        // configured maximum (and a zero base delay) must still bound the wait.
+        const ceiling =
+          policy.baseDelayMs <= 0 || policy.maxDelayMs <= 0
+            ? 0
+            : Math.min(decision.delayMs, policy.maxDelayMs);
+        let delay = Math.floor(rand() * ceiling);
         // A within-lease retry must start before deadline - margin.
         if (unfencedUncertain && deadline !== undefined && marginValid) {
           delay = Math.max(0, Math.min(delay, deadline - margin - clock.now() - 1));

@@ -331,10 +331,11 @@ export class JobWorker {
     // Rejects when stop() aborts the wait; nothing to do in that case.
     void this._client.clock.sleep(delayMs, wait.signal).then(
       () => {
-        if (this._pollWait === wait) {
-          this._pollWait = null;
-          this._waitingForCapacity = false;
-        }
+        // A release may have replaced this wait after its timer fired but before this callback
+        // ran; the replacement owns the next poll, so a stale callback must not poll too.
+        if (this._pollWait !== wait) return;
+        this._pollWait = null;
+        this._waitingForCapacity = false;
         void this._poll();
       },
       () => {}
