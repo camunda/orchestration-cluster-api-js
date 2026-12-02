@@ -58,6 +58,11 @@ export type BackpressureSeverity = 'healthy' | 'soft' | 'severe';
 export interface HttpPermit {
   counted: boolean;
   generation: number;
+  /**
+   * Set on a permit granted while Unlimited after the kernel's slot range was exhausted.
+   * The manager tracks these itself so their occupancy survives a switch to Capped.
+   */
+  overflow?: boolean;
 }
 
 export interface BackpressureManagerOptions {
@@ -163,7 +168,7 @@ export class BackpressureManager {
       permitsMax: capped ? this.gate.permitsMax : null,
       // Every live counted permit that counts against the cap: this epoch's in-flight plus
       // calls carried over from an earlier epoch (kernel `inFlight + carried`).
-      permitsCurrent: capped ? this.gate.inFlight + this.gate.carried : 0,
+      permitsCurrent: capped ? this.gate.inFlight + this.gate.carried + this.overflowLive : 0,
       waiters: this.waiters.length,
       backoffMs: this.backoffMs,
     };
@@ -189,8 +194,20 @@ export class BackpressureManager {
     }
   }
 
+  /** Live permits issued beyond the kernel's slot range (see `HttpPermit.overflow`). */
+  private overflowLive = 0;
+
   /** One kernel acquire. Returns the token when a permit was granted. */
   private tryAcquire(): HttpPermit | undefined {
+    // Overflow permits still occupy capacity after a switch to Capped: admit nothing new
+    // until total live occupancy drops below the cap.
+    if (
+      this.overflowLive > 0 &&
+      this.capped() &&
+      this.gate.inFlight + this.gate.carried + this.overflowLive >= this.gate.permitsMax
+    ) {
+      return undefined;
+    }
     const r = acquirePermit(this.gate);
     this.gate = r.state;
     return r.acquired ? r.token : undefined;
@@ -206,7 +223,11 @@ export class BackpressureManager {
     // Attempt immediate acquire (Unlimited and observe-only always grant).
     const token = this.tryAcquire();
     if (token) return token;
-    if (!this.capped()) return this.uncountedPermit(); // kernel saturation: never block uncapped
+    if (!this.capped()) {
+      // Kernel saturation while uncapped: never block, but track occupancy.
+      this.overflowLive++;
+      return { ...this.uncountedPermit(), overflow: true };
+    }
     // Fail-fast if waiter queue is at capacity
     if (this.waiters.length >= this.cfg.maxWaiters) {
       const err: any = new Error(
@@ -242,6 +263,12 @@ export class BackpressureManager {
   release(permit?: HttpPermit) {
     if (this.cfg.enabled === false && !this.observeOnly) return;
     if (!permit) return;
+    if (permit.overflow) {
+      permit.overflow = false;
+      this.overflowLive--;
+      this.wakeWaiters();
+      return;
+    }
     const r = releasePermit(this.gate, permit);
     this.gate = r.state;
     permit.counted = r.token.counted;

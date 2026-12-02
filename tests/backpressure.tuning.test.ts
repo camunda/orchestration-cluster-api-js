@@ -63,4 +63,33 @@ describe('Backpressure configured cap above the kernel slot range', () => {
     const capped = new BackpressureManager({ config: { initialMaxConcurrency: 10_000 } } as any);
     expect(capped.getState().permitsMax).toBe(10_000);
   });
+
+  it('keeps overflow occupancy when switching from Unlimited to Capped', async () => {
+    const { BackpressureManager } = await import('../src/runtime/backpressure');
+    const bp = new BackpressureManager({ config: { initialMaxConcurrency: 20_000 } } as any);
+    const permits = [];
+    for (let i = 0; i < 10_020; i++) permits.push(await bp.acquire());
+    // Unlimited -> Capped, then shrink the cap below the 20 calls that will stay live.
+    for (let i = 0; i < 50 && !((bp.getState().permitsMax ?? Infinity) < 20); i++) {
+      bp.recordBackpressure();
+    }
+    expect(bp.getState().permitsMax).toBeLessThan(20);
+    // Release the first 10,000 (the kernel-counted ones): 20 calls remain live.
+    for (let i = 0; i < 10_000; i++) bp.release(permits[i]);
+    expect(bp.getState().permitsCurrent).toBe(20);
+    // 20 live calls exceed the cap, so a new call must queue.
+    let admitted = false;
+    const pending = bp.acquire().then((p) => {
+      admitted = true;
+      return p;
+    });
+    await Promise.resolve();
+    expect(admitted).toBe(false);
+    expect(bp.getState().waiters).toBe(1);
+    // Draining the overflow below the cap admits it.
+    for (let i = 10_000; i < 10_020; i++) bp.release(permits[i]);
+    await pending;
+    expect(admitted).toBe(true);
+    expect(bp.getState().permitsCurrent).toBe(1);
+  });
 });

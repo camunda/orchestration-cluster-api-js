@@ -11931,6 +11931,7 @@ interface HttpPermit {
     counted: boolean;
     // (undocumented)
     generation: number;
+    overflow?: boolean;
 }
 
 // @public (undocumented)
