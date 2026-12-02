@@ -658,7 +658,12 @@ export function wrapFetch(
               // value that is itself a structure is masked by the same rules.
               if (isSecretBodyField(String(k))) entries.push(`${k}=${BODY_REDACTED}`);
               else {
-                const value = typeof v === 'string' ? redactEmbedded(v, 0).slice(0, 200) : '[File]';
+                // Known secrets are masked before the per-entry cap: a cap first could leave a
+                // partial secret that no longer matches any known form.
+                const value =
+                  typeof v === 'string'
+                    ? redactSecrets(redactEmbedded(v, 0), secrets).slice(0, 200)
+                    : '[File]';
                 entries.push(`${k}=${value}`);
               }
             }

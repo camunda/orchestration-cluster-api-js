@@ -131,4 +131,22 @@ describe('PR 805: passwords never reach telemetry', () => {
       expect(redactSecrets(t, [])).not.toContain(other);
     }
   });
+
+  it('FormData entries: a known secret straddling the per-entry cap leaves no fragment', async () => {
+    for (const s of KNOWN) {
+      const lines: string[] = [];
+      const fd = new FormData();
+      // Place the secret so the 200-char per-entry cap falls inside it.
+      fd.append('note', `${'x'.repeat(200 - Math.floor(s.length / 2))}${s}`);
+      const wrapped = wrapFetch((async () => new Response('ok')) as any, {
+        logger: sillyLogger(lines),
+        mirrorToLog: true,
+        knownSecrets: () => KNOWN,
+      });
+      await wrapped('https://idp.test/token', { method: 'POST', body: fd });
+      const all = lines.join('\n');
+      expect(all).toContain('http.body');
+      expect(all).not.toContain(s.slice(0, Math.floor(s.length / 2)));
+    }
+  });
 });
