@@ -189,7 +189,10 @@ afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 // over ~60s of them its worker RPC (onTaskUpdate) times out; let the event loop run.
 afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
-describe('api-compat gate', () => {
+// Safety net, not a correctness signal: each case is a full TypeScript compile of the
+// fixture (the first also pays the compiler's cold start), which takes several times
+// longer on a loaded CI runner than locally and overran Vitest's 5s default there.
+describe('api-compat gate', { timeout: 60_000 }, () => {
   it('passes an identical API', () => {
     const r = compare(BASE);
     expect(r.breaks).toEqual([]);
