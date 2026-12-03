@@ -165,6 +165,13 @@ const CUR_CLASS_PREFIX = '__apiCompatCur_';
 const PROTECTED_PREFIX = '__apiCompatProt_';
 /** Replaced by a unique suffix per statement assertion. */
 const ID = '__ID__';
+let outerSeq = 0;
+/**
+ * A fresh placeholder for the enclosing statement's ID, for code embedded in a nested
+ * assertion: the nested part's ID gets a suffix, then this is turned back into ID. Each
+ * nesting needs its own, or an inner level rewrites an outer level's names too.
+ */
+const outerPlaceholder = () => `__OUTER${++outerSeq}__`;
 
 type PrepareMode =
   /** Current build: also export every top-level class under a stable alias. */
@@ -700,7 +707,7 @@ function callChecks(
       [resultCtors, true, 'q'],
     ] as const) {
       if (nested.length === 0) continue;
-      const outer = '__OUTER__';
+      const outer = outerPlaceholder();
       const nestedChecks = callChecks(
         `NonNullable<${sig}[1]>`,
         `NonNullable<typeof rn${outer}>`,
@@ -714,7 +721,7 @@ function callChecks(
     // bivariance), e.g. read(): Pick<Internal, 'write'>.
     const members = (baseline && opts.resultMembers?.(baseline)) ?? [];
     members.forEach(([key, memberSigs], j) => {
-      const outer = '__OUTER__';
+      const outer = outerPlaceholder();
       const k = JSON.stringify(key);
       const memberChecks = callChecks(
         `NonNullable<NonNullable<Awaited<${sig}[1]>>[${k}]>`,
@@ -1409,7 +1416,7 @@ function buildAssertions(
         ) {
           const args = typeArgs(decl);
           const protType = `import('${specifier(unifiedFile)}').${PROTECTED_PREFIX}${target.name}${args}`;
-          const outer = '__OUTER__';
+          const outer = outerPlaceholder();
           const body: string[] = [];
           const classType = checker.getDeclaredTypeOfSymbol(target);
           prot.forEach((m, i) => {
