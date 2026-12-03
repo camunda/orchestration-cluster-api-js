@@ -107,6 +107,7 @@ export declare class Core {
   protected _clock: number;
   protected tick(n: number): void;
   protected poll(n?: unknown): void;
+  protected redactor(): (text: string) => string;
 }
 interface Envelope<T> {
   readonly data: T;
@@ -188,7 +189,10 @@ afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 // over ~60s of them its worker RPC (onTaskUpdate) times out; let the event loop run.
 afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
-describe('api-compat gate', () => {
+// Safety net, not a correctness signal: each case is a full TypeScript compile of the
+// fixture (the first also pays the compiler's cold start), which takes several times
+// longer on a loaded CI runner than locally and overran Vitest's 5s default there.
+describe('api-compat gate', { timeout: 60_000 }, () => {
   it('passes an identical API', () => {
     const r = compare(BASE);
     expect(r.breaks).toEqual([]);
@@ -424,6 +428,12 @@ describe('api-compat gate', () => {
       [
         'protected optional unknown argument became required',
         edit('protected poll(n?: unknown)', 'protected poll(n: unknown)'),
+        'Core',
+      ],
+      // The returned function is checked one level down, inside the subclass probe.
+      [
+        'function returned by a protected method narrowed',
+        edit('redactor(): (text: string)', "redactor(): (text: 'a')"),
         'Core',
       ],
       // An inline result has no named type for the write check.
