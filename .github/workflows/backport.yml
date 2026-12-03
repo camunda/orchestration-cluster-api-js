@@ -10,7 +10,10 @@ name: Backport
 
 # `pull_request`, not `pull_request_target`: GitHub's default Actions policy
 # blocks `pull_request_target` in public repositories (enforced since
-# 2026-12-02).
+# 2026-12-02). A `pull_request` run uses the workflow from the PR's target
+# branch, and only `main` has this file, so merging or labelling a PR into a
+# `stable/*` branch starts nothing. Backport those with a `/backport` comment:
+# `issue_comment` always runs `main`'s copy.
 on:
   pull_request:
     types: [closed, labeled]
