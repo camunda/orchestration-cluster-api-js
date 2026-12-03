@@ -4,11 +4,15 @@ name: Backport
 #   - Label a PR `backport stable/<N>` before or after merging; the backport
 #     runs when the PR merges (or immediately, via the comment below).
 #   - Or comment `/backport` on a merged PR to (re)run it for its labels.
+#     PRs from forks get no secrets on `pull_request`: backport those this way.
 # Conflicting cherry-picks open a draft PR with the conflicts committed.
 # See AGENTS.md "Backporting to stable branches" for generator PRs.
 
+# `pull_request`, not `pull_request_target`: GitHub's default Actions policy
+# blocks `pull_request_target` in public repositories (enforced since
+# 2026-12-02).
 on:
-  pull_request_target:
+  pull_request:
     types: [closed, labeled]
   issue_comment:
     types: [created]
@@ -30,8 +34,8 @@ jobs:
     concurrency:
       group: backport-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: false
-    # pull_request_target runs this workflow from the default branch and never
-    # checks out PR code, so it is safe for fork PRs.
+    # A fork PR's run has no secrets (no Vault login), so it is skipped rather
+    # than left to fail; a maintainer comments `/backport` instead.
     # Never react to the automation app's own comments
     # (camunda-sdk-automation[bot], id 290741040). author_association is only a
     # cheap pre-filter; the first step checks real repository permission.
@@ -39,7 +43,8 @@ jobs:
       targets: ${{ steps.targets.outputs.targets }}
     if: >
       (
-        github.event_name == 'pull_request_target' &&
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.merged &&
         (
           github.event.action == 'closed' ||
