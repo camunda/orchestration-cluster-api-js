@@ -107,6 +107,7 @@ export declare class Core {
   protected _clock: number;
   protected tick(n: number): void;
   protected poll(n?: unknown): void;
+  protected redactor(): (text: string) => string;
 }
 interface Envelope<T> {
   readonly data: T;
@@ -424,6 +425,12 @@ describe('api-compat gate', () => {
       [
         'protected optional unknown argument became required',
         edit('protected poll(n?: unknown)', 'protected poll(n: unknown)'),
+        'Core',
+      ],
+      // The returned function is checked one level down, inside the subclass probe.
+      [
+        'function returned by a protected method narrowed',
+        edit('redactor(): (text: string)', "redactor(): (text: 'a')"),
         'Core',
       ],
       // An inline result has no named type for the write check.
