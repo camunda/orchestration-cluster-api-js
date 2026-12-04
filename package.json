@@ -157,7 +157,7 @@
     "@microsoft/api-extractor": "^7.60.1",
     "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/git": "^11.0.0",
-    "@types/node": "^20.14.9",
+    "@types/node": "^22.20.7",
     "@types/single-line-log": "^1.1.2",
     "assert-json-body": "^1.8.1",
     "camunda-schema-bundler": "^2.6.0",
