@@ -20,6 +20,12 @@ export const node: NodeBuiltins | undefined;
 
 // @public
 interface NodeBuiltins {
+    createTlsDispatcher(tls: {
+        cert?: string;
+        key?: string;
+        ca?: string;
+        passphrase?: string;
+    }): object;
     // (undocumented)
     crypto: typeof node_crypto;
     // (undocumented)
