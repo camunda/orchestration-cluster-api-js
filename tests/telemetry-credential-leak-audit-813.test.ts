@@ -1,10 +1,7 @@
-import { describe, expect, it } from "vitest";
-import {
-  configuredSecretsForRedaction,
-  createAuthFacade,
-} from "../src/runtime/auth";
-import { wrapFetch } from "../src/runtime/telemetry";
-import { hydrateConfig } from "../src/runtime/unifiedConfiguration";
+import { describe, expect, it } from 'vitest';
+import { configuredSecretsForRedaction, createAuthFacade } from '../src/runtime/auth';
+import { wrapFetch } from '../src/runtime/telemetry';
+import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 /**
  * #813: audit of every telemetry body preview and error-event path on stable/9 against the
@@ -19,12 +16,12 @@ import { hydrateConfig } from "../src/runtime/unifiedConfiguration";
  *  - auth.error / retry hook events and the thrown CamundaAuthError (token fetch path)
  */
 
-const PW = "Basic-Pw-813!";
-const CS = "Client-Secret-813&=";
-const PASS = "Mtls-Pass-813";
-const KEY_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC813keyline";
+const PW = 'Basic-Pw-813!';
+const CS = 'Client-Secret-813&=';
+const PASS = 'Mtls-Pass-813';
+const KEY_BODY = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC813keyline';
 const KEY = `-----BEGIN PRIVATE KEY-----\n${KEY_BODY}\n-----END PRIVATE KEY-----\n`;
-const OPAQUE = "Opaque-Body-Secret-813";
+const OPAQUE = 'Opaque-Body-Secret-813';
 
 interface Credential {
   name: string;
@@ -36,10 +33,10 @@ interface Credential {
 }
 
 const CREDENTIALS: Credential[] = [
-  { name: "basic password", value: PW, needles: [PW] },
-  { name: "client secret", value: CS, needles: [CS] },
-  { name: "mTLS passphrase", value: PASS, needles: [PASS] },
-  { name: "mTLS key", value: KEY, needles: [KEY_BODY] },
+  { name: 'basic password', value: PW, needles: [PW] },
+  { name: 'client secret', value: CS, needles: [CS] },
+  { name: 'mTLS passphrase', value: PASS, needles: [PASS] },
+  { name: 'mTLS key', value: KEY, needles: [KEY_BODY] },
 ];
 
 function forms(s: string): string[] {
@@ -58,34 +55,30 @@ function forms(s: string): string[] {
 
 function assertClean(text: string, needles: string[]) {
   for (const n of needles)
-    for (const f of forms(n))
-      expect(text.includes(f), `leaked ${JSON.stringify(f)}`).toBe(false);
+    for (const f of forms(n)) expect(text.includes(f), `leaked ${JSON.stringify(f)}`).toBe(false);
 }
 
 function configs() {
   const oauthMtls = hydrateConfig({
     env: {
-      CAMUNDA_AUTH_STRATEGY: "OAUTH",
-      CAMUNDA_CLIENT_ID: "id",
+      CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+      CAMUNDA_CLIENT_ID: 'id',
       CAMUNDA_CLIENT_SECRET: CS,
-      CAMUNDA_OAUTH_URL: "https://auth.test/oauth/token",
-      CAMUNDA_TOKEN_AUDIENCE: "api.test",
-      CAMUNDA_MTLS_CERT: "CERT",
+      CAMUNDA_OAUTH_URL: 'https://auth.test/oauth/token',
+      CAMUNDA_TOKEN_AUDIENCE: 'api.test',
+      CAMUNDA_MTLS_CERT: 'CERT',
       CAMUNDA_MTLS_KEY: KEY,
       CAMUNDA_MTLS_KEY_PASSPHRASE: PASS,
     },
   } as any).config;
   const basic = hydrateConfig({
     env: {
-      CAMUNDA_AUTH_STRATEGY: "BASIC",
-      CAMUNDA_BASIC_AUTH_USERNAME: "u",
+      CAMUNDA_AUTH_STRATEGY: 'BASIC',
+      CAMUNDA_BASIC_AUTH_USERNAME: 'u',
       CAMUNDA_BASIC_AUTH_PASSWORD: PW,
     },
   } as any).config;
-  return [
-    ...configuredSecretsForRedaction(oauthMtls),
-    ...configuredSecretsForRedaction(basic),
-  ];
+  return [...configuredSecretsForRedaction(oauthMtls), ...configuredSecretsForRedaction(basic)];
 }
 
 function sinks() {
@@ -94,13 +87,11 @@ function sinks() {
   const push = (e: unknown) => events.push(e);
   const text = (a: unknown[]) =>
     a
-      .flatMap((x) =>
-        typeof x === "function" ? (x as () => unknown[])() : [x],
-      )
+      .flatMap((x) => (typeof x === 'function' ? (x as () => unknown[])() : [x]))
       .map(String)
-      .join(" ");
+      .join(' ');
   const logger: any = {
-    level: () => "silly",
+    level: () => 'silly',
     scope: () => logger,
     silly: (...a: unknown[]) => lines.push(text(a)),
     trace: (...a: unknown[]) => lines.push(text(a)),
@@ -125,7 +116,7 @@ function sinks() {
     logger,
     hooks,
     supportLogger,
-    all: () => `${lines.join("\n")}\n${JSON.stringify(events)}`,
+    all: () => `${lines.join('\n')}\n${JSON.stringify(events)}`,
   };
 }
 
@@ -144,48 +135,47 @@ type BodyShape = {
 };
 const REQUEST_BODIES: BodyShape[] = [
   {
-    name: "JSON credential field",
-    ct: "application/json",
+    name: 'JSON credential field',
+    ct: 'application/json',
     make: (s) => JSON.stringify({ password: s }),
   },
   {
-    name: "JSON innocuous field",
-    ct: "application/json",
+    name: 'JSON innocuous field',
+    ct: 'application/json',
     make: (s) => JSON.stringify({ note: s }),
     innocuous: true,
   },
   {
-    name: "form credential field",
-    ct: "application/x-www-form-urlencoded",
-    make: (s) =>
-      `grant_type=client_credentials&client_secret=${encodeURIComponent(s)}`,
+    name: 'form credential field',
+    ct: 'application/x-www-form-urlencoded',
+    make: (s) => `grant_type=client_credentials&client_secret=${encodeURIComponent(s)}`,
   },
   {
-    name: "form innocuous field",
-    ct: "application/x-www-form-urlencoded",
+    name: 'form innocuous field',
+    ct: 'application/x-www-form-urlencoded',
     make: (s) => `a=${encodeURIComponent(s)}`,
     innocuous: true,
   },
   {
-    name: "URLSearchParams",
-    ct: "",
+    name: 'URLSearchParams',
+    ct: '',
     make: (s) => new URLSearchParams({ passphrase: s }),
   },
   {
-    name: "FormData",
-    ct: "",
+    name: 'FormData',
+    ct: '',
     make: (s) => {
       const fd = new FormData();
-      fd.append("note", s);
-      fd.append("password", s);
+      fd.append('note', s);
+      fd.append('password', s);
       return fd;
     },
   },
-  { name: "free text", ct: "text/plain", make: (s) => `credential is ${s}` },
-  { name: "Blob (opaque)", ct: "", make: (s) => new Blob([`password=${s}`]) },
+  { name: 'free text', ct: 'text/plain', make: (s) => `credential is ${s}` },
+  { name: 'Blob (opaque)', ct: '', make: (s) => new Blob([`password=${s}`]) },
   {
-    name: "Uint8Array (opaque)",
-    ct: "",
+    name: 'Uint8Array (opaque)',
+    ct: '',
     make: (s) => new TextEncoder().encode(`password=${s}`),
   },
 ];
@@ -201,33 +191,27 @@ const RESPONSE_PAYLOADS: {
   make: (s: string, unconfigured: boolean) => string;
 }[] = [
   {
-    name: "JSON",
+    name: 'JSON',
     make: (s, u) =>
-      JSON.stringify(
-        u ? { access_token: s, password: s } : { access_token: s, detail: s },
-      ),
+      JSON.stringify(u ? { access_token: s, password: s } : { access_token: s, detail: s }),
   },
   {
-    name: "form",
-    make: (s, u) => `${u ? "client_secret" : "a"}=${encodeURIComponent(s)}`,
+    name: 'form',
+    make: (s, u) => `${u ? 'client_secret' : 'a'}=${encodeURIComponent(s)}`,
   },
-  { name: "free text", make: (s) => `detail ${s}` },
+  { name: 'free text', make: (s) => `detail ${s}` },
 ];
 
 /** Response content types for the silly response-body preview path. */
-const RESPONSE_TYPES = [
-  "application/json",
-  "text/plain",
-  "application/x-unknown",
-];
+const RESPONSE_TYPES = ['application/json', 'text/plain', 'application/x-unknown'];
 
-describe("#813 telemetry credential leak audit (credential × path)", () => {
+describe('#813 telemetry credential leak audit (credential × path)', () => {
   const known = configs();
   // The opaque-body credential is not configured: only structural handling can protect it.
   const ALL: Credential[] = [
     ...CREDENTIALS,
     {
-      name: "opaque-body credential",
+      name: 'opaque-body credential',
       value: OPAQUE,
       needles: [OPAQUE],
       unconfigured: true,
@@ -252,21 +236,19 @@ describe("#813 telemetry credential leak audit (credential × path)", () => {
             mirrorToLog: true,
             supportLogger: s.supportLogger,
             knownSecrets: () => known,
-          },
+          }
         );
-        const headers: Record<string, string> = body.ct
-          ? { "content-type": body.ct }
-          : {};
+        const headers: Record<string, string> = body.ct ? { 'content-type': body.ct } : {};
         await expect(
-          wrapped("https://api.test/v2/x", {
-            method: "POST",
+          wrapped('https://api.test/v2/x', {
+            method: 'POST',
             headers,
             body: body.make(cred.value) as any,
-          }),
+          })
         ).rejects.toThrow();
-        expect(s.events.some((e: any) => e?.type === "http.error")).toBe(true);
+        expect(s.events.some((e: any) => e?.type === 'http.error')).toBe(true);
         // The preview must actually run, or the leak check passes trivially.
-        expect(s.lines.some((l) => l.includes("http.body"))).toBe(true);
+        expect(s.lines.some((l) => l.includes('http.body'))).toBe(true);
         assertClean(s.all(), cred.needles);
       });
     }
@@ -280,7 +262,7 @@ describe("#813 telemetry credential leak audit (credential × path)", () => {
             (async () =>
               new Response(payload, {
                 status: 400,
-                headers: { "content-type": ct },
+                headers: { 'content-type': ct },
               })) as any,
             {
               hooks: s.hooks as any,
@@ -288,12 +270,12 @@ describe("#813 telemetry credential leak audit (credential × path)", () => {
               mirrorToLog: true,
               supportLogger: s.supportLogger,
               knownSecrets: () => known,
-            },
+            }
           );
-          const res = await wrapped("https://api.test/v2/x", { method: "GET" });
+          const res = await wrapped('https://api.test/v2/x', { method: 'GET' });
           expect(res.status).toBe(400);
           // The response preview is emitted: the path was exercised.
-          expect(s.lines.some((l) => l.includes("http.response"))).toBe(true);
+          expect(s.lines.some((l) => l.includes('http.response'))).toBe(true);
           assertClean(s.all(), cred.needles);
         });
       }
@@ -307,15 +289,15 @@ describe("#813 telemetry credential leak audit (credential × path)", () => {
       const s = sinks();
       const cfg = hydrateConfig({
         env: {
-          CAMUNDA_REST_ADDRESS: "https://api.test",
-          CAMUNDA_AUTH_STRATEGY: "OAUTH",
-          CAMUNDA_CLIENT_ID: "id",
+          CAMUNDA_REST_ADDRESS: 'https://api.test',
+          CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+          CAMUNDA_CLIENT_ID: 'id',
           CAMUNDA_CLIENT_SECRET: CS,
-          CAMUNDA_OAUTH_URL: "https://auth.test/oauth/token",
-          CAMUNDA_TOKEN_AUDIENCE: "api.test",
-          CAMUNDA_OAUTH_RETRY_MAX: "2",
-          CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: "1",
-          CAMUNDA_MTLS_CERT: "CERT",
+          CAMUNDA_OAUTH_URL: 'https://auth.test/oauth/token',
+          CAMUNDA_TOKEN_AUDIENCE: 'api.test',
+          CAMUNDA_OAUTH_RETRY_MAX: '2',
+          CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
+          CAMUNDA_MTLS_CERT: 'CERT',
           CAMUNDA_MTLS_KEY: KEY,
           CAMUNDA_MTLS_KEY_PASSPHRASE: PASS,
         },
@@ -334,12 +316,9 @@ describe("#813 telemetry credential leak audit (credential × path)", () => {
         err = e;
       }
       expect(err).toBeTruthy();
-      expect(s.events.some((e: any) => e?.type === "auth.error")).toBe(true);
+      expect(s.events.some((e: any) => e?.type === 'auth.error')).toBe(true);
       const e: any = err;
-      assertClean(
-        `${s.all()}\n${e?.message}\n${e?.cause?.message ?? ""}`,
-        cred.needles,
-      );
+      assertClean(`${s.all()}\n${e?.message}\n${e?.cause?.message ?? ''}`, cred.needles);
     });
   }
 });
