@@ -275,10 +275,13 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
           `validate-configuration/io.camunda:password:${NUMERIC_PASSWORD}`,
         ],
         ['probe-shaped value naming a clientSecret', `x/a.b:clientSecret:${NUMERIC_PASSWORD}`],
-        ['probe-shaped value naming a client-secret', `x/a.b:client-secret:${NUMERIC_PASSWORD}`],
-        ['probe-shaped value naming an api-key', `x/a.b:api-key:${NUMERIC_PASSWORD}`],
-        ['probe-shaped value naming a private-key', `x/a.b:private-key:${NUMERIC_PASSWORD}`],
-        ['probe-shaped value naming an access-token', `x/a.b:access-token:${NUMERIC_PASSWORD}`],
+        // A real probe version (at most 9 digits, see PROBE_IDENTIFIER), so these values are
+        // probe identifiers and exercise the hyphenated-name check rather than the generic
+        // field-assignment scan. The `withheld` assertion below is what fails without it.
+        ['probe-shaped value naming a client-secret', 'x/a.b:client-secret:1'],
+        ['probe-shaped value naming an api-key', 'x/a.b:api-key:1'],
+        ['probe-shaped value naming a private-key', 'x/a.b:private-key:1'],
+        ['probe-shaped value naming an access-token', 'x/a.b:access-token:1'],
       ] as const
     ).flatMap(([label, text]): [string, () => BodyInit][] => [
       [`${label} embedded in a nested JSON string`, () => JSON.stringify({ a: [{ note: text }] })],
