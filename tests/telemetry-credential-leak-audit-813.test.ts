@@ -120,8 +120,9 @@ function sinks() {
   };
 }
 
-/** Request bodies a credential can travel in. `opaque` bodies cannot be inspected. */
 /**
+ * Request bodies a credential can travel in. `opaque` bodies cannot be inspected.
+ *
  * `innocuous` marks a credential under a non-credential name (`note`, `a`). Those are only
  * caught by value, so they are covered for configured credentials and — by design, see
  * `redactBodyPreview` — not for an unconfigured credential.
@@ -224,6 +225,8 @@ describe('#813 telemetry credential leak audit (credential × path)', () => {
           })
         ).rejects.toThrow();
         expect(s.events.some((e: any) => e?.type === 'http.error')).toBe(true);
+        // The preview must actually run, or the leak check passes trivially.
+        expect(s.lines.some((l) => l.includes('http.body'))).toBe(true);
         assertClean(s.all(), cred.needles);
       });
     }
