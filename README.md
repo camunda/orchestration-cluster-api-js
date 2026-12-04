@@ -31,7 +31,7 @@ npm install @camunda8/orchestration-cluster-api
 
 Runtime support:
 
-- Node 20+ (native fetch & File; Node 18 needs global File polyfill)
+- Node 22+ (`engines.node` is `>=22`). Post-quantum TLS needs a Node build with OpenSSL 3.5+ (official Node 22.20.0+ or 24.5.0+) — see [Post-quantum TLS](#post-quantum-tls).
 - Modern browsers (Chromium, Firefox, Safari) – global `fetch` & `File` available
 
 For older Node versions supply a fetch ponyfill AND a `File` shim (or upgrade). For legacy browsers, add a fetch polyfill (e.g. `whatwg-fetch`).
@@ -1402,6 +1402,28 @@ CAMUNDA_MTLS_KEY_PATH=/path/to/client.key
 ```
 
 Inline PEM values (`CAMUNDA_MTLS_CERT`, `CAMUNDA_MTLS_KEY`, `CAMUNDA_MTLS_CA`) take precedence over their `_PATH` counterparts. An `https.Agent` is attached to all outbound calls (including token fetches).
+
+## Post-quantum TLS
+
+The SDK does not pin TLS versions, key-exchange groups, curves or cipher suites. The TLS handshake uses the defaults of the JavaScript runtime, so post-quantum protection depends on the runtime:
+
+- **Node.js 22.20.0+ or 24.5.0+** (official builds bundle OpenSSL 3.5) offer the hybrid key exchange **X25519MLKEM768** by default. When the server supports it (for example a Camunda or Nano server configured for hybrid ML-KEM), the connection negotiates it automatically.
+- **Earlier Node.js releases** (Node 22 before 22.20.0, Node 24 before 24.5.0; OpenSSL 3.0–3.4) cannot negotiate X25519MLKEM768. The SDK still works, but connections use classical key exchange only. Custom or distro Node builds may link a different OpenSSL — check `process.versions.openssl` at runtime.
+- **Browsers** negotiate X25519MLKEM768 in current Chromium, Firefox and Safari releases; the SDK has no influence there.
+
+Check your runtime:
+
+```bash
+node -p "process.versions.openssl"   # needs 3.5.0 or later
+node -e "require('https').get('https://pq.cloudflareresearch.com/cdn-cgi/trace', r => { let d=''; r.on('data', c => d+=c); r.on('end', () => console.log(d.match(/kex=.*/)[0])); })"
+# kex=X25519MLKEM768 means the hybrid was negotiated
+```
+
+Against your own server, `openssl s_client -connect host:443 -groups X25519MLKEM768` (OpenSSL 3.5+) shows whether the server accepts the hybrid group.
+
+**Custom TLS configuration can disable it.** You can still supply your own `fetch`, `https.Agent`, undici dispatcher or `NODE_OPTIONS` TLS flags. If that configuration sets `ecdhCurve`, `groups`, `ciphers`, `minVersion`/`maxVersion` or similar (or `--tls-cipher-list`, `tls.DEFAULT_ECDH_CURVE`), it can remove X25519MLKEM768 from the handshake and silently fall back to classical key exchange. Leave those options unset unless you need them. The mTLS environment variables above only add certificates and keys; they do not change the key exchange.
+
+A unit test (`tests/tls-pq-readiness.guard.test.ts`) fails if SDK code ever pins these TLS parameters.
 
 ## Branded Keys
 
