@@ -90,7 +90,9 @@ const FN = {
   // (auth boundary + telemetry share src/runtime/secretRedaction.ts).
   // 176 KB: deep redaction of every log and support-log argument, error cause chains
   // included (#784), took the core to ~170 KB.
-  coreBudget: 176 * 1024,
+  // 180 KB: redacting Error metadata, symbols, callables, logger scope/code and the
+  // support-log preamble, plus bounded stream reads (#820), took the core to ~177 KB.
+  coreBudget: 180 * 1024,
   opBudget: 96 * 1024,
 };
 
