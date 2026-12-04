@@ -1,6 +1,6 @@
 // Guard for issue #835 (post-quantum TLS readiness).
 //
-// On Node 24+ (OpenSSL 3.5) the default TLS key-exchange group list offers the
+// On Node builds bundling OpenSSL 3.5+ (Node 22.20+, 24.5+) the default TLS key-exchange group list offers the
 // hybrid X25519MLKEM768. SDK code must never pin key-exchange groups, curves,
 // cipher suites, signature algorithms or TLS versions: doing so silently
 // disables the hybrid. Users may still pass their own fetch / agent / TLS config
@@ -32,7 +32,10 @@ const PINNING_OPTIONS = [
   'secureOptions',
   'privateKeyEngine',
 ];
-const OPTION_RE = new RegExp(`(?:^|[\\s{,(.'"])(${PINNING_OPTIONS.join('|')})['"]?\\s*[:=]`, 'm');
+const OPTION_RE = new RegExp(
+  `(?:^|[\\s{,(.'"[])(${PINNING_OPTIONS.join('|')})['"]?\\]?\\s*[:=]`,
+  'm'
+);
 const OTHER_RE = [
   /tls\.DEFAULT_(?:ECDH_CURVE|CIPHERS|MIN_VERSION|MAX_VERSION)\s*=/,
   /--tls-(?:cipher-list|min-v|max-v)/,
@@ -73,6 +76,9 @@ describe('post-quantum TLS readiness (#835)', () => {
       'opts.groups = "X25519:P-256";',
       'tls.DEFAULT_ECDH_CURVE = "prime256v1";',
       'new Agent({ connect: { sigalgs: "ecdsa_secp256r1_sha256" } })',
+      'material["ecdhCurve"] = "X25519";',
+      "material['ciphers'] = 'HIGH';",
+      'new https.Agent({ ["ecdhCurve"]: "X25519" })',
     ]) {
       expect(findTlsPinning(code), code).not.toHaveLength(0);
     }
@@ -84,6 +90,7 @@ describe('post-quantum TLS readiness (#835)', () => {
       '// never set ecdhCurve: it disables X25519MLKEM768',
       'const groupsByKey = new Map();',
       'const minVersionLabel = "x";',
+      'const v = arr[groups];',
     ]) {
       expect(findTlsPinning(code), code).toHaveLength(0);
     }

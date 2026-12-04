@@ -31,7 +31,7 @@ npm install @camunda8/orchestration-cluster-api
 
 Runtime support:
 
-- Node 22+ (`engines.node` is `>=22`). Node 24+ is needed for post-quantum TLS — see [Post-quantum TLS](#post-quantum-tls).
+- Node 22+ (`engines.node` is `>=22`). Post-quantum TLS needs a Node build with OpenSSL 3.5+ (official Node 22.20.0+ or 24.5.0+) — see [Post-quantum TLS](#post-quantum-tls).
 - Modern browsers (Chromium, Firefox, Safari) – global `fetch` & `File` available
 
 For older Node versions supply a fetch ponyfill AND a `File` shim (or upgrade). For legacy browsers, add a fetch polyfill (e.g. `whatwg-fetch`).
@@ -1407,8 +1407,8 @@ Inline PEM values (`CAMUNDA_MTLS_CERT`, `CAMUNDA_MTLS_KEY`, `CAMUNDA_MTLS_CA`) t
 
 The SDK does not pin TLS versions, key-exchange groups, curves or cipher suites. The TLS handshake uses the defaults of the JavaScript runtime, so post-quantum protection depends on the runtime:
 
-- **Node.js 24+** (bundles OpenSSL 3.5) offers the hybrid key exchange **X25519MLKEM768** by default. When the server supports it (for example a Camunda or Nano server configured for hybrid ML-KEM), the connection negotiates it automatically.
-- **Node.js 22** (OpenSSL 3.0) cannot negotiate X25519MLKEM768. The SDK works on Node 22, but connections use classical key exchange only. Upgrade to Node 24+ for post-quantum TLS.
+- **Node.js 22.20.0+ or 24.5.0+** (official builds bundle OpenSSL 3.5) offer the hybrid key exchange **X25519MLKEM768** by default. When the server supports it (for example a Camunda or Nano server configured for hybrid ML-KEM), the connection negotiates it automatically.
+- **Earlier Node.js releases** (Node 22 before 22.20.0, Node 24 before 24.5.0; OpenSSL 3.0–3.4) cannot negotiate X25519MLKEM768. The SDK still works, but connections use classical key exchange only. Custom or distro Node builds may link a different OpenSSL — check `process.versions.openssl` at runtime.
 - **Browsers** negotiate X25519MLKEM768 in current Chromium, Firefox and Safari releases; the SDK has no influence there.
 
 Check your runtime:
