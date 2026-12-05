@@ -1284,7 +1284,7 @@ worker.activeJobs; // total jobs dispatched but not yet completed
 
 ## Authentication
 
-Set `CAMUNDA_AUTH_STRATEGY` to `NONE` (default), `BASIC`, or `OAUTH`.
+Set `CAMUNDA_AUTH_STRATEGY` to `NONE` (default), `BASIC`, `OAUTH`, or `BEARER`.
 
 Basic:
 
@@ -1292,6 +1292,25 @@ Basic:
 CAMUNDA_AUTH_STRATEGY=BASIC
 CAMUNDA_BASIC_AUTH_USERNAME=alice
 CAMUNDA_BASIC_AUTH_PASSWORD=supersecret
+```
+
+Static bearer token:
+
+```
+CAMUNDA_AUTH_STRATEGY=BEARER        # optional: inferred when only CAMUNDA_BEARER_TOKEN is set
+CAMUNDA_BEARER_TOKEN=yourToken
+```
+
+Every request (all REST operations, including the `/v2/topology` probe) carries `Authorization: Bearer <token>`. The token is static (never refreshed) and is treated as a secret (redacted in config dumps and error messages). `BEARER` without a token is a configuration error at client construction. Wrapping transports can obtain the header via `await client.getAuthHeaders()`.
+
+Connecting to a remote Nano (>= 0.16.0): Nano binds to loopback only unless the server is started with `NANOBPM_API_TOKEN`, and then requires that token from every non-loopback client:
+
+```
+# server
+NANOBPM_API_TOKEN=s3cr3t nano-server ...
+# client
+CAMUNDA_REST_ADDRESS=http://nano.example:8080
+CAMUNDA_BEARER_TOKEN=s3cr3t
 ```
 
 OAuth (client credentials):

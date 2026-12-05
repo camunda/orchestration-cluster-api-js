@@ -19,7 +19,7 @@ import {
 import { isSecretLike, Secret, secretInputToString } from './secret';
 import { node } from '#platform';
 
-export type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC';
+export type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC' | 'BEARER';
 export type ValidationMode = 'none' | 'warn' | 'strict' | 'fanatical';
 
 export interface Warning {
@@ -107,6 +107,7 @@ export interface CamundaConfig {
   auth: {
     strategy: AuthStrategy;
     basic?: { username?: string; password?: Secret };
+    bearer?: { token?: Secret };
   };
   validation: {
     req: ValidationMode;
@@ -504,6 +505,15 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
   ) {
     rawMap.CAMUNDA_AUTH_STRATEGY = 'OAUTH';
   }
+  // Static bearer token inference: runs after OAuth inference so existing OAuth
+  // detection keeps precedence; only a bare CAMUNDA_BEARER_TOKEN selects BEARER.
+  if (
+    !userSetStrategy &&
+    rawMap.CAMUNDA_AUTH_STRATEGY === 'NONE' &&
+    rawMap.CAMUNDA_BEARER_TOKEN?.trim()
+  ) {
+    rawMap.CAMUNDA_AUTH_STRATEGY = 'BEARER';
+  }
 
   // Schema-backed accessors. `rawMap` is already fully defaulted from SCHEMA above,
   // so these surface the effective value without re-declaring literals here — keeping
@@ -540,11 +550,11 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
   // The enum parser already canonicalizes to the schema casing (uppercase), so no
   // re-normalization is needed here.
   const authStrategy = authStrategyRaw;
-  if (!['NONE', 'OAUTH', 'BASIC'].includes(authStrategy)) {
+  if (!['NONE', 'OAUTH', 'BASIC', 'BEARER'].includes(authStrategy)) {
     errors.push({
       code: ConfigErrorCode.CONFIG_INVALID_ENUM,
       key: 'CAMUNDA_AUTH_STRATEGY',
-      message: `Invalid auth strategy '${authStrategyRaw}'. Expected NONE|OAUTH|BASIC.`,
+      message: `Invalid auth strategy '${authStrategyRaw}'. Expected NONE|OAUTH|BASIC|BEARER.`,
     });
   }
 
@@ -803,6 +813,10 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
               username: rawMap.CAMUNDA_BASIC_AUTH_USERNAME?.trim(),
               password: wrapSecret(rawMap.CAMUNDA_BASIC_AUTH_PASSWORD?.trim()),
             }
+          : undefined,
+      bearer:
+        authStrategy === 'BEARER'
+          ? { token: wrapSecret(rawMap.CAMUNDA_BEARER_TOKEN?.trim()) }
           : undefined,
     },
     validation: { req: validation.req, res: validation.res, raw: validation.raw },
