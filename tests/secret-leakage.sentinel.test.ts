@@ -32,6 +32,7 @@ const SENTINEL_KEY =
 const SENTINELS: Record<string, string> = {
   CAMUNDA_CLIENT_SECRET: 'SNTNL-oauth-client-secret-ZQX7',
   CAMUNDA_BASIC_AUTH_PASSWORD: 'SNTNL-basic-auth-password-ZQX7',
+  CAMUNDA_BEARER_TOKEN: 'SNTNL-static-bearer-token-ZQX7',
   CAMUNDA_MTLS_KEY: SENTINEL_KEY,
   CAMUNDA_MTLS_KEY_PASSPHRASE: 'SNTNL-mtls-key-passphrase-ZQX7',
 };
@@ -237,6 +238,10 @@ const SCENARIOS = {
     CAMUNDA_AUTH_STRATEGY: 'BASIC',
     CAMUNDA_BASIC_AUTH_USERNAME: 'user',
     CAMUNDA_BASIC_AUTH_PASSWORD: SENTINELS.CAMUNDA_BASIC_AUTH_PASSWORD,
+  },
+  bearer: {
+    CAMUNDA_AUTH_STRATEGY: 'BEARER',
+    CAMUNDA_BEARER_TOKEN: SENTINELS.CAMUNDA_BEARER_TOKEN,
   },
   mtls: {
     CAMUNDA_AUTH_STRATEGY: 'NONE',
@@ -532,6 +537,22 @@ describe('sentinel-secret regression test', () => {
 
     expect(sinks.text()).toContain('http.end');
     expectNoLeak(sinks.text(), 'the basic auth path');
+  });
+
+  it('bearer auth: the static token does not reach logs or telemetry', async () => {
+    const sinks = makeSinks();
+    const client = makeClient(
+      SCENARIOS.bearer,
+      sinks,
+      makeFetch(() => new Response('{}', { status: 200 }))
+    );
+
+    await client.createProcessInstance({
+      processDefinitionKey: ProcessDefinitionKey.assumeExists('123'),
+    });
+
+    expect(sinks.text()).toContain('http.end');
+    expectNoLeak(sinks.text(), 'the bearer auth path');
   });
 
   it('mTLS: the inline private key and passphrase do not reach logs or telemetry', async () => {

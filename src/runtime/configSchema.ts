@@ -81,7 +81,7 @@ export const SCHEMA = {
   },
   CAMUNDA_AUTH_STRATEGY: {
     type: 'enum',
-    choices: ['NONE', 'OAUTH', 'BASIC'] as const,
+    choices: ['NONE', 'OAUTH', 'BASIC', 'BEARER'] as const,
     default: 'NONE',
     doc: 'Authentication strategy.',
   },
@@ -95,6 +95,12 @@ export const SCHEMA = {
     secret: true,
     doc: 'Basic auth password (required when CAMUNDA_AUTH_STRATEGY=BASIC).',
     requiredWhen: { key: 'CAMUNDA_AUTH_STRATEGY', equals: 'BASIC' },
+  },
+  CAMUNDA_BEARER_TOKEN: {
+    type: 'string',
+    secret: true,
+    doc: 'Static bearer token sent as `Authorization: Bearer <token>` on every request (required when CAMUNDA_AUTH_STRATEGY=BEARER; selects BEARER automatically when CAMUNDA_AUTH_STRATEGY is unset and no OAuth credentials are configured). Not refreshed.',
+    requiredWhen: { key: 'CAMUNDA_AUTH_STRATEGY', equals: 'BEARER' },
   },
   CAMUNDA_USER_AGENT: {
     type: 'string',

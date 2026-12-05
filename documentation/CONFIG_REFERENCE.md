@@ -17,9 +17,10 @@
 | `CAMUNDA_OAUTH_RETRY_MAX` | int | `5` | Optional |  | Maximum OAuth token fetch attempts (including initial). |
 | `CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS` | int | `1000` | Optional |  | Base delay (ms) for first retry (exponential backoff). |
 | `CAMUNDA_OAUTH_CACHE_DIR` | string | — | No default |  | Directory for disk caching OAuth tokens (Node only). |
-| `CAMUNDA_AUTH_STRATEGY` | enum(NONE \| OAUTH \| BASIC) | `NONE` | Optional |  | Authentication strategy. |
+| `CAMUNDA_AUTH_STRATEGY` | enum(NONE \| OAUTH \| BASIC \| BEARER) | `NONE` | Optional |  | Authentication strategy. |
 | `CAMUNDA_BASIC_AUTH_USERNAME` | string | — | When CAMUNDA_AUTH_STRATEGY=BASIC |  | Basic auth username (required when CAMUNDA_AUTH_STRATEGY=BASIC). |
 | `CAMUNDA_BASIC_AUTH_PASSWORD` | string | — | When CAMUNDA_AUTH_STRATEGY=BASIC | secret | Basic auth password (required when CAMUNDA_AUTH_STRATEGY=BASIC). |
+| `CAMUNDA_BEARER_TOKEN` | string | — | When CAMUNDA_AUTH_STRATEGY=BEARER | secret | Static bearer token sent as `Authorization: Bearer <token>` on every request (required when CAMUNDA_AUTH_STRATEGY=BEARER; selects BEARER automatically when CAMUNDA_AUTH_STRATEGY is unset and no OAuth credentials are configured). Not refreshed. |
 | `CAMUNDA_USER_AGENT` | string | — | No default |  | Application user agent appended after the SDK identifier (camunda-orchestration-sdk-js/<version>) in the User-Agent header. Never replaces the SDK identifier. |
 | `CAMUNDA_SDK_VALIDATION` | string | `req:none,res:none` | Optional |  | Validation mini-language controlling req/res modes. |
 | `CAMUNDA_SDK_LOG_LEVEL` | enum(silent \| error \| warn \| info \| debug \| trace \| silly) | `info` | Optional |  | SDK log level. "silly" adds unsafe deep diagnostics including HTTP request and response bodies. |
