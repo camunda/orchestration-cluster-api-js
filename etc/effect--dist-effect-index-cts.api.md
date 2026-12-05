@@ -2555,7 +2555,7 @@ type AuthorizationSearchResult = SearchQueryResponse & {
 };
 
 // @public (undocumented)
-type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC';
+type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC' | 'BEARER';
 
 // @public (undocumented)
 type AuthToken = string | undefined;
@@ -3853,6 +3853,9 @@ interface CamundaConfig {
         basic?: {
             username?: string;
             password?: Secret;
+        };
+        bearer?: {
+            token?: Secret;
         };
     };
     // (undocumented)
@@ -15792,7 +15795,7 @@ const SCHEMA: {
     };
     readonly CAMUNDA_AUTH_STRATEGY: {
         readonly type: "enum";
-        readonly choices: readonly ["NONE", "OAUTH", "BASIC"];
+        readonly choices: readonly ["NONE", "OAUTH", "BASIC", "BEARER"];
         readonly default: "NONE";
         readonly doc: "Authentication strategy.";
     };
@@ -15811,6 +15814,15 @@ const SCHEMA: {
         readonly requiredWhen: {
             readonly key: "CAMUNDA_AUTH_STRATEGY";
             readonly equals: "BASIC";
+        };
+    };
+    readonly CAMUNDA_BEARER_TOKEN: {
+        readonly type: "string";
+        readonly secret: true;
+        readonly doc: "Static bearer token sent as `Authorization: Bearer <token>` on every request (required when CAMUNDA_AUTH_STRATEGY=BEARER; selects BEARER automatically when CAMUNDA_AUTH_STRATEGY is unset and no OAuth credentials are configured). Not refreshed.";
+        readonly requiredWhen: {
+            readonly key: "CAMUNDA_AUTH_STRATEGY";
+            readonly equals: "BEARER";
         };
     };
     readonly CAMUNDA_USER_AGENT: {

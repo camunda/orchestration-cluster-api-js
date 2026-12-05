@@ -21,6 +21,7 @@ export enum CamundaAuthErrorCode {
   TOKEN_REFRESH_CONFLICT = 'TOKEN_REFRESH_CONFLICT',
   OAUTH_CONFIG_MISSING = 'OAUTH_CONFIG_MISSING',
   BASIC_CREDENTIALS_MISSING = 'BASIC_CREDENTIALS_MISSING',
+  BEARER_TOKEN_MISSING = 'BEARER_TOKEN_MISSING',
   MTLS_CONFIG_MISSING = 'MTLS_CONFIG_MISSING',
   MTLS_LOAD_FAILED = 'MTLS_LOAD_FAILED',
 }
@@ -615,6 +616,7 @@ export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | und
   };
   add(() => cfg.oauth?.clientSecret?.reveal());
   add(() => cfg.auth?.basic?.password?.reveal());
+  add(() => cfg.auth?.bearer?.token?.reveal());
   add(() => cfg.mtls?.keyPassphrase?.reveal());
   // `id:secret` pairs travel base64-encoded (HTTP Basic, OAuth client auth); the base64 of the
   // pair need not contain any encoded form of the secret alone, so redact the pair itself too.
@@ -693,6 +695,17 @@ export function createAuthFacade(
       opts?.random ?? liveRandom
     );
   else if (cfg.auth.strategy === 'BASIC') basic = new BasicAuthManager(cfg);
+  let bearerHeader: string | null = null;
+  if (cfg.auth.strategy === 'BEARER') {
+    const t = cfg.auth.bearer?.token?.reveal().trim();
+    if (!t) {
+      throw new CamundaAuthError(
+        CamundaAuthErrorCode.BEARER_TOKEN_MISSING,
+        'CAMUNDA_AUTH_STRATEGY=BEARER requires CAMUNDA_BEARER_TOKEN to be set'
+      );
+    }
+    bearerHeader = `Bearer ${t}`;
+  }
   const fetcher = (input: RequestInfo, init?: RequestInit) =>
     opts?.fetch ? opts.fetch(input, init) : fetch(input, init);
   // mTLS: if in Node and mtls config present, create https.Agent and augment fetch with agent option.
@@ -747,6 +760,7 @@ export function createAuthFacade(
       const h: Record<string, string> = {};
       if (oauth) h.Authorization = `Bearer ${await oauth.getToken(withAgent)}`;
       else if (basic) h.Authorization = basic.getHeader();
+      else if (bearerHeader) h.Authorization = bearerHeader;
       let acc = h;
       for (const hook of hooks) {
         acc = await hook(acc);
