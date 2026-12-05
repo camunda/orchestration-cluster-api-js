@@ -1306,11 +1306,12 @@ Every request (all REST operations, including the `/v2/topology` probe) carries 
 Connecting to a remote Nano (>= 0.16.0): Nano binds to loopback only unless the server is started with `NANOBPM_API_TOKEN`, and then requires that token from every non-loopback client:
 
 ```
-# server
-NANOBPM_API_TOKEN=s3cr3t nano-server ...
-# client
+# server (Nano rejects short tokens at startup; generate a long random one)
+export NANOBPM_API_TOKEN="$(openssl rand -hex 32)"
+nano-server ...
+# client (the same token value)
 CAMUNDA_REST_ADDRESS=http://nano.example:8080
-CAMUNDA_BEARER_TOKEN=s3cr3t
+CAMUNDA_BEARER_TOKEN=<the NANOBPM_API_TOKEN value>
 ```
 
 OAuth (client credentials):
