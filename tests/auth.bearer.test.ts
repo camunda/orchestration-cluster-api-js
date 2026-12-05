@@ -2,6 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
+import { configuredSecretsForRedaction } from '../src/runtime/auth';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 const TOKEN = 'nano-static-token-1234567890';
@@ -96,5 +97,35 @@ describe('BEARER auth strategy (static token)', () => {
     });
     expect(JSON.stringify(h.redacted)).not.toContain(TOKEN);
     expect(h.redacted.CAMUNDA_BEARER_TOKEN).toBeDefined();
+  });
+  // Class guard: a configured credential must stay redactable no matter which strategy wins.
+  describe.each([
+    ['explicit NONE', { CAMUNDA_AUTH_STRATEGY: 'NONE' }],
+    [
+      'OAuth inferred',
+      {
+        CAMUNDA_OAUTH_URL: 'https://auth.example',
+        CAMUNDA_CLIENT_ID: 'cid',
+        CAMUNDA_CLIENT_SECRET: 'csec-1234567890',
+      },
+    ],
+    ['explicit BASIC', { CAMUNDA_AUTH_STRATEGY: 'BASIC', CAMUNDA_BASIC_AUTH_USERNAME: 'u' }],
+    ['explicit BEARER', { CAMUNDA_AUTH_STRATEGY: 'BEARER' }],
+  ] as const)('redaction with mixed credentials (%s)', (_name, extra) => {
+    const BASIC_PW = 'basic-password-1234567890';
+    const h = hydrateConfig({
+      env: {},
+      overrides: {
+        ...extra,
+        CAMUNDA_BEARER_TOKEN: TOKEN,
+        CAMUNDA_BASIC_AUTH_USERNAME: 'u',
+        CAMUNDA_BASIC_AUTH_PASSWORD: BASIC_PW,
+      },
+    });
+    it('keeps every configured credential available for redaction', () => {
+      const secrets = configuredSecretsForRedaction(h.config);
+      expect(secrets).toContain(TOKEN);
+      expect(secrets).toContain(BASIC_PW);
+    });
   });
 });

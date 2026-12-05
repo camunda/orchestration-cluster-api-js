@@ -807,15 +807,21 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     },
     auth: {
       strategy: authStrategy as AuthStrategy,
+      // Credentials are carried whenever configured, independent of the active strategy, so
+      // configuredSecretsForRedaction() can still scrub them from logs and HTTP errors when
+      // another strategy (OAuth inference, explicit NONE) wins. Header selection keys on
+      // `strategy`, never on the presence of these objects.
       basic:
-        authStrategy === 'BASIC'
+        authStrategy === 'BASIC' ||
+        rawMap.CAMUNDA_BASIC_AUTH_USERNAME?.trim() ||
+        rawMap.CAMUNDA_BASIC_AUTH_PASSWORD?.trim()
           ? {
               username: rawMap.CAMUNDA_BASIC_AUTH_USERNAME?.trim(),
               password: wrapSecret(rawMap.CAMUNDA_BASIC_AUTH_PASSWORD?.trim()),
             }
           : undefined,
       bearer:
-        authStrategy === 'BEARER'
+        authStrategy === 'BEARER' || rawMap.CAMUNDA_BEARER_TOKEN?.trim()
           ? { token: wrapSecret(rawMap.CAMUNDA_BEARER_TOKEN?.trim()) }
           : undefined,
     },
