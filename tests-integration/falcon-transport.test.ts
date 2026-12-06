@@ -17,13 +17,16 @@ async function serviceOneJob(
 ): Promise<{ transport: string; outcome: unknown }> {
   const camunda = createCamundaClient({ config } as any);
   try {
+    // Dedicated process and job type: a worker on the shared 'test-job' type
+    // would race other integration files (e.g. methods/activateJobs.test.ts,
+    // which runs in parallel) for their jobs and make them activate nothing.
     const res = await camunda.deployResourcesFromFiles([
-      './tests-integration/fixtures/test-job-process.bpmn',
+      './tests-integration/fixtures/falcon-it-process.bpmn',
     ]);
     let worker: ReturnType<typeof camunda.createJobWorker> | undefined;
     const handled = new Promise<void>((resolve) => {
       worker = camunda.createJobWorker({
-        jobType: 'test-job',
+        jobType: 'falcon-it-job',
         maxParallelJobs: 5,
         jobTimeoutMs: 20_000,
         jobHandler: (job) => {
