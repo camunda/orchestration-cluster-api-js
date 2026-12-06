@@ -37,10 +37,33 @@ function runHook(hookPath: string): void {
   runFile('tsx', [rel]);
 }
 
+// Resolve a locally installed CLI to its JavaScript entry point (from the
+// package's `bin` field). npm's node_modules/.bin entries are `.cmd` shims on
+// Windows, which execFileSync cannot launch without a shell, so we run the JS
+// entry through the current Node binary instead — portable and still shell-free.
+function resolveBin(pkg: string, bin: string = pkg): string {
+  const pkgDir = path.join(ROOT, 'node_modules', pkg);
+  const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+  const entry = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.[bin];
+  if (typeof entry !== 'string') {
+    throw new Error(`[pipeline] ${pkg} does not declare a "${bin}" bin entry`);
+  }
+  return path.join(pkgDir, entry);
+}
+
+const BIN_PACKAGES: Record<string, string> = {
+  tsx: 'tsx',
+  'openapi-ts': '@hey-api/openapi-ts',
+  tsup: 'tsup',
+  vitest: 'vitest',
+};
+
 // Commands are spawned with an argv array and no shell, so paths derived from
 // the environment (cwd, hook file names) are never shell-parsed.
-function runFile(file: string, args: string[], env: NodeJS.ProcessEnv = process.env): void {
-  execFileSync(file, args, {
+function runFile(cli: string, args: string[], env: NodeJS.ProcessEnv = process.env): void {
+  const pkg = BIN_PACKAGES[cli];
+  if (!pkg) throw new Error(`[pipeline] unknown CLI: ${cli}`);
+  execFileSync(process.execPath, [resolveBin(pkg, cli), ...args], {
     cwd: ROOT,
     stdio: 'inherit',
     env,

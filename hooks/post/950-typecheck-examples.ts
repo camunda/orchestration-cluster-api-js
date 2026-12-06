@@ -21,7 +21,10 @@ if (!existsSync(tsconfig)) {
 
 try {
   // argv array, no shell: the tsconfig path comes from cwd and must not be shell-parsed.
-  execFileSync('npx', ['tsc', '-p', tsconfig], {
+  // Run the TypeScript CLI's JS entry through the current Node binary: `npx` is a
+  // `.cmd` shim on Windows, which execFileSync cannot launch without a shell.
+  const tscBin = resolve(root, 'node_modules', 'typescript', 'bin', 'tsc');
+  execFileSync(process.execPath, [tscBin, '-p', tsconfig], {
     cwd: root,
     stdio: 'inherit',
     shell: false,
