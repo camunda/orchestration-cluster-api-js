@@ -6,7 +6,7 @@
  * that maps the package import to source. This catches type-contract
  * regressions flowing in from upstream spec changes.
  */
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -20,7 +20,15 @@ if (!existsSync(tsconfig)) {
 }
 
 try {
-  execSync(`npx tsc -p ${JSON.stringify(tsconfig)}`, { cwd: root, stdio: 'inherit' });
+  // argv array, no shell: the tsconfig path comes from cwd and must not be shell-parsed.
+  // Run the TypeScript CLI's JS entry through the current Node binary: `npx` is a
+  // `.cmd` shim on Windows, which execFileSync cannot launch without a shell.
+  const tscBin = resolve(root, 'node_modules', 'typescript', 'bin', 'tsc');
+  execFileSync(process.execPath, [tscBin, '-p', tsconfig], {
+    cwd: root,
+    stdio: 'inherit',
+    shell: false,
+  });
   console.log('✓ API examples type-check passed');
 } catch {
   console.error('✗ API examples failed type-check — fix examples/*.ts');

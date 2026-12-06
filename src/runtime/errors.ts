@@ -89,6 +89,22 @@ export function isPresentWhenUnsupportedError(e: unknown): e is PresentWhenUnsup
 }
 
 // Attempt to classify any thrown value to a stable SdkError.
+/**
+ * Linear-time equivalent of `/Invalid .* request/i`. Error messages can come
+ * from the cluster, so a backtracking regex here is a ReDoS vector (CodeQL
+ * js/polynomial-redos). Matches when "invalid " occurs before a later " request".
+ */
+function isInvalidRequestMessage(message: unknown): boolean {
+  if (typeof message !== 'string') return false;
+  // `.` never matches a line terminator, so the original regex only matched
+  // within a single line: evaluate each line independently.
+  for (const line of message.toLowerCase().split(/[\n\r\u2028\u2029]/)) {
+    const start = line.indexOf('invalid ');
+    if (start !== -1 && line.lastIndexOf(' request') >= start + 'invalid '.length) return true;
+  }
+  return false;
+}
+
 export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError {
   if (isSdkError(err)) return err as SdkError;
   const e: any = err || {};
@@ -140,7 +156,7 @@ export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError 
   if (
     e?.code === 'VALIDATION_ERROR' ||
     /validation/i.test(e?.message || '') ||
-    /Invalid .* request/i.test(e?.message || '')
+    isInvalidRequestMessage(e?.message)
   ) {
     const vErr = new Error(e.message || 'Validation error') as ValidationSdkError;
     vErr.name = 'ValidationSdkError';

@@ -10,6 +10,11 @@ on:
       - main
       - 'stable/**'
 
+# Least privilege: every job only reads the repository. Jobs that need more
+# declare it themselves.
+permissions:
+  contents: read
+
 jobs:
   commitlint:
     if: github.event_name == 'pull_request'
@@ -18,6 +23,10 @@ jobs:
   breaking-change-guard:
     if: github.event_name == 'pull_request'
     uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@v1
+    # The guard reads the PR's labels to honour `breaking-change-approved`.
+    permissions:
+      contents: read
+      pull-requests: read
 
   quality:
     runs-on: ubuntu-latest
