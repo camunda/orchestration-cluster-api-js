@@ -293,7 +293,25 @@ export class FalconTransport {
           ws.onmessage = (ev: MessageEvent) => {
             if (this.ws !== ws) return;
             const f = decodeFrame(ev.data);
-            if (f) this.handle(f, settleResolve);
+            if (!f) return;
+            try {
+              this.handle(f, settleResolve);
+            } catch (e) {
+              if (reachedWelcome) throw e;
+              // The handshake failed (e.g. replaying subscriptions threw): de-select this socket
+              // and reset the connection state, so the reconnect loop retries instead of
+              // believing the link is open.
+              this.ws = null;
+              this.open = false;
+              this.credits = 0;
+              this.stopHeartbeat();
+              settleReject(e);
+              try {
+                ws.close(1011, 'handshake failed');
+              } catch {
+                /* ignore */
+              }
+            }
           };
           ws.onerror = () => {
             if (this.ws !== ws) return;
@@ -733,19 +751,19 @@ export class FalconJobCommandError extends Error {
  *
  * Every other member is the client's own.
  */
-export function falconCommandClient<C extends object>(client: C, transport: FalconTransport): C {
+export function falconCommandClient<C extends object>(
+  client: C,
+  transport: FalconTransport,
+  /** The REST address the socket was selected for; defaults to the client's current one. */
+  boundRestAddress?: unknown
+): C {
   const rest = client as any;
-  // The socket is bound to the endpoint it was opened for; REST fallbacks for its jobs must
+  // The socket is bound to the endpoint it was opened for; REST calls for its jobs must
   // go to the same server. After a reconfigure to another endpoint, fail instead of misrouting.
   const restAddressOf = (): unknown => rest.getConfig?.()?.restAddress;
-  const boundAddress = restAddressOf();
+  const boundAddress = boundRestAddress !== undefined ? boundRestAddress : restAddressOf();
   const guardRest =
-    (
-      operationId: 'completeJob' | 'failJob' | 'throwJobError',
-      jobKey: unknown,
-      call: () => unknown
-    ) =>
-    (): Promise<unknown> => {
+    (operationId: string, jobKey: unknown, call: () => unknown) => (): Promise<unknown> => {
       if (restAddressOf() !== boundAddress) {
         return Promise.reject(
           new FalconJobCommandError(
@@ -820,6 +838,14 @@ export function falconCommandClient<C extends object>(client: C, transport: Falc
         !unsupported(extra) && transport.throwError(String(jobKey), errorCode, errorMessage);
       return ack ? settle('throwJobError', String(jobKey), ack, viaRest) : viaRest();
     },
+    // Other job actions on this socket's jobs (cancelWorkflow, modifyJobTimeout, modifyRetries)
+    // also address keys that belong to the bound server.
+    cancelProcessInstance: (req, opts) =>
+      guardRest('cancelProcessInstance', req?.processInstanceKey, () =>
+        rest.cancelProcessInstance(req, opts)
+      )(),
+    updateJob: (req, opts) =>
+      guardRest('updateJob', req?.jobKey, () => rest.updateJob(req, opts))(),
   };
   return new Proxy(client, {
     get(target, prop) {

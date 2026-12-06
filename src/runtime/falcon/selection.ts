@@ -14,7 +14,13 @@ export type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 
 export type WorkerTransportSelection =
   | { kind: 'rest' }
-  | { kind: 'falcon'; transport: FalconTransport; module: typeof import('./transport') };
+  | {
+      kind: 'falcon';
+      transport: FalconTransport;
+      module: typeof import('./transport');
+      /** The REST address this socket was selected for. */
+      restAddress: string;
+    };
 
 /** Engine information a Nano gateway advertises on `GET /v2/topology`. */
 export interface NanoInfo {
@@ -133,6 +139,17 @@ async function select(
 ): Promise<WorkerTransportSelection> {
   const cfg = client.getConfig();
   const mode = cfg.falcon.transport;
+  const boundAddress = cfg.restAddress;
+  // The socket keeps this URL for its lifetime; never hand it another endpoint's credentials.
+  const endpointChanged = () => client.getConfig().restAddress !== boundAddress;
+  const boundHeaders = async () => {
+    if (endpointChanged())
+      throw new Error('falcon: client endpoint changed; not sending credentials');
+    const h = await client.getAuthHeaders();
+    if (endpointChanged())
+      throw new Error('falcon: client endpoint changed; not sending credentials');
+    return h;
+  };
   const log = client.logger().scope('falcon');
   // The mode can change after a worker was created (autoStart: false + reconfigure): honour it.
   if (mode !== 'auto' && mode !== 'falcon') return { kind: 'rest' };
@@ -155,7 +172,7 @@ async function select(
     mod = await loadTransportModule();
     transport = new mod.FalconTransport({
       url: mod.falconUrl(restBase(cfg.restAddress), path),
-      headers: () => client.getAuthHeaders(),
+      headers: boundHeaders,
       connectTimeoutMs: FALCON_CONNECT_TIMEOUT_MS,
       warn: (m) => log.warn(m),
       clock: client.clock,
@@ -169,7 +186,7 @@ async function select(
     return { kind: 'rest' };
   }
   entry.transport = transport;
-  return { kind: 'falcon', transport, module: mod };
+  return { kind: 'falcon', transport, module: mod, restAddress: boundAddress };
 }
 
 /**

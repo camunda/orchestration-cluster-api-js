@@ -292,7 +292,11 @@ export class JobWorker {
     const selection = await selectWorkerTransport(this._client as any);
     if (selection.kind === 'falcon') {
       this._falcon = selection.transport;
-      this._commands = selection.module.falconCommandClient(this._client, selection.transport);
+      this._commands = selection.module.falconCommandClient(
+        this._client,
+        selection.transport,
+        selection.restAddress
+      );
       this._transportKind = 'falcon';
     } else {
       this._transportKind = 'rest';
@@ -341,9 +345,11 @@ export class JobWorker {
   }
 
   /** Subscribe to pushed jobs over Falcon. Falls back to REST polling if the subscribe fails. */
-  private async _beginFalcon(jitterMs: number) {
+  private async _beginFalcon(jitterMs: number, alwaysYield = false) {
     const transport = this._falcon as FalconTransport;
-    if (jitterMs > 0) {
+    // A retry always waits on the clock, even for a 0ms delay, so repeated failures never
+    // spin through microtasks and starve socket events, timers and stop().
+    if (jitterMs > 0 || alwaysYield) {
       this._log.info(() => ['worker.start.jitter', { delayMs: jitterMs }]);
       const wait = new AbortController();
       this._pollWait = wait;
@@ -391,7 +397,7 @@ export class JobWorker {
           'worker.falcon.subscribeRetry',
           { attempt: this._consecutiveActivationErrors, retryInMs: delayMs },
         ]);
-        void this._beginFalcon(delayMs);
+        void this._beginFalcon(delayMs, true);
         return;
       }
       this._log.warn('worker.falcon.subscribeError: falling back to REST polling', e);
