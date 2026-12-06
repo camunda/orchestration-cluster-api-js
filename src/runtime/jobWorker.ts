@@ -225,6 +225,8 @@ export class JobWorker {
    * transport or endpoint while the handler runs.
    */
   private readonly _falconJobs = new WeakMap<object, CamundaClient>();
+  /** Releases the hold each Falcon activation keeps on the socket it was delivered on. */
+  private readonly _falconHolds = new WeakMap<object, () => void>();
 
   constructor(client: CamundaClient, cfg: JobWorkerConfig) {
     this._client = client;
@@ -535,6 +537,9 @@ export class JobWorker {
       this._client.clock
     );
     this._falconJobs.set(job, commands);
+    // Keep the delivering socket open until this activation settles, even if a reconfiguration
+    // retires it meanwhile: its terminal command can only be sent there.
+    if (this._falcon) this._falconHolds.set(job, this._falcon.hold());
     this._handleJob(job).catch((err) => {
       this._log.error('job.handler.unexpected', err);
     });
@@ -877,9 +882,13 @@ export class JobWorker {
     if (this._falconJobs.has(job) && terminalActionIssued(job)) {
       void terminalActionsSettled(job)
         .catch(() => {})
-        .finally(() => this._decrementOnce());
+        .finally(() => {
+          this._falconHolds.get(job)?.();
+          this._decrementOnce();
+        });
       return;
     }
+    this._falconHolds.get(job)?.();
     this._decrementOnce();
   }
 

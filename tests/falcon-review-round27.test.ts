@@ -90,3 +90,47 @@ describe('retiring a socket that is already reconnecting', () => {
     expect(t.reconnecting).toBe(false);
   });
 });
+
+describe('reconfiguration while a Falcon handler is still running', () => {
+  for (const [name, change] of [
+    ['audience', { CAMUNDA_TOKEN_AUDIENCE: 'aud-2' }],
+    ['client secret', { CAMUNDA_CLIENT_SECRET: 's2' }],
+    ['endpoint', { CAMUNDA_REST_ADDRESS: 'http://nano2:8080' }],
+  ] as const) {
+    it(`${name} change keeps the old socket open until the job completes on it`, async () => {
+      const c: any = createCamundaClient({ config: base, fetch });
+      let finish!: () => void;
+      const gate = new Promise<void>((r) => {
+        finish = r;
+      });
+      c.createJobWorker({
+        jobType: 'a',
+        maxParallelJobs: 1,
+        jobHandler: async (j: any) => {
+          await gate;
+          return j.complete();
+        },
+      } as any);
+      const ws = await FakeWebSocket.next();
+      ws.serverSend({ type: 'welcome', heartbeatMs: 0 });
+      await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
+      ws.serverSend({ type: 'job', job: { jobKey: '7', type: 'a', processInstanceKey: '1' } });
+      await new Promise((r) => setTimeout(r, 10));
+
+      c.configure({ config: { ...base, ...change } } as any);
+      const ws2 = await FakeWebSocket.next();
+      ws2.serverSend({ type: 'welcome', heartbeatMs: 0 });
+      await vi.waitFor(() => expect(ws2.sentOfType('subscribe')).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(ws.closedWith).toBeUndefined();
+
+      finish();
+      await vi.waitFor(() => expect(ws.sentOfType('completeJob')).toHaveLength(1));
+      const corr = ws.sentOfType('completeJob')[0].corr;
+      ws.serverSend({ type: 'commandResult', corr, status: 204, body: null });
+      // Released once the activation settled: the retired socket now closes.
+      await vi.waitFor(() => expect(ws.closedWith).not.toBeUndefined());
+      c.stopAllWorkers();
+    });
+  }
+});

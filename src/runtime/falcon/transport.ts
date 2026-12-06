@@ -170,6 +170,8 @@ export class FalconTransport {
   private closed = false;
   /** Superseded by a reconfiguration: drain, then close; never reconnect. */
   private retiring = false;
+  /** Activations delivered on this socket whose handler or terminal commands have not settled. */
+  private holds = 0;
   private reconnecting = false;
   /** Aborts the reconnect backoff sleep on close(). */
   private reconnectAbort: AbortController | null = null;
@@ -677,10 +679,31 @@ export class FalconTransport {
     this.closeIfRetiredIdle();
   }
 
+  /**
+   * Keep this socket open (even once retired) while an activation delivered on it is still
+   * being handled, so its complete/fail/error can still be sent. Returns an idempotent release.
+   */
+  hold(): () => void {
+    this.holds++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holds--;
+      this.closeIfRetiredIdle();
+    };
+  }
+
   private closeIfRetiredIdle(): void {
     if (!this.retiring || this.closed) return;
     queueMicrotask(() => {
-      if (this.retiring && !this.closed && this.subs.size === 0 && this.pending.size === 0) {
+      if (
+        this.retiring &&
+        !this.closed &&
+        this.subs.size === 0 &&
+        this.pending.size === 0 &&
+        this.holds === 0
+      ) {
         this.close();
       }
     });
