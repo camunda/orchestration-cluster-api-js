@@ -158,8 +158,11 @@ async function select(
     const nano = await detectNano(
       cfg.restAddress,
       clientFetch(client),
-      await client.getAuthHeaders().catch(() => ({}))
+      await boundHeaders().catch(() => ({}))
     );
+    // The probe answered for the endpoint this selection started with; a reconfigure
+    // since then means this result (and any socket to that endpoint) no longer applies.
+    if (endpointChanged()) return { kind: 'rest' };
     if (!nano) {
       log.info('falcon.probe: server advertises no Falcon endpoint; job workers use REST');
       return { kind: 'rest' };

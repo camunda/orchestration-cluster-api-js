@@ -422,7 +422,11 @@ export class JobWorker {
     if (this._stopped) return;
     this._activation.reserve(1);
     const job = enrichActivatedJob(
-      raw as unknown as ActivatedJobResult,
+      {
+        ...raw,
+        variables: raw.variables ?? {},
+        customHeaders: raw.customHeaders ?? {},
+      } as unknown as ActivatedJobResult,
       this._commands,
       this._client.logger().scope(`job:${raw.jobKey}`),
       this._client.clock

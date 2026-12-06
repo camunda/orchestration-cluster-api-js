@@ -782,6 +782,21 @@ export function falconCommandClient<C extends object>(
       }
       return Promise.resolve(call());
     };
+  /**
+   * The generated operations read `this._client` only at send time (after any request
+   * validation awaits). This view refuses that read once the endpoint changed, so a
+   * reconfigure during validation cannot send the command to another server.
+   */
+  const pinned: any = new Proxy(rest, {
+    get(target, prop) {
+      if (prop === '_client' && restAddressOf() !== boundAddress) {
+        throw new Error(
+          'falcon: client endpoint changed since this Falcon connection opened; refusing to send the command to a different server'
+        );
+      }
+      return Reflect.get(target, prop, target);
+    },
+  });
   const settle = async (
     operationId: 'completeJob' | 'failJob' | 'throwJobError',
     jobKey: string,
@@ -823,20 +838,24 @@ export function falconCommandClient<C extends object>(
   };
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
     completeJob: (req, opts) => {
-      const viaRest = guardRest('completeJob', req?.jobKey, () => rest.completeJob(req, opts));
+      const viaRest = guardRest('completeJob', req?.jobKey, () =>
+        rest.completeJob.call(pinned, req, opts)
+      );
       const { jobKey, variables, ...extra } = req ?? {};
       const ack =
         !unsupported(extra) && transport.completeJob(String(jobKey), variables ?? undefined);
       return ack ? settle('completeJob', String(jobKey), ack, viaRest) : viaRest();
     },
     failJob: (req, opts) => {
-      const viaRest = guardRest('failJob', req?.jobKey, () => rest.failJob(req, opts));
+      const viaRest = guardRest('failJob', req?.jobKey, () => rest.failJob.call(pinned, req, opts));
       const { jobKey, retries, errorMessage, ...extra } = req ?? {};
       const ack = !unsupported(extra) && transport.failJob(String(jobKey), retries, errorMessage);
       return ack ? settle('failJob', String(jobKey), ack, viaRest) : viaRest();
     },
     throwJobError: (req, opts) => {
-      const viaRest = guardRest('throwJobError', req?.jobKey, () => rest.throwJobError(req, opts));
+      const viaRest = guardRest('throwJobError', req?.jobKey, () =>
+        rest.throwJobError.call(pinned, req, opts)
+      );
       const { jobKey, errorCode, errorMessage, ...extra } = req ?? {};
       const ack =
         !unsupported(extra) && transport.throwError(String(jobKey), errorCode, errorMessage);
@@ -846,10 +865,10 @@ export function falconCommandClient<C extends object>(
     // also address keys that belong to the bound server.
     cancelProcessInstance: (req, opts) =>
       guardRest('cancelProcessInstance', req?.processInstanceKey, () =>
-        rest.cancelProcessInstance(req, opts)
+        rest.cancelProcessInstance.call(pinned, req, opts)
       )(),
     updateJob: (req, opts) =>
-      guardRest('updateJob', req?.jobKey, () => rest.updateJob(req, opts))(),
+      guardRest('updateJob', req?.jobKey, () => rest.updateJob.call(pinned, req, opts))(),
   };
   return new Proxy(client, {
     get(target, prop) {
