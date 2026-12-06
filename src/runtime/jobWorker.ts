@@ -3,7 +3,14 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
+  selectWorkerTransport,
+  type WorkerTransportKind,
+  type WorkerTransportMode,
+} from './falcon/selection';
+import type { FalconTransport, JobFrame, Subscription } from './falcon/transport';
+import {
   type EnrichedActivatedJob,
+  enrichActivatedJob,
   JOB_COMMAND_RETRY_OVERRIDE,
   jobCommandCallOptions,
   runTerminalAction,
@@ -28,6 +35,9 @@ type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 // Unique symbol used as opaque receipt sentinel for completed job actions.
 export const JobActionReceipt = 'JOB_ACTION_RECEIPT' as const;
 export type JobActionReceipt = typeof JobActionReceipt;
+
+/** The only tenant a Falcon subscription serves (it carries no tenant filter). */
+const FALCON_TENANT_ID = '<default>';
 
 export interface JobWorkerConfig<
   In extends z.ZodTypeAny = any,
@@ -200,6 +210,18 @@ export class JobWorker {
   private _consecutiveActivationErrors = 0;
   private _log: ReturnType<CamundaClient['logger']>;
   private _startGate: WorkerStartGate;
+  /** Transport this worker uses (see the `transport` getter). */
+  private _transportKind: WorkerTransportKind = 'pending';
+  private _falcon: FalconTransport | null = null;
+  private _falconSub: Subscription | null = null;
+  /** Client used for job commands: the REST client, or the Falcon command adapter. */
+  private _commands: CamundaClient;
+  /**
+   * The command client and transport each pushed (Falcon) activation was delivered with.
+   * Its commands and slot accounting stay bound to them even if the worker switches
+   * transport or endpoint while the handler runs.
+   */
+  private readonly _falconJobs = new WeakMap<object, CamundaClient>();
 
   constructor(client: CamundaClient, cfg: JobWorkerConfig) {
     this._client = client;
@@ -235,8 +257,20 @@ export class JobWorker {
     // so its readiness signal is already-resolved. The gate is still required: it
     // holds the first poll until after the tick in which the factory returns the
     // handle, and it makes start() idempotent across the whole worker lifetime.
+    this._commands = client;
+    const mode = workerTransportMode(client);
+    if (mode === 'rest') this._transportKind = 'rest';
+    // Read the mode when the gate runs, so configure() between construction and
+    // start() (autoStart: false) is honoured; REST mode still skips any probe.
     this._startGate = new WorkerStartGate(
-      () => Promise.resolve(),
+      () => {
+        if (workerTransportMode(this._client) === 'rest') {
+          this._transportKind = 'rest';
+          return Promise.resolve();
+        }
+        this._transportKind = 'pending';
+        return this._selectTransport();
+      },
       () => this._stopped
     );
     if (this._cfg.autoStart) this.start();
@@ -250,6 +284,105 @@ export class JobWorker {
   }
   get stopped() {
     return this._stopped;
+  }
+  /**
+   * The transport this worker uses to receive jobs: `'rest'` (activateJobs long
+   * polling) or `'falcon'` (jobs pushed over Nano's Falcon WebSocket protocol).
+   * `'pending'` while `CAMUNDA_WORKER_TRANSPORT=auto|falcon` selection is in flight.
+   */
+  get transport(): WorkerTransportKind {
+    return this._transportKind;
+  }
+
+  /** Resolve the client-wide transport selection (shared by all workers of the client). */
+  private async _selectTransport(): Promise<void> {
+    if (this._cfg.withLease) {
+      // Falcon does not support leased activation yet: never drop the requested fence.
+      if (workerTransportMode(this._client) === 'falcon') {
+        throw new Error(
+          'withLease: true is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon); use auto or rest'
+        );
+      }
+      this._transportKind = 'rest';
+      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'withLease' }]);
+      return;
+    }
+    if (this._restOnlyReason()) {
+      this._transportKind = 'rest';
+      return;
+    }
+    // configure() may change the mode, endpoint, auth, TLS, tenant or validation settings
+    // while selection is pending: re-check eligibility, then reselect until the selection
+    // matches the configuration current when it resolves, so a stale Falcon selection never starts.
+    let selection = await selectWorkerTransport(this._client as any);
+    for (let i = 0; ; i++) {
+      // stopAllWorkers()/stop() may run while a probe is pending: never create a new
+      // selection (and socket) after shutdown.
+      if (this._stopped) {
+        this._transportKind = 'rest';
+        return;
+      }
+      if (selection.kind === 'falcon' && this._restOnlyReason()) {
+        this._transportKind = 'rest';
+        return;
+      }
+      const next = selectWorkerTransport(this._client as any);
+      const resolved = await next;
+      if (this._stopped) {
+        this._transportKind = 'rest';
+        return;
+      }
+      if (resolved === selection) break;
+      if (i >= 4) throw new Error('falcon: configuration kept changing during transport selection');
+      selection = resolved;
+    }
+    if (selection.kind === 'falcon') {
+      this._falcon = selection.transport;
+      this._commands = selection.module.falconCommandClient(
+        this._client,
+        selection.transport,
+        selection.restAddress
+      );
+      this._transportKind = 'falcon';
+    } else {
+      this._transportKind = 'rest';
+    }
+    this._log.info(() => ['worker.transport', { transport: this._transportKind }]);
+  }
+
+  /**
+   * Settings that keep this worker on REST. Returns the reason (and logs it) for `auto`,
+   * throws for forced `falcon`, or returns undefined when Falcon is allowed.
+   */
+  private _restOnlyReason(): string | undefined {
+    // Falcon subscriptions carry no tenant filter: they receive the server's default-tenant
+    // jobs only. REST activation scopes to CAMUNDA_DEFAULT_TENANT_ID, so a worker configured for
+    // another tenant stays on REST (auto) or fails to start (forced falcon) rather than losing
+    // its tenant scope.
+    const tenant = (this._client as any).getConfig?.()?.defaultTenantId;
+    if (tenant != null && tenant !== FALCON_TENANT_ID) {
+      if (workerTransportMode(this._client) === 'falcon') {
+        throw new Error(
+          `CAMUNDA_DEFAULT_TENANT_ID=${tenant} is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which only serves the '${FALCON_TENANT_ID}' tenant; use auto or rest`
+        );
+      }
+      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'tenant' }]);
+      return 'tenant';
+    }
+    // Pushed Falcon jobs never pass through the generated activateJobs response validation.
+    // With response validation enabled, stay on REST (auto) or fail to start (forced falcon)
+    // rather than silently skipping it. Fail closed on an unknown mode.
+    const resMode = (this._client as any)._validation?.settings?.res;
+    if (resMode !== undefined && resMode !== 'none') {
+      if (workerTransportMode(this._client) === 'falcon') {
+        throw new Error(
+          `response validation (CAMUNDA_SDK_VALIDATION res:${resMode}) is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which does not validate pushed jobs; use auto or rest, or res:none`
+        );
+      }
+      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'validation' }]);
+      return 'validation';
+    }
+    return undefined;
   }
 
   /**
@@ -280,6 +413,10 @@ export class JobWorker {
   }
 
   private _beginPolling(jitterMs: number) {
+    if (this._falcon) {
+      void this._beginFalcon(jitterMs);
+      return;
+    }
     if (jitterMs > 0) {
       this._log.info(() => ['worker.start.jitter', { delayMs: jitterMs }]);
       this._scheduleNext(jitterMs);
@@ -288,8 +425,173 @@ export class JobWorker {
     }
   }
 
+  /** Subscribe to pushed jobs over Falcon. Falls back to REST polling if the subscribe fails. */
+  private async _beginFalcon(jitterMs: number, alwaysYield = false) {
+    const transport = this._falcon as FalconTransport;
+    // A retry always waits on the clock, even for a 0ms delay, so repeated failures never
+    // spin through microtasks and starve socket events, timers and stop().
+    if (jitterMs > 0 || alwaysYield) {
+      this._log.info(() => ['worker.start.jitter', { delayMs: jitterMs }]);
+      const wait = new AbortController();
+      this._pollWait = wait;
+      try {
+        await this._client.clock.sleep(jitterMs, wait.signal);
+      } catch {
+        return; // stopped during the jitter delay
+      }
+      if (this._pollWait === wait) this._pollWait = null;
+    }
+    // configure() may have moved this worker off Falcon (or changed eligibility) while it
+    // waited: never subscribe with a stale transport.
+    if (this._stopped || this._falcon !== transport) return;
+    if (!this._falconStillEligible()) return;
+    const activation = this._activation;
+    const sub: Subscription = {
+      jobType: this._cfg.jobType,
+      worker: this._name,
+      // Read on every (re)subscribe: only grant the slots that are free.
+      get credits() {
+        return Math.max(0, activation.capacity - activation.inFlight);
+      },
+      timeoutMs: this._jobTimeoutMs,
+      fetchVariables:
+        this._cfg.fetchVariables && this._cfg.fetchVariables.length > 0
+          ? [...this._cfg.fetchVariables]
+          : null,
+      onJob: (raw) => this._onFalconJob(raw),
+    };
+    this._falconSub = sub;
+    try {
+      await transport.subscribe(sub);
+      if (this._falconSub !== sub || this._falcon !== transport) {
+        // Superseded (stop() or a transport switch) while subscribing: drop the stale subscription.
+        transport.unsubscribe(this._cfg.jobType, sub);
+        return;
+      }
+      this._consecutiveActivationErrors = 0;
+    } catch (e) {
+      if (this._falconSub === sub) this._falconSub = null;
+      if (this._stopped || this._falcon !== transport) return;
+      if (workerTransportMode(this._client) === 'falcon') {
+        // Explicit Falcon never falls back to REST. Retry the subscribe with the
+        // activation backoff, so the worker is never left silently idle.
+        this._consecutiveActivationErrors += 1;
+        const delayMs = nextActivationRetryDelayMs(
+          this._consecutiveActivationErrors,
+          this._cfg,
+          () => this._client.random.next()
+        );
+        this._log.error('worker.falcon.subscribeError', e);
+        this._log.debug(() => [
+          'worker.falcon.subscribeRetry',
+          { attempt: this._consecutiveActivationErrors, retryInMs: delayMs },
+        ]);
+        void this._beginFalcon(delayMs, true);
+        return;
+      }
+      this._log.warn('worker.falcon.subscribeError: falling back to REST polling', e);
+      this._falcon = null;
+      this._commands = this._client;
+      this._transportKind = 'rest';
+      this._scheduleNext(0);
+    }
+  }
+
+  private _onFalconJob(raw: JobFrame) {
+    // A job pushed after stop() is left to time out and be re-activated.
+    if (this._stopped) return;
+    // configure() may have changed the tenant or enabled response validation since this
+    // worker subscribed. Recheck before handing over a pushed job: it would bypass the new
+    // tenant scope or validation, so leave it to time out and be re-activated instead.
+    if (!this._falconStillEligible()) return;
+    // A push beyond capacity (duplicate or unexpected frame) must not bypass
+    // maxParallelJobs: leave it unhandled to time out and be re-activated.
+    if (this._activation.reserve(1) === 0) {
+      this._log.warn('worker.falcon.overCapacity', { jobKey: raw.jobKey });
+      return;
+    }
+    const commands = this._commands;
+    const job = enrichActivatedJob(
+      {
+        ...raw,
+        variables: raw.variables ?? {},
+        customHeaders: raw.customHeaders ?? {},
+      } as unknown as ActivatedJobResult,
+      this._commands,
+      this._client.logger().scope(`job:${raw.jobKey}`),
+      this._client.clock
+    );
+    this._falconJobs.set(job, commands);
+    this._handleJob(job).catch((err) => {
+      this._log.error('job.handler.unexpected', err);
+    });
+  }
+
+  /**
+   * Whether the active Falcon subscription still matches the current configuration. When it
+   * no longer does, `auto` moves the worker to REST polling and forced `falcon` stops it.
+   */
+  private _falconStillEligible(): boolean {
+    let reason: string | undefined;
+    try {
+      reason = this._falconSettingsReason() ?? this._restOnlyReason();
+    } catch (e) {
+      this._log.error('worker.falcon.reconfigured: stopping worker', e);
+      this.stop();
+      return false;
+    }
+    if (reason === undefined) return true;
+    this._stopFalcon();
+    this._falcon = null;
+    this._commands = this._client;
+    this._transportKind = 'rest';
+    this._scheduleNext(0);
+    return false;
+  }
+
+  /**
+   * Transport-mode and TLS settings checked at selection time. configure() can change them
+   * after a worker subscribed: `rest` moves the worker to REST; custom TLS moves `auto` to
+   * REST and stops forced `falcon` (the socket does not apply it).
+   */
+  private _falconSettingsReason(): string | undefined {
+    const mode = workerTransportMode(this._client);
+    if (mode !== 'auto' && mode !== 'falcon') return 'mode';
+    if ((this._client as any).getConfig?.()?.mtls) {
+      if (mode === 'falcon') {
+        throw new Error(
+          'falcon: custom TLS (mTLS / CA) settings are not supported by the Falcon socket; set CAMUNDA_WORKER_TRANSPORT=rest or auto'
+        );
+      }
+      return 'tls';
+    }
+    return undefined;
+  }
+
+  /**
+   * @internal Called by the client after configure(): re-check an active Falcon subscription
+   * at once, so an idle worker never stays on a stale subscription waiting for a pushed job.
+   */
+  _onClientReconfigured(): void {
+    if (this._stopped || this._transportKind !== 'falcon' || !this._falcon) return;
+    this._falconStillEligible();
+  }
+
+  /** The command client for a job: the one its Falcon activation was bound to, else the current one. */
+  private _commandsFor(job: object): CamundaClient {
+    return this._falconJobs.get(job) ?? this._commands;
+  }
+
+  private _stopFalcon() {
+    if (this._falcon && this._falconSub) {
+      this._falcon.unsubscribe(this._cfg.jobType, this._falconSub);
+    }
+    this._falconSub = null;
+  }
+
   stop() {
     this._stopped = true;
+    this._stopFalcon();
     this._pollWait?.abort();
     this._pollWait = null;
     if (this._inFlightActivation?.cancel) {
@@ -312,6 +614,7 @@ export class JobWorker {
       {
         haltPolling: () => {
           this._stopped = true;
+          this._stopFalcon();
           this._pollWait?.abort();
           this._pollWait = null;
         },
@@ -525,8 +828,26 @@ export class JobWorker {
       await autoFail;
       return JobActionReceipt;
     } finally {
-      this._decrementOnce();
+      this._releaseAfterTerminalActions(job);
     }
+  }
+
+  /**
+   * Release the job's slot. On Falcon a freed slot returns a job credit, so a terminal
+   * command the handler left in flight must settle first; otherwise the worker would be
+   * granted another job while this one is still unacknowledged, exceeding maxParallelJobs.
+   * Falcon acknowledgements are bounded (ack timeout), so this cannot hold the slot forever.
+   */
+  private _releaseAfterTerminalActions(job: Job<any, any>): void {
+    // Keyed on how the job was delivered, not the current transport: a Falcon job's slot
+    // is held until its command settles even after the worker switched to REST.
+    if (this._falconJobs.has(job) && terminalActionIssued(job)) {
+      void terminalActionsSettled(job)
+        .catch(() => {})
+        .finally(() => this._decrementOnce());
+      return;
+    }
+    this._decrementOnce();
   }
 
   /**
@@ -560,7 +881,7 @@ export class JobWorker {
         job,
         'fail',
         () =>
-          this._client.failJob(
+          this._commandsFor(raw).failJob(
             {
               jobKey: raw.jobKey,
               errorMessage: e?.message || 'Handler error',
@@ -585,7 +906,7 @@ export class JobWorker {
 
   private async _failValidation(raw: ActivatedJobResult, msg: string) {
     try {
-      await this._client.failJob(
+      await this._commandsFor(raw).failJob(
         {
           jobKey: raw.jobKey,
           errorMessage: msg,
@@ -612,6 +933,17 @@ export class JobWorker {
    */
   private _releaseSlot() {
     const wake = this._activation.release(1);
+    // Falcon: each freed slot returns one job credit, keeping demand at maxParallelJobs.
+    if (this._falcon && this._falconSub && !this._stopped) {
+      // A failed credit write must never escape slot cleanup: callers run this from detached
+      // `.finally()` handlers, so a throw would be an unhandled rejection. Reconnect
+      // recalculates the available credits, so logging is enough.
+      try {
+        this._falcon.grantCredits(this._cfg.jobType, 1);
+      } catch (e) {
+        this._log.warn('falcon.credit.grant.error', e);
+      }
+    }
     if (wake && !this._stopped && this._waitingForCapacity && this._pollWait) {
       this._waitingForCapacity = false;
       this._pollWait.abort();
@@ -684,4 +1016,12 @@ export function logJobCommandFailure(
       { ...info, attempts }
     );
   }
+}
+
+/** The client's configured worker transport mode; `'rest'` for clients without the setting. */
+function workerTransportMode(client: CamundaClient): WorkerTransportMode {
+  const getConfig = (client as any)?.getConfig;
+  if (typeof getConfig !== 'function') return 'rest';
+  const t = getConfig.call(client)?.falcon?.transport;
+  return t === 'auto' || t === 'falcon' ? t : 'rest';
 }

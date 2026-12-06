@@ -32,6 +32,16 @@ export {
   isPresentWhenUnsupportedError,
   isSdkError,
 } from './runtime/errors';
+export {
+  ConnectTimeoutError,
+  FalconUnavailableError,
+  MalformedFrameError,
+  SubmissionTimeoutError,
+} from './runtime/falcon/errors';
+export type {
+  WorkerTransportKind,
+  WorkerTransportMode,
+} from './runtime/falcon/selection';
 export type { EnrichedActivatedJob, EnrichedActivatedJobOf } from './runtime/jobActions';
 // Public re-exports for worker API
 export type { Job, JobActionReceipt, JobWorker, JobWorkerConfig } from './runtime/jobWorker';

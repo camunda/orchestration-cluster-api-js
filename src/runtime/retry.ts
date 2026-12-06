@@ -321,6 +321,16 @@ export const JOB_DEADLINE_STALE_PROBE: unique symbol = Symbol.for(
   '@camunda8/orchestration-cluster-api/jobDeadlineStaleProbe'
 );
 
+/**
+ * Internal key on per-call `jobCommandRetry` options: the command was already sent once over
+ * another transport (Falcon) and answered 429/503 (not applied). The REST send is then a
+ * retry, so the lease fence applies to it from the first REST attempt.
+ * @internal
+ */
+export const JOB_COMMAND_PRIOR_ATTEMPT: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobCommandPriorAttempt'
+);
+
 export const DEFAULT_JOB_COMMAND_RETRY: JobCommandRetryConfig = {
   unfencedFailAndError: 'off',
   leaseMarginMs: 2000,
@@ -378,6 +388,12 @@ export interface JobCommandExecution {
   deadline?: number | string | null;
   /** Live check: true once the job's timeout was changed, so `deadline` no longer applies. */
   deadlineStale?: () => boolean;
+  /**
+   * The error of a not-applied attempt already sent over another transport (Falcon 429/503).
+   * The first REST send then counts as a retry: the lease fence is checked before it and at
+   * its send boundary.
+   */
+  priorAttempt?: unknown;
 }
 
 /**
@@ -447,6 +463,10 @@ export async function executeJobCommandWithRetry<T>(
   let attempt = 0;
   let anyUnknown = false;
   let lastError: any;
+  // A not-applied attempt already sent over another transport is attempt 1: it goes through
+  // the same retry decision and backoff as any failed attempt (attempt limit, retry: false).
+  let pendingPrior: { error: unknown } | undefined =
+    exec.priorAttempt !== undefined ? { error: exec.priorAttempt } : undefined;
   // Re-check the lease cutoff right before each unfenced retry reaches the transport: request
   // interceptors (e.g. authentication) may wait after the check below the backoff sleep.
   const cutoffMarker = Symbol('lease-cutoff');
@@ -476,6 +496,11 @@ export async function executeJobCommandWithRetry<T>(
     for (;;) {
       attempt++;
       try {
+        if (pendingPrior) {
+          const prior = pendingPrior.error;
+          pendingPrior = undefined;
+          throw prior;
+        }
         return await op();
       } catch (e: any) {
         if (lastError !== undefined && hitCutoff(e)) {

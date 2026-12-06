@@ -34,6 +34,7 @@ import {
   type HttpRetryPolicy,
   isJobCommandOperation,
   isJobCommandOutcomeUnknown,
+  JOB_COMMAND_PRIOR_ATTEMPT,
   JOB_DEADLINE_STALE_PROBE,
   type JobCommandRetryConfig,
   type JobCommandRetryOptions,
@@ -353,10 +354,12 @@ export class CamundaCore {
         'HTTP request and response bodies will be logged; this may leak sensitive information. Use only for local debugging.'
       );
     }
+    const authedClient = this._client;
     installAuthInterceptor(
-      this._client,
+      authedClient,
       () => this._config.auth.strategy,
-      () => this._auth.getAuthHeaders()
+      () => this._auth.getAuthHeaders(),
+      () => this._client === authedClient
     );
     // After the auth interceptor: it replaces the request (see installSendTracking).
     installSendTracking(this._client);
@@ -511,10 +514,12 @@ export class CamundaCore {
       // See createClient() above: carry exact-address mode to the sdk.gen.ts resolver.
       restAddressExact: this._config.restAddressExact,
     } as Config & { restAddressExact?: boolean });
+    const authedClient = this._client;
     installAuthInterceptor(
-      this._client,
+      authedClient,
       () => this._config.auth.strategy,
-      () => this._auth.getAuthHeaders()
+      () => this._auth.getAuthHeaders(),
+      () => this._client === authedClient
     );
     installSendTracking(this._client);
     // Update logger level / transport if provided, else apply config log level
@@ -729,6 +734,7 @@ export class CamundaCore {
           settings,
           deadline: perCall.deadline,
           deadlineStale: (perCall as any)[JOB_DEADLINE_STALE_PROBE],
+          priorAttempt: (perCall as any)[JOB_COMMAND_PRIOR_ATTEMPT],
         },
         policy,
         {

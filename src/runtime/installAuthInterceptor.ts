@@ -4,16 +4,37 @@ import type { Client } from '../gen/client/types.gen';
  * Installs a request interceptor on the provided client that injects the Authorization
  * header using the supplied getAuthHeaders callback while auth strategy is not NONE.
  * Safe to call multiple times on fresh client instances (e.g., after reconfigure).
+ *
+ * `isCurrent` reports whether `client` is still the active client. A superseded client
+ * (one replaced by configure()) may still send: a retry in backoff keeps the client it
+ * started with. Its requests go to the old endpoint, while the auth callbacks read the
+ * current configuration, so attaching them would send the new endpoint's credentials to
+ * the old server. Such requests are refused, checked at every send and again after the
+ * asynchronous credential lookup.
  */
 export function installAuthInterceptor(
   client: Client,
   getStrategy: () => string,
-  getAuthHeaders: () => Promise<Record<string, string>>
+  getAuthHeaders: () => Promise<Record<string, string>>,
+  isCurrent: () => boolean = () => true
 ) {
+  const check = () => {
+    if (!isCurrent()) throw new Error('client configuration changed; request refused');
+  };
   client.interceptors.request.use(async (request) => {
+    check();
+    let hdrs: Record<string, string> | undefined;
     try {
       if (getStrategy() === 'NONE') return request;
-      const hdrs = await getAuthHeaders();
+      hdrs = await getAuthHeaders();
+    } catch {
+      // A failed lookup must not bypass the post-lookup identity check: the client may
+      // have been replaced while it was pending.
+      check();
+      return request;
+    }
+    check();
+    try {
       const auth = hdrs?.Authorization;
       if (auth && !request.headers.get('Authorization')) {
         const h = new Headers(request.headers);

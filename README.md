@@ -1118,6 +1118,49 @@ const client = createCamundaClient({
 });
 ```
 
+### Worker Transport: REST or Falcon (Nano)
+
+Job workers created with `createJobWorker` receive jobs over one of two transports:
+
+- **REST** (default): long-polling `activateJobs`, available on every Camunda 8 server.
+- **Falcon**: jobs pushed over a single WebSocket per client, offered by [Nano](https://github.com/jwulf/nano-sdk-js) servers. Completions, failures and errors travel over the same socket (requests the Falcon frame cannot carry, such as a completion with a `result`, still go over REST). A job command settles when Nano's correlated `commandResult` arrives, not when it is sent, so the worker's slot is held until the engine has acknowledged it, as on REST. A 429/503 reply re-sends the command over REST (with the REST retry policy); any other non-2xx rejects with that `status`; a dropped link or no reply within 30 seconds rejects with `outcomeUnknown: true`, and no automatic `failJob` follows. The handler API, `maxParallelJobs` capacity, `stop()` / `stopGracefully()` behaviour are the same on both transports. On Falcon, a client streams one subscription per job type, so create one worker per job type per client.
+
+Select the transport with `CAMUNDA_WORKER_TRANSPORT`:
+
+| Value    | Behaviour |
+| -------- | --------- |
+| `rest`   | Default. Always long-poll over REST. No probe request. |
+| `auto`   | Probe the server once per client (`GET /v2/topology`). If it advertises a Falcon endpoint, all job workers of the client stream over Falcon; otherwise (Camunda 8) they use REST. Workers created while the probe is in flight wait for its result. If the WebSocket cannot be opened, or the handshake does not finish within 5 seconds (for example a proxy that blocks WebSocket upgrades), workers fall back to REST. |
+| `falcon` | Always use Falcon at `/falcon`. A connection failure is logged and the worker does not start; it does not fall back to REST. |
+
+Some workers cannot use Falcon and always use REST in `auto`, even when the probe succeeds. With `falcon` they fail to start instead of silently losing these settings:
+
+- workers created with `withLease: true` (Falcon has no leased activation);
+- clients whose `CAMUNDA_DEFAULT_TENANT_ID` is not `<default>` (Falcon serves the default tenant only);
+- clients with custom TLS settings (mTLS certificates or a custom CA), which the WebSocket does not apply;
+- clients with response validation enabled (`CAMUNDA_SDK_VALIDATION` with `res:` other than `none`), because pushed jobs do not pass through the REST response validation.
+
+<!-- snippet-source: examples/readme.ts | regions: ReadmeWorkerTransport -->
+```ts
+const client = createCamundaClient({
+  config: { CAMUNDA_WORKER_TRANSPORT: 'auto' },
+});
+const worker = client.createJobWorker({
+  jobType: 'payment',
+  jobHandler: async (job) => job.complete(),
+});
+// 'pending' until the server has been probed, then 'rest' or 'falcon'
+console.log(worker.transport);
+```
+
+`worker.transport` reports the transport a worker actually uses (`'pending'`, `'rest'` or `'falcon'`), so a test harness can detect a run that silently fell back to REST. `stopAllWorkers()` closes the client's Falcon connection. Stopping a single worker removes its subscription on the client but leaves the shared socket open: the server can still push up to the worker's outstanding job credits (no new credits are granted after `stop()`), and those jobs are not handled and become available again after their job timeout. Threaded job workers always use REST.
+
+The Falcon connection reuses the client's authentication: the upgrade request carries the same headers as REST calls (in Node.js; browsers cannot set headers on a WebSocket).
+
+**WebSocket runtime.** Falcon uses the global `WebSocket` of browsers, Deno, Bun and Node.js 22+. On runtimes without one, install the optional peer dependency [`ws`](https://www.npmjs.com/package/ws) (`npm install ws`); without it, selecting Falcon fails with a `FalconUnavailableError` (`auto` falls back to REST). The SDK has no hard dependency on `ws`, and the Falcon code is loaded with a lazy `import()` only when a worker selects it, so REST-only applications do not ship or load it.
+
+Falcon errors are exported for `instanceof` checks: `ConnectTimeoutError` (handshake did not finish in time), `MalformedFrameError` (the server sent a frame missing a required field), `SubmissionTimeoutError` (no submission credit granted in time) and `FalconUnavailableError`.
+
 ### Receipt Type (Unique Symbol)
 
 Action methods return a unique symbol (not a string) to avoid accidental misuse and allow internal metrics. If you store the receipt, annotate its type as `JobActionReceipt` to preserve uniqueness:

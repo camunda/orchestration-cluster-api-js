@@ -17,7 +17,7 @@
 // Usage: node scripts/check-tree-shaking.mjs [--report]
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
@@ -37,7 +37,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // Raised to 608 KB for deep output redaction of every log/support-log sink (#784): ~601 KB.
 // Raised to 616 KB for the contract kernel (#772) that now drives the HTTP gate, job-command
 // retry and worker activation: the effect client measured ~610 KB.
-const CLIENT_BUDGET = 616 * 1024;
+// Raised to 624 KB when Falcon send-time endpoint checks (#843) landed on top of the
+// #820 redaction hardening: the effect client measured ~616.5 KB.
+const CLIENT_BUDGET = 624 * 1024;
 const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
@@ -92,6 +94,8 @@ const FN = {
   // included (#784), took the core to ~170 KB.
   // 180 KB: redacting Error metadata, symbols, callables, logger scope/code and the
   // support-log preamble, plus bounded stream reads (#820), took the core to ~177 KB.
+  // 180 KB: send-time endpoint checks and refusal of sends through a superseded
+  // client (#843) took the core to ~176.2 KB.
   coreBudget: 180 * 1024,
   opBudget: 96 * 1024,
 };
@@ -183,6 +187,87 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
     const ok = size <= budget;
     if (!ok) failed = true;
     rows.push({ key, size, gz: gzipSync(entry.contents).length, budget, ok });
+  }
+}
+
+/**
+ * The Falcon transport (issue #843) is reached only through a dynamic `import()`
+ * when a job worker selects it. Bundle a consumer of the client with code
+ * splitting and check that the transport stays out of the eager entry chunk and
+ * that its lazy chunk stays within FALCON_BUDGET (measured ~9 KB min on
+ * introduction). `jobCredits` is a Falcon frame type that only the transport sends.
+ */
+const FALCON_BUDGET = 16 * 1024;
+const FALCON_MARKER = 'jobCredits';
+{
+  const indexFile = join(root, pkg.exports['.'].import);
+  const r = await build({
+    absWorkingDir: root,
+    stdin: {
+      contents: `import { createCamundaClient } from ${JSON.stringify(indexFile)}; console.log(createCamundaClient);`,
+      resolveDir: root,
+      loader: 'js',
+    },
+    bundle: true,
+    minify: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+    tsconfigRaw: '{}',
+    external: Object.keys(pkg.peerDependencies ?? {}),
+    splitting: true,
+    outdir: '/tmp/tree-shaking-probe-falcon',
+    metafile: true,
+    logLevel: 'silent',
+  });
+  const entry = r.outputFiles.find((f) => /stdin\.js$/.test(f.path));
+  const text = (f) => new TextDecoder().decode(f.contents);
+  // The eager graph: the entry chunk plus every chunk it reaches through static
+  // imports, transitively. Code splitting can move an accidentally static-imported
+  // transport into a shared chunk the entry loads eagerly; checking only the entry
+  // file would miss that.
+  const byPath = new Map(r.outputFiles.map((f) => [f.path, f]));
+  const eager = new Set();
+  const stack = entry ? [entry.path] : [];
+  while (stack.length > 0) {
+    const p = stack.pop();
+    if (eager.has(p)) continue;
+    eager.add(p);
+    const meta = r.metafile.outputs[relative(root, p)];
+    if (!meta) {
+      // Fail closed: an output the walk cannot resolve would hide its imports.
+      console.log(`✗ no esbuild metafile entry for ${relative(root, p)}`);
+      failed = true;
+      continue;
+    }
+    for (const imp of meta.imports) {
+      if (imp.kind === 'import-statement' && !imp.external) stack.push(join(root, imp.path));
+    }
+  }
+  const eagerHit = [...eager].some((p) => {
+    const f = byPath.get(p);
+    return !f || text(f).includes(FALCON_MARKER);
+  });
+  if (!entry || eagerHit) {
+    console.log('✗ the Falcon transport is reachable from the eager client import graph');
+    failed = true;
+  }
+  const chunks = r.outputFiles.filter((f) => !eager.has(f.path) && text(f).includes(FALCON_MARKER));
+  if (chunks.length !== 1) {
+    console.log(`✗ expected exactly one lazy Falcon chunk, found ${chunks.length}`);
+    failed = true;
+  }
+  for (const c of chunks) {
+    const size = c.contents.length;
+    const ok = size <= FALCON_BUDGET;
+    if (!ok) failed = true;
+    rows.push({
+      key: '(lazy) falcon transport chunk',
+      size,
+      gz: gzipSync(c.contents).length,
+      budget: FALCON_BUDGET,
+      ok,
+    });
   }
 }
 
