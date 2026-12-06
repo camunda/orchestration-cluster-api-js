@@ -216,6 +216,12 @@ export class JobWorker {
   private _falconSub: Subscription | null = null;
   /** Client used for job commands: the REST client, or the Falcon command adapter. */
   private _commands: CamundaClient;
+  /**
+   * The command client and transport each pushed (Falcon) activation was delivered with.
+   * Its commands and slot accounting stay bound to them even if the worker switches
+   * transport or endpoint while the handler runs.
+   */
+  private readonly _falconJobs = new WeakMap<object, CamundaClient>();
 
   constructor(client: CamundaClient, cfg: JobWorkerConfig) {
     this._client = client;
@@ -491,6 +497,7 @@ export class JobWorker {
     // tenant scope or validation, so leave it to time out and be re-activated instead.
     if (!this._falconStillEligible()) return;
     this._activation.reserve(1);
+    const commands = this._commands;
     const job = enrichActivatedJob(
       {
         ...raw,
@@ -501,6 +508,7 @@ export class JobWorker {
       this._client.logger().scope(`job:${raw.jobKey}`),
       this._client.clock
     );
+    this._falconJobs.set(job, commands);
     this._handleJob(job).catch((err) => {
       this._log.error('job.handler.unexpected', err);
     });
@@ -513,7 +521,7 @@ export class JobWorker {
   private _falconStillEligible(): boolean {
     let reason: string | undefined;
     try {
-      reason = this._restOnlyReason();
+      reason = this._falconSettingsReason() ?? this._restOnlyReason();
     } catch (e) {
       this._log.error('worker.falcon.reconfigured: stopping worker', e);
       this.stop();
@@ -526,6 +534,30 @@ export class JobWorker {
     this._transportKind = 'rest';
     this._scheduleNext(0);
     return false;
+  }
+
+  /**
+   * Transport-mode and TLS settings checked at selection time. configure() can change them
+   * after a worker subscribed: `rest` moves the worker to REST; custom TLS moves `auto` to
+   * REST and stops forced `falcon` (the socket does not apply it).
+   */
+  private _falconSettingsReason(): string | undefined {
+    const mode = workerTransportMode(this._client);
+    if (mode !== 'auto' && mode !== 'falcon') return 'mode';
+    if ((this._client as any).getConfig?.()?.mtls) {
+      if (mode === 'falcon') {
+        throw new Error(
+          'falcon: custom TLS (mTLS / CA) settings are not supported by the Falcon socket; set CAMUNDA_WORKER_TRANSPORT=rest or auto'
+        );
+      }
+      return 'tls';
+    }
+    return undefined;
+  }
+
+  /** The command client for a job: the one its Falcon activation was bound to, else the current one. */
+  private _commandsFor(job: object): CamundaClient {
+    return this._falconJobs.get(job) ?? this._commands;
   }
 
   private _stopFalcon() {
@@ -785,7 +817,9 @@ export class JobWorker {
    * Falcon acknowledgements are bounded (ack timeout), so this cannot hold the slot forever.
    */
   private _releaseAfterTerminalActions(job: Job<any, any>): void {
-    if (this._falcon && terminalActionIssued(job)) {
+    // Keyed on how the job was delivered, not the current transport: a Falcon job's slot
+    // is held until its command settles even after the worker switched to REST.
+    if (this._falconJobs.has(job) && terminalActionIssued(job)) {
       void terminalActionsSettled(job)
         .catch(() => {})
         .finally(() => this._decrementOnce());
@@ -825,7 +859,7 @@ export class JobWorker {
         job,
         'fail',
         () =>
-          this._commands.failJob(
+          this._commandsFor(raw).failJob(
             {
               jobKey: raw.jobKey,
               errorMessage: e?.message || 'Handler error',
@@ -850,7 +884,7 @@ export class JobWorker {
 
   private async _failValidation(raw: ActivatedJobResult, msg: string) {
     try {
-      await this._commands.failJob(
+      await this._commandsFor(raw).failJob(
         {
           jobKey: raw.jobKey,
           errorMessage: msg,

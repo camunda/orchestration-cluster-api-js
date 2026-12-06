@@ -812,10 +812,14 @@ export function falconCommandClient<C extends object>(
   // The socket is bound to the endpoint it was opened for; REST calls for its jobs must
   // go to the same server. After a reconfigure to another endpoint, fail instead of misrouting.
   const restAddressOf = (): unknown => rest.getConfig?.()?.restAddress;
+  // Exact-address mode changes the REST base path without changing restAddress.
+  const exactOf = (): boolean => rest.getConfig?.()?.restAddressExact === true;
   const boundAddress = boundRestAddress !== undefined ? boundRestAddress : restAddressOf();
+  const boundExact = exactOf();
+  const endpointMoved = () => restAddressOf() !== boundAddress || exactOf() !== boundExact;
   const guardRest =
     (operationId: string, jobKey: unknown, call: () => unknown) => (): Promise<unknown> => {
-      if (restAddressOf() !== boundAddress) {
+      if (endpointMoved()) {
         return Promise.reject(
           new FalconJobCommandError(
             `${operationId}: client endpoint changed since this Falcon connection opened; refusing to send the command to a different server`,
@@ -836,7 +840,7 @@ export function falconCommandClient<C extends object>(
    */
   const pinned: any = new Proxy(rest, {
     get(target, prop) {
-      if (prop === '_client' && restAddressOf() !== boundAddress) {
+      if (prop === '_client' && endpointMoved()) {
         throw new Error(
           'falcon: client endpoint changed since this Falcon connection opened; refusing to send the command to a different server'
         );

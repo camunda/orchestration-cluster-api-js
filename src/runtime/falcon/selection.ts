@@ -174,8 +174,13 @@ async function select(
   const cfg = client.getConfig();
   const mode = cfg.falcon.transport;
   const boundAddress = cfg.restAddress;
+  const boundExact = cfg.restAddressExact === true;
   // The socket keeps this URL for its lifetime; never hand it another endpoint's credentials.
-  const endpointChanged = () => client.getConfig().restAddress !== boundAddress;
+  // Exact-address mode changes the socket URL without changing restAddress, so it is part of the endpoint.
+  const endpointChanged = () => {
+    const now = client.getConfig();
+    return now.restAddress !== boundAddress || (now.restAddressExact === true) !== boundExact;
+  };
   const boundHeaders = async () => {
     if (endpointChanged())
       throw new Error('falcon: client endpoint changed; not sending credentials');
