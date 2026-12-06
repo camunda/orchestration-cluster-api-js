@@ -556,7 +556,11 @@ export class FalconTransport {
             requestTimeout: input.requestTimeoutMs ?? null,
           });
         } catch (e) {
+          // Nothing reached the wire (e.g. unencodable variables): return the
+          // credit so later creates are not starved.
           this.pending.delete(corr);
+          this.credits += 1;
+          this.releaseCreditWaiters();
           reject(e);
           return;
         }

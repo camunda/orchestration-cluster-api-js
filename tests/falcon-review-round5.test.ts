@@ -134,7 +134,7 @@ describe('zero-delay subscribe retries yield through the clock', () => {
       pollBackoffMinMs: 0,
       pollBackoffMaxMs: 0,
       pollIntervalMs: 0,
-      jobHandler: (j) => j.complete(),
+      jobHandler: (j: any) => j.complete(),
     } as any);
     const sel = w._selectTransport();
     (await FakeWebSocket.next()).serverSend({ type: 'welcome' });

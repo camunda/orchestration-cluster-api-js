@@ -251,8 +251,17 @@ export class JobWorker {
     this._commands = client;
     const mode = workerTransportMode(client);
     if (mode === 'rest') this._transportKind = 'rest';
+    // Read the mode when the gate runs, so configure() between construction and
+    // start() (autoStart: false) is honoured; REST mode still skips any probe.
     this._startGate = new WorkerStartGate(
-      mode === 'rest' ? () => Promise.resolve() : () => this._selectTransport(),
+      () => {
+        if (workerTransportMode(this._client) === 'rest') {
+          this._transportKind = 'rest';
+          return Promise.resolve();
+        }
+        this._transportKind = 'pending';
+        return this._selectTransport();
+      },
       () => this._stopped
     );
     if (this._cfg.autoStart) this.start();
