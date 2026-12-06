@@ -3598,6 +3598,9 @@ interface CamundaConfig {
     eventual?: {
         pollDefaultMs: number;
     };
+    falcon: {
+        transport: 'rest' | 'auto' | 'falcon';
+    };
     // (undocumented)
     httpRetry: {
         maxAttempts: number;
@@ -12604,6 +12607,8 @@ class JobWorker {
     }): Promise<GracefulStopResult>;
     // (undocumented)
     get stopped(): boolean;
+    // Warning: (ae-forgotten-export) The symbol "WorkerTransportKind" needs to be exported by the entry point index.d.cts
+    get transport(): WorkerTransportKind;
 }
 
 // @public (undocumented)
@@ -16007,6 +16012,12 @@ const SCHEMA: {
     readonly CAMUNDA_WORKER_NAME: {
         readonly type: "string";
         readonly doc: "Default worker name for all workers. Individual JobWorkerConfig.workerName overrides this.";
+    };
+    readonly CAMUNDA_WORKER_TRANSPORT: {
+        readonly type: "enum";
+        readonly choices: readonly ["rest", "auto", "falcon"];
+        readonly default: "rest";
+        readonly doc: "Job worker transport: rest, falcon, or auto (falcon if offered).";
     };
     readonly CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS: {
         readonly type: "int";
@@ -22452,6 +22463,9 @@ interface WorkerHandle {
     // (undocumented)
     terminate(): Promise<number>;
 }
+
+// @public
+type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 
 // Warnings were encountered during analysis:
 //

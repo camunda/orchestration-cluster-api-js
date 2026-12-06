@@ -1,0 +1,62 @@
+// Falcon transport errors. Kept in their own tiny module so they can be exported
+// from the package root (for `instanceof` checks) without pulling the lazily
+// imported Falcon transport into the eager import graph.
+
+/**
+ * Thrown when the gateway sends a Falcon frame that omits a field the protocol
+ * requires (a `commandResult` with no `status`, an `instanceCompleted` with no
+ * `processInstanceKey`). Such a frame signals an engine or protocol fault, so it
+ * is surfaced instead of being defaulted to a benign-looking value.
+ */
+export class MalformedFrameError extends Error {
+  constructor(
+    readonly frameType: string,
+    readonly detail: string,
+    readonly frame: unknown
+  ) {
+    super(`malformed Falcon '${frameType}' frame: ${detail}`);
+    this.name = 'MalformedFrameError';
+  }
+}
+
+/**
+ * Thrown when a Falcon create is not granted a submission credit within the
+ * configured timeout. On Falcon, admission backpressure is expressed by the
+ * server withholding submission credits, so treat this as "the server is
+ * backpressured": back off, do not retry in a tight loop.
+ */
+export class SubmissionTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(
+      `create submission stalled: no gateway ack within ${timeoutMs}ms (server is applying admission backpressure)`
+    );
+    this.name = 'SubmissionTimeoutError';
+  }
+}
+
+/**
+ * Thrown when a WebSocket opens but the gateway does not complete the Falcon
+ * handshake (no `welcome` frame) within `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS`, e.g.
+ * because a proxy blackholes the upgrade. With `CAMUNDA_WORKER_TRANSPORT=auto`
+ * the worker then falls back to REST.
+ */
+export class ConnectTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(
+      `falcon handshake stalled: no gateway welcome within ${timeoutMs}ms (WebSocket upgrade may be blocked or blackholed by intervening infra)`
+    );
+    this.name = 'ConnectTimeoutError';
+  }
+}
+
+/**
+ * Thrown when the Falcon transport is selected but no WebSocket implementation
+ * is available: the runtime has no global `WebSocket` (Node.js < 22) and the
+ * optional peer dependency `ws` is not installed.
+ */
+export class FalconUnavailableError extends Error {
+  constructor(readonly reason: string) {
+    super(`Falcon transport unavailable: ${reason}`);
+    this.name = 'FalconUnavailableError';
+  }
+}

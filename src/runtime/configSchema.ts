@@ -254,6 +254,12 @@ export const SCHEMA = {
     type: 'string',
     doc: 'Default worker name for all workers. Individual JobWorkerConfig.workerName overrides this.',
   },
+  CAMUNDA_WORKER_TRANSPORT: {
+    type: 'enum',
+    choices: ['rest', 'auto', 'falcon'] as const,
+    default: 'rest',
+    doc: 'Job worker transport: rest, falcon, or auto (falcon if offered).',
+  },
   CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS: {
     type: 'int',
     doc: 'Default startup jitter in seconds for all workers. Individual JobWorkerConfig.startupJitterMaxSeconds overrides this.',

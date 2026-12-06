@@ -1,0 +1,745 @@
+// Falcon transport (Nano's WebSocket job-streaming protocol).
+//
+// This module is only ever reached through a dynamic `import()` (see
+// ./selection.ts), so a REST-only consumer never loads it.
+//
+// One persistent WebSocket per client multiplexes:
+//   * job subscriptions (welcome -> subscribe -> job push, replenished by
+//     jobCredits; completeJob/failJob/throwError as unmetered drains), and
+//   * createInstance (corr-correlated commandResult, awaitCompletion via
+//     instanceCompleted), gated by the server's submission-credit window.
+//
+// Ported from @nanobpm/nano-sdk (https://github.com/jwulf/nano-sdk-js).
+import { type Clock, liveClock } from '../clock';
+import { liveRandom, type RandomSource } from '../random';
+import {
+  ConnectTimeoutError,
+  FalconUnavailableError,
+  MalformedFrameError,
+  SubmissionTimeoutError,
+} from './errors';
+
+type Json = Record<string, unknown>;
+
+/** Constructor shape shared by the global `WebSocket` and the `ws` package. */
+export type WebSocketImpl = new (url: string, init?: any) => WebSocket;
+
+/** Encode an outbound Falcon frame. */
+export function encodeFrame(frame: Json): string {
+  return JSON.stringify(frame);
+}
+
+/**
+ * Decode an inbound Falcon frame. Returns `null` for anything that is not a JSON
+ * object with a string `type` — such frames are dropped, never guessed at.
+ */
+export function decodeFrame(data: unknown): Json | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(typeof data === 'string' ? data : String(data));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  if (typeof (parsed as Json).type !== 'string') return null;
+  return parsed as Json;
+}
+
+/** Build the ws:// or wss:// Falcon URL from a REST base (without /v2) and a path. */
+export function falconUrl(restBase: string, path: string): string {
+  let base = restBase.replace(/\/+$/, '');
+  if (base.startsWith('https://')) base = `wss://${base.slice('https://'.length)}`;
+  else if (base.startsWith('http://')) base = `ws://${base.slice('http://'.length)}`;
+  return base + (path.startsWith('/') ? path : `/${path}`);
+}
+
+/**
+ * Resolve a WebSocket implementation: the global `WebSocket` (browsers, Deno,
+ * Node.js 22+) or, failing that, the optional peer dependency `ws`.
+ */
+export async function loadWebSocket(): Promise<WebSocketImpl> {
+  const g = globalThis as { WebSocket?: WebSocketImpl };
+  if (typeof g.WebSocket === 'function') return g.WebSocket;
+  // Non-literal specifier: bundlers leave it alone, and `ws` stays an optional peer.
+  const specifier = 'ws';
+  let mod: any;
+  try {
+    mod = await import(/* @vite-ignore */ specifier);
+  } catch {
+    throw new FalconUnavailableError(
+      'this runtime has no global WebSocket (Node.js < 22) and the optional peer dependency "ws" is not installed. Install it (npm install ws) or set CAMUNDA_WORKER_TRANSPORT=rest.'
+    );
+  }
+  const impl = mod?.default?.WebSocket ?? mod?.WebSocket ?? mod?.default;
+  if (typeof impl !== 'function') {
+    throw new FalconUnavailableError('the "ws" module does not export a WebSocket constructor');
+  }
+  return impl as WebSocketImpl;
+}
+
+type Completion = { processCompleted: boolean; variables: unknown; processInstanceKey: string };
+
+export interface JobFrame {
+  jobKey: string;
+  type: string;
+  processInstanceKey: string;
+  variables?: Record<string, unknown>;
+  customHeaders?: Record<string, unknown>;
+  retries?: number;
+  [k: string]: unknown;
+}
+
+export interface Subscription {
+  jobType: string;
+  worker: string;
+  credits: number;
+  timeoutMs: number;
+  fetchVariables: string[] | null;
+  onJob: (job: JobFrame) => void;
+}
+
+export interface FalconTransportOptions {
+  /** ws:// or wss:// endpoint. */
+  url: string;
+  /** Headers for the upgrade request (auth); re-read on every (re)connect. */
+  headers?: () => Promise<Record<string, string>>;
+  /** Default bound (ms) on waiting for a submission credit; unset waits indefinitely. */
+  submitTimeoutMs?: number;
+  /** Bound (ms) on the handshake; unset/0 waits indefinitely. */
+  connectTimeoutMs?: number;
+  /** WebSocket implementation (defaults to {@link loadWebSocket}). */
+  WebSocket?: WebSocketImpl;
+  /** Warning sink for dropped frames. */
+  warn?: (msg: string) => void;
+  /** Cadence of the reconnect backoff and heartbeat (default: the live clock). */
+  clock?: Clock;
+  /** Jitter source for the reconnect backoff (default: the live random source). */
+  random?: RandomSource;
+}
+
+interface Pending {
+  resolve: (v: { status: number; body: unknown }) => void;
+  reject: (e: unknown) => void;
+}
+
+interface CreditWaiter {
+  grant: () => void;
+  fail: (e: unknown) => void;
+}
+
+/** True when headers can be passed to the WebSocket constructor (not in a browser). */
+function canSendHeaders(): boolean {
+  const g = globalThis as { window?: unknown; document?: unknown };
+  return typeof g.window === 'undefined' && typeof g.document === 'undefined';
+}
+
+export class FalconTransport {
+  readonly url: string;
+  private ws: WebSocket | null = null;
+  private open = false;
+  private corr = 0;
+  private pending = new Map<number, Pending>();
+  private awaits = new Map<
+    number,
+    { resolve: (v: Completion) => void; reject: (e: unknown) => void }
+  >();
+  private subs = new Map<string, Subscription>();
+  /** Aborts the running heartbeat loop. */
+  private heartbeat: AbortController | null = null;
+  private connectPromise: Promise<void> | null = null;
+  private closed = false;
+  private reconnecting = false;
+  private readonly defaultSubmitTimeoutMs?: number;
+  private readonly connectTimeoutMs?: number;
+  private readonly headers?: () => Promise<Record<string, string>>;
+  private readonly wsImpl?: WebSocketImpl;
+  private readonly warn: (msg: string) => void;
+  private readonly clock: Clock;
+  private readonly random: RandomSource;
+  /** Server-granted submission-credit window (seeded by `welcome`). */
+  private credits = 0;
+  private creditWaiters: CreditWaiter[] = [];
+
+  constructor(opts: FalconTransportOptions) {
+    this.url = opts.url;
+    this.headers = opts.headers;
+    this.wsImpl = opts.WebSocket;
+    this.warn = opts.warn ?? (() => {});
+    this.clock = opts.clock ?? liveClock;
+    this.random = opts.random ?? liveRandom;
+    this.defaultSubmitTimeoutMs =
+      opts.submitTimeoutMs !== undefined && opts.submitTimeoutMs > 0
+        ? opts.submitTimeoutMs
+        : undefined;
+    this.connectTimeoutMs =
+      opts.connectTimeoutMs !== undefined && opts.connectTimeoutMs > 0
+        ? opts.connectTimeoutMs
+        : undefined;
+  }
+
+  /** True while the socket is open and has received `welcome`. */
+  get isOpen(): boolean {
+    return this.open;
+  }
+
+  private nextCorr(): number {
+    this.corr += 1;
+    return this.corr;
+  }
+
+  private frameCorr(frameType: string, f: Json): number | null {
+    const c = f.corr;
+    if (typeof c !== 'number' || !Number.isInteger(c) || c <= 0) {
+      this.warn(`dropping malformed Falcon '${frameType}' frame: missing/invalid 'corr'`);
+      return null;
+    }
+    return c;
+  }
+
+  private send(frame: Json): boolean {
+    if (this.ws && this.open) {
+      this.ws.send(encodeFrame(frame));
+      return true;
+    }
+    return false;
+  }
+
+  /** Open the connection (idempotent). The first failure rejects; later drops reconnect. */
+  async connect(): Promise<void> {
+    if (this.closed) throw new Error(`falcon closed: ${this.url}`);
+    if (this.open) return;
+    if (this.connectPromise) {
+      await this.connectPromise;
+      if (!this.open) throw new Error(`falcon not connected (closed or unavailable): ${this.url}`);
+      return;
+    }
+    const p = this.openSocket();
+    this.connectPromise = p;
+    try {
+      await p;
+    } catch (e) {
+      if (this.connectPromise === p) this.connectPromise = null;
+      throw e;
+    }
+  }
+
+  private async createSocket(): Promise<WebSocket> {
+    const WS = this.wsImpl ?? (await loadWebSocket());
+    const headers = this.headers ? await this.headers() : {};
+    if (Object.keys(headers).length > 0 && canSendHeaders()) {
+      // Accepted by `ws` (options) and by Node's undici WebSocket (WebSocketInit).
+      return new WS(this.url, { headers });
+    }
+    return new WS(this.url);
+  }
+
+  private openSocket(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let reachedWelcome = false;
+      let connectTimer: { dispose: () => void } | undefined;
+      const clearConnectTimer = () => {
+        connectTimer?.dispose();
+        connectTimer = undefined;
+      };
+      const settleResolve = () => {
+        reachedWelcome = true;
+        clearConnectTimer();
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+      const settleReject = (e: unknown) => {
+        clearConnectTimer();
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
+      };
+      void this.createSocket()
+        .then((ws) => {
+          if (this.closed) {
+            settleReject(new Error(`falcon closed: ${this.url}`));
+            try {
+              ws.close(1000, 'shutdown');
+            } catch {
+              /* ignore */
+            }
+            return;
+          }
+          this.ws = ws;
+          const timeoutMs = this.connectTimeoutMs;
+          if (timeoutMs !== undefined) {
+            // A liveness bound: it must fire even when the client's clock is pinned.
+            const deadline = liveClock.deadline(timeoutMs);
+            connectTimer = deadline;
+            deadline.signal.addEventListener('abort', () => {
+              if (this.ws !== ws || settled) return;
+              settleReject(new ConnectTimeoutError(timeoutMs));
+              // De-select before closing so a late `welcome` is ignored.
+              this.ws = null;
+              try {
+                ws.close(4408, 'handshake timeout');
+              } catch {
+                /* ignore */
+              }
+            });
+          }
+          ws.onmessage = (ev: MessageEvent) => {
+            if (this.ws !== ws) return;
+            const f = decodeFrame(ev.data);
+            if (f) this.handle(f, settleResolve);
+          };
+          ws.onerror = () => {
+            if (this.ws !== ws) return;
+            if (!this.open) settleReject(new Error(`falcon connect failed: ${this.url}`));
+          };
+          ws.onclose = () => {
+            if (this.ws !== ws) {
+              settleReject(new Error(`falcon closed before ready: ${this.url}`));
+              return;
+            }
+            this.open = false;
+            this.credits = 0;
+            const waiters = this.creditWaiters;
+            this.creditWaiters = [];
+            for (const w of waiters) w.fail(new Error('falcon closed'));
+            this.stopHeartbeat();
+            for (const p of this.pending.values()) p.reject(new Error('falcon closed'));
+            this.pending.clear();
+            for (const a of this.awaits.values()) a.reject(new Error('falcon closed'));
+            this.awaits.clear();
+            settleReject(new Error(`falcon closed before ready: ${this.url}`));
+            // Only an established connection that drops starts the reconnect loop.
+            if (!this.closed && reachedWelcome) this.beginReconnect();
+          };
+        })
+        .catch((e) => settleReject(e));
+    });
+  }
+
+  private beginReconnect(): void {
+    if (this.reconnecting || this.closed) return;
+    this.reconnecting = true;
+    let settleShared!: () => void;
+    this.connectPromise = new Promise<void>((res) => {
+      settleShared = res;
+    });
+    void this.reconnectLoop(settleShared);
+  }
+
+  private async reconnectLoop(settleShared: () => void): Promise<void> {
+    let attempt = 0;
+    while (!this.closed && !this.open) {
+      await this.clock.sleep(this.backoffDelayMs(attempt));
+      attempt += 1;
+      if (this.closed || this.open) break;
+      try {
+        await this.openSocket();
+      } catch {
+        // Engine still down: back off and retry.
+      }
+    }
+    this.reconnecting = false;
+    if (!this.open) this.connectPromise = null;
+    settleShared();
+  }
+
+  /** Full-jitter exponential backoff: uniform in [0, min(2000, 100 * 2^attempt)). */
+  private backoffDelayMs(attempt: number): number {
+    const ceiling = Math.min(2000, 100 * 2 ** attempt);
+    return Math.floor(this.random.next() * ceiling);
+  }
+
+  private handle(f: Json, resolveConnect: () => void): void {
+    switch (f.type) {
+      case 'welcome': {
+        this.open = true;
+        this.credits = Number(f.submissionCredits ?? 0);
+        const hb = Number(f.heartbeatMs ?? 0);
+        this.stopHeartbeat();
+        if (hb > 0) this.startHeartbeat(hb);
+        for (const sub of this.subs.values()) this.sendSubscribe(sub);
+        this.releaseCreditWaiters();
+        resolveConnect();
+        break;
+      }
+      case 'job': {
+        const job = f.job as JobFrame | undefined;
+        if (!job || typeof job !== 'object' || typeof job.jobKey !== 'string' || !job.jobKey) {
+          this.warn("dropping malformed Falcon 'job' frame: missing 'job.jobKey'");
+          break;
+        }
+        const sub = this.subs.get(job.type);
+        if (sub) sub.onJob(job);
+        break;
+      }
+      case 'commandResult': {
+        const corr = this.frameCorr('commandResult', f);
+        if (corr === null) break;
+        const p = this.pending.get(corr);
+        if (!p) break;
+        this.pending.delete(corr);
+        if (typeof f.status !== 'number' || !Number.isFinite(f.status)) {
+          p.reject(new MalformedFrameError('commandResult', "missing numeric 'status'", f));
+          break;
+        }
+        p.resolve({ status: f.status, body: f.body });
+        break;
+      }
+      case 'instanceCompleted': {
+        const corr = this.frameCorr('instanceCompleted', f);
+        if (corr === null) break;
+        const cb = this.awaits.get(corr);
+        if (!cb) break;
+        this.awaits.delete(corr);
+        const rawKey = f.processInstanceKey;
+        const key = typeof rawKey === 'number' ? String(rawKey) : rawKey;
+        if (typeof key !== 'string' || key.length === 0) {
+          cb.reject(
+            new MalformedFrameError('instanceCompleted', "missing 'processInstanceKey'", f)
+          );
+          break;
+        }
+        cb.resolve({
+          processCompleted: Boolean(f.processCompleted),
+          variables: f.variables ?? {},
+          processInstanceKey: key,
+        });
+        break;
+      }
+      case 'submissionCredits': {
+        this.credits += Number(f.n ?? 0);
+        this.releaseCreditWaiters();
+        break;
+      }
+      // pressure / heartbeat: no client action needed.
+    }
+  }
+
+  private sendSubscribe(sub: Subscription): void {
+    this.send({
+      type: 'subscribe',
+      jobType: sub.jobType,
+      jobCredits: sub.credits,
+      worker: sub.worker,
+      timeout: sub.timeoutMs,
+      fetchVariable: sub.fetchVariables,
+    });
+  }
+
+  private startHeartbeat(everyMs: number): void {
+    const ctl = new AbortController();
+    this.heartbeat = ctl;
+    void (async () => {
+      try {
+        while (!ctl.signal.aborted) {
+          await this.clock.sleep(everyMs, ctl.signal);
+          this.send({ type: 'heartbeat' });
+        }
+      } catch {
+        // aborted
+      }
+    })();
+  }
+
+  private stopHeartbeat(): void {
+    this.heartbeat?.abort();
+    this.heartbeat = null;
+  }
+
+  private acquireCredit(timeoutMs?: number): Promise<void> {
+    if (this.credits > 0) {
+      this.credits -= 1;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      let timer: { dispose: () => void } | undefined;
+      const waiter: CreditWaiter = {
+        grant: () => {
+          timer?.dispose();
+          this.credits -= 1;
+          resolve();
+        },
+        fail: (e) => {
+          timer?.dispose();
+          reject(e);
+        },
+      };
+      this.creditWaiters.push(waiter);
+      if (timeoutMs !== undefined && timeoutMs > 0) {
+        const deadline = liveClock.deadline(timeoutMs);
+        timer = deadline;
+        deadline.signal.addEventListener('abort', () => {
+          const i = this.creditWaiters.indexOf(waiter);
+          if (i >= 0) this.creditWaiters.splice(i, 1);
+          reject(new SubmissionTimeoutError(timeoutMs));
+        });
+      }
+    });
+  }
+
+  private releaseCreditWaiters(): void {
+    while (this.credits > 0 && this.creditWaiters.length > 0) {
+      this.creditWaiters.shift()?.grant();
+    }
+  }
+
+  /** Create a process instance over the stream, gated by submission credits. */
+  async createInstance(input: {
+    processDefinitionId?: string;
+    processDefinitionKey?: string;
+    variables?: Record<string, unknown>;
+    awaitCompletion?: boolean;
+    fetchVariables?: string[];
+    requestTimeoutMs?: number;
+    /** Bound (ms) on waiting for a submission credit; overrides the transport default. */
+    submitTimeoutMs?: number;
+  }): Promise<{ status: number; body: unknown; completion?: Completion }> {
+    await this.connect();
+    await this.acquireCredit(input.submitTimeoutMs ?? this.defaultSubmitTimeoutMs);
+    const corr = this.nextCorr();
+    let completion: Promise<Completion> | null = null;
+    if (input.awaitCompletion) {
+      completion = new Promise<Completion>((resolve, reject) => {
+        this.awaits.set(corr, { resolve, reject });
+      });
+      completion.catch(() => {});
+    }
+    let result: { status: number; body: unknown };
+    try {
+      result = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+        this.pending.set(corr, { resolve, reject });
+        if (
+          !this.send({
+            type: 'createInstance',
+            corr,
+            processDefinitionId: input.processDefinitionId ?? null,
+            processDefinitionKey: input.processDefinitionKey ?? null,
+            variables: input.variables ?? null,
+            awaitCompletion: input.awaitCompletion ?? false,
+            fetchVariables: input.fetchVariables ?? null,
+            requestTimeout: input.requestTimeoutMs ?? null,
+          })
+        ) {
+          this.pending.delete(corr);
+          reject(new Error('falcon closed'));
+        }
+      });
+    } catch (err) {
+      const waiter = this.awaits.get(corr);
+      if (waiter) {
+        this.awaits.delete(corr);
+        waiter.reject(err);
+      }
+      throw err;
+    }
+    const done = completion ? await completion : undefined;
+    return { ...result, completion: done };
+  }
+
+  /** Subscribe a worker; jobs arrive via `sub.onJob`. */
+  async subscribe(sub: Subscription): Promise<void> {
+    const wasOpen = this.open;
+    if (this.subs.has(sub.jobType)) {
+      this.warn(
+        `a Falcon subscription for job type '${sub.jobType}' already exists on this client; the newer worker replaces it`
+      );
+    }
+    this.subs.set(sub.jobType, sub);
+    try {
+      await this.connect();
+    } catch (e) {
+      if (this.subs.get(sub.jobType) === sub) this.subs.delete(sub.jobType);
+      throw e;
+    }
+    if (this.subs.get(sub.jobType) !== sub) return;
+    // When not open before, the `welcome` handler already sent this subscription.
+    if (wasOpen) this.sendSubscribe(sub);
+  }
+
+  unsubscribe(jobType: string, sub?: Subscription): void {
+    if (sub && this.subs.get(jobType) !== sub) return;
+    this.subs.delete(jobType);
+  }
+
+  /** Returns false when the frame could not be sent (socket not open). */
+  /**
+   * Send a job command and resolve with Nano's correlated `commandResult`.
+   * Returns null when the frame could not be written (link not open), so the
+   * command was provably not sent. Rejects when the link drops or no ack arrives
+   * within `ackTimeoutMs`: the outcome is then unknown.
+   */
+  private jobCommand(
+    frame: Json,
+    ackTimeoutMs: number
+  ): Promise<{ status: number; body: unknown }> | null {
+    if (!this.open) return null;
+    const corr = this.nextCorr();
+    let deadline: { dispose: () => void } | undefined;
+    const ack = new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+      this.pending.set(corr, {
+        resolve: (v) => {
+          deadline?.dispose();
+          resolve(v);
+        },
+        reject: (e) => {
+          deadline?.dispose();
+          reject(e);
+        },
+      });
+    });
+    if (!this.send({ ...frame, corr })) {
+      this.pending.delete(corr);
+      return null;
+    }
+    // A liveness bound: it must fire even when the client's clock is pinned.
+    const d = liveClock.deadline(ackTimeoutMs);
+    deadline = d;
+    d.signal.addEventListener('abort', () => {
+      const p = this.pending.get(corr);
+      if (!p) return;
+      this.pending.delete(corr);
+      p.reject(
+        new Error(`falcon: no commandResult for '${String(frame.type)}' within ${ackTimeoutMs}ms`)
+      );
+    });
+    return ack;
+  }
+
+  completeJob(jobKey: string, variables?: Record<string, unknown>, ackTimeoutMs = ACK_TIMEOUT_MS) {
+    return this.jobCommand(
+      { type: 'completeJob', jobKey, variables: variables ?? null },
+      ackTimeoutMs
+    );
+  }
+  failJob(jobKey: string, retries?: number, errorMessage?: string, ackTimeoutMs = ACK_TIMEOUT_MS) {
+    return this.jobCommand(
+      { type: 'failJob', jobKey, retries: retries ?? 0, errorMessage: errorMessage ?? null },
+      ackTimeoutMs
+    );
+  }
+  throwError(
+    jobKey: string,
+    errorCode: string,
+    errorMessage?: string,
+    ackTimeoutMs = ACK_TIMEOUT_MS
+  ) {
+    return this.jobCommand(
+      { type: 'throwError', jobKey, errorCode, errorMessage: errorMessage ?? null },
+      ackTimeoutMs
+    );
+  }
+  grantCredits(jobType: string, n: number): boolean {
+    return this.send({ type: 'jobCredits', jobType, n });
+  }
+
+  close(): void {
+    this.closed = true;
+    this.open = false;
+    this.stopHeartbeat();
+    try {
+      this.ws?.close(1000, 'shutdown');
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/** Bound on waiting for Nano's `commandResult` to a job command. */
+const ACK_TIMEOUT_MS = 30_000;
+
+/**
+ * A job command that Nano answered with a non-2xx `commandResult`, or whose
+ * outcome is unknown (link lost or no ack in time). Carries the same `status` /
+ * `outcomeUnknown` fields as the REST client's errors, so the worker applies the
+ * same rules (no follow-up command after a possibly applied one).
+ */
+export class FalconJobCommandError extends Error {
+  override name = 'FalconJobCommandError';
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly outcomeUnknown?: boolean,
+    readonly body?: unknown
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * A client whose job commands go over Falcon when the request fits the Falcon
+ * frame and the socket is open, and over REST otherwise (for example a
+ * completion with a `result`, a failure with `retryBackOff`, or while the link
+ * is down). A command settles when Nano's correlated `commandResult` arrives,
+ * not when the frame is written, so a worker's slot (and the job credit it
+ * returns) is held until the engine has acknowledged the command, as on REST:
+ *
+ * - 2xx: the command resolves.
+ * - 429 / 503 (backpressure: not applied): the command is re-sent over REST,
+ *   where the client's job-command retry policy applies.
+ * - any other status: rejects with that status (404, 409, ...).
+ * - link lost or no ack within 30s: rejects with `outcomeUnknown: true`.
+ *
+ * Every other member is the client's own.
+ */
+export function falconCommandClient<C extends object>(client: C, transport: FalconTransport): C {
+  const rest = client as any;
+  const settle = async (
+    name: string,
+    ack: Promise<{ status: number; body: unknown }>,
+    viaRest: () => Promise<unknown>
+  ): Promise<unknown> => {
+    let res: { status: number; body: unknown };
+    try {
+      res = await ack;
+    } catch (e) {
+      throw new FalconJobCommandError(
+        `${name}: outcome unknown (${(e as Error)?.message ?? String(e)})`,
+        undefined,
+        true
+      );
+    }
+    if (res.status >= 200 && res.status < 300) return undefined;
+    if (res.status === 429 || res.status === 503) return viaRest();
+    throw new FalconJobCommandError(
+      `${name} rejected with status ${res.status}`,
+      res.status,
+      undefined,
+      res.body
+    );
+  };
+  const commands: Record<string, (req: any, opts?: any) => unknown> = {
+    completeJob: (req, opts) => {
+      const viaRest = () => rest.completeJob(req, opts);
+      const { jobKey, variables, jobLeaseToken: _lease, ...extra } = req ?? {};
+      const ack =
+        Object.keys(extra).length === 0 &&
+        transport.completeJob(String(jobKey), variables ?? undefined);
+      return ack ? settle('completeJob', ack, viaRest) : viaRest();
+    },
+    failJob: (req, opts) => {
+      const viaRest = () => rest.failJob(req, opts);
+      const { jobKey, retries, errorMessage, jobLeaseToken: _lease, ...extra } = req ?? {};
+      const ack =
+        Object.keys(extra).length === 0 && transport.failJob(String(jobKey), retries, errorMessage);
+      return ack ? settle('failJob', ack, viaRest) : viaRest();
+    },
+    throwJobError: (req, opts) => {
+      const viaRest = () => rest.throwJobError(req, opts);
+      const { jobKey, errorCode, errorMessage, jobLeaseToken: _lease, ...extra } = req ?? {};
+      const ack =
+        Object.keys(extra).length === 0 &&
+        transport.throwError(String(jobKey), errorCode, errorMessage);
+      return ack ? settle('throwError', ack, viaRest) : viaRest();
+    },
+  };
+  return new Proxy(client, {
+    get(target, prop) {
+      if (typeof prop === 'string' && prop in commands) return commands[prop];
+      const v = Reflect.get(target, prop, target);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
+}

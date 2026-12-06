@@ -3,7 +3,14 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
+  selectWorkerTransport,
+  type WorkerTransportKind,
+  type WorkerTransportMode,
+} from './falcon/selection';
+import type { FalconTransport, JobFrame, Subscription } from './falcon/transport';
+import {
   type EnrichedActivatedJob,
+  enrichActivatedJob,
   JOB_COMMAND_RETRY_OVERRIDE,
   jobCommandCallOptions,
   runTerminalAction,
@@ -200,6 +207,12 @@ export class JobWorker {
   private _consecutiveActivationErrors = 0;
   private _log: ReturnType<CamundaClient['logger']>;
   private _startGate: WorkerStartGate;
+  /** Transport this worker uses (see the `transport` getter). */
+  private _transportKind: WorkerTransportKind = 'pending';
+  private _falcon: FalconTransport | null = null;
+  private _falconSub: Subscription | null = null;
+  /** Client used for job commands: the REST client, or the Falcon command adapter. */
+  private _commands: CamundaClient;
 
   constructor(client: CamundaClient, cfg: JobWorkerConfig) {
     this._client = client;
@@ -235,8 +248,11 @@ export class JobWorker {
     // so its readiness signal is already-resolved. The gate is still required: it
     // holds the first poll until after the tick in which the factory returns the
     // handle, and it makes start() idempotent across the whole worker lifetime.
+    this._commands = client;
+    const mode = workerTransportMode(client);
+    if (mode === 'rest') this._transportKind = 'rest';
     this._startGate = new WorkerStartGate(
-      () => Promise.resolve(),
+      mode === 'rest' ? () => Promise.resolve() : () => this._selectTransport(),
       () => this._stopped
     );
     if (this._cfg.autoStart) this.start();
@@ -250,6 +266,27 @@ export class JobWorker {
   }
   get stopped() {
     return this._stopped;
+  }
+  /**
+   * The transport this worker uses to receive jobs: `'rest'` (activateJobs long
+   * polling) or `'falcon'` (jobs pushed over Nano's Falcon WebSocket protocol).
+   * `'pending'` while `CAMUNDA_WORKER_TRANSPORT=auto|falcon` selection is in flight.
+   */
+  get transport(): WorkerTransportKind {
+    return this._transportKind;
+  }
+
+  /** Resolve the client-wide transport selection (shared by all workers of the client). */
+  private async _selectTransport(): Promise<void> {
+    const selection = await selectWorkerTransport(this._client as any);
+    if (selection.kind === 'falcon') {
+      this._falcon = selection.transport;
+      this._commands = selection.module.falconCommandClient(this._client, selection.transport);
+      this._transportKind = 'falcon';
+    } else {
+      this._transportKind = 'rest';
+    }
+    this._log.info(() => ['worker.transport', { transport: this._transportKind }]);
   }
 
   /**
@@ -280,6 +317,10 @@ export class JobWorker {
   }
 
   private _beginPolling(jitterMs: number) {
+    if (this._falcon) {
+      void this._beginFalcon(jitterMs);
+      return;
+    }
     if (jitterMs > 0) {
       this._log.info(() => ['worker.start.jitter', { delayMs: jitterMs }]);
       this._scheduleNext(jitterMs);
@@ -288,8 +329,75 @@ export class JobWorker {
     }
   }
 
+  /** Subscribe to pushed jobs over Falcon. Falls back to REST polling if the subscribe fails. */
+  private async _beginFalcon(jitterMs: number) {
+    const transport = this._falcon as FalconTransport;
+    if (jitterMs > 0) {
+      this._log.info(() => ['worker.start.jitter', { delayMs: jitterMs }]);
+      const wait = new AbortController();
+      this._pollWait = wait;
+      try {
+        await this._client.clock.sleep(jitterMs, wait.signal);
+      } catch {
+        return; // stopped during the jitter delay
+      }
+      if (this._pollWait === wait) this._pollWait = null;
+    }
+    if (this._stopped) return;
+    const activation = this._activation;
+    const sub: Subscription = {
+      jobType: this._cfg.jobType,
+      worker: this._name,
+      // Read on every (re)subscribe: only grant the slots that are free.
+      get credits() {
+        return Math.max(0, activation.capacity - activation.inFlight);
+      },
+      timeoutMs: this._jobTimeoutMs,
+      fetchVariables:
+        this._cfg.fetchVariables && this._cfg.fetchVariables.length > 0
+          ? [...this._cfg.fetchVariables]
+          : null,
+      onJob: (raw) => this._onFalconJob(raw),
+    };
+    this._falconSub = sub;
+    try {
+      await transport.subscribe(sub);
+    } catch (e) {
+      if (this._falconSub === sub) this._falconSub = null;
+      if (this._stopped) return;
+      this._log.warn('worker.falcon.subscribeError: falling back to REST polling', e);
+      this._falcon = null;
+      this._commands = this._client;
+      this._transportKind = 'rest';
+      this._scheduleNext(0);
+    }
+  }
+
+  private _onFalconJob(raw: JobFrame) {
+    // A job pushed after stop() is left to time out and be re-activated.
+    if (this._stopped) return;
+    this._activation.reserve(1);
+    const job = enrichActivatedJob(
+      raw as unknown as ActivatedJobResult,
+      this._commands,
+      this._client.logger().scope(`job:${raw.jobKey}`),
+      this._client.clock
+    );
+    this._handleJob(job).catch((err) => {
+      this._log.error('job.handler.unexpected', err);
+    });
+  }
+
+  private _stopFalcon() {
+    if (this._falcon && this._falconSub) {
+      this._falcon.unsubscribe(this._cfg.jobType, this._falconSub);
+    }
+    this._falconSub = null;
+  }
+
   stop() {
     this._stopped = true;
+    this._stopFalcon();
     this._pollWait?.abort();
     this._pollWait = null;
     if (this._inFlightActivation?.cancel) {
@@ -312,6 +420,7 @@ export class JobWorker {
       {
         haltPolling: () => {
           this._stopped = true;
+          this._stopFalcon();
           this._pollWait?.abort();
           this._pollWait = null;
         },
@@ -560,7 +669,7 @@ export class JobWorker {
         job,
         'fail',
         () =>
-          this._client.failJob(
+          this._commands.failJob(
             {
               jobKey: raw.jobKey,
               errorMessage: e?.message || 'Handler error',
@@ -585,7 +694,7 @@ export class JobWorker {
 
   private async _failValidation(raw: ActivatedJobResult, msg: string) {
     try {
-      await this._client.failJob(
+      await this._commands.failJob(
         {
           jobKey: raw.jobKey,
           errorMessage: msg,
@@ -612,6 +721,10 @@ export class JobWorker {
    */
   private _releaseSlot() {
     const wake = this._activation.release(1);
+    // Falcon: each freed slot returns one job credit, keeping demand at maxParallelJobs.
+    if (this._falcon && this._falconSub && !this._stopped) {
+      this._falcon.grantCredits(this._cfg.jobType, 1);
+    }
     if (wake && !this._stopped && this._waitingForCapacity && this._pollWait) {
       this._waitingForCapacity = false;
       this._pollWait.abort();
@@ -684,4 +797,12 @@ export function logJobCommandFailure(
       { ...info, attempts }
     );
   }
+}
+
+/** The client's configured worker transport mode; `'rest'` for clients without the setting. */
+function workerTransportMode(client: CamundaClient): WorkerTransportMode {
+  const getConfig = (client as any)?.getConfig;
+  if (typeof getConfig !== 'function') return 'rest';
+  const t = getConfig.call(client)?.falcon?.transport;
+  return t === 'auto' || t === 'falcon' ? t : 'rest';
 }

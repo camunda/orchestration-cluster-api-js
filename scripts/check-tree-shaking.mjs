@@ -186,6 +186,60 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
   }
 }
 
+/**
+ * The Falcon transport (issue #843) is reached only through a dynamic `import()`
+ * when a job worker selects it. Bundle a consumer of the client with code
+ * splitting and check that the transport stays out of the eager entry chunk and
+ * that its lazy chunk stays within FALCON_BUDGET (measured ~9 KB min on
+ * introduction). `jobCredits` is a Falcon frame type that only the transport sends.
+ */
+const FALCON_BUDGET = 16 * 1024;
+const FALCON_MARKER = 'jobCredits';
+{
+  const indexFile = join(root, pkg.exports['.'].import);
+  const r = await build({
+    absWorkingDir: root,
+    stdin: {
+      contents: `import { createCamundaClient } from ${JSON.stringify(indexFile)}; console.log(createCamundaClient);`,
+      resolveDir: root,
+      loader: 'js',
+    },
+    bundle: true,
+    minify: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+    tsconfigRaw: '{}',
+    external: Object.keys(pkg.peerDependencies ?? {}),
+    splitting: true,
+    outdir: '/tmp/tree-shaking-probe-falcon',
+    logLevel: 'silent',
+  });
+  const entry = r.outputFiles.find((f) => /stdin\.js$/.test(f.path));
+  const text = (f) => new TextDecoder().decode(f.contents);
+  if (!entry || text(entry).includes(FALCON_MARKER)) {
+    console.log('✗ the Falcon transport is reachable from the eager client entry chunk');
+    failed = true;
+  }
+  const chunks = r.outputFiles.filter((f) => f !== entry && text(f).includes(FALCON_MARKER));
+  if (chunks.length !== 1) {
+    console.log(`✗ expected exactly one lazy Falcon chunk, found ${chunks.length}`);
+    failed = true;
+  }
+  for (const c of chunks) {
+    const size = c.contents.length;
+    const ok = size <= FALCON_BUDGET;
+    if (!ok) failed = true;
+    rows.push({
+      key: '(lazy) falcon transport chunk',
+      size,
+      gz: gzipSync(c.contents).length,
+      budget: FALCON_BUDGET,
+      ok,
+    });
+  }
+}
+
 rows.sort((a, b) => b.size - a.size);
 for (const r of rows) {
   if (report || !r.ok) {

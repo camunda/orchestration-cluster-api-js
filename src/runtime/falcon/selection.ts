@@ -1,0 +1,169 @@
+// Worker transport selection (REST or Falcon), once per client.
+//
+// Small and eager by design: the Falcon transport itself is reached only via the
+// dynamic `import('./transport')` below, so a REST-only consumer never loads it.
+import type { FalconTransport } from './transport';
+
+/** Job-worker transport mode (`CAMUNDA_WORKER_TRANSPORT`). */
+export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
+
+/** The transport a job worker actually uses; `'pending'` until selection has completed. */
+export type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
+
+export type WorkerTransportSelection =
+  | { kind: 'rest' }
+  | { kind: 'falcon'; transport: FalconTransport; module: typeof import('./transport') };
+
+/** Engine information a Nano gateway advertises on `GET /v2/topology`. */
+export interface NanoInfo {
+  engine: string;
+  version?: string;
+  falconPath: string;
+}
+
+/** The client surface selection needs (kept structural to avoid a dependency on the generated client). */
+export interface FalconSelectionClient {
+  getConfig(): {
+    restAddress: string;
+    restAddressExact?: boolean;
+    falcon: { transport: WorkerTransportMode };
+  };
+  getAuthHeaders(): Promise<Record<string, string>>;
+  logger(): { scope(name: string): { warn(...a: any[]): void; info(...a: any[]): void } };
+}
+
+interface Entry {
+  selection: Promise<WorkerTransportSelection>;
+  transport?: FalconTransport;
+}
+
+/** Falcon path used by `CAMUNDA_WORKER_TRANSPORT=falcon` (auto uses the advertised path). */
+const DEFAULT_FALCON_PATH = '/falcon';
+/** Bound on the Falcon handshake: a blackholed upgrade falls back to REST (auto) instead of hanging. */
+const FALCON_CONNECT_TIMEOUT_MS = 5000;
+
+const entries = new WeakMap<object, Entry>();
+
+/** REST base without the `/v2` suffix the SDK appends. */
+export function restBase(restAddress: string): string {
+  return restAddress.replace(/\/+$/, '').replace(/\/v2$/i, '');
+}
+
+/**
+ * Probe a REST address for a Nano gateway. Returns the advertised Falcon info, or
+ * null for a server without Falcon (Camunda 8) or when the probe fails.
+ */
+export async function detectNano(
+  restAddress: string,
+  fetchImpl: typeof fetch,
+  headers: Record<string, string> = {}
+): Promise<NanoInfo | null> {
+  try {
+    const res = await fetchImpl(`${restAddress.replace(/\/+$/, '')}/topology`, {
+      headers: { accept: 'application/json', ...headers },
+    });
+    if (!res.ok) return null;
+    const body: any = await res.json().catch(() => ({}));
+    const nano = body?.nano;
+    if (nano && typeof nano.falconPath === 'string' && nano.falconPath) {
+      return {
+        engine: String(nano.engine ?? 'nanobpmn'),
+        version: nano.version ? String(nano.version) : undefined,
+        falconPath: nano.falconPath,
+      };
+    }
+  } catch {
+    /* unreachable or not Nano: stay on REST */
+  }
+  return null;
+}
+
+/** The fetch the client sends requests with (user agent, mTLS), or the global one. */
+function clientFetch(client: FalconSelectionClient): typeof fetch {
+  const f = (client as any)._fetch;
+  return typeof f === 'function' ? f : fetch;
+}
+
+/** Test seam: replace the dynamic transport import. */
+let loadTransportModule: () => Promise<typeof import('./transport')> = () => import('./transport');
+export function _setTransportLoader(loader?: () => Promise<typeof import('./transport')>): void {
+  loadTransportModule = loader ?? (() => import('./transport'));
+}
+
+async function select(
+  client: FalconSelectionClient,
+  entry: Entry
+): Promise<WorkerTransportSelection> {
+  const cfg = client.getConfig();
+  const mode = cfg.falcon.transport;
+  const log = client.logger().scope('falcon');
+  let path = DEFAULT_FALCON_PATH;
+  if (mode === 'auto') {
+    const nano = await detectNano(
+      cfg.restAddress,
+      clientFetch(client),
+      await client.getAuthHeaders().catch(() => ({}))
+    );
+    if (!nano) {
+      log.info('falcon.probe: server advertises no Falcon endpoint; job workers use REST');
+      return { kind: 'rest' };
+    }
+    path = nano.falconPath;
+  }
+  let mod: typeof import('./transport');
+  let transport: FalconTransport | undefined;
+  try {
+    mod = await loadTransportModule();
+    transport = new mod.FalconTransport({
+      url: mod.falconUrl(restBase(cfg.restAddress), path),
+      headers: () => client.getAuthHeaders(),
+      connectTimeoutMs: FALCON_CONNECT_TIMEOUT_MS,
+      warn: (m) => log.warn(m),
+    });
+    await transport.connect();
+  } catch (e) {
+    transport?.close();
+    if (mode === 'falcon') throw e;
+    log.warn('falcon.unavailable: falling back to REST for job workers', e);
+    return { kind: 'rest' };
+  }
+  entry.transport = transport;
+  return { kind: 'falcon', transport, module: mod };
+}
+
+/**
+ * Resolve the job-worker transport for a client. The selection (probe + connect)
+ * runs once per client; every worker — including workers created while it is in
+ * flight — awaits the same promise, so none falls back to REST prematurely.
+ *
+ * With `CAMUNDA_WORKER_TRANSPORT=falcon` a failure rejects (and is not cached, so
+ * a later start can retry); with `auto` any failure resolves to REST.
+ */
+export function selectWorkerTransport(
+  client: FalconSelectionClient
+): Promise<WorkerTransportSelection> {
+  const existing = entries.get(client);
+  if (existing) return existing.selection;
+  const entry = {} as Entry;
+  entry.selection = select(client, entry);
+  entries.set(client, entry);
+  entry.selection.catch(() => {
+    if (entries.get(client) === entry) entries.delete(client);
+  });
+  return entry.selection;
+}
+
+/** Close the client's Falcon connection, if one was opened (used by stopAllWorkers). */
+export function closeFalconTransport(client: object): void {
+  const entry = entries.get(client);
+  if (!entry) return;
+  entries.delete(client);
+  entry.transport?.close();
+  // A selection still in flight closes its transport when it lands.
+  void entry.selection.then(
+    (s) => {
+      if (s.kind === 'falcon') s.transport.close();
+    },
+    () => {}
+  );
+}

@@ -5,6 +5,7 @@ import type * as Sdk from '../gen/sdk.gen';
 import type { ProcessInstanceKey, ScopeKey, TenantId, VariableFilter } from '../gen/types.gen';
 import { CamundaCore, type CamundaOptions } from '../runtime/camundaCore';
 import { type CancelablePromise, toCancelable } from '../runtime/cancelable';
+import { closeFalconTransport } from '../runtime/falcon/selection';
 import { JobWorker, type JobWorkerConfig } from '../runtime/jobWorker';
 import type { OperationOptions } from '../runtime/retry';
 import { installSearchPagination, type WithSearchPagination } from '../runtime/searchPagination';
@@ -78,7 +79,7 @@ export class CamundaClientBase extends CamundaCore {
   getWorkers() {
     return [...this._workers];
   }
-  /** Stop all registered job workers (best-effort) and terminate the shared thread pool. */
+  /** Stop all registered job workers (best-effort), terminate the shared thread pool and close any Falcon connection. */
   stopAllWorkers() {
     for (const w of this._workers) {
       try {
@@ -91,6 +92,8 @@ export class CamundaClientBase extends CamundaCore {
       this._threadPool.terminate();
       this._threadPool = null;
     }
+    // Close the client's Falcon connection (job workers on CAMUNDA_WORKER_TRANSPORT=auto|falcon).
+    closeFalconTransport(this);
   }
 
   /** Get or lazily create the shared thread pool for threaded job workers. */

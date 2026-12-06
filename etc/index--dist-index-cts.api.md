@@ -3570,6 +3570,9 @@ export interface CamundaConfig {
     eventual?: {
         pollDefaultMs: number;
     };
+    falcon: {
+        transport: 'rest' | 'auto' | 'falcon';
+    };
     // (undocumented)
     httpRetry: {
         maxAttempts: number;
@@ -4849,6 +4852,13 @@ interface Config<T extends ClientOptions$1 = ClientOptions$1> extends Omit<Reque
     parseAs?: 'arrayBuffer' | 'auto' | 'blob' | 'formData' | 'json' | 'stream' | 'text';
     responseStyle?: ResponseStyle;
     throwOnError?: T['throwOnError'];
+}
+
+// @public
+export class ConnectTimeoutError extends Error {
+    constructor(timeoutMs: number);
+    // (undocumented)
+    readonly timeoutMs: number;
 }
 
 // @public
@@ -8178,6 +8188,13 @@ export type FailJobResponse = FailJobResponses[keyof FailJobResponses];
 export type FailJobResponses = {
     204: void;
 };
+
+// @public
+export class FalconUnavailableError extends Error {
+    constructor(reason: string);
+    // (undocumented)
+    readonly reason: string;
+}
 
 // @public
 export type FetchPage<TItem, TBody extends SearchBody> = (body: TBody, signal?: AbortSignal, isFirstPage?: boolean) => Promise<SearchResponse<TItem>>;
@@ -12640,6 +12657,7 @@ export class JobWorker {
     }): Promise<GracefulStopResult>;
     // (undocumented)
     get stopped(): boolean;
+    get transport(): WorkerTransportKind;
 }
 
 // @public (undocumented)
@@ -13123,6 +13141,17 @@ export type Loose<T> = IsBrandedKey<T> extends true ? string : T extends Cancela
 }) => Loose<R> : T extends object ? {
     [K in keyof T]: Loose<T[K]>;
 } : T;
+
+// @public
+export class MalformedFrameError extends Error {
+    constructor(frameType: string, detail: string, frame: unknown);
+    // (undocumented)
+    readonly detail: string;
+    // (undocumented)
+    readonly frame: unknown;
+    // (undocumented)
+    readonly frameType: string;
+}
 
 // @public (undocumented)
 export type MappingRuleCreateRequest = MappingRuleCreateUpdateRequest & {
@@ -16031,6 +16060,12 @@ const SCHEMA: {
     readonly CAMUNDA_WORKER_NAME: {
         readonly type: "string";
         readonly doc: "Default worker name for all workers. Individual JobWorkerConfig.workerName overrides this.";
+    };
+    readonly CAMUNDA_WORKER_TRANSPORT: {
+        readonly type: "enum";
+        readonly choices: readonly ["rest", "auto", "falcon"];
+        readonly default: "rest";
+        readonly doc: "Job worker transport: rest, falcon, or auto (falcon if offered).";
     };
     readonly CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS: {
         readonly type: "int";
@@ -19052,6 +19087,13 @@ interface StreamEvent<TData = unknown> {
 
 // @public
 export type StringFilterProperty = string | AdvancedStringFilter;
+
+// @public
+export class SubmissionTimeoutError extends Error {
+    constructor(timeoutMs: number);
+    // (undocumented)
+    readonly timeoutMs: number;
+}
 
 // @public (undocumented)
 export interface SupportLogger {
@@ -22476,6 +22518,12 @@ interface WorkerHandle {
     // (undocumented)
     terminate(): Promise<number>;
 }
+
+// @public
+export type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
+
+// @public
+export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 
 // Warnings were encountered during analysis:
 //

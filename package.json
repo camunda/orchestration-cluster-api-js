@@ -142,10 +142,14 @@
     "zod": "^4"
   },
   "peerDependencies": {
-    "effect": ">=4.0.0-rc.110 <5.0.0"
+    "effect": ">=4.0.0-rc.110 <5.0.0",
+    "ws": "^8.18.0"
   },
   "peerDependenciesMeta": {
     "effect": {
+      "optional": true
+    },
+    "ws": {
       "optional": true
     }
   },
