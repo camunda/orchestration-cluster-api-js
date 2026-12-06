@@ -305,12 +305,20 @@ export class JobWorker {
       this._transportKind = 'rest';
       return;
     }
-    const selection = await selectWorkerTransport(this._client as any);
-    // configure() may change the tenant or validation settings while selection is pending:
-    // re-check eligibility so a now-ineligible worker never starts on Falcon.
-    if (selection.kind === 'falcon' && this._restOnlyReason()) {
-      this._transportKind = 'rest';
-      return;
+    // configure() may change the mode, endpoint, auth, TLS, tenant or validation settings
+    // while selection is pending: re-check eligibility, then reselect until the selection
+    // matches the configuration current when it resolves, so a stale Falcon selection never starts.
+    let selection = await selectWorkerTransport(this._client as any);
+    for (let i = 0; ; i++) {
+      if (selection.kind === 'falcon' && this._restOnlyReason()) {
+        this._transportKind = 'rest';
+        return;
+      }
+      const next = selectWorkerTransport(this._client as any);
+      const resolved = await next;
+      if (resolved === selection) break;
+      if (i >= 4) throw new Error('falcon: configuration kept changing during transport selection');
+      selection = resolved;
     }
     if (selection.kind === 'falcon') {
       this._falcon = selection.transport;

@@ -91,6 +91,8 @@ function selectionKey(client: FalconSelectionClient): string {
     cfg.restAddressExact ? 'exact' : 'v2',
     objectId(cfg.auth),
     objectId(cfg.oauth),
+    // TLS settings decide whether Falcon is usable at all, so a change invalidates the selection.
+    objectId(cfg.mtls),
   ].join('|');
 }
 
