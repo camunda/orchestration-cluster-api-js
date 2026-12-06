@@ -585,7 +585,14 @@ export class FalconTransport {
     }
     if (this.subs.get(sub.jobType) !== sub) return;
     // When not open before, the `welcome` handler already sent this subscription.
-    if (wasOpen) this.sendSubscribe(sub);
+    if (!wasOpen) return;
+    try {
+      this.sendSubscribe(sub);
+    } catch (e) {
+      // A failed write must not leave the subscription registered for a later reconnect.
+      if (this.subs.get(sub.jobType) === sub) this.subs.delete(sub.jobType);
+      throw e;
+    }
   }
 
   unsubscribe(jobType: string, sub?: Subscription): void {
@@ -728,6 +735,31 @@ export class FalconJobCommandError extends Error {
  */
 export function falconCommandClient<C extends object>(client: C, transport: FalconTransport): C {
   const rest = client as any;
+  // The socket is bound to the endpoint it was opened for; REST fallbacks for its jobs must
+  // go to the same server. After a reconfigure to another endpoint, fail instead of misrouting.
+  const restAddressOf = (): unknown => rest.getConfig?.()?.restAddress;
+  const boundAddress = restAddressOf();
+  const guardRest =
+    (
+      operationId: 'completeJob' | 'failJob' | 'throwJobError',
+      jobKey: unknown,
+      call: () => unknown
+    ) =>
+    (): Promise<unknown> => {
+      if (restAddressOf() !== boundAddress) {
+        return Promise.reject(
+          new FalconJobCommandError(
+            `${operationId}: client endpoint changed since this Falcon connection opened; refusing to send the command to a different server`,
+            undefined,
+            undefined,
+            undefined,
+            operationId,
+            String(jobKey)
+          )
+        );
+      }
+      return Promise.resolve(call());
+    };
   const settle = async (
     operationId: 'completeJob' | 'failJob' | 'throwJobError',
     jobKey: string,
@@ -769,20 +801,20 @@ export function falconCommandClient<C extends object>(client: C, transport: Falc
   };
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
     completeJob: (req, opts) => {
-      const viaRest = () => rest.completeJob(req, opts);
+      const viaRest = guardRest('completeJob', req?.jobKey, () => rest.completeJob(req, opts));
       const { jobKey, variables, ...extra } = req ?? {};
       const ack =
         !unsupported(extra) && transport.completeJob(String(jobKey), variables ?? undefined);
       return ack ? settle('completeJob', String(jobKey), ack, viaRest) : viaRest();
     },
     failJob: (req, opts) => {
-      const viaRest = () => rest.failJob(req, opts);
+      const viaRest = guardRest('failJob', req?.jobKey, () => rest.failJob(req, opts));
       const { jobKey, retries, errorMessage, ...extra } = req ?? {};
       const ack = !unsupported(extra) && transport.failJob(String(jobKey), retries, errorMessage);
       return ack ? settle('failJob', String(jobKey), ack, viaRest) : viaRest();
     },
     throwJobError: (req, opts) => {
-      const viaRest = () => rest.throwJobError(req, opts);
+      const viaRest = guardRest('throwJobError', req?.jobKey, () => rest.throwJobError(req, opts));
       const { jobKey, errorCode, errorMessage, ...extra } = req ?? {};
       const ack =
         !unsupported(extra) && transport.throwError(String(jobKey), errorCode, errorMessage);
