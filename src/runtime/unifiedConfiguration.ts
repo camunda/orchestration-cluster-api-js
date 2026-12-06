@@ -131,7 +131,7 @@ export interface CamundaConfig {
   telemetry?: { log: boolean; correlation: boolean };
   supportLog?: { enabled: boolean; filePath: string };
   /** Job-worker transport selection (Falcon, issue #843). */
-  falcon: { transport: 'rest' | 'auto' | 'falcon' };
+  falcon?: { transport: 'rest' | 'auto' | 'falcon' };
   workerDefaults?: {
     jobTimeoutMs?: number;
     maxParallelJobs?: number;

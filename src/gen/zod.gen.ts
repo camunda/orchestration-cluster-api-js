@@ -10286,6 +10286,7 @@ export const zUserTaskFilterFields = /*#__PURE__*/ (() => z.object({
     userTaskKey: zUserTaskKey.optional(),
     processDefinitionKey: zProcessDefinitionKeyFilterProperty.optional(),
     processInstanceKey: zProcessInstanceKeyFilterProperty.optional(),
+    rootProcessInstanceKey: zProcessInstanceKeyFilterProperty.optional(),
     elementInstanceKey: zElementInstanceKey.optional(),
     tags: zTagSet.optional()
 }).register(z.globalRegistry, {

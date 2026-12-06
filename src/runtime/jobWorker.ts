@@ -3,6 +3,7 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
+  falconSelectionKey,
   selectWorkerTransport,
   type WorkerTransportKind,
   type WorkerTransportMode,
@@ -210,6 +211,8 @@ export class JobWorker {
   private _consecutiveActivationErrors = 0;
   private _log: ReturnType<CamundaClient['logger']>;
   private _startGate: WorkerStartGate;
+  /** Configuration key the active Falcon selection was made for. */
+  private _falconKey: string | undefined;
   /** Transport this worker uses (see the `transport` getter). */
   private _transportKind: WorkerTransportKind = 'pending';
   private _falcon: FalconTransport | null = null;
@@ -337,6 +340,7 @@ export class JobWorker {
       selection = resolved;
     }
     if (selection.kind === 'falcon') {
+      this._falconKey = falconSelectionKey(this._client as any);
       this._falcon = selection.transport;
       this._commands = selection.module.falconCommandClient(
         this._client,
@@ -540,9 +544,29 @@ export class JobWorker {
       this.stop();
       return false;
     }
-    if (reason === undefined) return true;
+    if (reason === undefined) {
+      if (falconSelectionKey(this._client as any) === this._falconKey) return true;
+      // Endpoint, exact-address mode or credentials changed: the socket still talks to the old
+      // server / identity. Reselect; jobs already running keep their bound command client.
+      this._stopFalcon();
+      this._falcon = null;
+      this._falconKey = undefined;
+      this._commands = this._client;
+      this._transportKind = 'pending';
+      this._selectTransport().then(
+        () => {
+          if (!this._stopped) this._beginPolling(0);
+        },
+        (e) => {
+          this._log.error('worker.falcon.reselectError: stopping worker', e);
+          this.stop();
+        }
+      );
+      return false;
+    }
     this._stopFalcon();
     this._falcon = null;
+    this._falconKey = undefined;
     this._commands = this._client;
     this._transportKind = 'rest';
     this._scheduleNext(0);

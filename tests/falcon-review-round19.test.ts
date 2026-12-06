@@ -56,8 +56,9 @@ describe('reconfiguration during a gated transport probe', () => {
       await probeSeen;
       c.configure({ config: { ...base('auto'), ...change } as any, fetch });
       release();
-      (await FakeWebSocket.next()).serverSend({ type: 'welcome', heartbeatMs: 0 });
+      // The ineligible configuration stops the connect before credentials are sent.
       await vi.waitFor(() => expect(w.transport).toBe('rest'));
+      expect(FakeWebSocket.instances).toHaveLength(0);
       w.stop();
       await c.stopAllWorkers?.();
     });

@@ -12237,6 +12237,11 @@ export type UserTaskFilterFields = {
      */
     processInstanceKey?: ProcessInstanceKeyFilterProperty;
     /**
+     * The key of the root process instance. The root process instance is the top-level ancestor in the process instance hierarchy. Filters user tasks belonging to a specific call hierarchy, including user tasks of called process instances. User tasks created before version 8.9 do not have a root process instance key and are not matched by this filter.
+     *
+     */
+    rootProcessInstanceKey?: ProcessInstanceKeyFilterProperty;
+    /**
      * The key of the element instance.
      */
     elementInstanceKey?: ElementInstanceKey;
@@ -25605,7 +25610,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:d7ccaafb971131271da216b26f55d85ef7766309f590ced8ba6eefbf6d087cf6
+// specHash=sha256:6ab988baf993927d52ebcb2f80d484bcf05296f4f9cf1c9be6f2861f4c7ff81e
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
