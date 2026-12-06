@@ -168,6 +168,8 @@ export class FalconTransport {
   private heartbeat: AbortController | null = null;
   private connectPromise: Promise<void> | null = null;
   private closed = false;
+  /** Superseded by a reconfiguration: drain, then close; never reconnect. */
+  private retiring = false;
   private reconnecting = false;
   /** Aborts the reconnect backoff sleep on close(). */
   private reconnectAbort: AbortController | null = null;
@@ -355,7 +357,11 @@ export class FalconTransport {
             this.awaits.clear();
             settleReject(new Error(`falcon closed before ready: ${this.url}`));
             // Only an established connection that drops starts the reconnect loop.
-            if (!this.closed && reachedWelcome) this.beginReconnect();
+            if (!this.closed && reachedWelcome) {
+              // A superseded socket must not redial the obsolete endpoint / identity.
+              if (this.retiring) this.close();
+              else this.beginReconnect();
+            }
           };
         })
         .catch((e) => settleReject(e));
@@ -442,6 +448,7 @@ export class FalconTransport {
         const p = this.pending.get(corr);
         if (!p) break;
         this.pending.delete(corr);
+        this.closeIfRetiredIdle();
         if (typeof f.status !== 'number' || !Number.isFinite(f.status)) {
           p.reject(new MalformedFrameError('commandResult', "missing numeric 'status'", f));
           break;
@@ -588,6 +595,7 @@ export class FalconTransport {
           // Nothing reached the wire (e.g. unencodable variables): return the
           // credit so later creates are not starved.
           this.pending.delete(corr);
+          this.closeIfRetiredIdle();
           this.credits += 1;
           this.releaseCreditWaiters();
           reject(e);
@@ -595,6 +603,7 @@ export class FalconTransport {
         }
         if (!sent) {
           this.pending.delete(corr);
+          this.closeIfRetiredIdle();
           reject(new Error('falcon closed'));
         }
       });
@@ -649,6 +658,26 @@ export class FalconTransport {
   unsubscribe(jobType: string, sub?: Subscription): void {
     if (sub && this.subs.get(jobType) !== sub) return;
     this.subs.delete(jobType);
+    this.closeIfRetiredIdle();
+  }
+
+  /**
+   * The configuration (endpoint, OAuth audience, credentials) this socket authenticated with
+   * was replaced. Workers still on it drain their in-flight commands; the socket closes as soon
+   * as it has no subscription and no pending command, and never reconnects.
+   */
+  retire(): void {
+    this.retiring = true;
+    this.closeIfRetiredIdle();
+  }
+
+  private closeIfRetiredIdle(): void {
+    if (!this.retiring || this.closed) return;
+    queueMicrotask(() => {
+      if (this.retiring && !this.closed && this.subs.size === 0 && this.pending.size === 0) {
+        this.close();
+      }
+    });
   }
 
   /**
@@ -683,10 +712,12 @@ export class FalconTransport {
       // Encoding or the socket write threw: drop the entry so it neither leaks nor
       // rejects unobserved on a later disconnect.
       this.pending.delete(corr);
+      this.closeIfRetiredIdle();
       throw e;
     }
     if (!sent) {
       this.pending.delete(corr);
+      this.closeIfRetiredIdle();
       return null;
     }
     // A liveness bound: it must fire even when the client's clock is pinned.
@@ -696,6 +727,7 @@ export class FalconTransport {
       const p = this.pending.get(corr);
       if (!p) return;
       this.pending.delete(corr);
+      this.closeIfRetiredIdle();
       p.reject(
         new Error(`falcon: no commandResult for '${String(frame.type)}' within ${ackTimeoutMs}ms`)
       );

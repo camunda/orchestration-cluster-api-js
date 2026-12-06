@@ -5,7 +5,7 @@
 
 import { type Clock, liveClock } from '../clock';
 import type { RandomSource } from '../random';
-import { isSecretLike, secretInputToString } from '../secret';
+import { isSecretLike, secretDigest } from '../secret';
 import type { FalconTransport } from './transport';
 
 /** Job-worker transport mode (`CAMUNDA_WORKER_TRANSPORT`). */
@@ -39,6 +39,8 @@ export interface FalconSelectionClient {
     /** Auth/OAuth settings; configure() replaces these objects, which invalidates the selection. */
     auth?: object;
     oauth?: object;
+    /** OAuth token audience: the socket's token is minted for it, so a change needs a new socket. */
+    tokenAudience?: string;
     falcon?: { transport: WorkerTransportMode };
     /** Custom TLS (mTLS / private CA): the WebSocket cannot carry it, so Falcon is not used. */
     mtls?: object;
@@ -91,8 +93,8 @@ function hashString(str: string): string {
 }
 function canonical(v: unknown): unknown {
   if (v === null || typeof v !== 'object') return typeof v === 'function' ? '[fn]' : v;
-  // Secrets enter only the hash input, never the key or a log line.
-  if (isSecretLike(v)) return { secret: secretInputToString(v) };
+  // Secrets stay wrapped here: secret.ts digests them, so no plaintext reaches this module.
+  if (isSecretLike(v)) return { secret: secretDigest(v) };
   if (Array.isArray(v)) return v.map(canonical);
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(v).sort()) out[k] = canonical((v as Record<string, unknown>)[k]);
@@ -122,6 +124,7 @@ export function falconSelectionKey(client: FalconSelectionClient): string {
     cfg.restAddressExact ? 'exact' : 'v2',
     fingerprint(cfg.auth),
     fingerprint(cfg.oauth),
+    `aud:${cfg.tokenAudience ?? ''}`,
     // TLS settings decide whether Falcon is usable at all, so a change invalidates the selection.
     fingerprint(cfg.mtls),
   ].join('|');
@@ -311,6 +314,7 @@ export function selectWorkerTransport(
     list.push(existing);
     superseded.set(client, list);
     entries.delete(client);
+    retireEntry(existing);
   }
   const entry = { key } as Entry;
   entry.selection = select(client, entry);
@@ -330,6 +334,17 @@ export function closeFalconTransport(client: object): void {
   if (!entry) return;
   entries.delete(client);
   closeEntry(entry);
+}
+
+/** A superseded selection's socket closes once its workers have moved off it. */
+function retireEntry(entry: Entry): void {
+  entry.transport?.retire();
+  void entry.selection.then(
+    (s) => {
+      if (s.kind === 'falcon') s.transport.retire();
+    },
+    () => {}
+  );
 }
 
 function closeEntry(entry: Entry): void {
