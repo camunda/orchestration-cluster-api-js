@@ -504,7 +504,12 @@ export class JobWorker {
     // worker subscribed. Recheck before handing over a pushed job: it would bypass the new
     // tenant scope or validation, so leave it to time out and be re-activated instead.
     if (!this._falconStillEligible()) return;
-    this._activation.reserve(1);
+    // A push beyond capacity (duplicate or unexpected frame) must not bypass
+    // maxParallelJobs: leave it unhandled to time out and be re-activated.
+    if (this._activation.reserve(1) === 0) {
+      this._log.warn('worker.falcon.overCapacity', { jobKey: raw.jobKey });
+      return;
+    }
     const commands = this._commands;
     const job = enrichActivatedJob(
       {
