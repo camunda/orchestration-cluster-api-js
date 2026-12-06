@@ -38,6 +38,8 @@ export interface FalconSelectionClient {
     auth?: object;
     oauth?: object;
     falcon: { transport: WorkerTransportMode };
+    /** Custom TLS (mTLS / private CA): the WebSocket cannot carry it, so Falcon is not used. */
+    mtls?: object;
   };
   getAuthHeaders(): Promise<Record<string, string>>;
   /** The client's injected clock / random source (forwarded to the transport). */
@@ -51,6 +53,8 @@ interface Entry {
   key: string;
   selection: Promise<WorkerTransportSelection>;
   transport?: FalconTransport;
+  /** Set by shutdown: a selection still in flight must not open a socket afterwards. */
+  closed?: boolean;
 }
 
 /** Falcon path used by `CAMUNDA_WORKER_TRANSPORT=falcon` (auto uses the advertised path). */
@@ -181,6 +185,13 @@ async function select(
   const log = client.logger().scope('falcon');
   // The mode can change after a worker was created (autoStart: false + reconfigure): honour it.
   if (mode !== 'auto' && mode !== 'falcon') return { kind: 'rest' };
+  if (cfg.mtls) {
+    // The REST client applies custom TLS through its fetch dispatcher; the WebSocket would not.
+    const msg = 'falcon: custom TLS (mTLS / CA) settings are not supported by the Falcon socket';
+    if (mode === 'falcon') throw new Error(`${msg}; set CAMUNDA_WORKER_TRANSPORT=rest or auto`);
+    log.info(`${msg}; job workers use REST`);
+    return { kind: 'rest' };
+  }
   let path = DEFAULT_FALCON_PATH;
   if (mode === 'auto') {
     const nano = await detectNano(
@@ -197,10 +208,13 @@ async function select(
     }
     path = nano.falconPath;
   }
+  // Shutdown (stopAllWorkers) ran while the probe was in flight: open nothing.
+  if (entry.closed) return { kind: 'rest' };
   let mod: typeof import('./transport');
   let transport: FalconTransport | undefined;
   try {
     mod = await loadTransportModule();
+    if (entry.closed) return { kind: 'rest' };
     transport = new mod.FalconTransport({
       url: mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), path),
       headers: boundHeaders,
@@ -264,6 +278,7 @@ export function closeFalconTransport(client: object): void {
 }
 
 function closeEntry(entry: Entry): void {
+  entry.closed = true;
   entry.transport?.close();
   // A selection still in flight closes its transport when it lands.
   void entry.selection.then(
