@@ -329,18 +329,27 @@ export class JobWorker {
         this._transportKind = 'rest';
         return;
       }
-      const next = selectWorkerTransport(this._client as any);
-      const resolved = await next;
+      // Capture the configuration key before awaiting: configure() during the await can
+      // leave both selections equal while the key moves on, so accept only when the key
+      // is unchanged and the worker is still eligible after the await.
+      const key = falconSelectionKey(this._client as any);
+      const resolved = await selectWorkerTransport(this._client as any);
       if (this._stopped) {
         this._transportKind = 'rest';
         return;
       }
-      if (resolved === selection) break;
+      if (resolved === selection && falconSelectionKey(this._client as any) === key) {
+        if (selection.kind === 'falcon' && this._restOnlyReason()) {
+          this._transportKind = 'rest';
+          return;
+        }
+        this._falconKey = key;
+        break;
+      }
       if (i >= 4) throw new Error('falcon: configuration kept changing during transport selection');
       selection = resolved;
     }
     if (selection.kind === 'falcon') {
-      this._falconKey = falconSelectionKey(this._client as any);
       this._falcon = selection.transport;
       this._commands = selection.module.falconCommandClient(
         this._client,
