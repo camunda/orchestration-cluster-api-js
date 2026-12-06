@@ -460,9 +460,13 @@ export async function executeJobCommandWithRetry<T>(
     if (deadline === undefined) return false;
     return clock.now() >= deadline - (marginValid ? margin : 0);
   };
-  let attempt = exec.priorAttempt !== undefined ? 1 : 0;
+  let attempt = 0;
   let anyUnknown = false;
-  let lastError: any = exec.priorAttempt;
+  let lastError: any;
+  // A not-applied attempt already sent over another transport is attempt 1: it goes through
+  // the same retry decision and backoff as any failed attempt (attempt limit, retry: false).
+  let pendingPrior: { error: unknown } | undefined =
+    exec.priorAttempt !== undefined ? { error: exec.priorAttempt } : undefined;
   // Re-check the lease cutoff right before each unfenced retry reaches the transport: request
   // interceptors (e.g. authentication) may wait after the check below the backoff sleep.
   const cutoffMarker = Symbol('lease-cutoff');
@@ -488,13 +492,15 @@ export async function executeJobCommandWithRetry<T>(
     }
     return false;
   };
-  if (attempt > 0 && retryFenceBroken()) {
-    throw tagJobCommandError(lastError, { operationId: exec.opId, attempts: attempt });
-  }
   try {
     for (;;) {
       attempt++;
       try {
+        if (pendingPrior) {
+          const prior = pendingPrior.error;
+          pendingPrior = undefined;
+          throw prior;
+        }
         return await op();
       } catch (e: any) {
         if (lastError !== undefined && hitCutoff(e)) {

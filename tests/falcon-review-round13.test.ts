@@ -154,6 +154,45 @@ describe('a 429/503 Falcon ack makes the REST resend a retry', () => {
     ).resolves.toBe('sent');
     expect(op).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['completeJob', 'failJob', 'throwJobError'])(
+    '%s: the prior attempt counts against the attempt budget (maxAttempts: 1 sends nothing)',
+    async (opId) => {
+      const op = vi.fn(async () => 'sent');
+      await expect(
+        executeJobCommandWithRetry(
+          op,
+          {
+            opId,
+            body: { jobKey: '1' },
+            settings,
+            deadline: Date.now() + 60_000,
+            priorAttempt: prior(),
+          },
+          { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 }
+        )
+      ).rejects.toMatchObject({ status: 429, attempts: 1 });
+      expect(op).not.toHaveBeenCalled();
+    }
+  );
+
+  it('the resend after a prior attempt waits for the configured backoff', async () => {
+    const sleeps: number[] = [];
+    const op = vi.fn(async () => 'sent');
+    await expect(
+      executeJobCommandWithRetry(
+        op,
+        { opId: 'completeJob', body: { jobKey: '1' }, settings, priorAttempt: prior() },
+        { maxAttempts: 3, baseDelayMs: 100, maxDelayMs: 1000 },
+        {
+          random: { next: () => 0.5 },
+          clock: { now: () => Date.now(), sleep: async (ms: number) => void sleeps.push(ms) },
+        } as any
+      )
+    ).resolves.toBe('sent');
+    expect(sleeps).toHaveLength(1);
+    expect(sleeps[0]).toBeGreaterThan(0);
+  });
 });
 
 describe('upgrade headers are only passed where the runtime accepts them', () => {
