@@ -27,7 +27,8 @@ export type WebSocketImpl = new (url: string, init?: any) => WebSocket;
 
 /** Encode an outbound Falcon frame. */
 export function encodeFrame(frame: Json): string {
-  return JSON.stringify(frame);
+  // bigint values travel as strings, as in the REST body serializer.
+  return JSON.stringify(frame, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
 }
 
 /**
@@ -512,8 +513,9 @@ export class FalconTransport {
     try {
       result = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
         this.pending.set(corr, { resolve, reject });
-        if (
-          !this.send({
+        let sent: boolean;
+        try {
+          sent = this.send({
             type: 'createInstance',
             corr,
             processDefinitionId: input.processDefinitionId ?? null,
@@ -522,8 +524,13 @@ export class FalconTransport {
             awaitCompletion: input.awaitCompletion ?? false,
             fetchVariables: input.fetchVariables ?? null,
             requestTimeout: input.requestTimeoutMs ?? null,
-          })
-        ) {
+          });
+        } catch (e) {
+          this.pending.delete(corr);
+          reject(e);
+          return;
+        }
+        if (!sent) {
           this.pending.delete(corr);
           reject(new Error('falcon closed'));
         }
@@ -565,7 +572,6 @@ export class FalconTransport {
     this.subs.delete(jobType);
   }
 
-  /** Returns false when the frame could not be sent (socket not open). */
   /**
    * Send a job command and resolve with Nano's correlated `commandResult`.
    * Returns null when the frame could not be written (link not open), so the
@@ -591,7 +597,16 @@ export class FalconTransport {
         },
       });
     });
-    if (!this.send({ ...frame, corr })) {
+    let sent: boolean;
+    try {
+      sent = this.send({ ...frame, corr });
+    } catch (e) {
+      // Encoding or the socket write threw: drop the entry so it neither leaks nor
+      // rejects unobserved on a later disconnect.
+      this.pending.delete(corr);
+      throw e;
+    }
+    if (!sent) {
       this.pending.delete(corr);
       return null;
     }
@@ -663,7 +678,11 @@ export class FalconJobCommandError extends Error {
     message: string,
     readonly status?: number,
     readonly outcomeUnknown?: boolean,
-    readonly body?: unknown
+    readonly body?: unknown,
+    /** The REST operation name (`completeJob`, `failJob`, `throwJobError`), for classification. */
+    readonly operationId?: string,
+    /** The job the command targeted. */
+    readonly jobKey?: string
   ) {
     super(message);
   }
@@ -688,7 +707,8 @@ export class FalconJobCommandError extends Error {
 export function falconCommandClient<C extends object>(client: C, transport: FalconTransport): C {
   const rest = client as any;
   const settle = async (
-    name: string,
+    operationId: 'completeJob' | 'failJob' | 'throwJobError',
+    jobKey: string,
     ack: Promise<{ status: number; body: unknown }>,
     viaRest: () => Promise<unknown>
   ): Promise<unknown> => {
@@ -697,43 +717,54 @@ export function falconCommandClient<C extends object>(client: C, transport: Falc
       res = await ack;
     } catch (e) {
       throw new FalconJobCommandError(
-        `${name}: outcome unknown (${(e as Error)?.message ?? String(e)})`,
+        `${operationId}: outcome unknown (${(e as Error)?.message ?? String(e)})`,
         undefined,
-        true
+        true,
+        undefined,
+        operationId,
+        jobKey
       );
     }
     if (res.status >= 200 && res.status < 300) return undefined;
     if (res.status === 429 || res.status === 503) return viaRest();
     throw new FalconJobCommandError(
-      `${name} rejected with status ${res.status}`,
+      `${operationId} rejected with status ${res.status}`,
       res.status,
       undefined,
-      res.body
+      res.body,
+      operationId,
+      jobKey
     );
+  };
+  /**
+   * Fields Falcon frames cannot carry stay in `extra`, so such a request goes over REST
+   * intact. A non-null `jobLeaseToken` (the activation fence) is one of them; only an
+   * absent/null token is dropped.
+   */
+  const unsupported = (extra: Record<string, unknown>): boolean => {
+    const { jobLeaseToken, ...others } = extra;
+    return jobLeaseToken != null || Object.keys(others).length > 0;
   };
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
     completeJob: (req, opts) => {
       const viaRest = () => rest.completeJob(req, opts);
-      const { jobKey, variables, jobLeaseToken: _lease, ...extra } = req ?? {};
+      const { jobKey, variables, ...extra } = req ?? {};
       const ack =
-        Object.keys(extra).length === 0 &&
-        transport.completeJob(String(jobKey), variables ?? undefined);
-      return ack ? settle('completeJob', ack, viaRest) : viaRest();
+        !unsupported(extra) && transport.completeJob(String(jobKey), variables ?? undefined);
+      return ack ? settle('completeJob', String(jobKey), ack, viaRest) : viaRest();
     },
     failJob: (req, opts) => {
       const viaRest = () => rest.failJob(req, opts);
-      const { jobKey, retries, errorMessage, jobLeaseToken: _lease, ...extra } = req ?? {};
-      const ack =
-        Object.keys(extra).length === 0 && transport.failJob(String(jobKey), retries, errorMessage);
-      return ack ? settle('failJob', ack, viaRest) : viaRest();
+      const { jobKey, retries, errorMessage, ...extra } = req ?? {};
+      const ack = !unsupported(extra) && transport.failJob(String(jobKey), retries, errorMessage);
+      return ack ? settle('failJob', String(jobKey), ack, viaRest) : viaRest();
     },
     throwJobError: (req, opts) => {
       const viaRest = () => rest.throwJobError(req, opts);
-      const { jobKey, errorCode, errorMessage, jobLeaseToken: _lease, ...extra } = req ?? {};
+      const { jobKey, errorCode, errorMessage, ...extra } = req ?? {};
       const ack =
-        Object.keys(extra).length === 0 &&
-        transport.throwError(String(jobKey), errorCode, errorMessage);
-      return ack ? settle('throwError', ack, viaRest) : viaRest();
+        !unsupported(extra) && transport.throwError(String(jobKey), errorCode, errorMessage);
+      return ack ? settle('throwJobError', String(jobKey), ack, viaRest) : viaRest();
     },
   };
   return new Proxy(client, {

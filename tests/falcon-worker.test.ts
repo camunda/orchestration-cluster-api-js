@@ -266,3 +266,72 @@ describe('CAMUNDA_WORKER_TRANSPORT', () => {
     c.stopAllWorkers();
   });
 });
+
+describe('Falcon worker contracts (review round 2)', () => {
+  it('auto: a withLease worker stays on REST even against Nano', async () => {
+    const { c, calls, releaseProbe } = client('auto', nanoTopology);
+    releaseProbe();
+    const w = c.createJobWorker({ jobType: 'a', withLease: true, jobHandler: (j) => j.complete() });
+    await vi.waitFor(() => expect(w.transport).toBe('rest'));
+    await vi.waitFor(() => expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(true));
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    c.stopAllWorkers();
+  });
+
+  it('falcon: a withLease worker is rejected, not silently unfenced', async () => {
+    const { c, calls } = client('falcon', {});
+    const w = c.createJobWorker({ jobType: 'a', withLease: true, jobHandler: (j) => j.complete() });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(w.transport).toBe('pending');
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(false);
+    c.stopAllWorkers();
+  });
+
+  it('falcon: a subscription failure does not fall back to REST', async () => {
+    const { c, calls } = client('falcon', {});
+    const w: any = c.createJobWorker({
+      jobType: 'c',
+      autoStart: false,
+      jobHandler: (j) => j.complete(),
+    });
+    const sel = w._selectTransport();
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await sel;
+    expect(w.transport).toBe('falcon');
+    w._falcon = { subscribe: () => Promise.reject(new Error('sub failed')) };
+    await w._beginFalcon(0);
+    expect(w.transport).not.toBe('rest');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(false);
+    c.stopAllWorkers();
+  });
+
+  it('a slot is not returned while a non-awaited completion is unacknowledged', async () => {
+    const { c, releaseProbe } = client('auto', nanoTopology);
+    c.createJobWorker({
+      jobType: 'a',
+      maxParallelJobs: 1,
+      jobHandler: (job) => {
+        void job.complete().catch(() => {});
+        return undefined as any;
+      },
+    });
+    releaseProbe();
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
+    ws.serverSend({ type: 'job', job: { jobKey: '5', type: 'a', processInstanceKey: '1' } });
+    await vi.waitFor(() => expect(ws.sentOfType('completeJob')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ws.sentOfType('jobCredits')).toEqual([]);
+    ws.serverSend({
+      type: 'commandResult',
+      corr: ws.sentOfType('completeJob')[0].corr,
+      status: 204,
+    });
+    await vi.waitFor(() => expect(ws.sentOfType('jobCredits')).toHaveLength(1));
+    c.stopAllWorkers();
+  });
+});

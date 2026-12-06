@@ -278,6 +278,17 @@ export class JobWorker {
 
   /** Resolve the client-wide transport selection (shared by all workers of the client). */
   private async _selectTransport(): Promise<void> {
+    if (this._cfg.withLease) {
+      // Falcon does not support leased activation yet: never drop the requested fence.
+      if (workerTransportMode(this._client) === 'falcon') {
+        throw new Error(
+          'withLease: true is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon); use auto or rest'
+        );
+      }
+      this._transportKind = 'rest';
+      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'withLease' }]);
+      return;
+    }
     const selection = await selectWorkerTransport(this._client as any);
     if (selection.kind === 'falcon') {
       this._falcon = selection.transport;
@@ -365,6 +376,14 @@ export class JobWorker {
     } catch (e) {
       if (this._falconSub === sub) this._falconSub = null;
       if (this._stopped) return;
+      if (workerTransportMode(this._client) === 'falcon') {
+        // Explicit Falcon never falls back to REST.
+        this._log.error('worker.falcon.subscribeError', e);
+        this._transportKind = 'pending';
+        this._falcon = null;
+        this._commands = this._client;
+        return;
+      }
       this._log.warn('worker.falcon.subscribeError: falling back to REST polling', e);
       this._falcon = null;
       this._commands = this._client;
@@ -634,8 +653,24 @@ export class JobWorker {
       await autoFail;
       return JobActionReceipt;
     } finally {
-      this._decrementOnce();
+      this._releaseAfterTerminalActions(job);
     }
+  }
+
+  /**
+   * Release the job's slot. On Falcon a freed slot returns a job credit, so a terminal
+   * command the handler left in flight must settle first; otherwise the worker would be
+   * granted another job while this one is still unacknowledged, exceeding maxParallelJobs.
+   * Falcon acknowledgements are bounded (ack timeout), so this cannot hold the slot forever.
+   */
+  private _releaseAfterTerminalActions(job: Job<any, any>): void {
+    if (this._falcon && terminalActionIssued(job)) {
+      void terminalActionsSettled(job)
+        .catch(() => {})
+        .finally(() => this._decrementOnce());
+      return;
+    }
+    this._decrementOnce();
   }
 
   /**

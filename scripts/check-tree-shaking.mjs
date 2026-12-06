@@ -17,7 +17,7 @@
 // Usage: node scripts/check-tree-shaking.mjs [--report]
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
@@ -213,15 +213,42 @@ const FALCON_MARKER = 'jobCredits';
     external: Object.keys(pkg.peerDependencies ?? {}),
     splitting: true,
     outdir: '/tmp/tree-shaking-probe-falcon',
+    metafile: true,
     logLevel: 'silent',
   });
   const entry = r.outputFiles.find((f) => /stdin\.js$/.test(f.path));
   const text = (f) => new TextDecoder().decode(f.contents);
-  if (!entry || text(entry).includes(FALCON_MARKER)) {
-    console.log('✗ the Falcon transport is reachable from the eager client entry chunk');
+  // The eager graph: the entry chunk plus every chunk it reaches through static
+  // imports, transitively. Code splitting can move an accidentally static-imported
+  // transport into a shared chunk the entry loads eagerly; checking only the entry
+  // file would miss that.
+  const byPath = new Map(r.outputFiles.map((f) => [f.path, f]));
+  const eager = new Set();
+  const stack = entry ? [entry.path] : [];
+  while (stack.length > 0) {
+    const p = stack.pop();
+    if (eager.has(p)) continue;
+    eager.add(p);
+    const meta = r.metafile.outputs[relative(root, p)];
+    if (!meta) {
+      // Fail closed: an output the walk cannot resolve would hide its imports.
+      console.log(`✗ no esbuild metafile entry for ${relative(root, p)}`);
+      failed = true;
+      continue;
+    }
+    for (const imp of meta.imports) {
+      if (imp.kind === 'import-statement' && !imp.external) stack.push(join(root, imp.path));
+    }
+  }
+  const eagerHit = [...eager].some((p) => {
+    const f = byPath.get(p);
+    return !f || text(f).includes(FALCON_MARKER);
+  });
+  if (!entry || eagerHit) {
+    console.log('✗ the Falcon transport is reachable from the eager client import graph');
     failed = true;
   }
-  const chunks = r.outputFiles.filter((f) => f !== entry && text(f).includes(FALCON_MARKER));
+  const chunks = r.outputFiles.filter((f) => !eager.has(f.path) && text(f).includes(FALCON_MARKER));
   if (chunks.length !== 1) {
     console.log(`✗ expected exactly one lazy Falcon chunk, found ${chunks.length}`);
     failed = true;

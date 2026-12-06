@@ -2,6 +2,8 @@
 //
 // Small and eager by design: the Falcon transport itself is reached only via the
 // dynamic `import('./transport')` below, so a REST-only consumer never loads it.
+import { type Clock, liveClock } from '../clock';
+import type { RandomSource } from '../random';
 import type { FalconTransport } from './transport';
 
 /** Job-worker transport mode (`CAMUNDA_WORKER_TRANSPORT`). */
@@ -29,6 +31,9 @@ export interface FalconSelectionClient {
     falcon: { transport: WorkerTransportMode };
   };
   getAuthHeaders(): Promise<Record<string, string>>;
+  /** The client's injected clock / random source (forwarded to the transport). */
+  readonly clock?: Clock;
+  readonly random?: RandomSource;
   logger(): { scope(name: string): { warn(...a: any[]): void; info(...a: any[]): void } };
 }
 
@@ -41,6 +46,8 @@ interface Entry {
 const DEFAULT_FALCON_PATH = '/falcon';
 /** Bound on the Falcon handshake: a blackholed upgrade falls back to REST (auto) instead of hanging. */
 const FALCON_CONNECT_TIMEOUT_MS = 5000;
+/** Bound on the topology probe (request and body): a stalled probe resolves to REST. */
+const PROBE_TIMEOUT_MS = 5000;
 
 const entries = new WeakMap<object, Entry>();
 
@@ -63,11 +70,18 @@ export function restBase(restAddress: string): string {
 export async function detectNano(
   restAddress: string,
   fetchImpl: typeof fetch,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  timeoutMs: number = PROBE_TIMEOUT_MS
 ): Promise<NanoInfo | null> {
-  try {
+  // A liveness bound: it must fire even when the client's clock is pinned.
+  const deadline = liveClock.deadline(timeoutMs);
+  const timedOut = new Promise<null>((resolve) =>
+    deadline.signal.addEventListener('abort', () => resolve(null))
+  );
+  const probe = async (): Promise<NanoInfo | null> => {
     const res = await fetchImpl(`${stripTrailingSlashes(restAddress)}/topology`, {
       headers: { accept: 'application/json', ...headers },
+      signal: deadline.signal,
     });
     if (!res.ok) return null;
     const body: any = await res.json().catch(() => ({}));
@@ -79,10 +93,17 @@ export async function detectNano(
         falconPath: nano.falconPath,
       };
     }
+    return null;
+  };
+  try {
+    // Race the deadline too: a fetch implementation that ignores the signal must not hang selection.
+    return await Promise.race([probe().catch(() => null), timedOut]);
   } catch {
     /* unreachable or not Nano: stay on REST */
+    return null;
+  } finally {
+    deadline.dispose();
   }
-  return null;
 }
 
 /** The fetch the client sends requests with (user agent, mTLS), or the global one. */
@@ -104,6 +125,8 @@ async function select(
   const cfg = client.getConfig();
   const mode = cfg.falcon.transport;
   const log = client.logger().scope('falcon');
+  // The mode can change after a worker was created (autoStart: false + reconfigure): honour it.
+  if (mode !== 'auto' && mode !== 'falcon') return { kind: 'rest' };
   let path = DEFAULT_FALCON_PATH;
   if (mode === 'auto') {
     const nano = await detectNano(
@@ -126,6 +149,8 @@ async function select(
       headers: () => client.getAuthHeaders(),
       connectTimeoutMs: FALCON_CONNECT_TIMEOUT_MS,
       warn: (m) => log.warn(m),
+      clock: client.clock,
+      random: client.random,
     });
     await transport.connect();
   } catch (e) {
