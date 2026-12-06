@@ -72,7 +72,10 @@ describe('OAuth reconfiguration closes the obsolete Falcon socket', () => {
 describe('retiring a socket that is already reconnecting', () => {
   it('stops the running reconnect loop: no further dial of the obsolete endpoint', async () => {
     const { FalconTransport } = await import('../src/runtime/falcon/transport');
-    const t: any = new FalconTransport({ url: 'ws://nano/falcon', WebSocket: FakeWebSocket as any });
+    const t: any = new FalconTransport({
+      url: 'ws://nano/falcon',
+      WebSocket: FakeWebSocket as any,
+    });
     const p = t.connect();
     const ws = await FakeWebSocket.next();
     ws.serverSend({ type: 'welcome', heartbeatMs: 0 });
