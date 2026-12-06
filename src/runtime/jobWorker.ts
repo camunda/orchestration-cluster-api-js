@@ -441,7 +441,10 @@ export class JobWorker {
       }
       if (this._pollWait === wait) this._pollWait = null;
     }
-    if (this._stopped) return;
+    // configure() may have moved this worker off Falcon (or changed eligibility) while it
+    // waited: never subscribe with a stale transport.
+    if (this._stopped || this._falcon !== transport) return;
+    if (!this._falconStillEligible()) return;
     const activation = this._activation;
     const sub: Subscription = {
       jobType: this._cfg.jobType,
@@ -460,10 +463,15 @@ export class JobWorker {
     this._falconSub = sub;
     try {
       await transport.subscribe(sub);
+      if (this._falconSub !== sub || this._falcon !== transport) {
+        // Superseded (stop() or a transport switch) while subscribing: drop the stale subscription.
+        transport.unsubscribe(this._cfg.jobType, sub);
+        return;
+      }
       this._consecutiveActivationErrors = 0;
     } catch (e) {
       if (this._falconSub === sub) this._falconSub = null;
-      if (this._stopped) return;
+      if (this._stopped || this._falcon !== transport) return;
       if (workerTransportMode(this._client) === 'falcon') {
         // Explicit Falcon never falls back to REST. Retry the subscribe with the
         // activation backoff, so the worker is never left silently idle.
