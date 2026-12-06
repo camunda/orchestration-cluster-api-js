@@ -486,6 +486,10 @@ export class JobWorker {
   private _onFalconJob(raw: JobFrame) {
     // A job pushed after stop() is left to time out and be re-activated.
     if (this._stopped) return;
+    // configure() may have changed the tenant or enabled response validation since this
+    // worker subscribed. Recheck before handing over a pushed job: it would bypass the new
+    // tenant scope or validation, so leave it to time out and be re-activated instead.
+    if (!this._falconStillEligible()) return;
     this._activation.reserve(1);
     const job = enrichActivatedJob(
       {
@@ -500,6 +504,28 @@ export class JobWorker {
     this._handleJob(job).catch((err) => {
       this._log.error('job.handler.unexpected', err);
     });
+  }
+
+  /**
+   * Whether the active Falcon subscription still matches the current configuration. When it
+   * no longer does, `auto` moves the worker to REST polling and forced `falcon` stops it.
+   */
+  private _falconStillEligible(): boolean {
+    let reason: string | undefined;
+    try {
+      reason = this._restOnlyReason();
+    } catch (e) {
+      this._log.error('worker.falcon.reconfigured: stopping worker', e);
+      this.stop();
+      return false;
+    }
+    if (reason === undefined) return true;
+    this._stopFalcon();
+    this._falcon = null;
+    this._commands = this._client;
+    this._transportKind = 'rest';
+    this._scheduleNext(0);
+    return false;
   }
 
   private _stopFalcon() {
