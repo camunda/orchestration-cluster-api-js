@@ -209,14 +209,16 @@ async function select(
       clock: client.clock,
       random: client.random,
     });
+    // Recorded before the handshake so shutdown (closeEntry) can close a pending socket at once.
+    entry.transport = transport;
     await transport.connect();
   } catch (e) {
     transport?.close();
+    if (entry.transport === transport) entry.transport = undefined;
     if (mode === 'falcon') throw e;
     log.warn('falcon.unavailable: falling back to REST for job workers', e);
     return { kind: 'rest' };
   }
-  entry.transport = transport;
   return { kind: 'falcon', transport, module: mod, restAddress: boundAddress };
 }
 

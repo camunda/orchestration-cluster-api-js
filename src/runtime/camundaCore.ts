@@ -34,6 +34,7 @@ import {
   type HttpRetryPolicy,
   isJobCommandOperation,
   isJobCommandOutcomeUnknown,
+  JOB_COMMAND_PRIOR_ATTEMPT,
   JOB_DEADLINE_STALE_PROBE,
   type JobCommandRetryConfig,
   type JobCommandRetryOptions,
@@ -733,6 +734,7 @@ export class CamundaCore {
           settings,
           deadline: perCall.deadline,
           deadlineStale: (perCall as any)[JOB_DEADLINE_STALE_PROBE],
+          priorAttempt: (perCall as any)[JOB_COMMAND_PRIOR_ATTEMPT],
         },
         policy,
         {

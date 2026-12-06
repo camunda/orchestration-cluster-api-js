@@ -59,6 +59,13 @@ export function falconUrl(restBase: string, path: string): string {
  * Resolve a WebSocket implementation: the global `WebSocket` (browsers, Deno,
  * Node.js 22+) or, failing that, the optional peer dependency `ws`.
  */
+/** Test seam: replace the dynamic `ws` import. */
+let importWs: (specifier: string) => Promise<any> = (specifier) =>
+  import(/* @vite-ignore */ specifier);
+export function _setWsImporter(importer?: (specifier: string) => Promise<any>): void {
+  importWs = importer ?? ((specifier) => import(/* @vite-ignore */ specifier));
+}
+
 export async function loadWebSocket(): Promise<WebSocketImpl> {
   const g = globalThis as { WebSocket?: WebSocketImpl };
   if (typeof g.WebSocket === 'function') return g.WebSocket;
@@ -66,7 +73,7 @@ export async function loadWebSocket(): Promise<WebSocketImpl> {
   const specifier = 'ws';
   let mod: any;
   try {
-    mod = await import(/* @vite-ignore */ specifier);
+    mod = await importWs(specifier);
   } catch {
     throw new FalconUnavailableError(
       'this runtime has no global WebSocket (Node.js < 22) and the optional peer dependency "ws" is not installed. Install it (npm install ws) or set CAMUNDA_WORKER_TRANSPORT=rest.'
@@ -129,10 +136,21 @@ interface CreditWaiter {
   fail: (e: unknown) => void;
 }
 
-/** True when headers can be passed to the WebSocket constructor (not in a browser). */
+/** True when headers can be passed to the WebSocket constructor (a server runtime, not a browser or Web Worker). */
 function canSendHeaders(): boolean {
-  const g = globalThis as { window?: unknown; document?: unknown };
-  return typeof g.window === 'undefined' && typeof g.document === 'undefined';
+  const g = globalThis as {
+    window?: unknown;
+    document?: unknown;
+    importScripts?: unknown;
+    WorkerGlobalScope?: unknown;
+    process?: { versions?: { node?: unknown } };
+  };
+  if (typeof g.window !== 'undefined' || typeof g.document !== 'undefined') return false;
+  // Browser Web Workers (dedicated/shared/service) have neither window nor document.
+  if (typeof g.importScripts === 'function' || typeof g.WorkerGlobalScope !== 'undefined')
+    return false;
+  // Only server runtimes (Node, and Bun/Deno which expose process.versions.node) accept headers.
+  return typeof g.process?.versions?.node === 'string';
 }
 
 export class FalconTransport {
@@ -750,6 +768,20 @@ export class FalconJobCommandError extends Error {
   }
 }
 
+/** Same key as `JOB_COMMAND_PRIOR_ATTEMPT` in ../retry (Symbol.for: no import into this lazy chunk). */
+const JOB_COMMAND_PRIOR_ATTEMPT = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobCommandPriorAttempt'
+);
+
+/** Per-call options marking the REST send as a retry of a not-applied Falcon attempt. */
+function withPriorAttempt(opts: any, prior: unknown): any {
+  if (prior === undefined) return opts;
+  return {
+    ...(opts ?? {}),
+    jobCommandRetry: { ...(opts?.jobCommandRetry ?? {}), [JOB_COMMAND_PRIOR_ATTEMPT]: prior },
+  };
+}
+
 /**
  * A client whose job commands go over Falcon when the request fits the Falcon
  * frame and the socket is open, and over REST otherwise (for example a
@@ -812,7 +844,7 @@ export function falconCommandClient<C extends object>(
     operationId: 'completeJob' | 'failJob' | 'throwJobError',
     jobKey: string,
     ack: Promise<{ status: number; body: unknown }>,
-    viaRest: () => Promise<unknown>
+    viaRest: (prior?: unknown) => Promise<unknown>
   ): Promise<unknown> => {
     let res: { status: number; body: unknown };
     try {
@@ -828,7 +860,20 @@ export function falconCommandClient<C extends object>(
       );
     }
     if (res.status >= 200 && res.status < 300) return undefined;
-    if (res.status === 429 || res.status === 503) return viaRest();
+    if (res.status === 429 || res.status === 503) {
+      // The Falcon send was the first attempt (not applied): the REST resend is a retry, so
+      // the lease fence and the stale-deadline guard apply to it, including at its send.
+      return viaRest(
+        new FalconJobCommandError(
+          `${operationId}: not applied (status ${res.status})`,
+          res.status,
+          undefined,
+          res.body,
+          operationId,
+          jobKey
+        )
+      );
+    }
     throw new FalconJobCommandError(
       `${operationId} rejected with status ${res.status}`,
       res.status,
@@ -840,33 +885,42 @@ export function falconCommandClient<C extends object>(
   };
   /**
    * Fields Falcon frames cannot carry stay in `extra`, so such a request goes over REST
-   * intact. A non-null `jobLeaseToken` (the activation fence) is one of them; only an
+   * intact (as does every command while request validation is enabled). A non-null `jobLeaseToken` (the activation fence) is one of them; only an
    * absent/null token is dropped.
    */
   const unsupported = (extra: Record<string, unknown>): boolean => {
+    // Request validation runs inside the generated REST operations; Falcon frames would skip
+    // it, so with validation enabled every command goes over REST (fail closed on unknown).
+    const req = rest._validation?.settings?.req;
+    if (req !== undefined && req !== 'none') return true;
     const { jobLeaseToken, ...others } = extra;
     return jobLeaseToken != null || Object.keys(others).length > 0;
   };
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
     completeJob: (req, opts) => {
-      const viaRest = guardRest('completeJob', req?.jobKey, () =>
-        rest.completeJob.call(pinned, req, opts)
-      );
+      const viaRest = (prior?: unknown) =>
+        guardRest('completeJob', req?.jobKey, () =>
+          rest.completeJob.call(pinned, req, withPriorAttempt(opts, prior))
+        )();
       const { jobKey, variables, ...extra } = req ?? {};
       const ack =
         !unsupported(extra) && transport.completeJob(String(jobKey), variables ?? undefined);
       return ack ? settle('completeJob', String(jobKey), ack, viaRest) : viaRest();
     },
     failJob: (req, opts) => {
-      const viaRest = guardRest('failJob', req?.jobKey, () => rest.failJob.call(pinned, req, opts));
+      const viaRest = (prior?: unknown) =>
+        guardRest('failJob', req?.jobKey, () =>
+          rest.failJob.call(pinned, req, withPriorAttempt(opts, prior))
+        )();
       const { jobKey, retries, errorMessage, ...extra } = req ?? {};
       const ack = !unsupported(extra) && transport.failJob(String(jobKey), retries, errorMessage);
       return ack ? settle('failJob', String(jobKey), ack, viaRest) : viaRest();
     },
     throwJobError: (req, opts) => {
-      const viaRest = guardRest('throwJobError', req?.jobKey, () =>
-        rest.throwJobError.call(pinned, req, opts)
-      );
+      const viaRest = (prior?: unknown) =>
+        guardRest('throwJobError', req?.jobKey, () =>
+          rest.throwJobError.call(pinned, req, withPriorAttempt(opts, prior))
+        )();
       const { jobKey, errorCode, errorMessage, ...extra } = req ?? {};
       const ack =
         !unsupported(extra) && transport.throwError(String(jobKey), errorCode, errorMessage);

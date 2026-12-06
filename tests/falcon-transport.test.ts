@@ -6,6 +6,7 @@ import {
   SubmissionTimeoutError,
 } from '../src';
 import {
+  _setWsImporter,
   decodeFrame,
   encodeFrame,
   FalconTransport,
@@ -158,17 +159,26 @@ describe('WebSocket resolution', () => {
 
   it('without a global WebSocket and without "ws", fails with FalconUnavailableError', async () => {
     vi.stubGlobal('WebSocket', undefined);
-    vi.doMock('ws', () => {
-      throw new Error('Cannot find package "ws"');
-    });
+    _setWsImporter(() => Promise.reject(new Error('Cannot find package "ws"')));
     try {
-      await loadWebSocket();
-      // "ws" may be installed transitively in this checkout; then it must resolve.
-    } catch (e) {
-      expect(e).toBeInstanceOf(FalconUnavailableError);
-      expect(String((e as Error).message)).toMatch(/npm install ws/);
+      const err = await loadWebSocket().then(
+        () => undefined,
+        (e) => e
+      );
+      expect(err).toBeInstanceOf(FalconUnavailableError);
+      expect(String((err as Error).message)).toMatch(/npm install ws/);
     } finally {
-      vi.doUnmock('ws');
+      _setWsImporter();
+    }
+  });
+
+  it('without a global WebSocket, loads the optional "ws" peer when installed', async () => {
+    vi.stubGlobal('WebSocket', undefined);
+    _setWsImporter(async () => ({ default: FakeWebSocket }));
+    try {
+      expect(await loadWebSocket()).toBe(FakeWebSocket);
+    } finally {
+      _setWsImporter();
     }
   });
 });

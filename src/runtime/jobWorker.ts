@@ -36,6 +36,9 @@ type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 export const JobActionReceipt = 'JOB_ACTION_RECEIPT' as const;
 export type JobActionReceipt = typeof JobActionReceipt;
 
+/** The only tenant a Falcon subscription serves (it carries no tenant filter). */
+const FALCON_TENANT_ID = '<default>';
+
 export interface JobWorkerConfig<
   In extends z.ZodTypeAny = any,
   Out extends z.ZodTypeAny = any,
@@ -296,6 +299,21 @@ export class JobWorker {
       }
       this._transportKind = 'rest';
       this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'withLease' }]);
+      return;
+    }
+    // Falcon subscriptions carry no tenant filter: they receive the server's default-tenant
+    // jobs only. REST activation scopes to CAMUNDA_DEFAULT_TENANT_ID, so a worker configured for
+    // another tenant stays on REST (auto) or fails to start (forced falcon) rather than losing
+    // its tenant scope.
+    const tenant = (this._client as any).getConfig?.()?.defaultTenantId;
+    if (tenant != null && tenant !== FALCON_TENANT_ID) {
+      if (workerTransportMode(this._client) === 'falcon') {
+        throw new Error(
+          `CAMUNDA_DEFAULT_TENANT_ID=${tenant} is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which only serves the '${FALCON_TENANT_ID}' tenant; use auto or rest`
+        );
+      }
+      this._transportKind = 'rest';
+      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'tenant' }]);
       return;
     }
     const selection = await selectWorkerTransport(this._client as any);
