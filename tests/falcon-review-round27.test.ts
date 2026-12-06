@@ -68,3 +68,22 @@ describe('OAuth reconfiguration closes the obsolete Falcon socket', () => {
     });
   }
 });
+
+describe('retiring a socket that is already reconnecting', () => {
+  it('stops the running reconnect loop: no further dial of the obsolete endpoint', async () => {
+    const { FalconTransport } = await import('../src/runtime/falcon/transport');
+    const t: any = new FalconTransport({ url: 'ws://nano/falcon', WebSocket: FakeWebSocket as any });
+    const p = t.connect();
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome', heartbeatMs: 0 });
+    await p;
+    t.subs.set('a', {}); // a live worker keeps it from idle-closing
+    ws.close(); // link drops: the reconnect loop starts and is in backoff
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.reconnecting).toBe(true);
+    t.retire();
+    await new Promise((r) => setTimeout(r, 2500)); // longer than the max backoff
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(t.reconnecting).toBe(false);
+  });
+});

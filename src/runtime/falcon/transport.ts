@@ -383,14 +383,14 @@ export class FalconTransport {
     const ctl = new AbortController();
     this.reconnectAbort = ctl;
     try {
-      while (!this.closed && !this.open) {
+      while (!this.closed && !this.open && !this.retiring) {
         try {
           await this.clock.sleep(this.backoffDelayMs(attempt), ctl.signal);
         } catch {
           break; // close() aborted the backoff
         }
         attempt += 1;
-        if (this.closed || this.open) break;
+        if (this.closed || this.open || this.retiring) break;
         try {
           await this.openSocket();
         } catch {
@@ -668,6 +668,12 @@ export class FalconTransport {
    */
   retire(): void {
     this.retiring = true;
+    // A link that is down (reconnect loop running) must not redial the obsolete endpoint /
+    // identity: nothing is in flight on it, so close it now.
+    if (this.reconnecting && !this.open) {
+      this.close();
+      return;
+    }
     this.closeIfRetiredIdle();
   }
 
