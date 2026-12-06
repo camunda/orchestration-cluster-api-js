@@ -13,7 +13,7 @@
  *   tsx scripts/run-pipeline.ts           # full pipeline (pre + generate + post + test)
  *   tsx scripts/run-pipeline.ts --no-test # skip tests at the end
  */
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -34,12 +34,23 @@ function discoverHooks(phase: string): string[] {
 function runHook(hookPath: string): void {
   const rel = path.relative(ROOT, hookPath);
   console.log(`\n▸ ${rel}`);
-  execSync(`tsx ${JSON.stringify(rel)}`, { cwd: ROOT, stdio: 'inherit' });
+  runFile('tsx', [rel]);
 }
 
-function runCommand(label: string, cmd: string): void {
+// Commands are spawned with an argv array and no shell, so paths derived from
+// the environment (cwd, hook file names) are never shell-parsed.
+function runFile(file: string, args: string[], env: NodeJS.ProcessEnv = process.env): void {
+  execFileSync(file, args, {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env,
+    shell: false,
+  });
+}
+
+function runCommand(label: string, file: string, args: string[], env?: NodeJS.ProcessEnv): void {
   console.log(`\n▸ ${label}`);
-  execSync(cmd, { cwd: ROOT, stdio: 'inherit' });
+  runFile(file, args, env);
 }
 
 // ── Pipeline ──────────────────────────────────────────────
@@ -54,22 +65,34 @@ console.log(
 for (const h of preHooks) runHook(h);
 
 // 2. Code generation (openapi-ts)
-runCommand('openapi-ts', 'openapi-ts -i ./external-spec/bundled/rest-api.bundle.json -o src/gen');
+runCommand('openapi-ts', 'openapi-ts', [
+  '-i',
+  './external-spec/bundled/rest-api.bundle.json',
+  '-o',
+  'src/gen',
+]);
 
 // 3. Post-generation hooks
 for (const h of postHooks) runHook(h);
 
 // 4. Build threadWorkerEntry so that threaded worker tests can locate the compiled entry
-runCommand(
-  'build threadWorkerEntry',
-  'tsup src/runtime/threadWorkerEntry.ts --format esm,cjs --sourcemap --out-dir dist --no-splitting'
-);
+runCommand('build threadWorkerEntry', 'tsup', [
+  'src/runtime/threadWorkerEntry.ts',
+  '--format',
+  'esm,cjs',
+  '--sourcemap',
+  '--out-dir',
+  'dist',
+  '--no-splitting',
+]);
 
 // 5. Tests
 if (!skipTest) {
   runCommand(
     'test',
-    "CAMUNDA_SDK_INTEGRATION=0 vitest run --passWithNoTests --exclude 'tests-integration/' --exclude 'camundacon/**'"
+    'vitest',
+    ['run', '--passWithNoTests', '--exclude', 'tests-integration/', '--exclude', 'camundacon/**'],
+    { ...process.env, CAMUNDA_SDK_INTEGRATION: '0' }
   );
 }
 
