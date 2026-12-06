@@ -310,12 +310,22 @@ export class JobWorker {
     // matches the configuration current when it resolves, so a stale Falcon selection never starts.
     let selection = await selectWorkerTransport(this._client as any);
     for (let i = 0; ; i++) {
+      // stopAllWorkers()/stop() may run while a probe is pending: never create a new
+      // selection (and socket) after shutdown.
+      if (this._stopped) {
+        this._transportKind = 'rest';
+        return;
+      }
       if (selection.kind === 'falcon' && this._restOnlyReason()) {
         this._transportKind = 'rest';
         return;
       }
       const next = selectWorkerTransport(this._client as any);
       const resolved = await next;
+      if (this._stopped) {
+        this._transportKind = 'rest';
+        return;
+      }
       if (resolved === selection) break;
       if (i >= 4) throw new Error('falcon: configuration kept changing during transport selection');
       selection = resolved;

@@ -427,8 +427,9 @@ export class FalconTransport {
       }
       case 'job': {
         const job = f.job as JobFrame | undefined;
-        if (!job || typeof job !== 'object' || typeof job.jobKey !== 'string' || !job.jobKey) {
-          this.warn("dropping malformed Falcon 'job' frame: missing 'job.jobKey'");
+        const missing = malformedJobField(job);
+        if (missing || !job) {
+          this.warn(`dropping malformed Falcon 'job' frame: missing '${missing}'`);
           break;
         }
         const sub = this.subs.get(job.type);
@@ -945,4 +946,15 @@ export function falconCommandClient<C extends object>(
       return typeof v === 'function' ? v.bind(target) : v;
     },
   });
+}
+
+/** Identity fields a job frame needs before it is dispatched; returns the first missing one. */
+export function malformedJobField(job: unknown): string | undefined {
+  if (!job || typeof job !== 'object') return 'job';
+  const j = job as Record<string, unknown>;
+  for (const k of ['jobKey', 'type', 'processInstanceKey']) {
+    const v = j[k];
+    if (typeof v !== 'string' || v.length === 0) return `job.${k}`;
+  }
+  return undefined;
 }
