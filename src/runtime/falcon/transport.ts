@@ -151,6 +151,8 @@ export class FalconTransport {
   private connectPromise: Promise<void> | null = null;
   private closed = false;
   private reconnecting = false;
+  /** Aborts the reconnect backoff sleep on close(). */
+  private reconnectAbort: AbortController | null = null;
   private readonly defaultSubmitTimeoutMs?: number;
   private readonly connectTimeoutMs?: number;
   private readonly headers?: () => Promise<Record<string, string>>;
@@ -333,15 +335,25 @@ export class FalconTransport {
 
   private async reconnectLoop(settleShared: () => void): Promise<void> {
     let attempt = 0;
-    while (!this.closed && !this.open) {
-      await this.clock.sleep(this.backoffDelayMs(attempt));
-      attempt += 1;
-      if (this.closed || this.open) break;
-      try {
-        await this.openSocket();
-      } catch {
-        // Engine still down: back off and retry.
+    const ctl = new AbortController();
+    this.reconnectAbort = ctl;
+    try {
+      while (!this.closed && !this.open) {
+        try {
+          await this.clock.sleep(this.backoffDelayMs(attempt), ctl.signal);
+        } catch {
+          break; // close() aborted the backoff
+        }
+        attempt += 1;
+        if (this.closed || this.open) break;
+        try {
+          await this.openSocket();
+        } catch {
+          // Engine still down: back off and retry.
+        }
       }
+    } finally {
+      if (this.reconnectAbort === ctl) this.reconnectAbort = null;
     }
     this.reconnecting = false;
     if (!this.open) this.connectPromise = null;
@@ -543,6 +555,15 @@ export class FalconTransport {
       }
       throw err;
     }
+    if (completion && (result.status < 200 || result.status >= 300)) {
+      // Rejected: no instance was created, so no instanceCompleted will follow.
+      const waiter = this.awaits.get(corr);
+      if (waiter) {
+        this.awaits.delete(corr);
+        waiter.reject(new Error(`createInstance rejected with status ${result.status}`));
+      }
+      return result;
+    }
     const done = completion ? await completion : undefined;
     return { ...result, completion: done };
   }
@@ -655,6 +676,7 @@ export class FalconTransport {
     this.closed = true;
     this.open = false;
     this.stopHeartbeat();
+    this.reconnectAbort?.abort();
     try {
       this.ws?.close(1000, 'shutdown');
     } catch {

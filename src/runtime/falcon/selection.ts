@@ -38,6 +38,8 @@ export interface FalconSelectionClient {
 }
 
 interface Entry {
+  /** Transport mode + address the selection was made for; a configure() change invalidates it. */
+  key: string;
   selection: Promise<WorkerTransportSelection>;
   transport?: FalconTransport;
 }
@@ -50,6 +52,13 @@ const FALCON_CONNECT_TIMEOUT_MS = 5000;
 const PROBE_TIMEOUT_MS = 5000;
 
 const entries = new WeakMap<object, Entry>();
+/** Superseded selections whose connections existing workers may still use; closed by stopAllWorkers. */
+const superseded = new WeakMap<object, Entry[]>();
+
+function selectionKey(client: FalconSelectionClient): string {
+  const cfg = client.getConfig();
+  return `${cfg.falcon.transport}|${cfg.restAddress}`;
+}
 
 /** Strip trailing slashes in linear time (a `/\/+$/` regex is polynomial on many '/'). */
 export function stripTrailingSlashes(s: string): string {
@@ -174,9 +183,17 @@ async function select(
 export function selectWorkerTransport(
   client: FalconSelectionClient
 ): Promise<WorkerTransportSelection> {
+  const key = selectionKey(client);
   const existing = entries.get(client);
-  if (existing) return existing.selection;
-  const entry = {} as Entry;
+  if (existing) {
+    if (existing.key === key) return existing.selection;
+    // Reconfigured (mode or endpoint): reselect, but keep the old connection for workers still on it.
+    const list = superseded.get(client) ?? [];
+    list.push(existing);
+    superseded.set(client, list);
+    entries.delete(client);
+  }
+  const entry = { key } as Entry;
   entry.selection = select(client, entry);
   entries.set(client, entry);
   entry.selection.catch(() => {
@@ -187,9 +204,16 @@ export function selectWorkerTransport(
 
 /** Close the client's Falcon connection, if one was opened (used by stopAllWorkers). */
 export function closeFalconTransport(client: object): void {
+  const old = superseded.get(client) ?? [];
+  superseded.delete(client);
+  for (const e of old) closeEntry(e);
   const entry = entries.get(client);
   if (!entry) return;
   entries.delete(client);
+  closeEntry(entry);
+}
+
+function closeEntry(entry: Entry): void {
   entry.transport?.close();
   // A selection still in flight closes its transport when it lands.
   void entry.selection.then(
