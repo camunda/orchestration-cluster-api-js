@@ -627,6 +627,20 @@ async function _readmeWorkerDefaultsClient() {
   void client;
 }
 
+async function _readmeWorkerTransport() {
+  //#region ReadmeWorkerTransport
+  const client = createCamundaClient({
+    config: { CAMUNDA_WORKER_TRANSPORT: 'auto' },
+  });
+  const worker = client.createJobWorker({
+    jobType: 'payment',
+    jobHandler: async (job) => job.complete(),
+  });
+  // 'pending' until the server has been probed, then 'rest' or 'falcon'
+  console.log(worker.transport);
+  //#endregion ReadmeWorkerTransport
+}
+
 // ---------------------------------------------------------------------------
 // Deterministic Time
 // ---------------------------------------------------------------------------

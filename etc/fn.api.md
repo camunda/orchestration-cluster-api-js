@@ -3081,6 +3081,7 @@ class CamundaClientBase extends CamundaCore {
     completeJob(input: completeJobInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof completeJob$1>>;
     // Warning: (ae-forgotten-export) The symbol "completeUserTask$1" needs to be exported by the entry point index.d.ts
     completeUserTask(input: completeUserTaskInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof completeUserTask$1>>;
+    configure(next: CamundaOptions): void;
     // Warning: (ae-forgotten-export) The symbol "correlateMessage$1" needs to be exported by the entry point index.d.ts
     correlateMessage(input: correlateMessageInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof correlateMessage$1>>;
     // Warning: (ae-forgotten-export) The symbol "createAdminUser$1" needs to be exported by the entry point index.d.ts
@@ -3597,6 +3598,9 @@ interface CamundaConfig {
     // (undocumented)
     eventual?: {
         pollDefaultMs: number;
+    };
+    falcon?: {
+        transport: 'rest' | 'auto' | 'falcon';
     };
     // (undocumented)
     httpRetry: {
@@ -12594,6 +12598,8 @@ class JobWorker {
     get activeJobs(): number;
     // (undocumented)
     get name(): string;
+    // @internal
+    _onClientReconfigured(): void;
     start(): void;
     // (undocumented)
     stop(): void;
@@ -12604,6 +12610,8 @@ class JobWorker {
     }): Promise<GracefulStopResult>;
     // (undocumented)
     get stopped(): boolean;
+    // Warning: (ae-forgotten-export) The symbol "WorkerTransportKind" needs to be exported by the entry point index.d.ts
+    get transport(): WorkerTransportKind;
 }
 
 // @public (undocumented)
@@ -16007,6 +16015,12 @@ const SCHEMA: {
     readonly CAMUNDA_WORKER_NAME: {
         readonly type: "string";
         readonly doc: "Default worker name for all workers. Individual JobWorkerConfig.workerName overrides this.";
+    };
+    readonly CAMUNDA_WORKER_TRANSPORT: {
+        readonly type: "enum";
+        readonly choices: readonly ["rest", "auto", "falcon"];
+        readonly default: "rest";
+        readonly doc: "Job worker transport: rest, falcon, or auto (falcon if offered).";
     };
     readonly CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS: {
         readonly type: "int";
@@ -22452,6 +22466,9 @@ interface WorkerHandle {
     // (undocumented)
     terminate(): Promise<number>;
 }
+
+// @public
+type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 
 // Warnings were encountered during analysis:
 //

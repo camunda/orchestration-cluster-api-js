@@ -56,4 +56,5 @@
 | `CAMUNDA_WORKER_MAX_CONCURRENT_JOBS` | int | — | No default |  | Default max parallel jobs for all workers. Individual JobWorkerConfig.maxParallelJobs overrides this. |
 | `CAMUNDA_WORKER_REQUEST_TIMEOUT` | signedInt | — | No default |  | Default long-poll timeout in ms for all workers. Negative values cause activation to complete immediately when no jobs are available. Individual JobWorkerConfig.pollTimeoutMs overrides this. |
 | `CAMUNDA_WORKER_NAME` | string | — | No default |  | Default worker name for all workers. Individual JobWorkerConfig.workerName overrides this. |
+| `CAMUNDA_WORKER_TRANSPORT` | enum(rest \| auto \| falcon) | `rest` | Optional |  | Job worker transport: rest, falcon, or auto (falcon if offered). |
 | `CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS` | int | — | No default |  | Default startup jitter in seconds for all workers. Individual JobWorkerConfig.startupJitterMaxSeconds overrides this. |
