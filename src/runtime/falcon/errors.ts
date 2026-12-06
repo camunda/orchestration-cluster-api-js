@@ -23,12 +23,13 @@ export class MalformedFrameError extends Error {
  * Thrown when a Falcon create is not granted a submission credit within the
  * configured timeout. On Falcon, admission backpressure is expressed by the
  * server withholding submission credits, so treat this as "the server is
- * backpressured": back off, do not retry in a tight loop.
+ * backpressured": back off, do not retry in a tight loop. The create was never
+ * sent, so its outcome is not uncertain: retrying cannot create a duplicate.
  */
 export class SubmissionTimeoutError extends Error {
   constructor(readonly timeoutMs: number) {
     super(
-      `create submission stalled: no gateway ack within ${timeoutMs}ms (server is applying admission backpressure)`
+      `create not submitted: no submission credit granted within ${timeoutMs}ms (server is applying admission backpressure); nothing was sent, so it is safe to retry after backing off`
     );
     this.name = 'SubmissionTimeoutError';
   }
