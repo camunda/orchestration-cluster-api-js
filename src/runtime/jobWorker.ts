@@ -373,15 +373,25 @@ export class JobWorker {
     this._falconSub = sub;
     try {
       await transport.subscribe(sub);
+      this._consecutiveActivationErrors = 0;
     } catch (e) {
       if (this._falconSub === sub) this._falconSub = null;
       if (this._stopped) return;
       if (workerTransportMode(this._client) === 'falcon') {
-        // Explicit Falcon never falls back to REST.
+        // Explicit Falcon never falls back to REST. Retry the subscribe with the
+        // activation backoff, so the worker is never left silently idle.
+        this._consecutiveActivationErrors += 1;
+        const delayMs = nextActivationRetryDelayMs(
+          this._consecutiveActivationErrors,
+          this._cfg,
+          () => this._client.random.next()
+        );
         this._log.error('worker.falcon.subscribeError', e);
-        this._transportKind = 'pending';
-        this._falcon = null;
-        this._commands = this._client;
+        this._log.debug(() => [
+          'worker.falcon.subscribeRetry',
+          { attempt: this._consecutiveActivationErrors, retryInMs: delayMs },
+        ]);
+        void this._beginFalcon(delayMs);
         return;
       }
       this._log.warn('worker.falcon.subscribeError: falling back to REST polling', e);

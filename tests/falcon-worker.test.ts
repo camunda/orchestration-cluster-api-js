@@ -308,6 +308,64 @@ describe('Falcon worker contracts (review round 2)', () => {
     c.stopAllWorkers();
   });
 
+  it('falcon: a subscription failure is retried, not left as a silently dead worker', async () => {
+    const { c, calls } = client('falcon', {});
+    const w: any = c.createJobWorker({
+      jobType: 'c',
+      autoStart: false,
+      pollBackoffMinMs: 1,
+      pollBackoffMaxMs: 2,
+      jobHandler: (j) => j.complete(),
+    });
+    const sel = w._selectTransport();
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await sel;
+    let attempts = 0;
+    w._falcon = {
+      subscribe: () => {
+        attempts += 1;
+        return attempts < 3 ? Promise.reject(new Error('sub failed')) : Promise.resolve();
+      },
+      unsubscribe() {},
+    };
+    await w._beginFalcon(0);
+    await vi.waitFor(() => expect(attempts).toBe(3));
+    expect(w._falconSub).not.toBeNull();
+    expect(w.transport).toBe('falcon');
+    expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(false);
+    c.stopAllWorkers();
+  });
+
+  it('falcon: stop() ends the subscribe retry loop', async () => {
+    const { c } = client('falcon', {});
+    const w: any = c.createJobWorker({
+      jobType: 'c',
+      autoStart: false,
+      pollBackoffMinMs: 5,
+      pollBackoffMaxMs: 5,
+      jobHandler: (j) => j.complete(),
+    });
+    const sel = w._selectTransport();
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await sel;
+    let attempts = 0;
+    w._falcon = {
+      subscribe: () => {
+        attempts += 1;
+        return Promise.reject(new Error('sub failed'));
+      },
+      unsubscribe() {},
+    };
+    await w._beginFalcon(0);
+    w.stop();
+    const seen = attempts;
+    await new Promise((r) => setTimeout(r, 40));
+    expect(attempts).toBe(seen);
+    c.stopAllWorkers();
+  });
+
   it('a slot is not returned while a non-awaited completion is unacknowledged', async () => {
     const { c, releaseProbe } = client('auto', nanoTopology);
     c.createJobWorker({
