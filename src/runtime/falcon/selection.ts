@@ -37,7 +37,7 @@ export interface FalconSelectionClient {
     /** Auth/OAuth settings; configure() replaces these objects, which invalidates the selection. */
     auth?: object;
     oauth?: object;
-    falcon: { transport: WorkerTransportMode };
+    falcon?: { transport: WorkerTransportMode };
     /** Custom TLS (mTLS / private CA): the WebSocket cannot carry it, so Falcon is not used. */
     mtls?: object;
   };
@@ -68,31 +68,60 @@ const entries = new WeakMap<object, Entry>();
 /** Superseded selections whose connections existing workers may still use; closed by stopAllWorkers. */
 const superseded = new WeakMap<object, Entry[]>();
 
-/** Stable per-object ids, so a key can name a credentials object without holding its secrets. */
-const objectIds = new WeakMap<object, number>();
-let nextObjectId = 1;
-function objectId(o: object | undefined): string {
-  if (!o) return '-';
-  let id = objectIds.get(o);
-  if (id === undefined) {
-    id = nextObjectId++;
-    objectIds.set(o, id);
+/**
+ * Content fingerprints of credential/TLS objects. configure() builds fresh auth objects even
+ * when only unrelated settings change, so identity would force a needless new socket; the
+ * fingerprint (a hash, never the secrets themselves) changes only when the values do.
+ */
+const fingerprints = new WeakMap<object, string>();
+function hashString(str: string): string {
+  // cyrb53: a fast 53-bit non-cryptographic hash, only used to compare configurations.
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
   }
-  return String(id);
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+function canonical(v: unknown): unknown {
+  if (v === null || typeof v !== 'object') return typeof v === 'function' ? '[fn]' : v;
+  const reveal = (v as { reveal?: unknown }).reveal;
+  if (typeof reveal === 'function') return { secret: String(reveal.call(v)) };
+  if (Array.isArray(v)) return v.map(canonical);
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(v).sort()) out[k] = canonical((v as Record<string, unknown>)[k]);
+  return out;
+}
+function fingerprint(o: object | undefined): string {
+  if (!o) return '-';
+  let fp = fingerprints.get(o);
+  if (fp === undefined) {
+    fp = hashString(JSON.stringify(canonical(o)));
+    fingerprints.set(o, fp);
+  }
+  return fp;
 }
 
-function selectionKey(client: FalconSelectionClient): string {
+/**
+ * Key of the configuration a Falcon selection was made for. A worker compares it with the
+ * current key to detect that its active subscription no longer matches the configuration.
+ */
+export function falconSelectionKey(client: FalconSelectionClient): string {
   const cfg = client.getConfig();
   // The socket authenticates once at connect: a credentials change (same address) needs a
-  // new connection, so the auth objects (replaced by every configure()) are part of the key.
+  // new connection, so the effective auth values are part of the key.
   return [
-    cfg.falcon.transport,
+    cfg.falcon?.transport ?? 'rest',
     cfg.restAddress,
     cfg.restAddressExact ? 'exact' : 'v2',
-    objectId(cfg.auth),
-    objectId(cfg.oauth),
+    fingerprint(cfg.auth),
+    fingerprint(cfg.oauth),
     // TLS settings decide whether Falcon is usable at all, so a change invalidates the selection.
-    objectId(cfg.mtls),
+    fingerprint(cfg.mtls),
   ].join('|');
 }
 
@@ -172,7 +201,7 @@ async function select(
   entry: Entry
 ): Promise<WorkerTransportSelection> {
   const cfg = client.getConfig();
-  const mode = cfg.falcon.transport;
+  const mode = cfg.falcon?.transport ?? 'rest';
   const boundAddress = cfg.restAddress;
   const boundExact = cfg.restAddressExact === true;
   // The socket keeps this URL for its lifetime; never hand it another endpoint's credentials.
@@ -181,12 +210,29 @@ async function select(
     const now = client.getConfig();
     return now.restAddress !== boundAddress || (now.restAddressExact === true) !== boundExact;
   };
+  // A (re)connect must also stop once configure() made the socket ineligible: custom TLS the
+  // socket would not apply, or a mode that no longer uses Falcon.
+  const ineligible = () => {
+    const now = client.getConfig();
+    const m = now.falcon?.transport;
+    return !!now.mtls || (m !== 'auto' && m !== 'falcon');
+  };
   const boundHeaders = async () => {
     if (endpointChanged())
       throw new Error('falcon: client endpoint changed; not sending credentials');
+    if (ineligible()) {
+      // Never reconnect again: workers move off this socket when they recheck eligibility.
+      entry.transport?.close();
+      throw new Error('falcon: configuration no longer allows the Falcon socket');
+    }
     const h = await client.getAuthHeaders();
     if (endpointChanged())
       throw new Error('falcon: client endpoint changed; not sending credentials');
+    if (ineligible()) {
+      // Never reconnect again: workers move off this socket when they recheck eligibility.
+      entry.transport?.close();
+      throw new Error('falcon: configuration no longer allows the Falcon socket');
+    }
     return h;
   };
   const log = client.logger().scope('falcon');
@@ -254,7 +300,7 @@ async function select(
 export function selectWorkerTransport(
   client: FalconSelectionClient
 ): Promise<WorkerTransportSelection> {
-  const key = selectionKey(client);
+  const key = falconSelectionKey(client);
   const existing = entries.get(client);
   if (existing) {
     if (existing.key === key) return existing.selection;
