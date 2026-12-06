@@ -394,7 +394,10 @@ export class FalconTransport {
         // Server-supplied: clamp so a broken or hostile server cannot make us spin or
         // hold an unbounded timer.
         if (Number.isFinite(hb) && hb > 0) {
-          this.startHeartbeat(Math.min(Math.max(hb, HEARTBEAT_MIN_MS), HEARTBEAT_MAX_MS));
+          let everyMs = HEARTBEAT_MAX_MS;
+          if (hb < HEARTBEAT_MIN_MS) everyMs = HEARTBEAT_MIN_MS;
+          else if (hb <= HEARTBEAT_MAX_MS) everyMs = hb;
+          this.startHeartbeat(everyMs);
         }
         for (const sub of this.subs.values()) this.sendSubscribe(sub);
         this.releaseCreditWaiters();
