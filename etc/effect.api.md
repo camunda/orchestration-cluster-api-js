@@ -3059,6 +3059,7 @@ class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "completeUserTaskInput" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "completeUserTask$1" needs to be exported by the entry point index.d.ts
     completeUserTask(input: completeUserTaskInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof completeUserTask$1>>;
+    configure(next: CamundaOptions): void;
     // Warning: (ae-forgotten-export) The symbol "correlateMessageInput" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "correlateMessage$1" needs to be exported by the entry point index.d.ts
     correlateMessage(input: correlateMessageInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof correlateMessage$1>>;
@@ -12643,6 +12644,8 @@ class JobWorker {
     get activeJobs(): number;
     // (undocumented)
     get name(): string;
+    // @internal
+    _onClientReconfigured(): void;
     start(): void;
     // (undocumented)
     stop(): void;

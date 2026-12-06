@@ -75,6 +75,22 @@ export class CamundaClientBase extends CamundaCore {
     return this._schemasPromise;
   }
 
+  /**
+   * Merge new overrides and re-hydrate, then let registered job workers re-check a
+   * transport selection that the new configuration may invalidate (e.g. Falcon → REST).
+   */
+  override configure(next: CamundaOptions) {
+    super.configure(next);
+    // The base constructor calls configure() before this class's fields are initialised.
+    for (const w of this._workers ?? []) {
+      try {
+        w._onClientReconfigured?.();
+      } catch (e) {
+        this._log.warn('worker.reconfigure.error', e);
+      }
+    }
+  }
+
   /** Return a read-only snapshot of currently registered job workers. */
   getWorkers() {
     return [...this._workers];

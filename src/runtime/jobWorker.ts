@@ -555,6 +555,15 @@ export class JobWorker {
     return undefined;
   }
 
+  /**
+   * @internal Called by the client after configure(): re-check an active Falcon subscription
+   * at once, so an idle worker never stays on a stale subscription waiting for a pushed job.
+   */
+  _onClientReconfigured(): void {
+    if (this._stopped || this._transportKind !== 'falcon' || !this._falcon) return;
+    this._falconStillEligible();
+  }
+
   /** The command client for a job: the one its Falcon activation was bound to, else the current one. */
   private _commandsFor(job: object): CamundaClient {
     return this._falconJobs.get(job) ?? this._commands;
