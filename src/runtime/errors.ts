@@ -96,10 +96,13 @@ export function isPresentWhenUnsupportedError(e: unknown): e is PresentWhenUnsup
  */
 function isInvalidRequestMessage(message: unknown): boolean {
   if (typeof message !== 'string') return false;
-  const lower = message.toLowerCase();
-  const start = lower.indexOf('invalid ');
-  if (start === -1) return false;
-  return lower.lastIndexOf(' request') >= start + 'invalid '.length;
+  // `.` never matches a line terminator, so the original regex only matched
+  // within a single line: evaluate each line independently.
+  for (const line of message.toLowerCase().split(/[\n\r\u2028\u2029]/)) {
+    const start = line.indexOf('invalid ');
+    if (start !== -1 && line.lastIndexOf(' request') >= start + 'invalid '.length) return true;
+  }
+  return false;
 }
 
 export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError {

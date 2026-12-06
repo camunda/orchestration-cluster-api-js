@@ -26,4 +26,28 @@ describe('normalizeError message classification is linear-time', () => {
       'ValidationSdkError'
     );
   });
+
+  it('does not match across line terminators (regex `.` semantics)', () => {
+    for (const sep of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+      expect(normalizeError({ message: `Invalid response${sep}while sending request` }).name).toBe(
+        'NetworkSdkError'
+      );
+      expect(normalizeError({ message: `ok${sep}Invalid foo request` }).name).toBe(
+        'ValidationSdkError'
+      );
+    }
+  });
+
+  it('agrees with the original regex on line-terminator inputs', () => {
+    const re = /Invalid .* request/i;
+    const samples = [
+      'Invalid \n request',
+      'x\nInvalid a request\ny',
+      'Invalid a\u2028b request',
+      'invalid  request',
+    ];
+    for (const message of samples) {
+      expect(normalizeError({ message }).name === 'ValidationSdkError').toBe(re.test(message));
+    }
+  });
 });
