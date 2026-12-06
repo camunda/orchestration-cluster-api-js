@@ -247,7 +247,10 @@ export class FalconTransport {
 
   private async createSocket(): Promise<WebSocket> {
     const WS = this.wsImpl ?? (await loadWebSocket());
+    if (this.closed) throw new Error(`falcon closed: ${this.url}`);
     const headers = this.headers ? await this.headers() : {};
+    // close() can land while the auth lookup resolves: never initiate a connection after it.
+    if (this.closed) throw new Error(`falcon closed: ${this.url}`);
     if (Object.keys(headers).length > 0 && canSendHeaders()) {
       // Accepted by `ws` (options) and by Node's undici WebSocket (WebSocketInit).
       return new WS(this.url, { headers });
