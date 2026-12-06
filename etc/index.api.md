@@ -3571,7 +3571,7 @@ export interface CamundaConfig {
     eventual?: {
         pollDefaultMs: number;
     };
-    falcon: {
+    falcon?: {
         transport: 'rest' | 'auto' | 'falcon';
     };
     // (undocumented)

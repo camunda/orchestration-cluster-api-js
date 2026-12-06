@@ -40,7 +40,7 @@ describe('a credentials change at the same address opens a new socket', () => {
     const c = client(cfg);
     const a = await select(c);
     expect(await selectWorkerTransport(c)).toBe(await selectWorkerTransport(c));
-    cfg[field] = { strategy: 'BEARER' };
+    cfg[field] = { strategy: 'BASIC' }; // content change: identical values keep the socket (round 25)
     const b = await select(c);
     expect(b.transport).not.toBe(a.transport);
     closeFalconTransport(c);
