@@ -138,6 +138,7 @@
   },
   "dependencies": {
     "typed-env": "^2.0.0",
+    "undici": "^7.30.3",
     "zod": "^4"
   },
   "peerDependencies": {
