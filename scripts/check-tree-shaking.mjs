@@ -37,7 +37,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // Raised to 608 KB for deep output redaction of every log/support-log sink (#784): ~601 KB.
 // Raised to 616 KB for the contract kernel (#772) that now drives the HTTP gate, job-command
 // retry and worker activation: the effect client measured ~610 KB.
-const CLIENT_BUDGET = 616 * 1024;
+// Raised to 624 KB when Falcon send-time endpoint checks (#843) landed on top of the
+// #820 redaction hardening: the effect client measured ~616.5 KB.
+const CLIENT_BUDGET = 624 * 1024;
 const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
