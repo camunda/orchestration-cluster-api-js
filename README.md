@@ -1137,7 +1137,8 @@ Some workers cannot use Falcon and always use REST in `auto`, even when the prob
 
 - workers created with `withLease: true` (Falcon has no leased activation);
 - clients whose `CAMUNDA_DEFAULT_TENANT_ID` is not `<default>` (Falcon serves the default tenant only);
-- clients with custom TLS settings (mTLS certificates or a custom CA), which the WebSocket does not apply.
+- clients with custom TLS settings (mTLS certificates or a custom CA), which the WebSocket does not apply;
+- clients with response validation enabled (`CAMUNDA_SDK_VALIDATION` with `res:` other than `none`), because pushed jobs do not pass through the REST response validation.
 
 <!-- snippet-source: examples/readme.ts | regions: ReadmeWorkerTransport -->
 ```ts
@@ -1152,7 +1153,7 @@ const worker = client.createJobWorker({
 console.log(worker.transport);
 ```
 
-`worker.transport` reports the transport a worker actually uses (`'pending'`, `'rest'` or `'falcon'`), so a test harness can detect a run that silently fell back to REST. `stopAllWorkers()` closes the client's Falcon connection. Threaded job workers always use REST.
+`worker.transport` reports the transport a worker actually uses (`'pending'`, `'rest'` or `'falcon'`), so a test harness can detect a run that silently fell back to REST. `stopAllWorkers()` closes the client's Falcon connection. Stopping a single worker removes its subscription on the client but leaves the shared socket open: the server can still push up to the worker's outstanding job credits (no new credits are granted after `stop()`), and those jobs are not handled and become available again after their job timeout. Threaded job workers always use REST.
 
 The Falcon connection reuses the client's authentication: the upgrade request carries the same headers as REST calls (in Node.js; browsers cannot set headers on a WebSocket).
 

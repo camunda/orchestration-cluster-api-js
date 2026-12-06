@@ -316,6 +316,20 @@ export class JobWorker {
       this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'tenant' }]);
       return;
     }
+    // Pushed Falcon jobs never pass through the generated activateJobs response validation.
+    // With response validation enabled, stay on REST (auto) or fail to start (forced falcon)
+    // rather than silently skipping it. Fail closed on an unknown mode.
+    const resMode = (this._client as any)._validation?.settings?.res;
+    if (resMode !== undefined && resMode !== 'none') {
+      if (workerTransportMode(this._client) === 'falcon') {
+        throw new Error(
+          `response validation (CAMUNDA_SDK_VALIDATION res:${resMode}) is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which does not validate pushed jobs; use auto or rest, or res:none`
+        );
+      }
+      this._transportKind = 'rest';
+      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'validation' }]);
+      return;
+    }
     const selection = await selectWorkerTransport(this._client as any);
     if (selection.kind === 'falcon') {
       this._falcon = selection.transport;

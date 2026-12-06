@@ -11113,7 +11113,7 @@ export function listSecrets(core: CamundaCore, arg: any, options?: OperationOpti
 }
 
 /**
- * Look up an active user task (alpha)
+ * Look up an active user task
  *
  * Returns an active user task together with the variables visible to it, read from the
  * engine's state instead of secondary storage. The task and its variables are read at the
@@ -11133,9 +11133,6 @@ export function listSecrets(core: CamundaCore, arg: any, options?: OperationOpti
  * instance is banned: an instance that hit an unrecoverable error and can only be canceled.
  *
  * Each lookup is processed by the engine. Use it when a task is opened, not for polling.
- *
- * This endpoint is an alpha feature and may be subject to change
- * in future releases.
  *
   *
  * @operationId lookupUserTask
