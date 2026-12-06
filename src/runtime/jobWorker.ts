@@ -805,7 +805,14 @@ export class JobWorker {
     const wake = this._activation.release(1);
     // Falcon: each freed slot returns one job credit, keeping demand at maxParallelJobs.
     if (this._falcon && this._falconSub && !this._stopped) {
-      this._falcon.grantCredits(this._cfg.jobType, 1);
+      // A failed credit write must never escape slot cleanup: callers run this from detached
+      // `.finally()` handlers, so a throw would be an unhandled rejection. Reconnect
+      // recalculates the available credits, so logging is enough.
+      try {
+        this._falcon.grantCredits(this._cfg.jobType, 1);
+      } catch (e) {
+        this._log.warn('falcon.credit.grant.error', e);
+      }
     }
     if (wake && !this._stopped && this._waitingForCapacity && this._pollWait) {
       this._waitingForCapacity = false;
