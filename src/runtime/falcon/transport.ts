@@ -18,6 +18,7 @@ import {
   MalformedFrameError,
   SubmissionTimeoutError,
 } from './errors';
+import { stripTrailingSlashes } from './selection';
 
 type Json = Record<string, unknown>;
 
@@ -47,7 +48,7 @@ export function decodeFrame(data: unknown): Json | null {
 
 /** Build the ws:// or wss:// Falcon URL from a REST base (without /v2) and a path. */
 export function falconUrl(restBase: string, path: string): string {
-  let base = restBase.replace(/\/+$/, '');
+  let base = stripTrailingSlashes(restBase);
   if (base.startsWith('https://')) base = `wss://${base.slice('https://'.length)}`;
   else if (base.startsWith('http://')) base = `ws://${base.slice('http://'.length)}`;
   return base + (path.startsWith('/') ? path : `/${path}`);

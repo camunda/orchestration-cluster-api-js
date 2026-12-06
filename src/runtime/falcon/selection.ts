@@ -44,9 +44,16 @@ const FALCON_CONNECT_TIMEOUT_MS = 5000;
 
 const entries = new WeakMap<object, Entry>();
 
+/** Strip trailing slashes in linear time (a `/\/+$/` regex is polynomial on many '/'). */
+export function stripTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  return s.slice(0, end);
+}
+
 /** REST base without the `/v2` suffix the SDK appends. */
 export function restBase(restAddress: string): string {
-  return restAddress.replace(/\/+$/, '').replace(/\/v2$/i, '');
+  return stripTrailingSlashes(restAddress).replace(/\/v2$/i, '');
 }
 
 /**
@@ -59,7 +66,7 @@ export async function detectNano(
   headers: Record<string, string> = {}
 ): Promise<NanoInfo | null> {
   try {
-    const res = await fetchImpl(`${restAddress.replace(/\/+$/, '')}/topology`, {
+    const res = await fetchImpl(`${stripTrailingSlashes(restAddress)}/topology`, {
       headers: { accept: 'application/json', ...headers },
     });
     if (!res.ok) return null;
