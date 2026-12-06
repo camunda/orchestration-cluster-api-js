@@ -258,12 +258,18 @@ function redactEmbedded(value: string, depth: number): string {
 const FIELD_ASSIGN = /(?<![A-Za-z0-9_.-])([A-Za-z][A-Za-z0-9_.-]{0,63})["']?\s*(?:=|:(?=[^:]))/g;
 const PROBE_IDENTIFIER =
   /^[a-z][a-z0-9-]{0,63}\/[a-z][a-z0-9_-]{0,63}(?:\.[a-z][a-z0-9_-]{0,63}){1,8}:([A-Za-z][A-Za-z0-9_.-]{0,127}):\d{1,9}$/;
+function isSecretProbeName(name: string): boolean {
+  if (!name.includes('-')) return isSecretBodyField(name);
+  const rest = name.split('-').filter((seg) => !/^credentials?$/i.test(seg));
+  return rest.length > 0 && isSecretBodyField(rest.join('-'));
+}
 function mentionsSecretField(value: string): boolean {
-  // A probe identifier is exempt only when its name is a kebab-case template name
-  // (`aws-credential`); a bare field name (`.../io.camunda:password:735291`,
-  // `x/a.b:clientSecret:1`) still names a credential and fails closed.
+  // A probe identifier is exempt only when its name is a kebab-case template name whose only
+  // credential word is the `credential(s)` noun (`aws-credential`). Any other credential name,
+  // hyphenated or not (`.../io.camunda:password:735291`, `x/a.b:clientSecret:1`,
+  // `x/a.b:client-secret:1`, `api-key`, `private-key`), still names a credential and fails closed.
   const probe = PROBE_IDENTIFIER.exec(value.trim());
-  if (probe) return !probe[1].includes('-') && isSecretBodyField(probe[1]);
+  if (probe) return isSecretProbeName(probe[1]);
   for (const m of value.matchAll(FIELD_ASSIGN)) {
     if (isSecretBodyField(m[1])) return true;
   }
@@ -469,6 +475,11 @@ function inspectRequestBody(body: unknown): BodyInspection {
     budget(depth);
     if (typeof v === 'string') {
       if (v) out.push(v);
+    } else if (typeof v === 'number' || typeof v === 'bigint') {
+      // A numeric credential (`{"password":735291}`) is not collected as a string secret
+      // (redacting every occurrence of a short number would mangle unrelated text): the body's
+      // credential is unknown to the redactor, so the error text must be withheld.
+      throw new InspectionIncomplete();
     } else if (Array.isArray(v)) for (const x of v) all(x, depth + 1);
     else if (v && typeof v === 'object') for (const x of Object.values(v)) all(x, depth + 1);
   };
@@ -587,6 +598,7 @@ async function readBoundedText(
   if (!stream) return '';
   const reader = stream.getReader();
   const deadline = liveClock.deadline(ms);
+  const deadlineAt = liveClock.now() + ms;
   const timedOut = new Promise<'timeout'>((resolve) => {
     if (deadline.signal.aborted) resolve('timeout');
     else deadline.signal.addEventListener('abort', () => resolve('timeout'), { once: true });
@@ -596,6 +608,9 @@ async function readBoundedText(
   let ok = false;
   try {
     for (;;) {
+      // Checked every iteration: a stream of always-ready (e.g. empty) chunks resolves in
+      // microtasks, so the timer callback alone could never interrupt this loop.
+      if (deadline.signal.aborted || liveClock.now() >= deadlineAt) break;
       const r = await Promise.race([reader.read(), timedOut]);
       if (r === 'timeout') break;
       if (r.done) {

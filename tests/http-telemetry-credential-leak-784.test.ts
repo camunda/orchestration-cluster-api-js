@@ -28,7 +28,10 @@ const KEY_LINES = [
 ];
 const KEY_PEM = `-----BEGIN PRIVATE KEY-----\n${KEY_LINES.join('\n')}\n-----END PRIVATE KEY-----\n`;
 const BODY_PASSWORD = 'b0dy-p4ssw0rd-784';
-const NUMERIC_PASSWORD = '735291';
+// Long enough that it cannot occur by chance in a millisecond timestamp, duration or id in
+// the captured events (a 6-digit value matched an event's epoch-ms `ts` in CI), and still a
+// safe JSON integer.
+const NUMERIC_PASSWORD = '864209753186420';
 const CERT = '-----BEGIN CERTIFICATE-----\nnot-a-real-cert\n-----END CERTIFICATE-----\n';
 
 const tmp = mkdtempSync(join(tmpdir(), 'c8-784-'));
@@ -301,6 +304,13 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
           `validate-configuration/io.camunda:password:${NUMERIC_PASSWORD}`,
         ],
         ['probe-shaped value naming a clientSecret', `x/a.b:clientSecret:${NUMERIC_PASSWORD}`],
+        // A real probe version (at most 9 digits, see PROBE_IDENTIFIER), so these values are
+        // probe identifiers and exercise the hyphenated-name check rather than the generic
+        // field-assignment scan. The `withheld` assertion below is what fails without it.
+        ['probe-shaped value naming a client-secret', 'x/a.b:client-secret:1'],
+        ['probe-shaped value naming an api-key', 'x/a.b:api-key:1'],
+        ['probe-shaped value naming a private-key', 'x/a.b:private-key:1'],
+        ['probe-shaped value naming an access-token', 'x/a.b:access-token:1'],
       ] as const
     ).flatMap(([label, text]): [string, () => BodyInit][] => [
       [`${label} embedded in a nested JSON string`, () => JSON.stringify({ a: [{ note: text }] })],
@@ -314,6 +324,8 @@ describe('#784 item 5: opaque or malformed request bodies withhold the error tex
         },
       ],
     ]),
+    ['numeric password field', () => `{"password":${NUMERIC_PASSWORD}}`],
+    ['nested numeric clientSecret', () => `{"a":[{"clientSecret":${NUMERIC_PASSWORD}}]}`],
     [
       'form with an invalid UTF-8 escape',
       () => `payload=%FF${encodeURIComponent(JSON.stringify({ password: BODY_PASSWORD }))}`,
@@ -435,5 +447,55 @@ describe('#784 item 2: Request-clone inspection is bounded by bytes and time', (
       const errs = rebuilt.captured.filter((e: any) => e?.type === 'http.error') as any[];
       expect(errs[0].message).toMatch(/withheld/);
       assertNoCredential(rebuilt.captured, [BODY_PASSWORD]);
+    });
+});
+
+describe('#804 review round 5: bounded reads and short key lines', () => {
+  for (const path of PATHS)
+    it(`${path}: a Request body of continuously ready empty chunks does not stall the request`, async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        pull(c) {
+          c.enqueue(new Uint8Array(0));
+        },
+      });
+      const req = new Request('https://api.test/v2/thing', {
+        method: 'POST',
+        body: stream,
+        headers: { 'content-type': 'application/json' },
+        duplex: 'half',
+      } as RequestInit);
+      const failing: Fetch = async () => {
+        throw new Error('failed');
+      };
+      const rebuilt = build(path, 'inline', failing);
+      const started = performance.now();
+      await expect(rebuilt.client._fetch(req)).rejects.toThrow();
+      expect(performance.now() - started).toBeLessThan(MAX_BODY_INSPECT_MS + 2000);
+    });
+
+  for (const path of PATHS)
+    it(`${path}: a short final PEM body line is redacted when quoted alone`, async () => {
+      const LAST = 'Qk7=';
+      const pem = `-----BEGIN PRIVATE KEY-----\n${KEY_LINES[0]}\n${LAST}\n-----END PRIVATE KEY-----\n`;
+      const quote: Fetch = async () => {
+        throw new Error(`bad key tail ${LAST}`);
+      };
+      const captured: unknown[] = [];
+      const push = (e: unknown) => void captured.push(e);
+      const opts = {
+        fetch: quote as any,
+        config: { ...config('inline'), CAMUNDA_MTLS_KEY: pem } as any,
+        log: { level: 'silly' as const, transport: push },
+        telemetry: { hooks: { requestError: push, authError: push }, mirrorToLog: true },
+      };
+      let client: any;
+      if (path === 'constructor') client = createCamundaClient(opts);
+      else {
+        client = createCamundaClient({ config: config('inline', 'silent') as any });
+        client.configure(opts);
+      }
+      await expect(client._fetch('https://api.test/v2/thing')).rejects.toThrow();
+      expect(captured.length).toBeGreaterThan(0);
+      expect(inspect(captured, { depth: Infinity })).not.toContain(LAST);
     });
 });

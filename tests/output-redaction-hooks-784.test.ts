@@ -38,6 +38,37 @@ describe('#784 redactDeep special objects and inherited hooks', () => {
     const out = redactDeep({ e: new Leaky('boom') }, redact);
     expect(texts(out)).not.toContain(SECRET);
   });
+
+  it('shadows inherited primitive-coercion hooks (toString, Symbol.toPrimitive) on Error subclasses', () => {
+    class Coercing extends Error {
+      toString() {
+        return SECRET;
+      }
+      [Symbol.toPrimitive]() {
+        return SECRET;
+      }
+    }
+    const out = redactDeep(new Coercing('boom'), redact) as Error;
+    expect(String(out)).not.toContain(SECRET);
+    expect(`${out}`).not.toContain(SECRET);
+    expect(out.toString()).toBe('Error: boom');
+    expect(out).toBeInstanceOf(Coercing);
+  });
+
+  it('redacts symbol descriptions and withholds callables at the top level and nested', () => {
+    const fn = Object.assign((a: unknown) => a, { [inspect.custom]: () => SECRET });
+    for (const v of [Symbol(SECRET), fn, [Symbol(SECRET), fn], new Map([[fn, Symbol(SECRET)]])]) {
+      const out = redactDeep(v, redact);
+      expect(inspect(out, { depth: Infinity, showHidden: true })).not.toContain(SECRET);
+      expect(
+        String(
+          Array.isArray(out) ? out.map(String) : typeof out === 'symbol' ? out.toString() : out
+        )
+      ).not.toContain(SECRET);
+    }
+    const safe = Symbol('ok');
+    expect(redactDeep(safe, redact)).toBe(safe);
+  });
 });
 
 describe('#784 client internals', () => {
@@ -70,5 +101,101 @@ describe('#784 client internals', () => {
     client.emitSupportLogPreamble();
     client.emitSupportLogPreamble();
     expect(count(b)).toBe(1);
+  });
+});
+
+describe('#804 review round 2: remaining output channels', () => {
+  it('sanitizes data and accessors inherited from an Error subclass prototype', () => {
+    class Inherit extends Error {}
+    (Inherit.prototype as any).config = { password: SECRET };
+    Object.defineProperty(Inherit.prototype, 'leaky', { get: () => SECRET, configurable: true });
+    (Inherit.prototype as any)[Symbol('k')] = SECRET;
+    const out = redactDeep(new Inherit('boom'), redact) as any;
+    expect(inspect(out, { showHidden: true, depth: Infinity })).not.toContain(SECRET);
+    expect(JSON.stringify(out.config)).not.toContain(SECRET);
+    expect(String(out.leaky)).not.toContain(SECRET);
+    expect(out).toBeInstanceOf(Inherit);
+    expect(out.message).toBe('boom');
+  });
+
+  it('redacts logger scope and code metadata in both emission paths', () => {
+    const events: any[] = [];
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: 'https://api.test',
+        CAMUNDA_AUTH_STRATEGY: 'BASIC',
+        CAMUNDA_BASIC_AUTH_USERNAME: 'u',
+        CAMUNDA_BASIC_AUTH_PASSWORD: SECRET,
+        CAMUNDA_SDK_LOG_LEVEL: 'trace',
+      } as any,
+      log: { level: 'trace', transport: (e: any) => void events.push(e) },
+    } as any);
+    const scoped = client.logger(SECRET);
+    scoped.error('failed');
+    scoped.scope(SECRET).warn('x');
+    scoped.code('error', SECRET, 'failed');
+    client.logger().code('error', `E-${SECRET}`, 'failed');
+    expect(events.length).toBeGreaterThanOrEqual(4);
+    expect(JSON.stringify(events)).not.toContain(SECRET);
+  });
+
+  it('redacts configured secrets in the built-in file support log preamble', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sl-804-'));
+    const file = path.join(dir, 'support.log');
+    try {
+      createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'https://api.test',
+          CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+          CAMUNDA_CLIENT_ID: 'id',
+          CAMUNDA_CLIENT_SECRET: SECRET,
+          CAMUNDA_OAUTH_URL: `https://auth.test/${SECRET}/token`,
+          CAMUNDA_TOKEN_AUDIENCE: `aud-${SECRET}`,
+          CAMUNDA_SUPPORT_LOG_ENABLED: true,
+          CAMUNDA_SUPPORT_LOG_FILE_PATH: file,
+        } as any,
+      });
+      const text = fs.readFileSync(file, 'utf8');
+      expect(text).toContain('Camunda Support Debugging');
+      expect(text.split('Camunda Support Debugging')).toHaveLength(2);
+      expect(text).not.toContain(SECRET);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('#804 review round 3: credential-bearing inherited keys', () => {
+  const variants: Array<[string, (p: any) => void]> = [
+    ['string data key', (p) => (p[SECRET] = 'safe')],
+    ['symbol data key', (p) => (p[Symbol(SECRET)] = 'safe')],
+    ['string method key', (p) => (p[SECRET] = () => 'safe')],
+    ['string accessor key', (p) => Object.defineProperty(p, `x-${SECRET}`, { get: () => 1 })],
+  ];
+  for (const [name, plant] of variants) {
+    it(`withholds an error whose prototype has a ${name} carrying a credential`, () => {
+      class Keyed extends Error {}
+      plant(Keyed.prototype);
+      const out = redactDeep({ e: new Keyed('boom') }, redact);
+      expect(inspect(out, { showHidden: true, depth: Infinity })).not.toContain(SECRET);
+    });
+  }
+});
+
+describe('#804 review round 5: constructor names', () => {
+  it('withholds an Error whose subclass constructor name carries a credential', () => {
+    const Named = { [SECRET]: class extends Error {} }[SECRET];
+    const out = redactDeep({ e: new Named('boom') }, redact);
+    expect(texts(out)).not.toContain(SECRET);
+  });
+
+  it('withholds an Error whose prototype Symbol.toStringTag carries a credential', () => {
+    class Tagged extends Error {}
+    Object.defineProperty(Tagged.prototype, Symbol.toStringTag, { value: SECRET });
+    const out = redactDeep({ e: new Tagged('boom') }, redact);
+    expect(texts(out)).not.toContain(SECRET);
   });
 });

@@ -585,7 +585,7 @@ const loadedMtlsKeys = new WeakMap<object, string>();
 /**
  * Every form of an mTLS private key that can appear in foreign text: the whole PEM, the PEM
  * with CRLF line endings, its base64 body joined without line breaks, and each body line
- * (an error can quote part of the key). Header/footer lines are not secret and are skipped.
+ * (an error can quote part of the key, including a short final line). Header/footer lines are not secret and are skipped.
  */
 function pemSecretForms(pem: string): string[] {
   const out = [pem, pem.trim()];
@@ -593,7 +593,7 @@ function pemSecretForms(pem: string): string[] {
   out.push(lines.join('\r\n'));
   const body = lines.filter((l) => l && !/^-----/.test(l) && !/^[A-Za-z-]+:/.test(l));
   if (body.length) out.push(body.join(''));
-  for (const l of body) if (l.length >= 16) out.push(l);
+  for (const l of body) out.push(l);
   return out.filter((v) => v.length > 0);
 }
 
