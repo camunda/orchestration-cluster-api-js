@@ -301,36 +301,17 @@ export class JobWorker {
       this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'withLease' }]);
       return;
     }
-    // Falcon subscriptions carry no tenant filter: they receive the server's default-tenant
-    // jobs only. REST activation scopes to CAMUNDA_DEFAULT_TENANT_ID, so a worker configured for
-    // another tenant stays on REST (auto) or fails to start (forced falcon) rather than losing
-    // its tenant scope.
-    const tenant = (this._client as any).getConfig?.()?.defaultTenantId;
-    if (tenant != null && tenant !== FALCON_TENANT_ID) {
-      if (workerTransportMode(this._client) === 'falcon') {
-        throw new Error(
-          `CAMUNDA_DEFAULT_TENANT_ID=${tenant} is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which only serves the '${FALCON_TENANT_ID}' tenant; use auto or rest`
-        );
-      }
+    if (this._restOnlyReason()) {
       this._transportKind = 'rest';
-      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'tenant' }]);
-      return;
-    }
-    // Pushed Falcon jobs never pass through the generated activateJobs response validation.
-    // With response validation enabled, stay on REST (auto) or fail to start (forced falcon)
-    // rather than silently skipping it. Fail closed on an unknown mode.
-    const resMode = (this._client as any)._validation?.settings?.res;
-    if (resMode !== undefined && resMode !== 'none') {
-      if (workerTransportMode(this._client) === 'falcon') {
-        throw new Error(
-          `response validation (CAMUNDA_SDK_VALIDATION res:${resMode}) is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which does not validate pushed jobs; use auto or rest, or res:none`
-        );
-      }
-      this._transportKind = 'rest';
-      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'validation' }]);
       return;
     }
     const selection = await selectWorkerTransport(this._client as any);
+    // configure() may change the tenant or validation settings while selection is pending:
+    // re-check eligibility so a now-ineligible worker never starts on Falcon.
+    if (selection.kind === 'falcon' && this._restOnlyReason()) {
+      this._transportKind = 'rest';
+      return;
+    }
     if (selection.kind === 'falcon') {
       this._falcon = selection.transport;
       this._commands = selection.module.falconCommandClient(
@@ -343,6 +324,41 @@ export class JobWorker {
       this._transportKind = 'rest';
     }
     this._log.info(() => ['worker.transport', { transport: this._transportKind }]);
+  }
+
+  /**
+   * Settings that keep this worker on REST. Returns the reason (and logs it) for `auto`,
+   * throws for forced `falcon`, or returns undefined when Falcon is allowed.
+   */
+  private _restOnlyReason(): string | undefined {
+    // Falcon subscriptions carry no tenant filter: they receive the server's default-tenant
+    // jobs only. REST activation scopes to CAMUNDA_DEFAULT_TENANT_ID, so a worker configured for
+    // another tenant stays on REST (auto) or fails to start (forced falcon) rather than losing
+    // its tenant scope.
+    const tenant = (this._client as any).getConfig?.()?.defaultTenantId;
+    if (tenant != null && tenant !== FALCON_TENANT_ID) {
+      if (workerTransportMode(this._client) === 'falcon') {
+        throw new Error(
+          `CAMUNDA_DEFAULT_TENANT_ID=${tenant} is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which only serves the '${FALCON_TENANT_ID}' tenant; use auto or rest`
+        );
+      }
+      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'tenant' }]);
+      return 'tenant';
+    }
+    // Pushed Falcon jobs never pass through the generated activateJobs response validation.
+    // With response validation enabled, stay on REST (auto) or fail to start (forced falcon)
+    // rather than silently skipping it. Fail closed on an unknown mode.
+    const resMode = (this._client as any)._validation?.settings?.res;
+    if (resMode !== undefined && resMode !== 'none') {
+      if (workerTransportMode(this._client) === 'falcon') {
+        throw new Error(
+          `response validation (CAMUNDA_SDK_VALIDATION res:${resMode}) is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which does not validate pushed jobs; use auto or rest, or res:none`
+        );
+      }
+      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'validation' }]);
+      return 'validation';
+    }
+    return undefined;
   }
 
   /**
