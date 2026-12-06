@@ -21,16 +21,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
 import type { LogEvent } from '../src/runtime/logger';
 
-type KeyAlg = 'P-256' | 'P-384' | 'RSA-3072';
+type KeyAlg = 'P-256' | 'P-384' | 'RSA-2048' | 'RSA-3072';
+/** Algorithms below CNSA 1.0: they must connect, and warn once naming every source. */
+const WEAK: Partial<Record<KeyAlg, string>> = { 'P-256': 'EC P-256', 'RSA-2048': 'RSA-2048' };
 
 // Keys come from Node (named-curve encoding; some openssl builds such as LibreSSL emit
 // explicit EC parameters, which TLS rejects) and an explicit digest is passed because some
 // openssl builds default EC signatures to SHA-1.
-const digest = (alg: KeyAlg) => (alg === 'P-256' ? '-sha256' : '-sha384');
+const digest = (alg: KeyAlg) => (alg === 'P-256' || alg === 'RSA-2048' ? '-sha256' : '-sha384');
 function writeKey(dir: string, file: string, alg: KeyAlg) {
   const { privateKey } =
-    alg === 'RSA-3072'
-      ? crypto.generateKeyPairSync('rsa', { modulusLength: 3072 })
+    alg === 'RSA-3072' || alg === 'RSA-2048'
+      ? crypto.generateKeyPairSync('rsa', { modulusLength: alg === 'RSA-2048' ? 2048 : 3072 })
       : crypto.generateKeyPairSync('ec', {
           namedCurve: alg === 'P-256' ? 'prime256v1' : 'secp384r1',
         });
@@ -94,7 +96,7 @@ const weakWarnings = (events: LogEvent[]) =>
     (e) => e.level === 'warn' && e.args.some((a) => /weaker than CNSA 1\.0/.test(String(a)))
   );
 
-describe.each<KeyAlg>(['P-384', 'RSA-3072', 'P-256'])(
+describe.each<KeyAlg>(['P-384', 'RSA-3072', 'P-256', 'RSA-2048'])(
   'mTLS against a real HTTPS server, %s PKI (issues #836, #851)',
   (alg) => {
     let dir: string;
@@ -159,9 +161,15 @@ describe.each<KeyAlg>(['P-384', 'RSA-3072', 'P-256'])(
       expect(seen.every((s) => s.authorized)).toBe(true);
       // Weak material is warned about exactly once (never rejected); CNSA 1.0 material is silent.
       const warned = weakWarnings(events);
-      if (alg === 'P-256') {
+      const weak = WEAK[alg];
+      if (weak) {
+        // Each detection path is asserted separately: key, client certificate and CA.
         expect(warned).toHaveLength(1);
-        expect(String(warned[0].args[0])).toMatch(/EC P-256/);
+        const msg = warned[0].args.map(String).join(' ');
+        expect(msg).toContain(`client key: ${weak}`);
+        expect(msg).toContain(`client certificate (CN=client): ${weak}`);
+        expect(msg).toContain(`CA certificate (CN=test-ca): ${weak}`);
+        expect(msg).toMatch(/P-384 or RSA-3072/);
       } else {
         expect(warned).toHaveLength(0);
       }
@@ -195,18 +203,59 @@ describe.each<KeyAlg>(['P-384', 'RSA-3072', 'P-256'])(
 );
 
 describe('weak mTLS key warning (issue #851)', () => {
-  it('warns once for an RSA-2048 client key and still connects', async () => {
+  const makeWeak = (dir: string) =>
+    execFileSync(
+      'openssl',
+      ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=weak'].concat([
+        '-keyout',
+        'k.pem',
+        '-out',
+        'c.pem',
+      ]),
+      { cwd: dir, stdio: 'ignore' }
+    );
+
+  it('inspects OpenSSL TRUSTED CERTIFICATE PEM blocks', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtls-weak-'));
     try {
+      makeWeak(dir);
       execFileSync(
         'openssl',
-        ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=weak'].concat(
-          ['-keyout', 'k.pem', '-out', 'c.pem']
-        ),
+        ['x509', '-in', 'c.pem', '-addtrust', 'serverAuth', '-trustout', '-out', 't.pem'],
         { cwd: dir, stdio: 'ignore' }
       );
+      const ca = fs.readFileSync(path.join(dir, 't.pem'), 'utf8');
+      expect(ca).toContain('BEGIN TRUSTED CERTIFICATE');
+      const events: LogEvent[] = [];
+      createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'http://127.0.0.1:1',
+          CAMUNDA_AUTH_STRATEGY: 'NONE',
+          CAMUNDA_MTLS_CA: ca,
+        } as any,
+        log: { level: 'warn', transport: (e) => void events.push(e) },
+      });
+      const warned = weakWarnings(events);
+      expect(warned).toHaveLength(1);
+      expect(warned[0].args.map(String).join(' ')).toContain('CA certificate (CN=weak): RSA-2048');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('warns through the logger settings passed to configure()', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtls-weak-'));
+    try {
+      makeWeak(dir);
       const events: LogEvent[] = [];
       const camunda = createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'http://127.0.0.1:1',
+          CAMUNDA_AUTH_STRATEGY: 'NONE',
+        } as any,
+        log: { level: 'error' },
+      });
+      camunda.configure({
         config: {
           CAMUNDA_REST_ADDRESS: 'http://127.0.0.1:1',
           CAMUNDA_AUTH_STRATEGY: 'NONE',
@@ -215,11 +264,9 @@ describe('weak mTLS key warning (issue #851)', () => {
         } as any,
         log: { level: 'warn', transport: (e) => void events.push(e) },
       });
-      expect(camunda).toBeTruthy();
       const warned = weakWarnings(events);
       expect(warned).toHaveLength(1);
-      expect(String(warned[0].args[0])).toMatch(/client key: RSA-2048/);
-      expect(String(warned[0].args[0])).toMatch(/P-384 or RSA-3072/);
+      expect(warned[0].args.map(String).join(' ')).toContain('client key: RSA-2048');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -466,6 +466,11 @@ export class CamundaCore {
     if (merged) this._setOverrides(candidate);
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
+    // Update logger level / transport if provided, else apply config log level. Done before the
+    // mTLS dispatcher is built so its weak-key warning goes to the new logger settings.
+    if (next.log?.level) this._log.setLevel(next.log.level);
+    else this._log.setLevel(this._config.logLevel);
+    if (next.log?.transport !== undefined) this._log.setTransport(next.log.transport);
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
     this._fetch = withUserAgent(
       withMtlsDispatcher(this._config, this._baseFetch as any, this._log) as any,
@@ -522,10 +527,6 @@ export class CamundaCore {
       () => this._client === authedClient
     );
     installSendTracking(this._client);
-    // Update logger level / transport if provided, else apply config log level
-    if (next.log?.level) this._log.setLevel(next.log.level);
-    else this._log.setLevel(this._config.logLevel);
-    if (next.log?.transport !== undefined) this._log.setTransport(next.log.transport);
     this._auth = createAuthFacade(this._config, {
       fetch: this._fetch,
       logger: this._log,

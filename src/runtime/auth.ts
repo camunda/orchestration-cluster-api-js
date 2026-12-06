@@ -765,7 +765,8 @@ function warnWeakMtlsKeys(
     /* unparsable or encrypted key: the TLS layer reports real problems */
   }
   const certs = (pem: string | undefined) =>
-    pem?.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
+    // Include OpenSSL TRUSTED CERTIFICATE blocks: Node's X509Certificate and TLS accept them.
+    pem?.match(/-----BEGIN (TRUSTED )?CERTIFICATE-----[\s\S]+?-----END \1CERTIFICATE-----/g) ?? [];
   const inspect = (what: string, pem: string | undefined) => {
     for (const c of certs(pem)) {
       try {
@@ -779,8 +780,15 @@ function warnWeakMtlsKeys(
   inspect('client certificate', material.cert);
   inspect('CA certificate', material.ca);
   if (found.length)
+    // One short argument per finding: the output redactor caps each string's length (as low
+    // as ~150 chars with a large RSA mTLS key configured) and truncates longer ones, which
+    // would swallow a single long message.
     logger.warn(
-      `mTLS material uses keys weaker than CNSA 1.0 (${found.join('; ')}). Recommended: ECDSA P-384 or RSA-3072+ for client keys and private CAs; Chrome distrusts ECDSA P-256 CA keys from 2027-03-15. The SDK still uses this material unchanged.`
+      'mTLS material uses keys weaker than CNSA 1.0:',
+      ...found,
+      'Recommended: ECDSA P-384 or RSA-3072+ for client keys and private CAs.',
+      'Chrome distrusts ECDSA P-256 CA keys from 2027-03-15.',
+      'The SDK still uses this material unchanged.'
     );
 }
 
