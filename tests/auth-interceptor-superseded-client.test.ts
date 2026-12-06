@@ -7,7 +7,7 @@ import { installAuthInterceptor } from '../src/runtime/installAuthInterceptor';
  * backoff) goes to the old endpoint, but the auth callbacks read the new configuration.
  * It must never carry the new credentials to the old server (PR 844).
  */
-function setup(gate?: Promise<void>, entered?: () => void) {
+function setup(gate?: Promise<void>, entered?: () => void, fail = false) {
   const sent: Request[] = [];
   const client = createClient({
     baseUrl: 'http://a.example',
@@ -24,6 +24,7 @@ function setup(gate?: Promise<void>, entered?: () => void) {
     async () => {
       entered?.();
       if (gate) await gate;
+      if (fail) throw new Error('lookup failed');
       return { Authorization: 'Bearer for-b' };
     },
     () => current
@@ -53,6 +54,20 @@ describe('auth interceptor on a superseded client', () => {
     const { client, sent, supersede } = setup(gate, signal);
     const p = client.get({ url: '/x' });
     // Supersede only once the credential lookup has started, so the post-lookup check is exercised.
+    await inLookup;
+    supersede();
+    open();
+    await expect(p).rejects.toThrow(/configuration changed/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('refuses to send when the client is replaced during a credential lookup that rejects', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let signal!: () => void;
+    const inLookup = new Promise<void>((r) => (signal = r));
+    const { client, sent, supersede } = setup(gate, signal, true);
+    const p = client.get({ url: '/x' });
     await inLookup;
     supersede();
     open();

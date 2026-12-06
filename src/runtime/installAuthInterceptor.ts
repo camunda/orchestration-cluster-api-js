@@ -28,7 +28,9 @@ export function installAuthInterceptor(
       if (getStrategy() === 'NONE') return request;
       hdrs = await getAuthHeaders();
     } catch {
-      /* swallow to avoid breaking request flow */
+      // A failed lookup must not bypass the post-lookup identity check: the client may
+      // have been replaced while it was pending.
+      check();
       return request;
     }
     check();

@@ -92,6 +92,8 @@ const FN = {
   // included (#784), took the core to ~170 KB.
   // 180 KB: redacting Error metadata, symbols, callables, logger scope/code and the
   // support-log preamble, plus bounded stream reads (#820), took the core to ~177 KB.
+  // 180 KB: send-time endpoint checks and refusal of sends through a superseded
+  // client (#843) took the core to ~176.2 KB.
   coreBudget: 180 * 1024,
   opBudget: 96 * 1024,
 };
