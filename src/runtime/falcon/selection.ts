@@ -34,6 +34,9 @@ export interface FalconSelectionClient {
   getConfig(): {
     restAddress: string;
     restAddressExact?: boolean;
+    /** Auth/OAuth settings; configure() replaces these objects, which invalidates the selection. */
+    auth?: object;
+    oauth?: object;
     falcon: { transport: WorkerTransportMode };
   };
   getAuthHeaders(): Promise<Record<string, string>>;
@@ -61,9 +64,30 @@ const entries = new WeakMap<object, Entry>();
 /** Superseded selections whose connections existing workers may still use; closed by stopAllWorkers. */
 const superseded = new WeakMap<object, Entry[]>();
 
+/** Stable per-object ids, so a key can name a credentials object without holding its secrets. */
+const objectIds = new WeakMap<object, number>();
+let nextObjectId = 1;
+function objectId(o: object | undefined): string {
+  if (!o) return '-';
+  let id = objectIds.get(o);
+  if (id === undefined) {
+    id = nextObjectId++;
+    objectIds.set(o, id);
+  }
+  return String(id);
+}
+
 function selectionKey(client: FalconSelectionClient): string {
   const cfg = client.getConfig();
-  return `${cfg.falcon.transport}|${cfg.restAddress}`;
+  // The socket authenticates once at connect: a credentials change (same address) needs a
+  // new connection, so the auth objects (replaced by every configure()) are part of the key.
+  return [
+    cfg.falcon.transport,
+    cfg.restAddress,
+    cfg.restAddressExact ? 'exact' : 'v2',
+    objectId(cfg.auth),
+    objectId(cfg.oauth),
+  ].join('|');
 }
 
 /** Strip trailing slashes in linear time (a `/\/+$/` regex is polynomial on many '/'). */
@@ -73,9 +97,13 @@ export function stripTrailingSlashes(s: string): string {
   return s.slice(0, end);
 }
 
-/** REST base without the `/v2` suffix the SDK appends. */
-export function restBase(restAddress: string): string {
-  return stripTrailingSlashes(restAddress).replace(/\/v2$/i, '');
+/**
+ * REST base without the `/v2` suffix the SDK appends. With `exact` (CAMUNDA_REST_ADDRESS_EXACT)
+ * the address is the user's verbatim gateway prefix, so a trailing `/v2` is kept.
+ */
+export function restBase(restAddress: string, exact = false): string {
+  const base = stripTrailingSlashes(restAddress);
+  return exact ? base : base.replace(/\/v2$/i, '');
 }
 
 /**
@@ -174,7 +202,7 @@ async function select(
   try {
     mod = await loadTransportModule();
     transport = new mod.FalconTransport({
-      url: mod.falconUrl(restBase(cfg.restAddress), path),
+      url: mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), path),
       headers: boundHeaders,
       connectTimeoutMs: FALCON_CONNECT_TIMEOUT_MS,
       warn: (m) => log.warn(m),
