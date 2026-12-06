@@ -688,6 +688,7 @@ export function getMtlsDispatcher(cfg: CamundaConfig, logger?: Logger): object |
     }
     if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
     if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
+    warnWeakMtlsKeys(material, logger);
     if (material.cert || material.key || material.ca)
       dispatcher = node.createTlsDispatcher(material);
   } catch (e) {
@@ -710,6 +711,77 @@ export function getMtlsDispatcher(cfg: CamundaConfig, logger?: Logger): object |
     /* ignore */
   }
   return dispatcher ?? undefined;
+}
+
+/**
+ * Describes a key that falls short of CNSA 1.0 (EC P-256 or smaller, RSA under 3072 bits),
+ * or undefined when the key is acceptable or of another type. Never throws.
+ */
+function weakKeyDescription(key: {
+  asymmetricKeyType?: string;
+  asymmetricKeyDetails?: { modulusLength?: number; namedCurve?: string };
+}): string | undefined {
+  const type = key.asymmetricKeyType;
+  const d = key.asymmetricKeyDetails || {};
+  if (type === 'ec') {
+    const c = d.namedCurve;
+    if (c === 'prime256v1' || c === 'secp256k1' || c === 'secp224r1' || c === 'prime192v1')
+      return `EC ${c === 'prime256v1' ? 'P-256' : c}`;
+    return undefined;
+  }
+  if ((type === 'rsa' || type === 'rsa-pss') && typeof d.modulusLength === 'number') {
+    if (d.modulusLength < 3072) return `RSA-${d.modulusLength}`;
+  }
+  return undefined;
+}
+
+/**
+ * CNSA 1.0 advisory: logs ONE warning when user-supplied mTLS material (client key, client
+ * certificate or CA certificates) holds an EC P-256 key or an RSA key under 3072 bits. Never
+ * rejects the material and never changes TLS behaviour (issue #851).
+ */
+function warnWeakMtlsKeys(
+  material: { cert?: string; key?: string; ca?: string; passphrase?: string },
+  logger?: Logger
+): void {
+  if (!logger || !node) return;
+  const found: string[] = [];
+  const note = (what: string, k: any) => {
+    try {
+      const w = weakKeyDescription(k);
+      if (w) found.push(`${what}: ${w}`);
+    } catch {
+      /* ignore */
+    }
+  };
+  const { crypto } = node;
+  try {
+    if (material.key)
+      note(
+        'client key',
+        crypto.createPrivateKey({ key: material.key, passphrase: material.passphrase })
+      );
+  } catch {
+    /* unparsable or encrypted key: the TLS layer reports real problems */
+  }
+  const certs = (pem: string | undefined) =>
+    pem?.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
+  const inspect = (what: string, pem: string | undefined) => {
+    for (const c of certs(pem)) {
+      try {
+        const x = new crypto.X509Certificate(c);
+        note(`${what} (${x.subject.replace(/\n/g, ', ')})`, x.publicKey);
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+  inspect('client certificate', material.cert);
+  inspect('CA certificate', material.ca);
+  if (found.length)
+    logger.warn(
+      `mTLS material uses keys weaker than CNSA 1.0 (${found.join('; ')}). Recommended: ECDSA P-384 or RSA-3072+ for client keys and private CAs; Chrome distrusts ECDSA P-256 CA keys from 2027-03-15. The SDK still uses this material unchanged.`
+    );
 }
 
 /**
