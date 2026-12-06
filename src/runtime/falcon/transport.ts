@@ -391,7 +391,11 @@ export class FalconTransport {
         this.credits = Number(f.submissionCredits ?? 0);
         const hb = Number(f.heartbeatMs ?? 0);
         this.stopHeartbeat();
-        if (hb > 0) this.startHeartbeat(hb);
+        // Server-supplied: clamp so a broken or hostile server cannot make us spin or
+        // hold an unbounded timer.
+        if (Number.isFinite(hb) && hb > 0) {
+          this.startHeartbeat(Math.min(Math.max(hb, HEARTBEAT_MIN_MS), HEARTBEAT_MAX_MS));
+        }
         for (const sub of this.subs.values()) this.sendSubscribe(sub);
         this.releaseCreditWaiters();
         resolveConnect();
@@ -716,6 +720,10 @@ export class FalconTransport {
 
 /** Bound on waiting for Nano's `commandResult` to a job command. */
 const ACK_TIMEOUT_MS = 30_000;
+
+/** Bounds applied to the server-supplied heartbeat interval. */
+export const HEARTBEAT_MIN_MS = 1_000;
+export const HEARTBEAT_MAX_MS = 300_000;
 
 /**
  * A job command that Nano answered with a non-2xx `commandResult`, or whose
