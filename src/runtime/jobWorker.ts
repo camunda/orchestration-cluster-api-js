@@ -778,6 +778,7 @@ export class JobWorker {
 
   private async _handleJob(raw: ActivatedJobResult & Partial<EnrichedActivatedJob>) {
     if (this._stopped) {
+      this._releaseFalconHold(raw);
       this._decrementOnce();
       return;
     }
@@ -883,13 +884,25 @@ export class JobWorker {
       void terminalActionsSettled(job)
         .catch(() => {})
         .finally(() => {
-          this._falconHolds.get(job)?.();
+          this._releaseFalconHold(job);
           this._decrementOnce();
         });
       return;
     }
-    this._falconHolds.get(job)?.();
+    this._releaseFalconHold(job);
     this._decrementOnce();
+  }
+
+  /**
+   * Release the hold a Falcon activation keeps on its delivering socket, at most once. Every
+   * path that ends an activation (handler, validation failure, preparation error, stopped
+   * worker) must call this, or a retired socket would stay open forever.
+   */
+  private _releaseFalconHold(job: object): void {
+    const release = this._falconHolds.get(job);
+    if (!release) return;
+    this._falconHolds.delete(job);
+    release();
   }
 
   /**
@@ -960,6 +973,7 @@ export class JobWorker {
     } catch (e) {
       this._log.error('job.fail.validation.error', e);
     } finally {
+      this._releaseFalconHold(raw);
       this._decrementOnce();
     }
   }

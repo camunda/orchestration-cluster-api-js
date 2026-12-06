@@ -134,3 +134,43 @@ describe('reconfiguration while a Falcon handler is still running', () => {
     });
   }
 });
+
+describe('Falcon activations that end before the handler runs release their socket hold', () => {
+  const failing = { safeParse: () => ({ success: false, error: { issues: [] } }) };
+  const throwing = {
+    safeParse: () => {
+      throw new Error('boom');
+    },
+  };
+  for (const [name, extra] of [
+    ['invalid variables', { inputSchema: failing }],
+    ['invalid custom headers', { customHeadersSchema: failing }],
+    ['preparation error', { inputSchema: throwing }],
+  ] as const) {
+    it(`${name}: the retired socket closes once the failJob settles`, async () => {
+      const c: any = createCamundaClient({ config: base, fetch });
+      c.createJobWorker({
+        jobType: 'a',
+        maxParallelJobs: 1,
+        validateSchemas: true,
+        ...extra,
+        jobHandler: (j: any) => j.complete(),
+      } as any);
+      const ws = await FakeWebSocket.next();
+      ws.serverSend({ type: 'welcome', heartbeatMs: 0 });
+      await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
+      ws.serverSend({ type: 'job', job: { jobKey: '7', type: 'a', processInstanceKey: '1' } });
+      await vi.waitFor(() => expect(ws.sentOfType('failJob')).toHaveLength(1));
+      const corr = ws.sentOfType('failJob')[0].corr;
+      ws.serverSend({ type: 'commandResult', corr, status: 204, body: null });
+      await new Promise((r) => setTimeout(r, 10));
+
+      c.configure({ config: { ...base, CAMUNDA_REST_ADDRESS: 'http://nano2:8080' } } as any);
+      const ws2 = await FakeWebSocket.next();
+      ws2.serverSend({ type: 'welcome', heartbeatMs: 0 });
+      await vi.waitFor(() => expect(ws2.sentOfType('subscribe')).toHaveLength(1));
+      await vi.waitFor(() => expect(ws.closedWith).not.toBeUndefined());
+      c.stopAllWorkers();
+    });
+  }
+});
