@@ -1133,6 +1133,12 @@ Select the transport with `CAMUNDA_WORKER_TRANSPORT`:
 | `auto`   | Probe the server once per client (`GET /v2/topology`). If it advertises a Falcon endpoint, all job workers of the client stream over Falcon; otherwise (Camunda 8) they use REST. Workers created while the probe is in flight wait for its result. If the WebSocket cannot be opened, or the handshake does not finish within 5 seconds (for example a proxy that blocks WebSocket upgrades), workers fall back to REST. |
 | `falcon` | Always use Falcon at `/falcon`. A connection failure is logged and the worker does not start; it does not fall back to REST. |
 
+Some workers cannot use Falcon and always use REST in `auto`, even when the probe succeeds. With `falcon` they fail to start instead of silently losing these settings:
+
+- workers created with `withLease: true` (Falcon has no leased activation);
+- clients whose `CAMUNDA_DEFAULT_TENANT_ID` is not `<default>` (Falcon serves the default tenant only);
+- clients with custom TLS settings (mTLS certificates or a custom CA), which the WebSocket does not apply.
+
 <!-- snippet-source: examples/readme.ts | regions: ReadmeWorkerTransport -->
 ```ts
 const client = createCamundaClient({
