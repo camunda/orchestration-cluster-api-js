@@ -23930,7 +23930,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.0.0
-// specHash=sha256:b87a447ec424a6ae55f209c839c265702204c29088fa7a9bc2ce210f636e56ed
+// specHash=sha256:345aa85865fce02f073f0f8ef7f53be0ff46c54c7c5f9b25928a2680946961a7
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
