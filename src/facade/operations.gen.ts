@@ -971,6 +971,9 @@ export function deleteMappingRule(options?: Parameters<typeof _deleteMappingRule
  * Once a resource has been deleted it cannot be recovered. If the resource needs to be
  * available again, a new deployment of the resource is required.
  *
+ * A process definition with running instances first transitions into a draining state
+ * and is marked as deleted only once it is fully removed cluster-wide.
+ *
  * Only the resource itself is deleted from the runtime state. Deleting historic data
  * associated with a resource is not supported.
   *
@@ -2176,4 +2179,4 @@ export function updateUserTask(options?: Parameters<typeof _updateUserTask>[0]):
   return toCancelable(signal => _updateUserTask({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
 }
 
-// SENTINEL_FACADE_PREWRITE hash=92ec2100392daf97 totalWrappers=147 elements=927 physicalLines=2178
+// SENTINEL_FACADE_PREWRITE hash=db9128e638c65df6 totalWrappers=147 elements=927 physicalLines=2181

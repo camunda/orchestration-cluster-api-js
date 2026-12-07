@@ -731,12 +731,14 @@ export type ProcessDefinitionFilter = {
     /**
      * Filter by the process definition's state.
      * When not set, process definitions in any state are returned.
-     * Set to `ACTIVE` to exclude deleted definitions (recommended for most use cases).
+     * Set to `ACTIVE` to exclude draining and deleted definitions (recommended for most use cases).
+     * Set to `DRAINING` to return only definitions that are being deleted but still have
+     * active process instances draining.
      * Set to `DELETED` to return only definitions that have been deleted but are still
      * retained in secondary storage.
      *
      */
-    state?: 'ACTIVE' | 'DELETED';
+    state?: 'ACTIVE' | 'DRAINING' | 'DELETED';
 };
 
 export type ProcessDefinitionSearchQueryResult = SearchQueryResponse & {
@@ -781,8 +783,11 @@ export type ProcessDefinitionResult = {
     hasStartForm?: boolean;
     /**
      * The state of this process definition.
+     * `DRAINING` indicates the definition is being deleted but still has active process
+     * instances draining before it is removed.
+     *
      */
-    state?: 'ACTIVE' | 'DELETED';
+    state?: 'ACTIVE' | 'DRAINING' | 'DELETED';
 };
 
 export type ProcessInstanceSearchQuerySortRequest = {
@@ -5118,7 +5123,10 @@ export type CreateProcessInstanceResult = {
      */
     tenantId: TenantId;
     /**
-     * All the variables visible in the root scope.
+     * The result variables of the process instance. Only filled when the request sets
+     * `awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`
+     * to limit which variables are returned.
+     *
      */
     variables: {
         [key: string]: unknown;
@@ -8070,6 +8078,13 @@ export type CancelProcessInstanceErrors = {
      * The process instance is not found.
      */
     404: ProblemDetail;
+    /**
+     * The process instance cannot be canceled, for example because it is already being
+     * terminated or because it is a child process instance.
+     * More details are provided in the response body.
+     *
+     */
+    409: ProblemDetail;
     /**
      * An internal error occurred while processing the request.
      *
@@ -12185,7 +12200,7 @@ export type ClientOptions = {
 
 // branding-plugin generated
 // schemaVersion=1.0.0
-// specHash=sha256:80bdd0a9a26f99a1a8d00823949592eafe0ff53b96758fb4b9b7b97324edf263
+// specHash=sha256:34eed1ad376b7113957772e77d110c78ab65f1f647c56a3b1f4408d6b98627de
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern).test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
