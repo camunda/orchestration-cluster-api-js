@@ -339,7 +339,8 @@ async function select(
       transport = new mod.FalconTransport({
         url: url(mod),
         headers,
-        connectTimeoutMs: connectTimeoutMs(),
+        // Re-read on every (re)connect of this transport, not only the first handshake.
+        connectTimeoutMs,
         warn: (m) => log.warn(m),
         clock: client.clock,
         random: client.random,

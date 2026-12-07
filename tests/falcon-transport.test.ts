@@ -106,6 +106,18 @@ describe('ConnectTimeoutError', () => {
     expect(ws.closedWith).toBe(4408);
     t.close();
   });
+
+  it('re-reads a connectTimeoutMs getter on every (re)connect, so a reconfigured timeout applies', async () => {
+    let timeoutMs = 60_000;
+    const t = transport({ connectTimeoutMs: () => timeoutMs });
+    // Changed after construction (e.g. configure() kept this selection): the handshake uses it.
+    timeoutMs = 20;
+    const p = t.connect();
+    const ws = await FakeWebSocket.next();
+    await expect(p).rejects.toMatchObject({ timeoutMs: 20 });
+    expect(ws.closedWith).toBe(4408);
+    t.close();
+  });
 });
 
 describe('SubmissionTimeoutError', () => {

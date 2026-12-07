@@ -114,8 +114,12 @@ export interface FalconTransportOptions {
   headers?: () => Promise<Record<string, string>>;
   /** Default bound (ms) on waiting for a submission credit; unset waits indefinitely. */
   submitTimeoutMs?: number;
-  /** Bound (ms) on the handshake; unset/0 waits indefinitely. */
-  connectTimeoutMs?: number;
+  /**
+   * Bound (ms) on the handshake; unset/0 waits indefinitely. A function is re-read on every
+   * (re)connect, so a configure() that changes the timeout also applies to reconnects of a live
+   * transport.
+   */
+  connectTimeoutMs?: number | (() => number | undefined);
   /** WebSocket implementation (defaults to {@link loadWebSocket}). */
   WebSocket?: WebSocketImpl;
   /** Warning sink for dropped frames. */
@@ -176,7 +180,7 @@ export class FalconTransport {
   /** Aborts the reconnect backoff sleep on close(). */
   private reconnectAbort: AbortController | null = null;
   private readonly defaultSubmitTimeoutMs?: number;
-  private readonly connectTimeoutMs?: number;
+  private readonly connectTimeoutOpt?: number | (() => number | undefined);
   private readonly headers?: () => Promise<Record<string, string>>;
   private readonly wsImpl?: WebSocketImpl;
   private readonly warn: (msg: string) => void;
@@ -197,10 +201,14 @@ export class FalconTransport {
       opts.submitTimeoutMs !== undefined && opts.submitTimeoutMs > 0
         ? opts.submitTimeoutMs
         : undefined;
-    this.connectTimeoutMs =
-      opts.connectTimeoutMs !== undefined && opts.connectTimeoutMs > 0
-        ? opts.connectTimeoutMs
-        : undefined;
+    this.connectTimeoutOpt = opts.connectTimeoutMs;
+  }
+
+  /** The handshake bound for this (re)connect attempt; undefined waits indefinitely. */
+  private get connectTimeoutMs(): number | undefined {
+    const o = this.connectTimeoutOpt;
+    const t = typeof o === 'function' ? o() : o;
+    return t !== undefined && t > 0 ? t : undefined;
   }
 
   /** True while the socket is open and has received `welcome`. */
