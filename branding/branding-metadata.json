@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "specHash": "sha256:80bdd0a9a26f99a1a8d00823949592eafe0ff53b96758fb4b9b7b97324edf263",
+  "specHash": "sha256:34eed1ad376b7113957772e77d110c78ab65f1f647c56a3b1f4408d6b98627de",
   "generator": {
     "name": "@hey-api/openapi-ts"
   },
@@ -41,7 +41,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/AuthorizationKey",
-        "lineStart": 5840
+        "lineStart": 5852
       },
       "extensions": {
         "x-semantic-type": "AuthorizationKey"
@@ -83,7 +83,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BatchOperationKey",
-        "lineStart": 5872
+        "lineStart": 5884
       },
       "extensions": {
         "x-semantic-type": "BatchOperationKey"
@@ -125,7 +125,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DecisionDefinitionId",
-        "lineStart": 5806
+        "lineStart": 5818
       },
       "extensions": {
         "x-semantic-type": "DecisionDefinitionId"
@@ -168,7 +168,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DecisionDefinitionKey",
-        "lineStart": 5798
+        "lineStart": 5810
       },
       "extensions": {
         "x-semantic-type": "DecisionDefinitionKey"
@@ -213,7 +213,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DecisionEvaluationInstanceKey",
-        "lineStart": 5815
+        "lineStart": 5827
       },
       "extensions": {
         "x-semantic-type": "DecisionEvaluationInstanceKey"
@@ -256,7 +256,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DecisionEvaluationKey",
-        "lineStart": 5824
+        "lineStart": 5836
       },
       "extensions": {
         "x-semantic-type": "DecisionEvaluationKey"
@@ -302,7 +302,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DecisionInstanceKey",
-        "lineStart": 5856
+        "lineStart": 5868
       },
       "extensions": {
         "x-semantic-type": "DecisionInstanceKey"
@@ -348,7 +348,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DecisionRequirementsKey",
-        "lineStart": 5832
+        "lineStart": 5844
       },
       "extensions": {
         "x-semantic-type": "DecisionRequirementsKey"
@@ -391,7 +391,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DeploymentKey",
-        "lineStart": 5691
+        "lineStart": 5703
       },
       "extensions": {
         "x-semantic-type": "DeploymentKey"
@@ -430,7 +430,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DocumentId",
-        "lineStart": 11296
+        "lineStart": 11317
       },
       "extensions": {
         "x-semantic-type": "DocumentId"
@@ -469,7 +469,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ElementId",
-        "lineStart": 5729
+        "lineStart": 5741
       },
       "extensions": {
         "x-semantic-type": "ElementId"
@@ -512,7 +512,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ElementInstanceKey",
-        "lineStart": 5721
+        "lineStart": 5733
       },
       "extensions": {
         "x-semantic-type": "ElementInstanceKey"
@@ -557,7 +557,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/EndCursor",
-        "lineStart": 5674
+        "lineStart": 5686
       },
       "extensions": {
         "x-semantic-type": "EndCursor"
@@ -596,7 +596,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/FormId",
-        "lineStart": 5743
+        "lineStart": 5755
       },
       "extensions": {
         "x-semantic-type": "FormId"
@@ -639,7 +639,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/FormKey",
-        "lineStart": 5735
+        "lineStart": 5747
       },
       "extensions": {
         "x-semantic-type": "FormKey"
@@ -685,7 +685,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/IncidentKey",
-        "lineStart": 5774
+        "lineStart": 5786
       },
       "extensions": {
         "x-semantic-type": "IncidentKey"
@@ -731,7 +731,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/JobKey",
-        "lineStart": 5782
+        "lineStart": 5794
       },
       "extensions": {
         "x-semantic-type": "JobKey"
@@ -777,7 +777,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/MessageKey",
-        "lineStart": 5848
+        "lineStart": 5860
       },
       "extensions": {
         "x-semantic-type": "MessageKey"
@@ -823,7 +823,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/MessageSubscriptionKey",
-        "lineStart": 5790
+        "lineStart": 5802
       },
       "extensions": {
         "x-semantic-type": "MessageSubscriptionKey"
@@ -867,7 +867,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ProcessDefinitionId",
-        "lineStart": 5713
+        "lineStart": 5725
       },
       "extensions": {
         "x-semantic-type": "ProcessDefinitionId"
@@ -910,7 +910,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ProcessDefinitionKey",
-        "lineStart": 5705
+        "lineStart": 5717
       },
       "extensions": {
         "x-semantic-type": "ProcessDefinitionKey"
@@ -956,7 +956,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ProcessInstanceKey",
-        "lineStart": 5683
+        "lineStart": 5695
       },
       "extensions": {
         "x-semantic-type": "ProcessInstanceKey"
@@ -1002,7 +1002,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ScopeKey",
-        "lineStart": 5766
+        "lineStart": 5778
       },
       "extensions": {
         "x-semantic-type": "ScopeKey"
@@ -1048,7 +1048,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/SignalKey",
-        "lineStart": 5864
+        "lineStart": 5876
       },
       "extensions": {
         "x-semantic-type": "SignalKey"
@@ -1093,7 +1093,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/StartCursor",
-        "lineStart": 5665
+        "lineStart": 5677
       },
       "extensions": {
         "x-semantic-type": "StartCursor"
@@ -1135,7 +1135,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/Tag",
-        "lineStart": 12436
+        "lineStart": 12460
       },
       "extensions": {
         "x-semantic-type": "Tag"
@@ -1177,7 +1177,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/TenantId",
-        "lineStart": 12456
+        "lineStart": 12480
       },
       "extensions": {
         "x-semantic-type": "TenantId"
@@ -1219,7 +1219,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/Username",
-        "lineStart": 12465
+        "lineStart": 12489
       },
       "extensions": {
         "x-semantic-type": "Username"
@@ -1259,7 +1259,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/UserTaskKey",
-        "lineStart": 5698
+        "lineStart": 5710
       },
       "extensions": {
         "x-semantic-type": "UserTaskKey"
@@ -1305,7 +1305,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/VariableKey",
-        "lineStart": 5749
+        "lineStart": 5761
       },
       "extensions": {
         "x-semantic-type": "VariableKey"
@@ -1341,7 +1341,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BasicStringFilterProperty",
-        "lineStart": 6852
+        "lineStart": 6871
       },
       "stableId": "basic-string-filter-property"
     },
@@ -1367,7 +1367,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BatchOperationItemStateFilterProperty",
-        "lineStart": 12228
+        "lineStart": 12252
       },
       "stableId": "batch-operation-item-state-filter-property"
     },
@@ -1393,7 +1393,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BatchOperationStateFilterProperty",
-        "lineStart": 12132
+        "lineStart": 12156
       },
       "stableId": "batch-operation-state-filter-property"
     },
@@ -1419,7 +1419,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BatchOperationTypeFilterProperty",
-        "lineStart": 12099
+        "lineStart": 12123
       },
       "stableId": "batch-operation-type-filter-property"
     },
@@ -1442,7 +1442,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DateTimeFilterProperty",
-        "lineStart": 6899
+        "lineStart": 6918
       },
       "stableId": "date-time-filter-property"
     },
@@ -1468,7 +1468,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DecisionDefinitionKeyFilterProperty",
-        "lineStart": 6804
+        "lineStart": 6823
       },
       "stableId": "decision-definition-key-filter-property"
     },
@@ -1491,7 +1491,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/DecisionEvaluationInstruction",
-        "lineStart": 10760
+        "lineStart": 10781
       },
       "stableId": "decision-evaluation-instruction"
     },
@@ -1517,7 +1517,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ElementInstanceKeyFilterProperty",
-        "lineStart": 7006
+        "lineStart": 7025
       },
       "stableId": "element-instance-key-filter-property"
     },
@@ -1543,7 +1543,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ElementInstanceStateFilterProperty",
-        "lineStart": 6889
+        "lineStart": 6908
       },
       "stableId": "element-instance-state-filter-property"
     },
@@ -1566,7 +1566,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/IntegerFilterProperty",
-        "lineStart": 6690
+        "lineStart": 6709
       },
       "stableId": "integer-filter-property"
     },
@@ -1592,7 +1592,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/JobKeyFilterProperty",
-        "lineStart": 7150
+        "lineStart": 7169
       },
       "stableId": "job-key-filter-property"
     },
@@ -1618,7 +1618,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/JobKindFilterProperty",
-        "lineStart": 10471
+        "lineStart": 10490
       },
       "stableId": "job-kind-filter-property"
     },
@@ -1644,7 +1644,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/JobListenerEventTypeFilterProperty",
-        "lineStart": 10504
+        "lineStart": 10523
       },
       "stableId": "job-listener-event-type-filter-property"
     },
@@ -1668,7 +1668,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/JobResult",
-        "lineStart": 10007
+        "lineStart": 10026
       },
       "stableId": "job-result"
     },
@@ -1694,7 +1694,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/JobStateFilterProperty",
-        "lineStart": 10437
+        "lineStart": 10456
       },
       "stableId": "job-state-filter-property"
     },
@@ -1720,7 +1720,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/MessageSubscriptionKeyFilterProperty",
-        "lineStart": 7114
+        "lineStart": 7133
       },
       "stableId": "message-subscription-key-filter-property"
     },
@@ -1746,7 +1746,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/MessageSubscriptionStateFilterProperty",
-        "lineStart": 8272
+        "lineStart": 8291
       },
       "stableId": "message-subscription-state-filter-property"
     },
@@ -1772,7 +1772,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ProcessDefinitionKeyFilterProperty",
-        "lineStart": 6934
+        "lineStart": 6953
       },
       "stableId": "process-definition-key-filter-property"
     },
@@ -1796,7 +1796,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ProcessInstanceCreationInstruction",
-        "lineStart": 11538
+        "lineStart": 11559
       },
       "stableId": "process-instance-creation-instruction"
     },
@@ -1816,7 +1816,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ProcessInstanceCreationRuntimeInstruction",
-        "lineStart": 11699
+        "lineStart": 11720
       },
       "stableId": "process-instance-creation-runtime-instruction"
     },
@@ -1842,7 +1842,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ProcessInstanceKeyFilterProperty",
-        "lineStart": 6970
+        "lineStart": 6989
       },
       "stableId": "process-instance-key-filter-property"
     },
@@ -1868,7 +1868,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ProcessInstanceStateFilterProperty",
-        "lineStart": 6879
+        "lineStart": 6898
       },
       "stableId": "process-instance-state-filter-property"
     },
@@ -1900,7 +1900,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ResourceKey",
-        "lineStart": 5757
+        "lineStart": 5769
       },
       "stableId": "resource-key"
     },
@@ -1926,7 +1926,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/ScopeKeyFilterProperty",
-        "lineStart": 7078
+        "lineStart": 7097
       },
       "stableId": "scope-key-filter-property"
     },
@@ -1954,7 +1954,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/SearchQueryPageRequest",
-        "lineStart": 10577
+        "lineStart": 10596
       },
       "stableId": "search-query-page-request"
     },
@@ -1977,7 +1977,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/StringFilterProperty",
-        "lineStart": 6860
+        "lineStart": 6879
       },
       "stableId": "string-filter-property"
     },
@@ -2003,7 +2003,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/UserTaskStateFilterProperty",
-        "lineStart": 6181
+        "lineStart": 6193
       },
       "stableId": "user-task-state-filter-property"
     },
@@ -2029,7 +2029,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/VariableKeyFilterProperty",
-        "lineStart": 7042
+        "lineStart": 7061
       },
       "stableId": "variable-key-filter-property"
     }
@@ -2042,7 +2042,7 @@
       "uniqueItems": true,
       "source": {
         "schemaPointer": "#/components/schemas/TagSet",
-        "lineStart": 12445
+        "lineStart": 12469
       }
     }
   ],

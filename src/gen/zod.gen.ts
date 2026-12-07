@@ -258,7 +258,7 @@ export const zOffsetPagination = z.object({
     from: z.optional(z.int().gte(0).register(z.globalRegistry, {
         description: 'The index of items to start searching from.'
     })).default(0),
-    limit: z.optional(z.int().gte(1).register(z.globalRegistry, {
+    limit: z.optional(z.int().gte(0).register(z.globalRegistry, {
         description: 'The maximum number of items to return in one request.'
     })).default(100)
 });
@@ -268,7 +268,7 @@ export const zOffsetPagination = z.object({
  */
 export const zCursorForwardPagination = z.object({
     after: zEndCursor,
-    limit: z.optional(z.int().register(z.globalRegistry, {
+    limit: z.optional(z.int().gte(0).register(z.globalRegistry, {
         description: 'The maximum number of items to return in one request.'
     })).default(100)
 });
@@ -278,7 +278,7 @@ export const zCursorForwardPagination = z.object({
  */
 export const zCursorBackwardPagination = z.object({
     before: zStartCursor,
-    limit: z.optional(z.int().register(z.globalRegistry, {
+    limit: z.optional(z.int().gte(0).register(z.globalRegistry, {
         description: 'The maximum number of items to return in one request.'
     })).default(100)
 });
@@ -932,9 +932,10 @@ export const zProcessDefinitionFilter = z.object({
     })),
     state: z.optional(z.enum([
         'ACTIVE',
+        'DRAINING',
         'DELETED'
     ]).register(z.globalRegistry, {
-        description: "Filter by the process definition's state.\nWhen not set, process definitions in any state are returned.\nSet to `ACTIVE` to exclude deleted definitions (recommended for most use cases).\nSet to `DELETED` to return only definitions that have been deleted but are still\nretained in secondary storage.\n"
+        description: "Filter by the process definition's state.\nWhen not set, process definitions in any state are returned.\nSet to `ACTIVE` to exclude draining and deleted definitions (recommended for most use cases).\nSet to `DRAINING` to return only definitions that are being deleted but still have\nactive process instances draining.\nSet to `DELETED` to return only definitions that have been deleted but are still\nretained in secondary storage.\n"
     }))
 }).register(z.globalRegistry, {
     description: 'Process definition search filter.'
@@ -968,9 +969,10 @@ export const zProcessDefinitionResult = z.object({
     })),
     state: z.optional(z.enum([
         'ACTIVE',
+        'DRAINING',
         'DELETED'
     ]).register(z.globalRegistry, {
-        description: 'The state of this process definition.'
+        description: 'The state of this process definition.\n`DRAINING` indicates the definition is being deleted but still has active process\ninstances draining before it is removed.\n'
     }))
 });
 
@@ -4267,7 +4269,7 @@ export const zCreateProcessInstanceResult = z.object({
     }),
     tenantId: zTenantId,
     variables: z.record(z.string(), z.unknown()).register(z.globalRegistry, {
-        description: 'All the variables visible in the root scope.'
+        description: 'The result variables of the process instance. Only filled when the request sets\n`awaitCompletion` to `true`; otherwise this is an empty object. Use `fetchVariables`\nto limit which variables are returned.\n'
     }),
     processDefinitionKey: zProcessDefinitionKey,
     processInstanceKey: zProcessInstanceKey,
