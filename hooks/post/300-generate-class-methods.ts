@@ -94,6 +94,25 @@ function requiredPropsOf(schema: SpecSchema, schemas: Record<string, SpecSchema>
   return [...required].sort();
 }
 
+/**
+ * Operation ids whose request body declares content types but no schema
+ * (e.g. cancel/resume/suspendBatchOperation). The destructured rest of the input
+ * is always `{}` for these, so they must send no body rather than `{}` (issue #862).
+ */
+export function loadSchemalessBodyOps(specPath: string = BUNDLED_SPEC_PATH): Set<string> {
+  const spec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+  const out = new Set<string>();
+  for (const item of Object.values<any>(spec?.paths || {})) {
+    for (const op of Object.values<any>(item || {})) {
+      const content = op?.requestBody?.content;
+      if (!content || typeof content !== 'object' || !op.operationId) continue;
+      const entries = Object.values<any>(content);
+      if (entries.length && entries.every((c) => !c?.schema)) out.add(op.operationId);
+    }
+  }
+  return out;
+}
+
 function loadComponentSchemas(): Record<string, SpecSchema> {
   const spec = JSON.parse(fs.readFileSync(BUNDLED_SPEC_PATH, 'utf8'));
   return (spec?.components?.schemas || {}) as Record<string, SpecSchema>;
@@ -188,9 +207,11 @@ async function main() {
     optionalTenantIdInBody: boolean;
     optionalTenantIdVariants: string[][];
     optionalTenantIdsInBody: boolean;
+    schemalessBody: boolean;
   }
   const ops: OpMeta[] = [];
   const componentSchemas = loadComponentSchemas();
+  const schemalessBodyOps = loadSchemalessBodyOps();
   for (const op of metadata.operations) {
     const originalId = op.operationId;
     const opId = sanitize(originalId);
@@ -208,6 +229,7 @@ async function main() {
       verb: op.method.toLowerCase(),
       pathParams: op.pathParams || [],
       queryParams: op.queryParams || [],
+      schemalessBody: schemalessBodyOps.has(originalId),
       ...tenant,
     });
   }
@@ -385,7 +407,12 @@ export type ${o.opId}Consistency = {
         methods.push(`      envelope.path = { ${o.pathParams.join(', ')} };`);
       if (o.queryParams.length)
         methods.push(`      envelope.query = { ${queryParamNames.join(', ')} };`);
-      if (o.hasBody) methods.push('      envelope.body = _body;');
+      if (o.hasBody && o.schemalessBody) {
+        // No body schema: never send the leftover `{}` from destructuring (issue #862).
+        methods.push(
+          "      envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;"
+        );
+      } else if (o.hasBody) methods.push('      envelope.body = _body;');
       if (o.hasBody && o.optionalTenantIdInBody) {
         // Inject into a shallow copy: envelope.body aliases the caller's input, so
         // mutating it would leak the default tenant into reused inputs and throw on
