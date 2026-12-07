@@ -56,12 +56,34 @@ const handler = async (job, _client) => {
   if (mode === 'throw-uncloneable-failure') {
     throw uncloneableFailure('uncloneable failure options');
   }
+  // Populated failure options (class with a prototype toJSON) reach failJob as wire JSON.
+  if (mode === 'throw-populated-failure') {
+    throw populatedFailure('populated failure');
+  }
+  if (mode === 'invalid-fail-then-throw-populated-failure') {
+    await job.fail({ errorMessage: 'x', retries: 0.5 });
+    throw populatedFailure('populated after invalid fail');
+  }
   throw new Error(`unknown mode ${mode}`);
 };
 function uncloneableFailure(message) {
   const err = new Error(message);
   err[Symbol.for('@camunda8/orchestration-cluster-api/JobFailureError')] = true;
   err.options = { retries: 0, variables: { fn: () => 1 } };
+  return err;
+}
+class Money {
+  constructor(cents) {
+    this.cents = cents;
+  }
+  toJSON() {
+    return `${this.cents / 100} EUR`;
+  }
+}
+function populatedFailure(message) {
+  const err = new Error(message);
+  err[Symbol.for('@camunda8/orchestration-cluster-api/JobFailureError')] = true;
+  err.options = { retries: 2, retryBackOff: 5000, variables: { price: new Money(1250), n: 1n } };
   return err;
 }
 export default handler;

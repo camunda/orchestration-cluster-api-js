@@ -373,6 +373,11 @@ describeIf('ThreadedJobWorker', () => {
   // Each terminal-command sequence the threaded worker must resolve to exactly the right
   // broker commands (#753): a sendable command is sent, a provably unsent one does not
   // suppress the automatic failJob, and an unsendable one does not shadow a later valid one.
+  const POPULATED_FAIL = {
+    retries: 2,
+    retryBackOff: 5000,
+    variables: { price: '12.5 EUR', n: '1' },
+  };
   const terminalCases: Array<{
     mode: string;
     config?: Record<string, string>;
@@ -383,6 +388,8 @@ describeIf('ThreadedJobWorker', () => {
     /** HTTP status answering every terminal command (default 204). */
     rejectStatus?: number;
     expectErrors?: number;
+    /** Every field expected in the single failJob body (besides errorMessage). */
+    expectFailBody?: Record<string, unknown>;
   }> = [
     { mode: 'bigint-complete-then-throw', expectCompletions: 1, expectFailMessages: [] },
     {
@@ -443,6 +450,22 @@ describeIf('ThreadedJobWorker', () => {
       mode: 'throw-uncloneable-failure',
       expectCompletions: 0,
       expectFailMessages: ['uncloneable failure options'],
+    },
+    // Populated JobFailureError options travel through the real thread plumbing as wire
+    // JSON (prototype toJSON and BigInt preserved), also after a command rejected unsent.
+    {
+      mode: 'throw-populated-failure',
+      expectCompletions: 0,
+      expectFailMessages: ['populated failure'],
+      expectFailBody: POPULATED_FAIL,
+    },
+    {
+      mode: 'invalid-fail-then-throw-populated-failure',
+      config: { CAMUNDA_SDK_VALIDATION: 'req:strict,res:none' },
+      jobKey: '2251799813685249',
+      expectCompletions: 0,
+      expectFailMessages: ['populated after invalid fail'],
+      expectFailBody: POPULATED_FAIL,
     },
   ];
   for (const tc of terminalCases) {
@@ -525,6 +548,10 @@ describeIf('ThreadedJobWorker', () => {
       }
       expect(failBodies.map((b) => b.errorMessage)).toEqual(tc.expectFailMessages);
       expect(errorBodies).toHaveLength(tc.expectErrors ?? 0);
+      if (tc.expectFailBody) {
+        const { errorMessage: _m, ...rest } = failBodies[0];
+        expect(rest).toEqual(tc.expectFailBody);
+      }
     });
   }
 

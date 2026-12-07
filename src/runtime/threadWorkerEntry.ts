@@ -166,7 +166,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     }
   } catch (err: any) {
     await settleOrderedCalls(job);
-    const failOptions = jobFailureOptionsOf(err);
+    const failOptions = wireFailureOptions(jobFailureOptionsOf(err));
     // The handler already issued a terminal command (complete/fail/throwError) for this
     // activation before throwing: send that command and never an automatic failJob —
     // unless the command provably cannot be sent (unserializable or uncloneable payload).
@@ -203,6 +203,21 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     }
   }
 });
+
+/**
+ * Structured cloning drops prototypes (a class's toJSON), so post failure options in
+ * their wire JSON form. Options that cannot be serialized are passed through unchanged;
+ * the post fallbacks above then drop them if they are also uncloneable.
+ */
+function wireFailureOptions(opts: JobFailureOptions | undefined): JobFailureOptions | undefined {
+  if (!opts) return opts;
+  try {
+    const wire = JSON.stringify(opts, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+    return wire === undefined ? opts : JSON.parse(wire);
+  } catch {
+    return opts;
+  }
+}
 
 // Signal ready
 parentPort.postMessage({ type: 'ready' });

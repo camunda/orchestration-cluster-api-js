@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient, JobFailureError } from '../src';
 import { enrichActivatedJob } from '../src/runtime/jobActions';
 import { ThreadedJobWorker } from '../src/runtime/threadedJobWorker';
 import { createJobProxy } from '../src/runtime/threadJobProxy';
+import { FakeWebSocket } from './falcon-fake-ws';
 
 /**
  * Issue #856 — every hand-written job surface (job.complete / job.fail / job.error helpers,
@@ -251,5 +252,81 @@ describe('a thrown JobFailureError carries every spec failure property', () => {
     );
     await vi.waitFor(() => expect(failed.length).toBe(1));
     expectCarries(failed[0], 'JobFailRequest');
+  });
+});
+
+/**
+ * Falcon (Nano) delivers jobs over a WebSocket and sends commands as frames, falling back to
+ * REST for any field a frame cannot carry (`falcon/transport.ts`). Every spec field must
+ * survive that routing: a spec-complete body must reach REST intact, never a truncated frame.
+ */
+describe('#856 Falcon-delivered jobs carry every spec field', () => {
+  beforeEach(() => {
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+  });
+  afterEach(() => {
+    FakeWebSocket.reset();
+    vi.unstubAllGlobals();
+  });
+
+  async function falconRun(handler: (job: any) => any, path: RegExp) {
+    let body: any;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : undefined;
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/v2/topology')) {
+        return new Response(
+          JSON.stringify({ brokers: [], nano: { engine: 'nanobpmn', falconPath: '/falcon' } }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (path.test(url)) body = JSON.parse(req ? await req.text() : String(init?.body));
+      return new Response(null, { status: 204 });
+    });
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: 'http://nano:8080',
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+        CAMUNDA_WORKER_TRANSPORT: 'falcon',
+      } as any,
+      fetch: fetchMock as unknown as typeof fetch,
+      log: { level: 'silent' },
+    } as any);
+    client.createJobWorker({ jobType: 't', maxParallelJobs: 1, jobHandler: handler });
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
+    ws.serverSend({ type: 'job', job: { ...rawJob(), type: 't' } });
+    await vi.waitFor(() => expect(body).toBeDefined(), { timeout: 2000 });
+    client.stopAllWorkers();
+    // A spec-complete command never goes out as a (field-dropping) frame.
+    for (const t of ['completeJob', 'failJob', 'throwError']) expect(ws.sentOfType(t)).toEqual([]);
+    return body;
+  }
+
+  it('job.complete() falls back to REST with every JobCompletionRequest field', async () => {
+    const body = await falconRun(
+      (job) => job.complete(...completeArgs(sampleBody('JobCompletionRequest'))),
+      /\/completion$/
+    );
+    expectCarries(body, 'JobCompletionRequest');
+  });
+
+  it('job.fail() falls back to REST with every JobFailRequest field', async () => {
+    const body = await falconRun((job) => job.fail(sampleBody('JobFailRequest')), /\/failure$/);
+    expectCarries(body, 'JobFailRequest');
+  });
+
+  it('job.error() falls back to REST with every JobErrorRequest field', async () => {
+    const body = await falconRun((job) => job.error(sampleBody('JobErrorRequest')), /\/error$/);
+    expectCarries(body, 'JobErrorRequest');
+  });
+
+  it('a thrown JobFailureError fails the job over REST with every JobFailRequest field', async () => {
+    const body = await falconRun(() => {
+      throw failureError();
+    }, /\/failure$/);
+    expectCarries(body, 'JobFailRequest');
   });
 });
