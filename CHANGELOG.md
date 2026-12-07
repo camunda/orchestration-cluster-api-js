@@ -1,3 +1,10 @@
+# [11.0.0-alpha.30](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.29...v11.0.0-alpha.30) (2026-12-07)
+
+
+### Bug Fixes
+
+* send no request body for schemaless-body operations ([#863](https://github.com/camunda/orchestration-cluster-api-js/issues/863)) ([83c0bdd](https://github.com/camunda/orchestration-cluster-api-js/commit/83c0bddb731c6c8b5d1c672d65bb6c1b5efe0736)), closes [#862](https://github.com/camunda/orchestration-cluster-api-js/issues/862)
+
 # [11.0.0-alpha.29](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.28...v11.0.0-alpha.29) (2026-12-07)
 
 
