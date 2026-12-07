@@ -913,11 +913,11 @@ timeouts) and <strong>observational timestamps</strong> (log, telemetry and supp
 </tr>
 <tr>
 <td><code>auto</code></td>
-<td>Probe the server once per client (<code>GET /v2/topology</code>). If it advertises a Falcon endpoint, all job workers of the client stream over Falcon; otherwise (Camunda 8) they use REST. Workers created while the probe is in flight wait for its result. If the WebSocket cannot be opened, or the handshake does not finish within 5 seconds (for example a proxy that blocks WebSocket upgrades), workers fall back to REST.</td>
+<td>Probe the server once per client (<code>GET /v2/topology</code>). If it advertises a Falcon endpoint, all job workers of the client stream over Falcon; otherwise (Camunda 8) they use REST. Workers created while the probe is in flight wait for its result. If the WebSocket cannot be opened, or the handshake does not finish within <code>CAMUNDA_FALCON_CONNECT_TIMEOUT_MS</code> (default 30 seconds; for example a proxy that blocks WebSocket upgrades, or a busy gateway), workers fall back to REST. The fallback is not permanent: the client keeps re-probing Falcon in the background with jittered, capped exponential backoff (up to 30 seconds between attempts) and moves its REST workers to Falcon once it connects.</td>
 </tr>
 <tr>
 <td><code>falcon</code></td>
-<td>Always use Falcon at <code>/falcon</code>. A connection failure is logged and the worker does not start; it does not fall back to REST.</td>
+<td>Always use Falcon at <code>/falcon</code>; never falls back to REST. A failed connect or a handshake that misses <code>CAMUNDA_FALCON_CONNECT_TIMEOUT_MS</code> is logged and retried with jittered, capped exponential backoff until it connects or <code>stopAllWorkers()</code> is called; the worker reports <code>'pending'</code> meanwhile. Failures that a retry cannot fix (obtaining credentials fails, the gateway rejects the upgrade with 401/403, no WebSocket implementation) stop the worker from starting. The 401/403 is only visible with the <code>ws</code> package; browsers and Node.js's built-in WebSocket hide the upgrade status, so there an authentication rejection is retried like any other connect failure.</td>
 </tr>
 </tbody>
 </table>
