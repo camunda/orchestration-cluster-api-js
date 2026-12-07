@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
+import { node as platformNode } from '../src/runtime/platform/node';
 import {
   MAX_BODY_INSPECT_BYTES,
   MAX_BODY_INSPECT_DEPTH,
@@ -120,19 +121,33 @@ const PATHS = ['constructor', 'configure()'] as const;
 const MTLS = ['inline', 'file'] as const;
 
 describe('#784 item 4: mTLS key material never reaches telemetry or logs', () => {
-  // A fetch that echoes the HTTPS agent's TLS options (as a proxying wrapper might).
+  // A fetch that echoes the TLS material carried by the request's dispatcher (as a proxying
+  // wrapper might). The dispatcher is stubbed so its material is observable.
+  const thrown: string[] = [];
   const echoAgent: Fetch = async (_i, init) => {
-    const o = (init as any)?.agent?.options ?? {};
-    throw new Error(
-      `tls failure key=${o.key} passphrase=${o.passphrase} json=${JSON.stringify({ key: o.key })}`
-    );
+    const o = (init as any)?.dispatcher?.__tls ?? {};
+    const msg = `tls failure key=${o.key} passphrase=${o.passphrase} json=${JSON.stringify({ key: o.key })}`;
+    thrown.push(msg);
+    throw new Error(msg);
   };
+  beforeEach(() => {
+    thrown.length = 0;
+    vi.spyOn(platformNode as any, 'createTlsDispatcher').mockImplementation(
+      (tls: any) => ({ __tls: { ...tls } }) as any
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   for (const path of PATHS)
     for (const mtls of MTLS)
       it(`${path}, ${mtls} key: token request failure`, async () => {
         const { client, captured } = build(path, mtls, echoAgent);
         const err = await client._auth.getAuthHeaders().catch((e: unknown) => e);
         expect(err).toBeTruthy();
+        // The injected error really carried the secrets, so redaction is what is under test.
+        expect(thrown.some((m) => m.includes(KEY_LINES[0]))).toBe(true);
+        expect(thrown.some((m) => m.includes(PASSPHRASE))).toBe(true);
         expect(captured.some((e: any) => e?.type === 'http.error')).toBe(true);
         expect(captured.some((e: any) => e?.type === 'auth.error')).toBe(true);
         assertNoCredential(captured);
@@ -141,10 +156,22 @@ describe('#784 item 4: mTLS key material never reaches telemetry or logs', () =>
 });
 
 describe('#784 item 4: the key loaded for the mTLS agent is redacted after the file changes', () => {
+  const thrown: string[] = [];
   const echoAgent: Fetch = async (_i, init) => {
-    const o = (init as any)?.agent?.options ?? {};
-    throw new Error(`tls failure key=${o.key}`);
+    const o = (init as any)?.dispatcher?.__tls ?? {};
+    const msg = `tls failure key=${o.key}`;
+    thrown.push(msg);
+    throw new Error(msg);
   };
+  beforeEach(() => {
+    thrown.length = 0;
+    vi.spyOn(platformNode as any, 'createTlsDispatcher').mockImplementation(
+      (tls: any) => ({ __tls: { ...tls } }) as any
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   for (const path of PATHS)
     for (const change of ['rotated', 'deleted'] as const)
       it(`${path}: key file ${change} before the first request`, async () => {
@@ -180,6 +207,8 @@ describe('#784 item 4: the key loaded for the mTLS agent is redacted after the f
           else rmSync(file);
           const err = await client._auth.getAuthHeaders().catch((e: unknown) => e);
           expect(err).toBeTruthy();
+          // The dispatcher holds the key loaded at construction, and the error echoed it.
+          expect(thrown.some((m) => m.includes(KEY_LINES[0]))).toBe(true);
           expect(captured.some((e: any) => e?.type === 'http.error')).toBe(true);
           assertNoCredential(captured);
           assertNoCredential(err);

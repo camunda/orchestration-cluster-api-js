@@ -6,6 +6,7 @@ import * as https from 'node:https';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as url from 'node:url';
+import { Agent as UndiciAgent } from 'undici';
 import type { NodeBuiltins } from './types';
 
 export const node: NodeBuiltins | undefined = {
@@ -16,5 +17,6 @@ export const node: NodeBuiltins | undefined = {
   https,
   url,
   crypto,
+  createTlsDispatcher: (tls) => new UndiciAgent({ connect: tls }),
   loadWorkerThreads: () => import('node:worker_threads'),
 };
