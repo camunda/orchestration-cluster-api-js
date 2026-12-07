@@ -7804,10 +7804,9 @@ interface EnrichedActivatedJobActions {
     // (undocumented)
     cancelWorkflow(): Promise<JobActionReceipt>;
     clock: HandlerClock;
-    // (undocumented)
     complete(variables?: {
         [k: string]: any;
-    }, result?: JobResult): Promise<JobActionReceipt>;
+    }, result?: JobResult, options?: JobCompletionOptions): Promise<JobActionReceipt>;
     // Warning: (ae-forgotten-export) The symbol "JobErrorRequest_2" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
@@ -12278,6 +12277,9 @@ interface JobCommandRetryOptions extends Partial<JobCommandRetryConfig> {
     deadline?: number | string | null;
 }
 
+// @public
+export type JobCompletionOptions = Omit<JobCompletionRequest, 'variables' | 'result' | 'jobLeaseToken'>;
+
 // @public (undocumented)
 export type JobCompletionRequest = {
     variables?: {
@@ -12338,6 +12340,15 @@ export type JobFailRequest = {
     };
     jobLeaseToken?: JobLeaseToken | null;
 };
+
+// @public
+export class JobFailureError extends Error {
+    constructor(message: string, options?: JobFailureOptions);
+    readonly options: JobFailureOptions;
+}
+
+// @public
+export type JobFailureOptions = Omit<JobFailRequest, 'errorMessage' | 'jobLeaseToken'>;
 
 // @public
 export type JobFilter = {
@@ -20053,7 +20064,8 @@ export class ThreadPool {
         }, handlerError?: string, terminalActions?: Array<{
             method: string;
             args: unknown[];
-        }>) => void;
+        }>,
+        failOptions?: JobFailureOptions) => void;
         onError: (err: Error) => void;
         jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;

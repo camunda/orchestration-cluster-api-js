@@ -13,6 +13,7 @@
 import { parentPort } from 'node:worker_threads';
 import { createClientProxy } from './clientProxy.ts';
 import { type JobCommandErrorMeta, jobCommandErrorMeta } from './jobCommandMeta.ts';
+import { type JobFailureOptions, jobFailureOptionsOf } from './jobFailure.ts';
 import { toModuleSpecifier } from './moduleSpecifier.ts';
 import { createJobProxy, createOrderedClient, isSendable } from './threadJobProxy.ts';
 
@@ -37,6 +38,8 @@ interface JobResult {
   error?: string;
   /** Job-command classification metadata of the handler's error, if any. */
   errorMeta?: JobCommandErrorMeta;
+  /** Failure options of a thrown JobFailureError, for the automatic failJob. */
+  failOptions?: JobFailureOptions;
   /** When the handler acknowledged the job via complete/fail/error,
    *  the action is captured here for the main thread to execute. */
   completionAction?: {
@@ -163,6 +166,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     }
   } catch (err: any) {
     await settleOrderedCalls(job);
+    const failOptions = wireFailureOptions(jobFailureOptionsOf(err));
     // The handler already issued a terminal command (complete/fail/throwError) for this
     // activation before throwing: send that command and never an automatic failJob —
     // unless the command provably cannot be sent (unserializable or uncloneable payload).
@@ -174,9 +178,12 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
         ok: true,
         completionAction: reportedAction(job, action),
         autoFailSkipped: err?.message || String(err),
+        ...(failOptions ? { failOptions } : {}),
         ...(job._terminalActions?.length ? { terminalActions: job._terminalActions } : {}),
       };
       if (tryPost(result)) return;
+      // Uncloneable failure options must never discard an already queued terminal command.
+      if (failOptions && tryPost({ ...result, failOptions: undefined })) return;
     }
     const result: JobResult = {
       type: 'job-result',
@@ -184,8 +191,9 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       ok: false,
       error: err?.message || String(err),
       errorMeta: jobCommandErrorMeta(err),
+      ...(failOptions ? { failOptions } : {}),
     };
-    if (!tryPost(result)) {
+    if (!tryPost(result) && !(failOptions && tryPost({ ...result, failOptions: undefined }))) {
       tryPost({ type: 'job-result', taskId, ok: false, error: String(err?.message ?? err) });
     }
   } finally {
@@ -195,6 +203,21 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
     }
   }
 });
+
+/**
+ * Structured cloning drops prototypes (a class's toJSON), so post failure options in
+ * their wire JSON form. Options that cannot be serialized are passed through unchanged;
+ * the post fallbacks above then drop them if they are also uncloneable.
+ */
+function wireFailureOptions(opts: JobFailureOptions | undefined): JobFailureOptions | undefined {
+  if (!opts) return opts;
+  try {
+    const wire = JSON.stringify(opts, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+    return wire === undefined ? opts : JSON.parse(wire);
+  } catch {
+    return opts;
+  }
+}
 
 // Signal ready
 parentPort.postMessage({ type: 'ready' });

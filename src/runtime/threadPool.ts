@@ -12,6 +12,7 @@
 import type { CamundaClient } from '../gen/CamundaClient';
 import { installClientCallHandler } from './clientProxy';
 import { errorWithJobCommandMeta, type JobCommandErrorMeta } from './jobCommandMeta';
+import { type JobFailureOptions, withJobFailureOptions } from './jobFailure';
 import type { NodeBuiltins } from './platform/types';
 import { node } from '#platform';
 
@@ -44,7 +45,8 @@ export interface PendingJob {
     ok: boolean,
     completionAction?: { method: string; args: unknown[] },
     handlerError?: string,
-    terminalActions?: Array<{ method: string; args: unknown[] }>
+    terminalActions?: Array<{ method: string; args: unknown[] }>,
+    failOptions?: JobFailureOptions
   ) => void;
   reject: (err: Error) => void;
   /** Job-command metadata to attach when the thread running this task is lost. */
@@ -132,7 +134,9 @@ export class ThreadPool {
       onComplete: (
         completionAction?: { method: string; args: unknown[] },
         handlerError?: string,
-        terminalActions?: Array<{ method: string; args: unknown[] }>
+        terminalActions?: Array<{ method: string; args: unknown[] }>,
+        /** Failure options of a thrown JobFailureError, for the automatic failJob. */
+        failOptions?: JobFailureOptions
       ) => void;
       onError: (err: Error) => void;
       /** Retry context for the job's own commands awaited through the client proxy. */
@@ -176,7 +180,8 @@ export class ThreadPool {
           _ok: boolean,
           completionAction?: { method: string; args: unknown[] },
           handlerError?: string,
-          terminalActions?: Array<{ method: string; args: unknown[] }>
+          terminalActions?: Array<{ method: string; args: unknown[] }>,
+          failOptions?: JobFailureOptions
         ) => {
           this._log.trace(() => [
             'pool.resolve',
@@ -184,7 +189,7 @@ export class ThreadPool {
           ]);
           this._pending.delete(taskId);
           main.close();
-          callbacks.onComplete(completionAction, handlerError, terminalActions);
+          callbacks.onComplete(completionAction, handlerError, terminalActions, failOptions);
         },
         lostThreadMeta: () =>
           tracker.lostThreadMeta(
@@ -349,9 +354,20 @@ export class ThreadPool {
                 err: msg.autoFailSkipped,
               });
             }
-            pending.resolve(true, msg.completionAction, msg.autoFailSkipped, msg.terminalActions);
+            pending.resolve(
+              true,
+              msg.completionAction,
+              msg.autoFailSkipped,
+              msg.terminalActions,
+              msg.failOptions
+            );
           } else {
-            pending.reject(errorWithJobCommandMeta(msg.error || 'Handler failed', msg.errorMeta));
+            pending.reject(
+              withJobFailureOptions(
+                errorWithJobCommandMeta(msg.error || 'Handler failed', msg.errorMeta),
+                msg.failOptions
+              )
+            );
           }
         } else {
           this._log.warn('thread.job-result.noPending', { taskId: msg.taskId });

@@ -11,6 +11,7 @@ import {
   terminalActionsSettled,
   terminalCommandSent,
 } from './jobActions';
+import { autoFailBody, type JobFailureOptions, jobFailureOptionsOf } from './jobFailure';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
 import {
@@ -415,10 +416,10 @@ export class ThreadedJobWorker {
       this._decrementOnce();
       this._drainQueue();
     };
-    const settleFailure = (errorMessage: string) => {
+    const settleFailure = (errorMessage: string, failOptions?: JobFailureOptions) => {
       if (settled) return;
       settled = true;
-      this._failJobAndRelease(raw, errorMessage);
+      this._failJobAndRelease(raw, errorMessage, failOptions);
     };
     const onDispatchFailure = (err: unknown) => {
       // `_serializeJob` throws RangeError on a variable payload nested deeper than
@@ -442,12 +443,13 @@ export class ThreadedJobWorker {
   /** Fail a job through the broker and release its concurrency permit, whatever happens. */
   private _failJobAndRelease(
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
-    errorMessage: string
+    errorMessage: string,
+    failOptions?: JobFailureOptions
   ): void {
     // Through the activation's terminal state machine, as the automatic action: skipped
     // when the handler already sent a terminal command (directly or via a job helper).
     this._trackBackground(terminalActionsSettled(raw));
-    runTerminalAction(raw, 'fail', () => this._failJob(raw, errorMessage), {
+    runTerminalAction(raw, 'fail', () => this._failJob(raw, errorMessage, failOptions), {
       automatic: true,
     })
       .catch(() => undefined)
@@ -467,17 +469,13 @@ export class ThreadedJobWorker {
 
   private _failJob(
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
-    errorMessage: string
+    errorMessage: string,
+    failOptions?: JobFailureOptions
   ): Promise<void> {
     return this._client
       .failJob(
-        {
-          jobKey: raw.jobKey!,
-          errorMessage,
-          retries: typeof raw.retries === 'number' ? Math.max(0, raw.retries - 1) : 0,
-          // Fence the failure against a superseded activation when leased.
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        },
+        // A thrown JobFailureError carries its failure options (retries, backoff, variables).
+        autoFailBody(raw, errorMessage, failOptions) as any,
         jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
       )
       .then(
@@ -492,7 +490,7 @@ export class ThreadedJobWorker {
     pw: import('./threadPool').PoolWorker,
     raw: ActivatedJobResult & Partial<EnrichedActivatedJob>,
     settleComplete: () => void,
-    settleFailure: (errorMessage: string) => void,
+    settleFailure: (errorMessage: string, failOptions?: JobFailureOptions) => void,
     onDispatchFailure: (err: unknown) => void
   ): void {
     const jobData = this._serializeJob(raw);
@@ -510,7 +508,7 @@ export class ThreadedJobWorker {
         onTimeoutChanged: () => markJobDeadlineStale(raw),
         terminalLedger: raw,
       },
-      onComplete: (completionAction, handlerError, terminalActions) => {
+      onComplete: (completionAction, handlerError, terminalActions, failOptions) => {
         this._log.trace(() => [
           'dispatch.onComplete',
           {
@@ -531,7 +529,7 @@ export class ThreadedJobWorker {
           this._log.trace(() => ['dispatch.onComplete.noAction', { jobKey: raw.jobKey }]);
           // A handler error still gets the automatic failJob — skipped by the terminal
           // state machine when a command (e.g. one sent directly) already reached the broker.
-          if (handlerError !== undefined) settleFailure(handlerError);
+          if (handlerError !== undefined) settleFailure(handlerError, failOptions);
           else settleComplete();
           return;
         }
@@ -541,7 +539,7 @@ export class ThreadedJobWorker {
             jobKey: raw.jobKey,
             method: missing.method,
           });
-          if (handlerError !== undefined) settleFailure(handlerError);
+          if (handlerError !== undefined) settleFailure(handlerError, failOptions);
           else settleComplete();
           return;
         }
@@ -589,7 +587,7 @@ export class ThreadedJobWorker {
           const auto = await runTerminalAction(
             raw,
             'fail',
-            () => this._failJob(raw, handlerError),
+            () => this._failJob(raw, handlerError, failOptions),
             { automatic: true }
           );
           if (auto === 'skipped') {
@@ -616,7 +614,7 @@ export class ThreadedJobWorker {
           return;
         }
         this._log.error('job.thread.error', { jobKey: raw.jobKey, err });
-        settleFailure(err?.message || 'Thread handler error');
+        settleFailure(err?.message || 'Thread handler error', jobFailureOptionsOf(err));
       },
     });
 

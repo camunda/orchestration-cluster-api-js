@@ -768,11 +768,34 @@ client.createJobWorker({
 
 Your `jobHandler` must ultimately invoke exactly one of:
 
-- `job.complete(variables?, result?)` OR `job.complete()`
-- `job.fail({ errorMessage, retries?, retryBackoff? })`
+- `job.complete(variables?, result?, options?)` OR `job.complete()` (`options` takes the other `JobCompletionRequest` fields, such as `businessId`)
+- `job.fail({ errorMessage, retries?, retryBackOff?, variables? })`
 - `job.cancelWorkflow({})` (cancels the process instance)
-- `job.error({ errorCode, errorMessage? })` (throws a business error)
+- `job.error({ errorCode, errorMessage?, variables? })` (throws a business error)
 - `job.ignore()` (marks as done locally without reporting to broker – can be used for decoupled flows)
+
+If the handler throws, the worker fails the job with the error message and `retries - 1`. To choose the failure options, throw a `JobFailureError`; its options (`retries`, `retryBackOff`, `variables`) are sent with the automatic `failJob`. This works in `JobWorker` and `ThreadedJobWorker` handlers.
+
+<!-- snippet-source: examples/readme.ts | regions: ReadmeJobFailureOptions -->
+```ts
+const worker = client.createJobWorker({
+  jobType: 'charge-card',
+  jobTimeoutMs: 30_000,
+  maxParallelJobs: 5,
+  jobHandler: async (job) => {
+    const paid = await chargeCard();
+    if (!paid) {
+      // Thrown: the worker fails the job with these options (retries default to retries - 1).
+      throw new JobFailureError('Payment provider unavailable', {
+        retryBackOff: 10_000,
+        variables: { paymentStatus: 'unavailable' },
+      });
+    }
+    // Remaining JobCompletionRequest fields, such as businessId, go in the third argument.
+    return job.complete({ paid }, undefined, { businessId: BusinessId.assumeExists('order-42') });
+  },
+});
+```
 
 Each action returns an opaque unique symbol receipt (`JobActionReceipt`). The handler's declared return type (`Promise<JobActionReceipt>`) is intentional:
 

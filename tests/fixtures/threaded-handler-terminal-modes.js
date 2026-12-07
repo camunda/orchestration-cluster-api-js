@@ -47,6 +47,47 @@ const handler = async (job, _client) => {
     await job.error({ errorCode: 'E', errorMessage: 'rejected error' }).catch(() => {});
     throw new Error('thrown after rejected error');
   }
+  // A JobFailureError whose options cannot be structured-cloned (function value) must not
+  // discard an already queued complete, nor block the automatic failure.
+  if (mode === 'complete-then-throw-uncloneable-failure') {
+    await job.complete({ done: true });
+    throw uncloneableFailure('thrown after complete');
+  }
+  if (mode === 'throw-uncloneable-failure') {
+    throw uncloneableFailure('uncloneable failure options');
+  }
+  // Populated failure options (class with a prototype toJSON) reach failJob as wire JSON.
+  if (mode === 'throw-populated-failure') {
+    throw populatedFailure('populated failure');
+  }
+  if (mode === 'invalid-fail-then-throw-populated-failure') {
+    await job.fail({ errorMessage: 'x', retries: 0.5 });
+    throw populatedFailure('populated after invalid fail');
+  }
   throw new Error(`unknown mode ${mode}`);
 };
+function uncloneableFailure(message) {
+  const err = new Error(message);
+  err[Symbol.for('@camunda8/orchestration-cluster-api/JobFailureError')] = true;
+  // Function + circular ref: fails both JSON serialization and structured clone,
+  // so the retry-without-failOptions fallback is genuinely exercised.
+  const variables = { fn: () => 1 };
+  variables.self = variables;
+  err.options = { retries: 0, variables };
+  return err;
+}
+class Money {
+  constructor(cents) {
+    this.cents = cents;
+  }
+  toJSON() {
+    return `${this.cents / 100} EUR`;
+  }
+}
+function populatedFailure(message) {
+  const err = new Error(message);
+  err[Symbol.for('@camunda8/orchestration-cluster-api/JobFailureError')] = true;
+  err.options = { retries: 2, retryBackOff: 5000, variables: { price: new Money(1250), n: 1n } };
+  return err;
+}
 export default handler;

@@ -126,12 +126,17 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
    * free for CPU work instead of blocking on I/O round-trips.
    */
 
-  job.complete = async (variables: Record<string, unknown> = {}, result?: ApiJobResult) => {
+  job.complete = async (
+    variables: Record<string, unknown> = {},
+    result?: ApiJobResult,
+    options?: Record<string, unknown>
+  ) => {
     ack();
     pending = {
       method: 'completeJob',
       args: [
         {
+          ...(options ?? {}),
           variables,
           jobKey: id.jobKey,
           ...(result !== undefined && { result }),
