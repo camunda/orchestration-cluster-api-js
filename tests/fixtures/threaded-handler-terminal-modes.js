@@ -69,7 +69,11 @@ const handler = async (job, _client) => {
 function uncloneableFailure(message) {
   const err = new Error(message);
   err[Symbol.for('@camunda8/orchestration-cluster-api/JobFailureError')] = true;
-  err.options = { retries: 0, variables: { fn: () => 1 } };
+  // Function + circular ref: fails both JSON serialization and structured clone,
+  // so the retry-without-failOptions fallback is genuinely exercised.
+  const variables = { fn: () => 1 };
+  variables.self = variables;
+  err.options = { retries: 0, variables };
   return err;
 }
 class Money {
