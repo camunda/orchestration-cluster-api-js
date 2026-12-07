@@ -249,3 +249,86 @@ describe('Falcon over mTLS against a real server that requires a client certific
     expect(authorized).toEqual([]);
   });
 });
+
+describe('Falcon custom TLS: review hardening (issue #873)', () => {
+  it('inspection of a transport (and of the client holding it) never prints TLS secrets', async () => {
+    const { inspect } = await import('node:util');
+    const t = new FalconTransport({
+      url: 'wss://x/falcon',
+      tls: { key: TLS.CAMUNDA_MTLS_KEY, passphrase: 'pa55phrase-secret' },
+    });
+    const out = inspect({ holder: { transport: t } }, { depth: null, showHidden: true });
+    expect(out).not.toContain('a2V5');
+    expect(out).not.toContain('pa55phrase-secret');
+    expect(JSON.stringify(Object.getOwnPropertyNames(t))).not.toMatch(/tls/);
+    t.close();
+  });
+
+  it('an active mTLS Falcon worker client does not expose the key under deep inspection', async () => {
+    const { inspect } = await import('node:util');
+    _setWsImporter(async () => ({ WebSocket: FakeWebSocket }));
+    const c = client('falcon');
+    const sel = selectWorkerTransport(c as any);
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome', heartbeatMs: 0 });
+    const s = await sel;
+    // The test fake records its constructor options; only the SDK's own objects are under test.
+    (ws as any).init = undefined;
+    expect(s.kind).toBe('falcon');
+    const out = inspect({ c, s }, { depth: null });
+    expect(out).not.toContain('a2V5');
+    closeFalconTransport(c as any);
+  });
+
+  it.each(['cert', 'key', 'ca'] as const)(
+    'in-place rotation of the %s file changes the selection key (same paths)',
+    async (which) => {
+      const { falconSelectionKey } = await import('../src/runtime/falcon/selection');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'falcon-rot-'));
+      try {
+        const files = { cert: 'c.pem', key: 'k.pem', ca: 'ca.pem' };
+        for (const f of Object.values(files)) fs.writeFileSync(path.join(dir, f), `v1-${f}`);
+        const c = createCamundaClient({
+          config: {
+            CAMUNDA_REST_ADDRESS: 'https://nano:8443',
+            CAMUNDA_AUTH_STRATEGY: 'NONE',
+            CAMUNDA_WORKER_TRANSPORT: 'auto',
+            CAMUNDA_MTLS_CERT_PATH: path.join(dir, files.cert),
+            CAMUNDA_MTLS_KEY_PATH: path.join(dir, files.key),
+            CAMUNDA_MTLS_CA_PATH: path.join(dir, files.ca),
+          } as any,
+        });
+        const before = falconSelectionKey(c as any);
+        c.configure({});
+        expect(falconSelectionKey(c as any)).toBe(before);
+        fs.writeFileSync(path.join(dir, files[which]), `v2-${files[which]}`);
+        c.configure({});
+        expect(falconSelectionKey(c as any)).not.toBe(before);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('auto: a reconfigure during the ws check abandons the selection before the topology probe', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((ok) => (release = ok));
+    _setWsImporter(async () => {
+      await gate;
+      return { WebSocket: FakeWebSocket };
+    });
+    const c = client('auto');
+    const sel = selectWorkerTransport(c as any);
+    await new Promise((r) => setTimeout(r, 0));
+    c.configure({
+      config: { CAMUNDA_REST_ADDRESS: 'https://other:8443', CAMUNDA_MTLS_CERT: 'other' } as any,
+    });
+    const calls = vi.fn();
+    (c as any)._fetch = calls;
+    release();
+    expect((await sel).kind).toBe('rest');
+    expect(calls).not.toHaveBeenCalled();
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    closeFalconTransport(c as any);
+  });
+});

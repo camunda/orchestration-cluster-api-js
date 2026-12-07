@@ -194,6 +194,9 @@ function canSendHeaders(): boolean {
   return typeof g.process?.versions?.node === 'string';
 }
 
+/** TLS material per transport, outside the instance so inspection cannot reach it. */
+const transportTls = new WeakMap<object, NonNullable<FalconTransportOptions['tls']>>();
+
 export class FalconTransport {
   readonly url: string;
   private ws: WebSocket | null = null;
@@ -220,7 +223,6 @@ export class FalconTransport {
   private readonly connectTimeoutOpt?: number | (() => number | undefined);
   private readonly headers?: () => Promise<Record<string, string>>;
   private readonly wsImpl?: WebSocketImpl;
-  private readonly tls?: FalconTransportOptions['tls'];
   private readonly warn: (msg: string) => void;
   private readonly clock: Clock;
   private readonly random: RandomSource;
@@ -232,7 +234,8 @@ export class FalconTransport {
     this.url = opts.url;
     this.headers = opts.headers;
     this.wsImpl = opts.WebSocket;
-    this.tls = opts.tls;
+    // Not an instance property: util.inspect(client, { depth: null }) must never print the key.
+    if (opts.tls) transportTls.set(this, opts.tls);
     this.warn = opts.warn ?? (() => {});
     this.clock = opts.clock ?? liveClock;
     this.random = opts.random ?? liveRandom;
@@ -297,7 +300,7 @@ export class FalconTransport {
   }
 
   private async createSocket(): Promise<WebSocket> {
-    const tls = this.tls;
+    const tls = transportTls.get(this);
     if (tls && !canSendHeaders()) {
       // Browsers cannot present client certificates or trust a private CA per socket.
       throw new FalconUnavailableError(
