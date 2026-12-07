@@ -8,21 +8,17 @@
  * @internal
  */
 export function nodeRequire(): NodeJS.Require | undefined {
-  if (typeof process === "undefined" || !process.versions?.node)
-    return undefined;
+  if (typeof process === 'undefined' || !process.versions?.node) return undefined;
   // Prefer createRequire anchored at this module when running as ESM: bundlers replace a bare
   // `require` with a shim that is a function but throws, so `typeof require` cannot be trusted.
-  const metaUrl =
-    typeof import.meta !== "undefined" ? import.meta.url : undefined;
-  const getBuiltin = (
-    process as unknown as { getBuiltinModule?: (id: string) => unknown }
-  ).getBuiltinModule;
-  if (metaUrl && typeof getBuiltin === "function") {
-    const mod = getBuiltin("node:module") as
-      typeof import("node:module") | undefined;
+  const metaUrl = typeof import.meta !== 'undefined' ? import.meta.url : undefined;
+  const getBuiltin = (process as unknown as { getBuiltinModule?: (id: string) => unknown })
+    .getBuiltinModule;
+  if (metaUrl && typeof getBuiltin === 'function') {
+    const mod = getBuiltin('node:module') as typeof import('node:module') | undefined;
     if (mod?.createRequire) return mod.createRequire(metaUrl);
   }
-  return typeof require === "function" ? require : undefined;
+  return typeof require === 'function' ? require : undefined;
 }
 
 /** Loads a Node module via {@link nodeRequire}; throws when unavailable. @internal */

@@ -1,9 +1,9 @@
-import { requireNode } from "./nodeRequire";
-import { ZodObject, type ZodTypeAny } from "zod";
-import { CamundaValidationError } from "./errors";
-import type { Logger } from "./logger";
+import { ZodObject, type ZodTypeAny } from 'zod';
+import { CamundaValidationError } from './errors';
+import type { Logger } from './logger';
+import { requireNode } from './nodeRequire';
 
-export type ExtrasPolicy = "ignore" | "warn" | "error";
+export type ExtrasPolicy = 'ignore' | 'warn' | 'error';
 
 interface DetectOptions {
   operationId: string;
@@ -26,19 +26,19 @@ function hash(str: string) {
 
 export function detectExtrasAndMaybeThrow(opts: DetectOptions) {
   const { value, schema, settings, fanatical, operationId, logger } = opts;
-  if (!value || typeof value !== "object") return; // only objects
+  if (!value || typeof value !== 'object') return; // only objects
   if (!schema || !(schema instanceof ZodObject)) return; // root must be object for meaningful diff
   const extras: Record<string, string[]> = {};
 
   const visit = (val: any, sch: ZodTypeAny | undefined, path: string) => {
-    if (!val || typeof val !== "object") return;
+    if (!val || typeof val !== 'object') return;
     if (sch instanceof ZodObject) {
       const shape = (sch as ZodObject<any>).shape;
       const expected = new Set(Object.keys(shape));
       const keys = Object.keys(val);
       const unknown = keys.filter((k) => !expected.has(k));
       if (unknown.length) {
-        extras[path || "/"] = unknown;
+        extras[path || '/'] = unknown;
       }
       if (settings.deep) {
         for (const k of keys) {
@@ -50,40 +50,34 @@ export function detectExtrasAndMaybeThrow(opts: DetectOptions) {
     }
   };
 
-  visit(value, schema, "");
+  visit(value, schema, '');
 
   const entries = Object.entries(extras);
   if (!entries.length) return;
 
   const flatIssues: string[] = [];
   for (const [p, keys] of entries) {
-    flatIssues.push(`${p || "/"}: ${keys.join(", ")}`);
+    flatIssues.push(`${p || '/'}: ${keys.join(', ')}`);
   }
-  const summary = `Unknown properties in response: ${flatIssues.join("; ")}`;
+  const summary = `Unknown properties in response: ${flatIssues.join('; ')}`;
 
-  if (
-    settings.policy === "warn" ||
-    (fanatical && settings.policy !== "error")
-  ) {
-    logger?.warn("validation.extra", summary);
+  if (settings.policy === 'warn' || (fanatical && settings.policy !== 'error')) {
+    logger?.warn('validation.extra', summary);
   }
 
   // Capture sample (root only) if capture dir configured (always for fanatical by design)
   if (settings.captureDir) {
     try {
-      const fs = requireNode("node:fs");
+      const fs = requireNode('node:fs');
 
-      const pathMod = requireNode("node:path");
+      const pathMod = requireNode('node:path');
       if (!fs.existsSync(settings.captureDir))
         fs.mkdirSync(settings.captureDir, { recursive: true, mode: 0o700 });
-      const sig = `${operationId}|${flatIssues.sort().join("|")}`;
+      const sig = `${operationId}|${flatIssues.sort().join('|')}`;
       const h = hash(sig);
       if (!seenCaptures.has(h)) {
         seenCaptures.add(h);
-        const file = pathMod.join(
-          settings.captureDir,
-          `${operationId}-${Date.now()}-${h}.json`,
-        );
+        const file = pathMod.join(settings.captureDir, `${operationId}-${Date.now()}-${h}.json`);
         const payload = {
           operationId,
           extras: extras,
@@ -93,16 +87,16 @@ export function detectExtrasAndMaybeThrow(opts: DetectOptions) {
         fs.writeFileSync(file, JSON.stringify(payload, null, 2), {
           mode: 0o600,
         });
-        logger?.debug?.("validation.capture", file);
+        logger?.debug?.('validation.capture', file);
       }
     } catch {
       /* ignore capture errors */
     }
   }
 
-  if (fanatical || settings.policy === "error") {
+  if (fanatical || settings.policy === 'error') {
     throw new CamundaValidationError({
-      side: "response",
+      side: 'response',
       operationId,
       message: summary,
       summary,
