@@ -3,8 +3,8 @@ import { join, relative } from 'node:path';
 import { format, inspect } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { createCamundaClient, Secret, type SecretLike } from '../src';
+import { tlsDispatcherFactory } from '../src/runtime/auth';
 import { allKeys, isSecret } from '../src/runtime/configSchema';
-import { node as platformNode } from '../src/runtime/platform/node';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 /**
@@ -187,7 +187,7 @@ describe.each<{ label: string; wrap: (v: string) => string | SecretLike }>([
   });
 
   it('mtls: the private key and passphrase reach the TLS dispatcher', () => {
-    const spy = vi.spyOn(platformNode as any, 'createTlsDispatcher');
+    const spy = vi.spyOn(tlsDispatcherFactory, 'create');
     try {
       const client = createCamundaClient({ config: configWith(wrap, 'BASIC') as any });
       expectNoSentinel(client, 'client');

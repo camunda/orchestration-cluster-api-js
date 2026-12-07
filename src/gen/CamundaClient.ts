@@ -1,7 +1,11 @@
 // @generated from CamundaClient.template.ts - DO NOT EDIT DIRECTLY
 import { createClient } from '../gen/client/client.gen';
 import * as Sdk from '../gen/sdk.gen';
-import { configuredSecretsForRedaction, createAuthFacade } from '../runtime/auth';
+import {
+  configuredSecretsForRedaction,
+  createAuthFacade,
+  withMtlsDispatcher,
+} from '../runtime/auth';
 import type { CamundaConfig } from '../runtime/unifiedConfiguration';
 import type { EnvOverrides } from '../runtime/configSchema';
 import { hydrateConfig, wrapSecretOverrides } from '../runtime/unifiedConfiguration';
@@ -1241,7 +1245,11 @@ export class CamundaClient {
     });
     const baseFetch = opts.fetch;
     this._baseFetch = baseFetch;
-    this._fetch = withUserAgent(baseFetch, () => this._config.userAgent);
+    // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
+    this._fetch = withUserAgent(
+      withMtlsDispatcher(this._config, baseFetch as any, this._log) as any,
+      () => this._config.userAgent
+    );
     // Telemetry wrap (after logger & config known). If user provided explicit telemetry, honor it.
     // Else if environment enabled auto telemetry logging, wrap with mirrorToLog + optional correlation.
     if (opts.telemetry) {
@@ -1384,7 +1392,10 @@ export class CamundaClient {
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
-    this._fetch = withUserAgent(this._baseFetch, () => this._config.userAgent);
+    this._fetch = withUserAgent(
+      withMtlsDispatcher(this._config, this._baseFetch as any, this._log) as any,
+      () => this._config.userAgent
+    );
     // Re-wrap fetch if telemetry present OR env auto telemetry toggled
     if (next.telemetry) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
