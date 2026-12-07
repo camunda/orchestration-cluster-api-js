@@ -1,3 +1,10 @@
+## [9.3.5](https://github.com/camunda/orchestration-cluster-api-js/compare/v9.3.4...v9.3.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* apply mTLS and custom CA via an undici dispatcher (backport [#838](https://github.com/camunda/orchestration-cluster-api-js/issues/838) to stable/9) ([#865](https://github.com/camunda/orchestration-cluster-api-js/issues/865)) ([c0893b9](https://github.com/camunda/orchestration-cluster-api-js/commit/c0893b99dc4f76b25b1f91924c44ebbdacbaf541))
+
 ## [9.3.4](https://github.com/camunda/orchestration-cluster-api-js/compare/v9.3.3...v9.3.4) (2026-12-02)
 
 
