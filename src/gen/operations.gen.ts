@@ -2739,7 +2739,7 @@ export function cancelBatchOperation(core: CamundaCore, arg: any, options?: Oper
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/cancelBatchOperation.gen');
       if (envelope.body !== undefined) {
@@ -12258,7 +12258,7 @@ export function resumeBatchOperation(core: CamundaCore, arg: any, options?: Oper
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/resumeBatchOperation.gen');
       if (envelope.body !== undefined) {
@@ -16199,7 +16199,7 @@ export function suspendBatchOperation(core: CamundaCore, arg: any, options?: Ope
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/suspendBatchOperation.gen');
       if (envelope.body !== undefined) {
