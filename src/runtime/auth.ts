@@ -1,32 +1,34 @@
-import type { Logger } from './logger';
-import { redactSecrets } from './secretRedaction';
+import { requireNode } from "./nodeRequire";
+import type { Logger } from "./logger";
+import { redactSecrets } from "./secretRedaction";
 import {
   type NodeBuiltins,
   prepareCacheDir,
   readSecureFile,
   writeSecureFile,
-} from './secureFileCache';
+} from "./secureFileCache";
 import type {
   TelemetryAuthErrorEvent,
   TelemetryAuthStartEvent,
   TelemetryAuthSuccessEvent,
   TelemetryHooks,
-} from './telemetry';
-import type { CamundaConfig } from './unifiedConfiguration';
-import { userAgentHeaders } from './userAgent';
+} from "./telemetry";
+import type { CamundaConfig } from "./unifiedConfiguration";
+import { userAgentHeaders } from "./userAgent";
 
 /**
  * Node built-ins for the token disk cache, or undefined outside Node (browser).
  * Loaded with require, like the rest of this file on this branch.
  */
 const node: NodeBuiltins | undefined = (() => {
-  if (typeof process === 'undefined' || !process.versions?.node) return undefined;
+  if (typeof process === "undefined" || !process.versions?.node)
+    return undefined;
   try {
     return {
-      fs: require('node:fs'),
-      path: require('node:path'),
-      os: require('node:os'),
-      crypto: require('node:crypto'),
+      fs: requireNode("node:fs"),
+      path: requireNode("node:path"),
+      os: requireNode("node:os"),
+      crypto: requireNode("node:crypto"),
     };
   } catch {
     return undefined;
@@ -35,24 +37,24 @@ const node: NodeBuiltins | undefined = (() => {
 
 /** Auth error codes */
 export enum CamundaAuthErrorCode {
-  TOKEN_FETCH_FAILED = 'TOKEN_FETCH_FAILED',
-  TOKEN_PARSE_FAILED = 'TOKEN_PARSE_FAILED',
-  TOKEN_EXPIRED = 'TOKEN_EXPIRED',
-  TOKEN_REFRESH_CONFLICT = 'TOKEN_REFRESH_CONFLICT',
-  OAUTH_CONFIG_MISSING = 'OAUTH_CONFIG_MISSING',
-  BASIC_CREDENTIALS_MISSING = 'BASIC_CREDENTIALS_MISSING',
-  MTLS_CONFIG_MISSING = 'MTLS_CONFIG_MISSING',
-  MTLS_LOAD_FAILED = 'MTLS_LOAD_FAILED',
+  TOKEN_FETCH_FAILED = "TOKEN_FETCH_FAILED",
+  TOKEN_PARSE_FAILED = "TOKEN_PARSE_FAILED",
+  TOKEN_EXPIRED = "TOKEN_EXPIRED",
+  TOKEN_REFRESH_CONFLICT = "TOKEN_REFRESH_CONFLICT",
+  OAUTH_CONFIG_MISSING = "OAUTH_CONFIG_MISSING",
+  BASIC_CREDENTIALS_MISSING = "BASIC_CREDENTIALS_MISSING",
+  MTLS_CONFIG_MISSING = "MTLS_CONFIG_MISSING",
+  MTLS_LOAD_FAILED = "MTLS_LOAD_FAILED",
 }
 
 export class CamundaAuthError extends Error {
   constructor(
     public code: CamundaAuthErrorCode,
     message: string,
-    public cause?: any
+    public cause?: any,
   ) {
     super(`${code}: ${message}`);
-    this.name = 'CamundaAuthError';
+    this.name = "CamundaAuthError";
   }
 }
 
@@ -89,12 +91,14 @@ class TokenRequestError extends Error {
  * is kept only if it is an integer, so nothing credential-bearing can flow into the message.
  */
 async function snapshotTokenResponse(
-  res: any
+  res: any,
 ): Promise<{ ok: boolean; status: number | undefined; json?: unknown }> {
   const ok = res?.ok === true;
   const rawStatus: unknown = res?.status;
   const status =
-    typeof rawStatus === 'number' && Number.isInteger(rawStatus) ? rawStatus : undefined;
+    typeof rawStatus === "number" && Number.isInteger(rawStatus)
+      ? rawStatus
+      : undefined;
   if (!ok) return { ok, status };
   return { ok, status, json: await res.json() };
 }
@@ -103,15 +107,16 @@ async function snapshotTokenResponse(
 function sanitizeTokenRequestError(
   e: unknown,
   secrets: string[],
-  own: WeakSet<object>
+  own: WeakSet<object>,
 ): TokenRequestError | CamundaAuthError {
   // Pass through only errors this request constructed itself (identity, not class): a custom
   // fetch can throw or re-throw its own CamundaAuthError/TokenRequestError carrying the body.
-  if (e && typeof e === 'object' && own.has(e)) return e as TokenRequestError | CamundaAuthError;
-  const raw: any = e && typeof e === 'object' ? e : undefined;
+  if (e && typeof e === "object" && own.has(e))
+    return e as TokenRequestError | CamundaAuthError;
+  const raw: any = e && typeof e === "object" ? e : undefined;
   const pick = (v: unknown, max = 100) =>
-    typeof v === 'string' && v.length <= max ? v : undefined;
-  let name = 'Error';
+    typeof v === "string" && v.length <= max ? v : undefined;
+  let name = "Error";
   let code: string | undefined;
   let status: number | undefined;
   let message: string;
@@ -122,18 +127,22 @@ function sanitizeTokenRequestError(
       const isErr = e instanceof Error;
       // Read each foreign property exactly once: a getter can return a different value
       // (e.g. a non-string whose methods throw) on a second read, after the type check.
-      name = pick(raw.name) || 'Error';
+      name = pick(raw.name) || "Error";
       const rawCode: unknown = raw.code;
-      code = pick(rawCode) ?? (typeof rawCode === 'number' ? String(rawCode) : undefined);
+      code =
+        pick(rawCode) ??
+        (typeof rawCode === "number" ? String(rawCode) : undefined);
       const st = raw.status ?? raw.statusCode ?? raw.response?.status;
-      if (typeof st === 'number' && Number.isInteger(st)) status = st;
+      if (typeof st === "number" && Number.isInteger(st)) status = st;
       const rawMessage: unknown = isErr ? raw.message : undefined;
-      message = typeof rawMessage === 'string' ? rawMessage : 'non-Error value thrown';
+      message =
+        typeof rawMessage === "string" ? rawMessage : "non-Error value thrown";
     } catch {
-      message = 'unreadable error thrown';
+      message = "unreadable error thrown";
     }
   } else {
-    message = typeof e === 'string' ? e : `non-Error value thrown (${typeof e})`;
+    message =
+      typeof e === "string" ? e : `non-Error value thrown (${typeof e})`;
   }
   // Every retained string (message, name, code) gets the same redaction, which never throws.
   const redact = (v: string): string => redactSecrets(v, secrets);
@@ -145,7 +154,7 @@ function sanitizeTokenRequestError(
 }
 
 type HeadersHook = (
-  headers: Record<string, string>
+  headers: Record<string, string>,
 ) => Promise<Record<string, string>> | Record<string, string>;
 
 /** Internal singleflight & state */
@@ -153,31 +162,33 @@ class OAuthManager {
   private refreshing: Promise<string> | null = null;
   private token: AuthTokenCacheEntry | null = null;
   private readonly storageKey: string;
-  private readonly isBrowser = typeof window !== 'undefined';
+  private readonly isBrowser = typeof window !== "undefined";
   private readonly session: Storage | null;
   constructor(
     private cfg: CamundaConfig,
     private logger: Logger,
     private tHooks?: TelemetryHooks,
-    private correlationProvider?: () => string | undefined
+    private correlationProvider?: () => string | undefined,
   ) {
     // JSON array encoding is unambiguous: a '|' (or any char) inside one field
     // cannot shift into a neighbouring field and collide with another context.
     const hashBase = JSON.stringify([
       cfg.oauth.oauthUrl,
-      cfg.oauth.clientId || '',
+      cfg.oauth.clientId || "",
       cfg.tokenAudience,
-      cfg.oauth.scope || '',
+      cfg.oauth.scope || "",
     ]);
     // Disk (Node): SHA-256 so unrelated credential contexts cannot collide (#732).
     // The secret is deliberately not part of the hash input.
     this.storageKey = `camunda_oauth_token_cache_${
       node
-        ? node.crypto.createHash('sha256').update(hashBase).digest('hex')
+        ? node.crypto.createHash("sha256").update(hashBase).digest("hex")
         : this.simpleHash(hashBase)
     }`;
     this.session =
-      this.isBrowser && typeof window.sessionStorage !== 'undefined' ? window.sessionStorage : null;
+      this.isBrowser && typeof window.sessionStorage !== "undefined"
+        ? window.sessionStorage
+        : null;
     // Load disk cache (Node) or session cache (browser)
     this.loadPersisted();
   }
@@ -200,11 +211,11 @@ class OAuthManager {
       if (check.safe) this.diskDir = check.dir;
       else
         this.logger.warn(
-          `OAuth token disk cache disabled: cache directory ${dir} is unsafe because ${check.reason}; using the in-memory cache only`
+          `OAuth token disk cache disabled: cache directory ${dir} is unsafe because ${check.reason}; using the in-memory cache only`,
         );
     } catch (e) {
       this.logger.warn(
-        `OAuth token disk cache disabled: cache directory ${dir} could not be prepared (${(e as any)?.code || (e as any)?.message || e}); using the in-memory cache only`
+        `OAuth token disk cache disabled: cache directory ${dir} could not be prepared (${(e as any)?.code || (e as any)?.message || e}); using the in-memory cache only`,
       );
     }
     return this.diskDir;
@@ -236,10 +247,12 @@ class OAuthManager {
         const res = readSecureFile(node, file);
         if (res.ok) this.token = JSON.parse(res.data);
         else if (!res.missing)
-          this.logger.warn(`OAuth token cache file ${file} ignored because ${res.reason}`);
+          this.logger.warn(
+            `OAuth token cache file ${file} ignored because ${res.reason}`,
+          );
       } catch (e) {
         this.logger.warn(
-          `OAuth token cache file ${file} could not be read (${(e as any)?.code || (e as any)?.name || 'error'})`
+          `OAuth token cache file ${file} could not be read (${(e as any)?.code || (e as any)?.name || "error"})`,
         );
       }
     }
@@ -256,10 +269,15 @@ class OAuthManager {
         const dir = this.cacheDir();
         if (dir && node) {
           try {
-            writeSecureFile(node, dir, this.cacheFileName(), JSON.stringify(this.token));
+            writeSecureFile(
+              node,
+              dir,
+              this.cacheFileName(),
+              JSON.stringify(this.token),
+            );
           } catch (e) {
             this.logger.warn(
-              `OAuth token could not be written to the disk cache in ${dir} (${(e as any)?.code || 'error'})`
+              `OAuth token could not be written to the disk cache in ${dir} (${(e as any)?.code || "error"})`,
             );
           }
         }
@@ -267,7 +285,7 @@ class OAuthManager {
     }
   }
   private isNode() {
-    return typeof process !== 'undefined' && !!process.versions?.node;
+    return typeof process !== "undefined" && !!process.versions?.node;
   }
   private effectiveExpiry(t: AuthTokenCacheEntry) {
     return t.expires_at_epoch_ms;
@@ -276,21 +294,23 @@ class OAuthManager {
     const now = this.now();
     if (now < t.obtained_at_epoch_ms - 30000) {
       // clock jumped backwards
-      this.log('Clock skew backwards detected; invalidating token');
+      this.log("Clock skew backwards detected; invalidating token");
       return true;
     }
     const refreshLead = 5000; // 5s lead
     return now >= this.effectiveExpiry(t) - refreshLead;
   }
   async getToken(
-    fetcher: (input: RequestInfo, init?: RequestInit) => Promise<Response>
+    fetcher: (input: RequestInfo, init?: RequestInit) => Promise<Response>,
   ): Promise<string> {
-    if (this.token && !this.shouldRefresh(this.token)) return this.token.access_token;
+    if (this.token && !this.shouldRefresh(this.token))
+      return this.token.access_token;
     if (this.refreshing) {
       try {
         return await this.refreshing;
       } catch (e) {
-        if (this.token && !this.shouldRefresh(this.token)) return this.token.access_token; // keep old until expiry
+        if (this.token && !this.shouldRefresh(this.token))
+          return this.token.access_token; // keep old until expiry
         throw e;
       }
     }
@@ -300,14 +320,16 @@ class OAuthManager {
     return this.refreshing;
   }
   async forceRefresh(
-    fetcher: (input: RequestInfo, init?: RequestInit) => Promise<Response>
+    fetcher: (input: RequestInfo, init?: RequestInit) => Promise<Response>,
   ): Promise<string> {
     this.refreshing = this.fetchAndStore(fetcher).finally(() => {
       this.refreshing = null;
     });
     return this.refreshing;
   }
-  clearCache(opts: { disk?: boolean; memory?: boolean } = { disk: true, memory: true }) {
+  clearCache(
+    opts: { disk?: boolean; memory?: boolean } = { disk: true, memory: true },
+  ) {
     if (opts.memory) this.token = null;
     if (opts.disk) {
       if (this.session) {
@@ -316,7 +338,8 @@ class OAuthManager {
         const dir = this.cacheDir();
         try {
           // unlink removes a link itself, never its target.
-          if (dir && node) node.fs.unlinkSync(node.path.join(dir, this.cacheFileName()));
+          if (dir && node)
+            node.fs.unlinkSync(node.path.join(dir, this.cacheFileName()));
         } catch {
           /*ignore*/
         }
@@ -324,20 +347,20 @@ class OAuthManager {
     }
   }
   private async fetchAndStore(
-    fetcher: (input: RequestInfo, init?: RequestInit) => Promise<Response>
+    fetcher: (input: RequestInfo, init?: RequestInit) => Promise<Response>,
   ): Promise<string> {
     if (!this.cfg.oauth.clientId || !this.cfg.oauth.clientSecret)
       throw new CamundaAuthError(
         CamundaAuthErrorCode.OAUTH_CONFIG_MISSING,
-        'Missing OAuth client credentials'
+        "Missing OAuth client credentials",
       );
     const body = new URLSearchParams();
-    body.set('grant_type', this.cfg.oauth.grantType || 'client_credentials');
-    body.set('client_id', this.cfg.oauth.clientId);
+    body.set("grant_type", this.cfg.oauth.grantType || "client_credentials");
+    body.set("client_id", this.cfg.oauth.clientId);
     const secret = this.cfg.oauth.clientSecret.reveal();
-    body.set('client_secret', secret);
-    body.set('audience', this.cfg.tokenAudience);
-    if (this.cfg.oauth.scope) body.set('scope', this.cfg.oauth.scope);
+    body.set("client_secret", secret);
+    body.set("audience", this.cfg.tokenAudience);
+    if (this.cfg.oauth.scope) body.set("scope", this.cfg.oauth.scope);
     const max = this.cfg.oauth.retry.max || 5;
     const base = this.cfg.oauth.retry.baseDelayMs || 1000;
     let attempt = 0;
@@ -350,11 +373,14 @@ class OAuthManager {
     };
     while (attempt < max) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), this.cfg.oauth.timeoutMs);
+      const timeout = setTimeout(
+        () => controller.abort(),
+        this.cfg.oauth.timeoutMs,
+      );
       try {
         if (attempt === 0) {
           const evt: TelemetryAuthStartEvent = {
-            type: 'auth.start',
+            type: "auth.start",
             ts: Date.now(),
             audience: this.cfg.tokenAudience,
             endpoint: this.cfg.oauth.oauthUrl,
@@ -369,9 +395,9 @@ class OAuthManager {
         }
         this.logger.debug(`OAuth token attempt ${attempt + 1}/${max}`);
         const res = await fetcher(this.cfg.oauth.oauthUrl, {
-          method: 'POST',
+          method: "POST",
           headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
+            "Content-Type": "application/x-www-form-urlencoded",
             ...userAgentHeaders(this.cfg.userAgent),
           },
           body: body.toString(),
@@ -386,11 +412,11 @@ class OAuthManager {
           const st = snap.status;
           throw mark(
             new TokenRequestError(
-              'Error',
-              st === undefined ? 'HTTP error' : `HTTP ${st}`,
+              "Error",
+              st === undefined ? "HTTP error" : `HTTP ${st}`,
               undefined,
-              st
-            )
+              st,
+            ),
           );
         }
         const json: any = snap.json;
@@ -398,8 +424,8 @@ class OAuthManager {
           throw mark(
             new CamundaAuthError(
               CamundaAuthErrorCode.TOKEN_PARSE_FAILED,
-              'Missing access_token or expires_in in response'
-            )
+              "Missing access_token or expires_in in response",
+            ),
           );
         const now = this.now();
         const lifetimeMs = json.expires_in * 1000;
@@ -417,12 +443,12 @@ class OAuthManager {
         this.token = entry;
         this.persist();
         this.logger.info(
-          'Token fetched; effective expiry (s)=',
-          Math.round((entry.expires_at_epoch_ms - now) / 1000)
+          "Token fetched; effective expiry (s)=",
+          Math.round((entry.expires_at_epoch_ms - now) / 1000),
         );
         try {
           const evt: TelemetryAuthSuccessEvent = {
-            type: 'auth.success',
+            type: "auth.success",
             ts: Date.now(),
             audience: this.cfg.tokenAudience,
             endpoint: this.cfg.oauth.oauthUrl,
@@ -443,9 +469,9 @@ class OAuthManager {
         lastErr = sanitizeTokenRequestError(
           e,
           [secret, ...configuredSecretsForRedaction(this.cfg)].filter(
-            (v): v is string => typeof v === 'string' && v.length > 0
+            (v): v is string => typeof v === "string" && v.length > 0,
           ),
-          own
+          own,
         );
         attempt++;
         if (attempt >= max) break;
@@ -455,12 +481,12 @@ class OAuthManager {
         try {
           // Emit retry event (domain auth) with computed next delay
           this.tHooks?.retry?.({
-            type: 'retry',
+            type: "retry",
             ts: Date.now(),
             attempt,
             nextDelayMs: Math.round(sleep),
-            reason: lastErr?.message || 'error',
-            domain: 'auth',
+            reason: lastErr?.message || "error",
+            domain: "auth",
             correlationId: this.correlationProvider?.(),
           });
         } catch {
@@ -471,13 +497,14 @@ class OAuthManager {
     }
     try {
       const evt: TelemetryAuthErrorEvent = {
-        type: 'auth.error',
+        type: "auth.error",
         ts: Date.now(),
         audience: this.cfg.tokenAudience,
         endpoint: this.cfg.oauth.oauthUrl,
         durationMs: 0,
-        status: lastErr instanceof TokenRequestError ? lastErr.status : undefined,
-        message: lastErr?.message || 'error',
+        status:
+          lastErr instanceof TokenRequestError ? lastErr.status : undefined,
+        message: lastErr?.message || "error",
         correlationId: this.correlationProvider?.(),
       };
       this.tHooks?.authError?.(evt);
@@ -486,8 +513,8 @@ class OAuthManager {
     }
     throw new CamundaAuthError(
       CamundaAuthErrorCode.TOKEN_FETCH_FAILED,
-      `Failed to fetch token after ${max} attempts: ${lastErr?.message || 'error'}`,
-      lastErr
+      `Failed to fetch token after ${max} attempts: ${lastErr?.message || "error"}`,
+      lastErr,
     );
   }
 }
@@ -500,10 +527,10 @@ class BasicAuthManager {
     if (!u || !p)
       throw new CamundaAuthError(
         CamundaAuthErrorCode.BASIC_CREDENTIALS_MISSING,
-        'Missing basic auth username or password'
+        "Missing basic auth username or password",
       );
-    if (typeof Buffer !== 'undefined') {
-      this.token = Buffer.from(`${u}:${p}`).toString('base64');
+    if (typeof Buffer !== "undefined") {
+      this.token = Buffer.from(`${u}:${p}`).toString("base64");
     } else {
       // browser fallback
       this.token = btoa(`${u}:${p}`);
@@ -537,9 +564,11 @@ const loadedMtlsKeys = new WeakMap<object, string>();
 function pemSecretForms(pem: string): string[] {
   const out = [pem, pem.trim()];
   const lines = pem.split(/\r?\n/).map((l) => l.trim());
-  out.push(lines.join('\r\n'));
-  const body = lines.filter((l) => l && !/^-----/.test(l) && !/^[A-Za-z-]+:/.test(l));
-  if (body.length) out.push(body.join(''));
+  out.push(lines.join("\r\n"));
+  const body = lines.filter(
+    (l) => l && !/^-----/.test(l) && !/^[A-Za-z-]+:/.test(l),
+  );
+  if (body.length) out.push(body.join(""));
   for (const l of body) out.push(l);
   return out.filter((v) => v.length > 0);
 }
@@ -549,12 +578,14 @@ function pemSecretForms(pem: string): string[] {
  * or file-loaded — and its passphrase), for redaction from HTTP error messages only. Lives here
  * because auth.ts is the only module allowed to `reveal()`. Never throws.
  */
-export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | undefined)[] {
+export function configuredSecretsForRedaction(
+  cfg: CamundaConfig,
+): (string | undefined)[] {
   const out: string[] = [];
   const add = (f: () => string | undefined) => {
     try {
       const v = f();
-      if (typeof v === 'string' && v) out.push(v);
+      if (typeof v === "string" && v) out.push(v);
     } catch {
       /* unavailable credential: nothing to redact */
     }
@@ -570,7 +601,8 @@ export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | und
     /* ignore */
   }
   try {
-    const loaded = cfg && typeof cfg === 'object' ? loadedMtlsKeys.get(cfg) : undefined;
+    const loaded =
+      cfg && typeof cfg === "object" ? loadedMtlsKeys.get(cfg) : undefined;
     if (loaded && !keys.includes(loaded)) keys.push(loaded);
   } catch {
     /* ignore */
@@ -586,8 +618,13 @@ export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | und
  * @internal
  */
 export const tlsDispatcherFactory = {
-  create(tls: { cert?: string; key?: string; ca?: string; passphrase?: string }): object {
-    const { Agent } = require('undici');
+  create(tls: {
+    cert?: string;
+    key?: string;
+    ca?: string;
+    passphrase?: string;
+  }): object {
+    const { Agent } = requireNode("undici");
     return new Agent({ connect: tls });
   },
 };
@@ -602,41 +639,60 @@ const mtlsDispatchers = new WeakMap<object, object | null>();
  * undefined when none is configured (or outside Node). Node's global `fetch` ignores an
  * `https.Agent` passed as `agent`; TLS settings only take effect via `dispatcher` (issue #836).
  */
-export function getMtlsDispatcher(cfg: CamundaConfig, logger?: Logger): object | undefined {
-  if (!cfg.mtls || !node || typeof process === 'undefined' || !process.versions?.node)
+export function getMtlsDispatcher(
+  cfg: CamundaConfig,
+  logger?: Logger,
+): object | undefined {
+  if (
+    !cfg.mtls ||
+    !node ||
+    typeof process === "undefined" ||
+    !process.versions?.node
+  )
     return undefined;
   const known = mtlsDispatchers.get(cfg);
   if (known !== undefined) return known ?? undefined;
   let dispatcher: object | null = null;
   try {
     const { fs } = node;
-    const material: { cert?: string; key?: string; ca?: string; passphrase?: string } = {};
+    const material: {
+      cert?: string;
+      key?: string;
+      ca?: string;
+      passphrase?: string;
+    } = {};
     // Inline PEM wins; otherwise read from the configured path.
     const pem = (inline?: string, path?: string) =>
-      inline || (path ? fs.readFileSync(path, 'utf8') : inline);
-    if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
+      inline || (path ? fs.readFileSync(path, "utf8") : inline);
+    if (cfg.mtls.cert || cfg.mtls.certPath)
+      material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
     if (cfg.mtls.key || cfg.mtls.keyPath)
       material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
-    if (typeof material.key === 'string' && material.key) {
+    if (typeof material.key === "string" && material.key) {
       // Seed redaction with the exact snapshot the dispatcher retains.
       loadedMtlsKeys.set(cfg, material.key);
     }
-    if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
-    if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
+    if (cfg.mtls.ca || cfg.mtls.caPath)
+      material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
+    if (cfg.mtls.keyPassphrase)
+      material.passphrase = cfg.mtls.keyPassphrase.reveal();
     if (material.cert || material.key || material.ca)
       dispatcher = tlsDispatcherFactory.create(material);
   } catch (e) {
     // Only a redacted message is logged: the raw error may echo key material.
-    let msg = 'unknown error';
+    let msg = "unknown error";
     try {
       const m: unknown = (e as any)?.message;
-      if (typeof m === 'string') msg = m;
+      if (typeof m === "string") msg = m;
     } catch {
       /* ignore */
     }
     logger?.warn(
-      'Failed to create mTLS dispatcher – proceeding without mTLS',
-      redactSecrets(msg, [cfg.mtls.key?.reveal(), cfg.mtls.keyPassphrase?.reveal()])
+      "Failed to create mTLS dispatcher – proceeding without mTLS",
+      redactSecrets(msg, [
+        cfg.mtls.key?.reveal(),
+        cfg.mtls.keyPassphrase?.reveal(),
+      ]),
     );
   }
   try {
@@ -654,7 +710,7 @@ export function getMtlsDispatcher(cfg: CamundaConfig, logger?: Logger): object |
 export function withMtlsDispatcher<F extends FetchLike | undefined>(
   cfg: CamundaConfig,
   base: F,
-  logger?: Logger
+  logger?: Logger,
 ): F extends undefined ? FetchLike | undefined : FetchLike {
   const dispatcher = getMtlsDispatcher(cfg, logger);
   if (!dispatcher) return base as any;
@@ -670,11 +726,11 @@ export function createAuthFacade(
     logger?: Logger;
     telemetryHooks?: TelemetryHooks;
     correlationProvider?: () => string | undefined;
-  }
+  },
 ): AuthFacade {
   const cfg = config;
   const noop: Logger = {
-    level: () => 'silent',
+    level: () => "silent",
     setLevel: () => {},
     setTransport: () => {},
     error: () => {},
@@ -686,14 +742,19 @@ export function createAuthFacade(
     code: () => {},
     scope: () => noop,
   };
-  const authLogger = (opts?.logger || noop).scope('auth');
+  const authLogger = (opts?.logger || noop).scope("auth");
   const tHooks = opts?.telemetryHooks;
   const hooks: HeadersHook[] = [];
   let oauth: OAuthManager | null = null;
   let basic: BasicAuthManager | null = null;
-  if (cfg.auth.strategy === 'OAUTH')
-    oauth = new OAuthManager(cfg, authLogger.scope('oauth'), tHooks, opts?.correlationProvider);
-  else if (cfg.auth.strategy === 'BASIC') basic = new BasicAuthManager(cfg);
+  if (cfg.auth.strategy === "OAUTH")
+    oauth = new OAuthManager(
+      cfg,
+      authLogger.scope("oauth"),
+      tHooks,
+      opts?.correlationProvider,
+    );
+  else if (cfg.auth.strategy === "BASIC") basic = new BasicAuthManager(cfg);
   const fetcher = (input: RequestInfo, init?: RequestInit) =>
     opts?.fetch ? opts.fetch(input, init) : fetch(input, init);
   // mTLS / custom CA: applied as an undici dispatcher (issue #836).
@@ -721,7 +782,7 @@ export function createAuthFacade(
     },
     debug__setTokenExpiry(epochMs: number) {
       // biome-ignore lint/complexity/useLiteralKeys: bracket notation bypasses TS private access check
-      if (oauth && oauth['token']) {
+      if (oauth && oauth["token"]) {
         (oauth as any).token.expires_at_epoch_ms = epochMs;
       }
     },

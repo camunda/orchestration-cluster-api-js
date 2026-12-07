@@ -2,13 +2,17 @@
 // Mirrors logic from related SDK example while adapting to existing unified configuration & redaction.
 // Tree-shakable: Node-only modules imported dynamically and guarded by process/version detection.
 
-import { packageVersion } from '../runtime/version';
-import { type EnvVarKey, isSecret, SCHEMA } from './configSchema';
-import { isSecretLike, type Secret } from './secret';
-import type { CamundaConfig } from './unifiedConfiguration';
+import { requireNode } from "./nodeRequire";
+import { packageVersion } from "../runtime/version";
+import { type EnvVarKey, isSecret, SCHEMA } from "./configSchema";
+import { isSecretLike, type Secret } from "./secret";
+import type { CamundaConfig } from "./unifiedConfiguration";
 
 export interface SupportLogger {
-  log(message: string | number | boolean | object, addTimestamp?: boolean): void;
+  log(
+    message: string | number | boolean | object,
+    addTimestamp?: boolean,
+  ): void;
 }
 
 export class NoopSupportLogger implements SupportLogger {
@@ -20,15 +24,15 @@ export class NoopSupportLogger implements SupportLogger {
 // Circular-safe JSON stringify borrowed pattern (simplified)
 function safeStringifyReplacer(seen: WeakSet<object>) {
   return (_: string, value: any) => {
-    if (value && typeof value?.toJSON === 'function') {
+    if (value && typeof value?.toJSON === "function") {
       try {
         value = value.toJSON();
       } catch {
         /* ignore */
       }
     }
-    if (!(value !== null && typeof value === 'object')) return value;
-    if (seen.has(value)) return '[Circular]';
+    if (!(value !== null && typeof value === "object")) return value;
+    if (seen.has(value)) return "[Circular]";
     seen.add(value);
     const out: any = Array.isArray(value) ? [] : {};
     for (const [k, v] of Object.entries(value)) {
@@ -40,9 +44,13 @@ function safeStringifyReplacer(seen: WeakSet<object>) {
 }
 function safeStringify(obj: any, indentation = 2) {
   try {
-    return JSON.stringify(obj, safeStringifyReplacer(new WeakSet()), indentation);
+    return JSON.stringify(
+      obj,
+      safeStringifyReplacer(new WeakSet()),
+      indentation,
+    );
   } catch (e) {
-    return `"[StringifyFailed ${(e as any)?.message || 'error'}]"`;
+    return `"[StringifyFailed ${(e as any)?.message || "error"}]"`;
   }
 }
 
@@ -56,14 +64,16 @@ function isSecretKey(key: string): boolean {
   return isSecret(key as EnvVarKey);
 }
 
-function obscureSensitiveInfo(raw: Record<string, string | Secret | undefined>) {
+function obscureSensitiveInfo(
+  raw: Record<string, string | Secret | undefined>,
+) {
   const redacted: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(raw)) {
     // The support log is written to disk to be sent to Camunda Technical Support, so no
     // fragment of a credential belongs in it. Secret keys hold a `Secret` (never revealed
     // here); a plain string under a secret key is masked defensively.
-    if (v && (isSecretKey(k) || isSecretLike(v))) redacted[k] = '[REDACTED]';
-    else redacted[k] = typeof v === 'string' ? v : undefined;
+    if (v && (isSecretKey(k) || isSecretLike(v))) redacted[k] = "[REDACTED]";
+    else redacted[k] = typeof v === "string" ? v : undefined;
   }
   return redacted;
 }
@@ -77,11 +87,11 @@ export class CamundaSupportLogger implements SupportLogger {
     this.enabled = enabled;
     this.filepath =
       config.supportLog?.filePath ||
-      (typeof process !== 'undefined'
-        ? require('node:path').join(process.cwd(), 'camunda-support.log')
-        : 'camunda-support.log');
+      (typeof process !== "undefined"
+        ? requireNode("node:path").join(process.cwd(), "camunda-support.log")
+        : "camunda-support.log");
     if (!this.enabled || !isNode()) return;
-    const fs = require('node:fs') as typeof import('node:fs');
+    const fs = requireNode("node:fs") as typeof import("node:fs");
     if (fs.existsSync(this.filepath)) {
       // ensure uniqueness; append numeric suffix, with upper bound to avoid infinite loop
       let n = 1;
@@ -93,7 +103,7 @@ export class CamundaSupportLogger implements SupportLogger {
       if (fs.existsSync(this.filepath)) {
         throw new Error(
           `Unable to find unique support log filename after ${MAX_SUFFIX} attempts. ` +
-            `Please clean up old log files or specify a different filePath in supportLog config.`
+            `Please clean up old log files or specify a different filePath in supportLog config.`,
         );
       }
     }
@@ -103,9 +113,12 @@ export class CamundaSupportLogger implements SupportLogger {
 
   log(message: string | number | boolean | object, addTimestamp = true): void {
     if (!this.enabled || !isNode()) return;
-    const fs = require('node:fs') as typeof import('node:fs');
-    const msg = typeof message === 'object' ? safeStringify(message) : String(message);
-    const line = addTimestamp ? `[${new Date().toISOString()}]: ${msg}\n` : `${msg}\n`;
+    const fs = requireNode("node:fs") as typeof import("node:fs");
+    const msg =
+      typeof message === "object" ? safeStringify(message) : String(message);
+    const line = addTimestamp
+      ? `[${new Date().toISOString()}]: ${msg}\n`
+      : `${msg}\n`;
     try {
       fs.appendFileSync(this.filepath, line);
     } catch (err) {
@@ -117,12 +130,12 @@ export class CamundaSupportLogger implements SupportLogger {
 }
 
 function isNode(): boolean {
-  return typeof process !== 'undefined' && !!process.versions?.node;
+  return typeof process !== "undefined" && !!process.versions?.node;
 }
 
 export function createSupportLogger(
   config: CamundaConfig,
-  injected?: SupportLogger
+  injected?: SupportLogger,
 ): SupportLogger {
   if (injected) return injected;
   if (!isNode()) return new NoopSupportLogger();
@@ -132,29 +145,41 @@ export function createSupportLogger(
 
 // Reusable preamble emission allowing custom injected loggers to receive the standard header & config dump.
 // Guarded to run only once per logger instance.
-export function writeSupportLogPreamble(logger: SupportLogger, config: CamundaConfig) {
+export function writeSupportLogPreamble(
+  logger: SupportLogger,
+  config: CamundaConfig,
+) {
   const anyLogger = logger;
   if ((anyLogger as any).__preambleEmitted) return;
   (anyLogger as any).__preambleEmitted = true;
   try {
-    logger.log('********************************************************', false);
     logger.log(
-      'Camunda Support Debugging log. Supply this to Camunda Technical Support to assist in troubleshooting issues',
-      false
+      "********************************************************",
+      false,
     );
-    logger.log('* https://camunda.com/services/camunda-success/', false);
-    logger.log('* https://github.com/camunda/orchestration-cluster-api-js/issues', false);
     logger.log(
-      '**WARNING**: This log may contain sensitive secrets. Review before sharing publicly.',
-      false
+      "Camunda Support Debugging log. Supply this to Camunda Technical Support to assist in troubleshooting issues",
+      false,
     );
-    logger.log('********************************************************', false);
+    logger.log("* https://camunda.com/services/camunda-success/", false);
     logger.log(
-      `CamundaSupportLogger active. Target path: ${config.supportLog?.filePath || 'camunda-support.log'}`
+      "* https://github.com/camunda/orchestration-cluster-api-js/issues",
+      false,
+    );
+    logger.log(
+      "**WARNING**: This log may contain sensitive secrets. Review before sharing publicly.",
+      false,
+    );
+    logger.log(
+      "********************************************************",
+      false,
+    );
+    logger.log(
+      `CamundaSupportLogger active. Target path: ${config.supportLog?.filePath || "camunda-support.log"}`,
     );
     logger.log(`Camunda SDK version: ${packageVersion}`, false);
     try {
-      const os = require('node:os') as typeof import('node:os');
+      const os = requireNode("node:os") as typeof import("node:os");
       const osInfo = {
         platform: os.platform(),
         release: os.release(),
