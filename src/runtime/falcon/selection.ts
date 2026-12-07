@@ -105,7 +105,12 @@ function markFatal(e: unknown): unknown {
 }
 function isFatalConnectError(e: unknown): boolean {
   if (!e || typeof e !== 'object') return false;
-  return fatalConnectErrors.has(e) || (e as Error).name === 'FalconUnavailableError';
+  const name = (e as Error).name;
+  return (
+    fatalConnectErrors.has(e) ||
+    name === 'FalconUnavailableError' ||
+    name === 'FalconAuthRejectedError'
+  );
 }
 /** Bound on the topology probe (request and body): a stalled probe resolves to REST. */
 const PROBE_TIMEOUT_MS = 5000;
@@ -312,10 +317,12 @@ async function select(
   if (entry.closed) return { kind: 'rest' };
   const url = (mod: typeof import('./transport')) =>
     mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), path);
-  const connectTimeoutMs =
-    cfg.falcon?.connectTimeoutMs !== undefined && cfg.falcon.connectTimeoutMs > 0
-      ? cfg.falcon.connectTimeoutMs
-      : DEFAULT_FALCON_CONNECT_TIMEOUT_MS;
+  // Read per attempt: a configure() that only changes the timeout keeps this selection (the
+  // timeout is not part of its key), so later attempts must use the current value.
+  const connectTimeoutMs = () => {
+    const t = client.getConfig().falcon?.connectTimeoutMs;
+    return t !== undefined && t > 0 ? t : DEFAULT_FALCON_CONNECT_TIMEOUT_MS;
+  };
   // Credential lookup / reconfiguration failures are not transient connect failures.
   const headers = async () => {
     try {
@@ -332,7 +339,7 @@ async function select(
       transport = new mod.FalconTransport({
         url: url(mod),
         headers,
-        connectTimeoutMs,
+        connectTimeoutMs: connectTimeoutMs(),
         warn: (m) => log.warn(m),
         clock: client.clock,
         random: client.random,

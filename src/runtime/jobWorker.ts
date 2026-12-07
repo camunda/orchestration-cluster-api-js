@@ -201,6 +201,8 @@ export class JobWorker {
   private _name: string;
   /** Kernel-backed activation slots and AIMD limit (see workerActivation.ts). */
   private _activation: WorkerActivation;
+  /** Set when a REST-to-Falcon upgrade waits for an in-flight REST activation to settle. */
+  private _falconStartDeferred = false;
   /** The pending poll wait is a capacity wait (the worker was full). */
   private _waitingForCapacity = false;
   /** Handler-error settlements running after their slot was released (awaited by stopGracefully). */
@@ -406,7 +408,20 @@ export class JobWorker {
     this._transportKind = 'falcon';
     this._log.info(() => ['worker.transport', { transport: 'falcon', reason: 'reprobe' }]);
     // Not started yet (autoStart: false): start() subscribes over Falcon later.
-    if (this._startGate.requested) void this._beginFalcon(0);
+    if (!this._startGate.requested) return;
+    // A REST activation still in flight may return jobs: subscribing now would let Falcon push
+    // jobs against capacity those REST jobs are about to take. Subscribe once _poll() has
+    // reserved them (see _startDeferredFalcon).
+    if (this._inFlightActivation) this._falconStartDeferred = true;
+    else void this._beginFalcon(0);
+  }
+
+  /** Start the Falcon subscription deferred by _upgradeToFalcon, after the REST poll settled. */
+  private _startDeferredFalcon() {
+    if (!this._falconStartDeferred) return;
+    this._falconStartDeferred = false;
+    if (this._stopped || !this._falcon) return;
+    void this._beginFalcon(0);
   }
 
   /**
@@ -768,6 +783,7 @@ export class JobWorker {
       this._log.debug(() => ['activation.response', { jobs: result.length }]);
     } catch (e) {
       this._inFlightActivation = null;
+      this._startDeferredFalcon();
       if (this._stopped) return; // Ignore errors after stop
       // Suppress logging + backoff for intentional cancellation (user-initiated stop).
       if ((e as any)?.name === 'CancelSdkError') {
@@ -808,11 +824,13 @@ export class JobWorker {
       return;
     }
     if (!result || result.length === 0) {
+      this._startDeferredFalcon();
       // No jobs – simply schedule next poll
       this._scheduleNext(this._cfg.pollIntervalMs);
       return;
     }
     this._activation.reserve(result.length);
+    this._startDeferredFalcon();
     // Immediately schedule next poll (long polling already provided delay)
     this._scheduleNext(0);
     for (const raw of result) {

@@ -155,4 +155,133 @@ describe('Falcon connect timeout and retry (#860)', () => {
       expect(FakeWebSocket.instances).toHaveLength(1);
     }
   });
+
+  it('a 401/403 upgrade rejection (ws "Unexpected server response") is fatal: never retried', async () => {
+    for (const [mode, status] of [
+      ['falcon', 401],
+      ['falcon', 403],
+      ['auto', 401],
+      ['auto', 403],
+    ] as const) {
+      FakeWebSocket.reset();
+      const { c } = client(mode);
+      const w = c.createJobWorker({ jobType: 'a', jobHandler: (j) => j.complete() });
+      const ws = await socketAt(0, 1);
+      (ws.onerror as ((ev: unknown) => void) | undefined)?.({
+        message: `Unexpected server response: ${status}`,
+      } as any);
+      // The first retry backoff is < FALCON_CONNECT_RETRY_BASE_MS (500ms), so 5s of fake time
+      // deterministically covers it (a longer window only spins the auto worker's REST polls).
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      if (mode === 'auto') expect(w.transport).toBe('rest');
+      else expect(w.transport).not.toBe('falcon');
+      c.stopAllWorkers();
+    }
+  });
+
+  it('a non-auth upgrade rejection (e.g. 502) is still retried', async () => {
+    const { c } = client('falcon');
+    c.createJobWorker({ jobType: 'a', jobHandler: (j) => j.complete() });
+    const ws = await socketAt(0, 1);
+    (ws.onerror as ((ev: unknown) => void) | undefined)?.({
+      message: 'Unexpected server response: 502',
+    } as any);
+    await socketAt(1);
+    c.stopAllWorkers();
+  });
+
+  it('a reconfigured connect timeout applies to the next attempt of a running retry loop', async () => {
+    const base = {
+      CAMUNDA_REST_ADDRESS: 'http://nano:8080',
+      CAMUNDA_AUTH_STRATEGY: 'NONE',
+      CAMUNDA_WORKER_TRANSPORT: 'falcon',
+    };
+    const { c } = client('falcon', { CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '1000' });
+    c.createJobWorker({ jobType: 'a', jobHandler: (j) => j.complete() });
+    const first = await socketAt(0, 1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(first.closedWith).toBe(4408);
+    (c as any).configure({ config: { ...base, CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '30000' } });
+    const second = await socketAt(1, 1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(second.closedWith).toBeUndefined();
+    c.stopAllWorkers();
+  });
+
+  it('auto upgrade while a REST activation is in flight subscribes only after it settled', async () => {
+    let releaseActivation!: () => void;
+    let activationCalls = 0;
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = typeof input === 'string' ? input : (input as Request).url;
+      if (url.endsWith('/v2/topology')) return json(nanoTopology);
+      if (url.endsWith('/v2/jobs/activation')) {
+        activationCalls++;
+        if (activationCalls === 1) {
+          await new Promise<void>((r) => {
+            releaseActivation = r;
+          });
+          return json({
+            jobs: [
+              {
+                jobKey: '1',
+                type: 'a',
+                processInstanceKey: '2',
+                processDefinitionKey: '3',
+                processDefinitionVersion: 1,
+                bpmnProcessId: 'p',
+                elementId: 'e',
+                elementInstanceKey: '4',
+                worker: 'w',
+                retries: 1,
+                deadline: Date.now() + 60_000,
+                variables: {},
+                customHeaders: {},
+                tenantId: '<default>',
+                kind: 'BPMN_ELEMENT',
+                listenerEventType: 'UNSPECIFIED',
+                processDefinitionId: 'p',
+                rootProcessInstanceKey: null,
+                tags: [],
+              },
+            ],
+          });
+        }
+        return json({ jobs: [] });
+      }
+      return new Response(null, { status: 204 });
+    });
+    const c = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: 'http://nano:8080',
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_WORKER_TRANSPORT: 'auto',
+      } as any,
+      fetch: fetchMock as any,
+    });
+    let handled = 0;
+    const w = c.createJobWorker({
+      jobType: 'a',
+      maxParallelJobs: 1,
+      jobHandler: () => {
+        handled++;
+        return new Promise(() => {}) as any;
+      },
+    });
+    const first = await socketAt(0, 1);
+    first.onerror?.();
+    await vi.waitFor(() => expect(activationCalls).toBe(1));
+    const second = await socketAt(1);
+    await vi.advanceTimersByTimeAsync(1);
+    second.serverSend({ type: 'welcome', heartbeatMs: 0 });
+    await vi.waitFor(() => expect(w.transport).toBe('falcon'));
+    await vi.advanceTimersByTimeAsync(100);
+    // REST activation still pending: no Falcon subscription (it could push past capacity).
+    expect(second.sentOfType('subscribe')).toHaveLength(0);
+    releaseActivation();
+    await vi.waitFor(() => expect(second.sentOfType('subscribe')).toHaveLength(1));
+    await vi.waitFor(() => expect(handled).toBe(1));
+    expect((w as any).activeJobs).toBeLessThanOrEqual(1);
+    c.stopAllWorkers();
+  });
 });

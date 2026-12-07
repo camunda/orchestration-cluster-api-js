@@ -338,9 +338,9 @@ export class FalconTransport {
               }
             }
           };
-          ws.onerror = () => {
+          ws.onerror = (ev: unknown) => {
             if (this.ws !== ws) return;
-            if (!this.open) settleReject(new Error(`falcon connect failed: ${this.url}`));
+            if (!this.open) settleReject(connectFailure(this.url, ev));
           };
           ws.onclose = () => {
             if (this.ws !== ws) {
@@ -1022,4 +1022,28 @@ export function malformedJobField(job: unknown): string | undefined {
     if (typeof v !== 'string' || v.length === 0) return `job.${k}`;
   }
   return undefined;
+}
+
+/**
+ * The upgrade failure for a socket `error` event. The `ws` package reports a rejected upgrade as
+ * "Unexpected server response: <status>"; a 401/403 there is an authentication rejection a retry
+ * cannot fix, so it gets the name `FalconAuthRejectedError` (classified fatal by the selection).
+ * Runtimes that hide the upgrade status (browsers, Node's built-in undici WebSocket) yield a
+ * generic failure, which is retried.
+ */
+export function connectFailure(url: string, ev: unknown): Error {
+  const e = ev as { message?: unknown; error?: { message?: unknown } } | null | undefined;
+  const detail = [e?.message, e?.error?.message].find((m) => typeof m === 'string') as
+    | string
+    | undefined;
+  const status = detail ? /Unexpected server response: (\d{3})/.exec(detail)?.[1] : undefined;
+  if (status === '401' || status === '403') {
+    const err = new Error(`falcon authentication rejected (HTTP ${status}): ${url}`) as Error & {
+      status?: number;
+    };
+    err.name = 'FalconAuthRejectedError';
+    err.status = Number(status);
+    return err;
+  }
+  return new Error(`falcon connect failed: ${url}${detail ? ` (${detail})` : ''}`);
 }
