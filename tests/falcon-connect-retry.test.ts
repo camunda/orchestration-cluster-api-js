@@ -19,7 +19,11 @@ const json = (body: unknown, status = 200) =>
 
 const nanoTopology = { brokers: [], nano: { engine: 'nanobpmn', falconPath: '/falcon' } };
 
-function client(transport: string, extra: Record<string, string> = {}) {
+function client(
+  transport: string,
+  extra: Record<string, string> = {},
+  random?: { next: () => number }
+) {
   const calls: string[] = [];
   const fetchMock = vi.fn(async (input: unknown) => {
     const url = typeof input === 'string' ? input : (input as Request).url;
@@ -39,7 +43,8 @@ function client(transport: string, extra: Record<string, string> = {}) {
       ...extra,
     } as any,
     fetch: fetchMock as any,
-  });
+    ...(random ? { random } : {}),
+  } as any);
   const activations = () => calls.filter((u) => u.endsWith('/jobs/activation')).length;
   return { c, calls, activations };
 }
@@ -143,13 +148,20 @@ describe('Falcon connect timeout and retry (#860)', () => {
   });
 
   it('stop during retry backoff: no socket is opened afterwards', async () => {
+    // Deterministic: pure fake time (no real-time drift) and a fixed jitter, so the first
+    // retry backoff (0.5 * 500ms = 250ms) is provably still pending when stopAllWorkers runs.
+    // Previously shouldAdvanceTime + live jitter let a near-zero backoff elapse in real time
+    // before stop(), opening the retry socket before the stop (test defect, not product).
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (const mode of ['falcon', 'auto']) {
       FakeWebSocket.reset();
-      const { c } = client(mode);
+      const { c } = client(mode, {}, { next: () => 0.5 });
       c.createJobWorker({ jobType: 'a', jobHandler: (j) => j.complete() });
       const ws = await socketAt(0, 1);
       ws.onerror?.();
       await vi.advanceTimersByTimeAsync(0);
+      expect(FakeWebSocket.instances).toHaveLength(1);
       c.stopAllWorkers();
       await vi.advanceTimersByTimeAsync(120_000);
       expect(FakeWebSocket.instances).toHaveLength(1);
