@@ -66,6 +66,38 @@ export function _setWsImporter(importer?: (specifier: string) => Promise<any>): 
   importWs = importer ?? ((specifier) => import(/* @vite-ignore */ specifier));
 }
 
+/**
+ * Load the optional peer dependency `ws`. Unlike the global WebSocket it accepts TLS options
+ * (`ca`, `cert`, `key`, `passphrase`), so it carries mTLS / a private CA (issue #873).
+ */
+export async function loadWsWebSocket(): Promise<WebSocketImpl> {
+  // Non-literal specifier: bundlers leave it alone, and `ws` stays an optional peer.
+  const specifier = 'ws';
+  let mod: any;
+  try {
+    mod = await importWs(specifier);
+  } catch {
+    throw new FalconUnavailableError(
+      'custom TLS (mTLS / CA) on the Falcon socket needs the optional peer dependency "ws", which is not installed. Install it (npm install ws) or set CAMUNDA_WORKER_TRANSPORT=rest.'
+    );
+  }
+  const impl = mod?.default?.WebSocket ?? mod?.WebSocket ?? mod?.default;
+  if (typeof impl !== 'function') {
+    throw new FalconUnavailableError('the "ws" module does not export a WebSocket constructor');
+  }
+  return impl as WebSocketImpl;
+}
+
+/** True when `ws` can be loaded (it is an optional peer dependency). */
+export async function isWsAvailable(): Promise<boolean> {
+  try {
+    await loadWsWebSocket();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function loadWebSocket(): Promise<WebSocketImpl> {
   const g = globalThis as { WebSocket?: WebSocketImpl };
   if (typeof g.WebSocket === 'function') return g.WebSocket;
@@ -120,8 +152,13 @@ export interface FalconTransportOptions {
    * transport.
    */
   connectTimeoutMs?: number | (() => number | undefined);
-  /** WebSocket implementation (defaults to {@link loadWebSocket}). */
+  /** WebSocket implementation (defaults to {@link loadWebSocket}, or `ws` when `tls` is set). */
   WebSocket?: WebSocketImpl;
+  /**
+   * Custom TLS material (mTLS client cert/key, private CA) — the same resolved object the REST
+   * transport uses. Requires the `ws` package on Node; never used in browsers.
+   */
+  tls?: { ca?: string; cert?: string; key?: string; passphrase?: string };
   /** Warning sink for dropped frames. */
   warn?: (msg: string) => void;
   /** Cadence of the reconnect backoff and heartbeat (default: the live clock). */
@@ -183,6 +220,7 @@ export class FalconTransport {
   private readonly connectTimeoutOpt?: number | (() => number | undefined);
   private readonly headers?: () => Promise<Record<string, string>>;
   private readonly wsImpl?: WebSocketImpl;
+  private readonly tls?: FalconTransportOptions['tls'];
   private readonly warn: (msg: string) => void;
   private readonly clock: Clock;
   private readonly random: RandomSource;
@@ -194,6 +232,7 @@ export class FalconTransport {
     this.url = opts.url;
     this.headers = opts.headers;
     this.wsImpl = opts.WebSocket;
+    this.tls = opts.tls;
     this.warn = opts.warn ?? (() => {});
     this.clock = opts.clock ?? liveClock;
     this.random = opts.random ?? liveRandom;
@@ -258,11 +297,27 @@ export class FalconTransport {
   }
 
   private async createSocket(): Promise<WebSocket> {
-    const WS = this.wsImpl ?? (await loadWebSocket());
+    const tls = this.tls;
+    if (tls && !canSendHeaders()) {
+      // Browsers cannot present client certificates or trust a private CA per socket.
+      throw new FalconUnavailableError(
+        'custom TLS (mTLS / CA) is not supported by a browser WebSocket'
+      );
+    }
+    const WS = this.wsImpl ?? (await (tls ? loadWsWebSocket() : loadWebSocket()));
     if (this.closed) throw new Error(`falcon closed: ${this.url}`);
     const headers = this.headers ? await this.headers() : {};
     // close() can land while the auth lookup resolves: never initiate a connection after it.
     if (this.closed) throw new Error(`falcon closed: ${this.url}`);
+    if (tls) {
+      // `ws` options: TLS material goes to tls.connect, exactly as the REST dispatcher gets it.
+      const opts: Record<string, unknown> = { headers };
+      if (tls.ca !== undefined) opts.ca = tls.ca;
+      if (tls.cert !== undefined) opts.cert = tls.cert;
+      if (tls.key !== undefined) opts.key = tls.key;
+      if (tls.passphrase !== undefined) opts.passphrase = tls.passphrase;
+      return new WS(this.url, opts);
+    }
     if (Object.keys(headers).length > 0 && canSendHeaders()) {
       // Accepted by `ws` (options) and by Node's undici WebSocket (WebSocketInit).
       return new WS(this.url, { headers });

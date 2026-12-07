@@ -673,10 +673,15 @@ export class JobWorker {
   private _falconSettingsReason(): string | undefined {
     const mode = workerTransportMode(this._client);
     if (mode !== 'auto' && mode !== 'falcon') return 'mode';
-    if ((this._client as any).getConfig?.()?.mtls) {
+    // On Node the socket carries custom TLS via `ws` (a TLS change re-selects the transport);
+    // a browser WebSocket cannot.
+    if (
+      (this._client as any).getConfig?.()?.mtls &&
+      typeof (globalThis as any).process?.versions?.node !== 'string'
+    ) {
       if (mode === 'falcon') {
         throw new Error(
-          'falcon: custom TLS (mTLS / CA) settings are not supported by the Falcon socket; set CAMUNDA_WORKER_TRANSPORT=rest or auto'
+          'falcon: custom TLS (mTLS / CA) settings are not supported by a browser WebSocket; set CAMUNDA_WORKER_TRANSPORT=rest or auto'
         );
       }
       return 'tls';

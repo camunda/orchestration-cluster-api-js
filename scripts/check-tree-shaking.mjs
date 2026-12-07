@@ -96,7 +96,10 @@ const FN = {
   // support-log preamble, plus bounded stream reads (#820), took the core to ~177 KB.
   // 180 KB: send-time endpoint checks and refusal of sends through a superseded
   // client (#843) took the core to ~176.2 KB.
-  coreBudget: 180 * 1024,
+  // 184 KB: Falcon over mTLS / custom CA via `ws` (#873) — shared TLS material between the
+  // REST dispatcher and the socket, and the selection's ws-availability check — took the
+  // core to ~180.3 KB.
+  coreBudget: 184 * 1024,
   opBudget: 96 * 1024,
 };
 
