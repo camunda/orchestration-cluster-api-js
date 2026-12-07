@@ -3,6 +3,7 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
+  type FalconWorkerTransportSelection,
   falconSelectionKey,
   selectWorkerTransport,
   type WorkerTransportKind,
@@ -361,8 +362,51 @@ export class JobWorker {
       this._transportKind = 'falcon';
     } else {
       this._transportKind = 'rest';
+      // auto: Falcon was advertised but the handshake failed. The selection re-probes it in
+      // the background; move this worker to Falcon once it connects.
+      const upgrade = selection.upgrade;
+      const key = this._falconKey;
+      if (upgrade) {
+        void upgrade.then(
+          (sel) => {
+            if (sel) this._upgradeToFalcon(sel, key);
+          },
+          () => {}
+        );
+      }
     }
     this._log.info(() => ['worker.transport', { transport: this._transportKind }]);
+  }
+
+  /** Move a REST worker (auto mode, after a failed Falcon handshake) to the re-probed socket. */
+  private _upgradeToFalcon(selection: FalconWorkerTransportSelection, key: string | undefined) {
+    if (this._stopped || this._transportKind !== 'rest' || this._falcon) return;
+    if (workerTransportMode(this._client) !== 'auto') return;
+    if (falconSelectionKey(this._client as any) !== key) return;
+    if (this._cfg.withLease) return;
+    let reason: string | undefined;
+    try {
+      reason = this._falconSettingsReason() ?? this._restOnlyReason();
+    } catch {
+      return;
+    }
+    if (reason !== undefined) return;
+    // Stop scheduling REST polls; an activation already in flight finishes and its jobs are
+    // handled (with their REST-bound commands), but it schedules no further poll.
+    this._pollWait?.abort();
+    this._pollWait = null;
+    this._waitingForCapacity = false;
+    this._falcon = selection.transport;
+    this._falconKey = key;
+    this._commands = selection.module.falconCommandClient(
+      this._client,
+      selection.transport,
+      selection.restAddress
+    );
+    this._transportKind = 'falcon';
+    this._log.info(() => ['worker.transport', { transport: 'falcon', reason: 'reprobe' }]);
+    // Not started yet (autoStart: false): start() subscribes over Falcon later.
+    if (this._startGate.requested) void this._beginFalcon(0);
   }
 
   /**
@@ -667,6 +711,8 @@ export class JobWorker {
 
   private _scheduleNext(delayMs: number) {
     if (this._stopped) return;
+    // A Falcon worker receives pushed jobs: it never polls REST (see _upgradeToFalcon).
+    if (this._falcon) return;
     const wait = new AbortController();
     this._pollWait = wait;
     // Rejects when stop() aborts the wait; nothing to do in that case.

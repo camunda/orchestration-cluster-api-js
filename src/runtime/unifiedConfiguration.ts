@@ -131,7 +131,7 @@ export interface CamundaConfig {
   telemetry?: { log: boolean; correlation: boolean };
   supportLog?: { enabled: boolean; filePath: string };
   /** Job-worker transport selection (Falcon, issue #843). */
-  falcon?: { transport: 'rest' | 'auto' | 'falcon' };
+  falcon?: { transport: 'rest' | 'auto' | 'falcon'; connectTimeoutMs?: number };
   workerDefaults?: {
     jobTimeoutMs?: number;
     maxParallelJobs?: number;
@@ -865,6 +865,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     },
     falcon: {
       transport: reqStr('CAMUNDA_WORKER_TRANSPORT') as 'rest' | 'auto' | 'falcon',
+      connectTimeoutMs: reqInt('CAMUNDA_FALCON_CONNECT_TIMEOUT_MS'),
     },
     workerDefaults:
       rawMap.CAMUNDA_WORKER_TIMEOUT ||

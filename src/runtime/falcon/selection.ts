@@ -4,7 +4,7 @@
 // dynamic `import('./transport')` below, so a REST-only consumer never loads it.
 
 import { type Clock, liveClock } from '../clock';
-import type { RandomSource } from '../random';
+import { liveRandom, type RandomSource } from '../random';
 import { isSecretLike, secretDigest } from '../secret';
 import type { FalconTransport } from './transport';
 
@@ -14,15 +14,26 @@ export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 /** The transport a job worker actually uses; `'pending'` until selection has completed. */
 export type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 
+export interface FalconWorkerTransportSelection {
+  kind: 'falcon';
+  transport: FalconTransport;
+  module: typeof import('./transport');
+  /** The REST address this socket was selected for. */
+  restAddress: string;
+}
+
 export type WorkerTransportSelection =
-  | { kind: 'rest' }
   | {
-      kind: 'falcon';
-      transport: FalconTransport;
-      module: typeof import('./transport');
-      /** The REST address this socket was selected for. */
-      restAddress: string;
-    };
+      kind: 'rest';
+      /**
+       * `auto` only: set when Falcon was advertised but the connect/handshake failed. The
+       * selection keeps re-probing Falcon in the background with backoff; this resolves with
+       * the Falcon selection once it connects, or `null` if the re-probe is abandoned
+       * (shutdown or reconfiguration). Workers on REST then move to Falcon.
+       */
+      upgrade?: Promise<FalconWorkerTransportSelection | null>;
+    }
+  | FalconWorkerTransportSelection;
 
 /** Engine information a Nano gateway advertises on `GET /v2/topology`. */
 export interface NanoInfo {
@@ -41,7 +52,7 @@ export interface FalconSelectionClient {
     oauth?: object;
     /** OAuth token audience: the socket's token is minted for it, so a change needs a new socket. */
     tokenAudience?: string;
-    falcon?: { transport: WorkerTransportMode };
+    falcon?: { transport: WorkerTransportMode; connectTimeoutMs?: number };
     /** Custom TLS (mTLS / private CA): the WebSocket cannot carry it, so Falcon is not used. */
     mtls?: object;
   };
@@ -59,12 +70,43 @@ interface Entry {
   transport?: FalconTransport;
   /** Set by shutdown: a selection still in flight must not open a socket afterwards. */
   closed?: boolean;
+  /** Set when a reconfiguration superseded this selection: stop retrying connects. */
+  retired?: boolean;
+  /** Aborts a connect-retry backoff sleep on shutdown / supersession. */
+  abort: AbortController;
 }
 
 /** Falcon path used by `CAMUNDA_WORKER_TRANSPORT=falcon` (auto uses the advertised path). */
 const DEFAULT_FALCON_PATH = '/falcon';
-/** Bound on the Falcon handshake: a blackholed upgrade falls back to REST (auto) instead of hanging. */
-const FALCON_CONNECT_TIMEOUT_MS = 5000;
+/**
+ * Default bound on one Falcon connect + handshake attempt (`CAMUNDA_FALCON_CONNECT_TIMEOUT_MS`).
+ * A blackholed upgrade fails the attempt instead of hanging; a slow `welcome` from a busy
+ * gateway is retried with backoff rather than treated as "Falcon is blocked".
+ */
+export const DEFAULT_FALCON_CONNECT_TIMEOUT_MS = 30_000;
+/** Connect-retry backoff: full jitter, uniform in [0, min(CAP, BASE * 2^attempt)). */
+export const FALCON_CONNECT_RETRY_BASE_MS = 500;
+export const FALCON_CONNECT_RETRY_CAP_MS = 30_000;
+
+/** Full-jitter, capped exponential backoff for Falcon connect retries (attempt is 0-based). */
+export function falconConnectRetryDelayMs(attempt: number, random: RandomSource): number {
+  const ceiling = Math.min(
+    FALCON_CONNECT_RETRY_CAP_MS,
+    FALCON_CONNECT_RETRY_BASE_MS * 2 ** attempt
+  );
+  return Math.floor(random.next() * ceiling);
+}
+
+/** Errors that a connect retry can never fix (auth/credential lookup, no WebSocket runtime, config). */
+const fatalConnectErrors = new WeakSet<object>();
+function markFatal(e: unknown): unknown {
+  if (e && typeof e === 'object') fatalConnectErrors.add(e);
+  return e;
+}
+function isFatalConnectError(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  return fatalConnectErrors.has(e) || (e as Error).name === 'FalconUnavailableError';
+}
 /** Bound on the topology probe (request and body): a stalled probe resolves to REST. */
 const PROBE_TIMEOUT_MS = 5000;
 
@@ -268,30 +310,114 @@ async function select(
   }
   // Shutdown (stopAllWorkers) ran while the probe was in flight: open nothing.
   if (entry.closed) return { kind: 'rest' };
-  let mod: typeof import('./transport');
-  let transport: FalconTransport | undefined;
+  const url = (mod: typeof import('./transport')) =>
+    mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), path);
+  const connectTimeoutMs =
+    cfg.falcon?.connectTimeoutMs !== undefined && cfg.falcon.connectTimeoutMs > 0
+      ? cfg.falcon.connectTimeoutMs
+      : DEFAULT_FALCON_CONNECT_TIMEOUT_MS;
+  // Credential lookup / reconfiguration failures are not transient connect failures.
+  const headers = async () => {
+    try {
+      return await boundHeaders();
+    } catch (e) {
+      throw markFatal(e);
+    }
+  };
+  const attempt = async (): Promise<FalconWorkerTransportSelection> => {
+    let transport: FalconTransport | undefined;
+    try {
+      const mod = await loadTransportModule();
+      if (entry.closed || entry.retired) throw markFatal(new Error('falcon: selection abandoned'));
+      transport = new mod.FalconTransport({
+        url: url(mod),
+        headers,
+        connectTimeoutMs,
+        warn: (m) => log.warn(m),
+        clock: client.clock,
+        random: client.random,
+      });
+      // Recorded before the handshake so shutdown (closeEntry) can close a pending socket at once.
+      entry.transport = transport;
+      await transport.connect();
+      return { kind: 'falcon', transport, module: mod, restAddress: boundAddress };
+    } catch (e) {
+      transport?.close();
+      if (entry.transport === transport) entry.transport = undefined;
+      throw e;
+    }
+  };
+  const clock = client.clock ?? liveClock;
+  const random = client.random ?? liveRandom;
+  const abandoned = () => !!entry.closed || !!entry.retired;
+  /** Retry `attempt` with jittered, capped backoff; null once the selection is abandoned. */
+  const retryLoop = async (
+    first: number,
+    onFailure: (e: unknown, n: number, delayMs: number) => void
+  ): Promise<FalconWorkerTransportSelection | null> => {
+    for (let n = first; ; n++) {
+      const delayMs = falconConnectRetryDelayMs(n - 1, random);
+      try {
+        await clock.sleep(delayMs, entry.abort.signal);
+      } catch {
+        return null; // shutdown / supersession aborted the backoff
+      }
+      if (abandoned()) return null;
+      try {
+        return await attempt();
+      } catch (e) {
+        if (abandoned()) return null;
+        if (isFatalConnectError(e)) throw e;
+        onFailure(e, n + 1, falconConnectRetryDelayMs(n, random));
+      }
+    }
+  };
   try {
-    mod = await loadTransportModule();
-    if (entry.closed) return { kind: 'rest' };
-    transport = new mod.FalconTransport({
-      url: mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), path),
-      headers: boundHeaders,
-      connectTimeoutMs: FALCON_CONNECT_TIMEOUT_MS,
-      warn: (m) => log.warn(m),
-      clock: client.clock,
-      random: client.random,
-    });
-    // Recorded before the handshake so shutdown (closeEntry) can close a pending socket at once.
-    entry.transport = transport;
-    await transport.connect();
+    return await attempt();
   } catch (e) {
-    transport?.close();
-    if (entry.transport === transport) entry.transport = undefined;
-    if (mode === 'falcon') throw e;
+    if (abandoned()) {
+      if (mode === 'falcon') throw e;
+      return { kind: 'rest' };
+    }
+    if (mode === 'falcon') {
+      // Forced Falcon never falls back to REST: retry until connected or shut down.
+      if (isFatalConnectError(e)) throw e;
+      log.warn(`falcon.connect.failed: attempt 1 failed (${errMessage(e)}); retrying with backoff`);
+      const sel = await retryLoop(1, (err, n) =>
+        log.warn(
+          `falcon.connect.failed: attempt ${n} failed (${errMessage(err)}); retrying with backoff`
+        )
+      );
+      if (!sel) throw new Error('falcon: connect abandoned (workers stopped or reconfigured)');
+      log.info('falcon.connect: connected after retry');
+      return sel;
+    }
     log.warn('falcon.unavailable: falling back to REST for job workers', e);
-    return { kind: 'rest' };
+    if (isFatalConnectError(e)) return { kind: 'rest' };
+    // A slow or failed handshake is not proof that Falcon is blocked: keep re-probing in the
+    // background and move workers to Falcon once it connects.
+    const upgrade = retryLoop(1, (err, n) =>
+      log.info(`falcon.reprobe: attempt ${n} failed (${errMessage(err)}); workers stay on REST`)
+    ).then(
+      (sel) => {
+        if (!sel) return null;
+        if (abandoned()) {
+          sel.transport.close();
+          return null;
+        }
+        log.info('falcon.reprobe: Falcon connected; moving job workers from REST to Falcon');
+        // Workers created from now on select Falcon directly.
+        entry.selection = Promise.resolve(sel);
+        return sel;
+      },
+      () => null
+    );
+    return { kind: 'rest', upgrade };
   }
-  return { kind: 'falcon', transport, module: mod, restAddress: boundAddress };
+}
+
+function errMessage(e: unknown): string {
+  return (e as Error)?.message ?? String(e);
 }
 
 /**
@@ -316,7 +442,7 @@ export function selectWorkerTransport(
     entries.delete(client);
     retireEntry(existing);
   }
-  const entry = { key } as Entry;
+  const entry = { key, abort: new AbortController() } as Entry;
   entry.selection = select(client, entry);
   entries.set(client, entry);
   entry.selection.catch(() => {
@@ -338,6 +464,8 @@ export function closeFalconTransport(client: object): void {
 
 /** A superseded selection's socket closes once its workers have moved off it. */
 function retireEntry(entry: Entry): void {
+  entry.retired = true;
+  entry.abort.abort();
   entry.transport?.retire();
   void entry.selection.then(
     (s) => {
@@ -349,6 +477,7 @@ function retireEntry(entry: Entry): void {
 
 function closeEntry(entry: Entry): void {
   entry.closed = true;
+  entry.abort.abort();
   entry.transport?.close();
   // A selection still in flight closes its transport when it lands.
   void entry.selection.then(
