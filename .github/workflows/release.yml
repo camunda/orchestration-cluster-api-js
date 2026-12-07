@@ -19,6 +19,30 @@ permissions:
   id-token: write # Required for OIDC
 
 jobs:
+  # Blocks publish while the released ref has open security alerts. No `needs`, so its
+  # wait for CodeQL to analyse this commit runs alongside generate/test. Every run of this
+  # workflow can publish, so it has no `if:`. Default ref/sha: the pushed (or dispatched)
+  # branch and commit, which is what publish checks out and releases.
+  security-gate:
+    name: Security gate
+    permissions:
+      contents: read
+      security-events: read
+      id-token: write   # Vault login in the gate's read-only collect job
+    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@v1
+    with:
+      # CodeQL default setup has never analysed stable/8, so with the default (`fail`)
+      # every stable/8 release would be blocked. Warn instead until stable/8 has code
+      # scanning analyses, then remove this line. Secret scanning still enforces.
+      on-missing-code-scanning: warn
+      override-reason: ${{ vars.SECURITY_GATE_OVERRIDE_REASON }}
+      override-expires: ${{ vars.SECURITY_GATE_OVERRIDE_EXPIRES }}
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+
   generate:
     name: Generate & Test (Node ${{ matrix.node }} ${{ matrix.stack }})
     runs-on: ubuntu-latest
@@ -180,7 +204,7 @@ jobs:
 
   publish:
     name: Version & Publish (${{ github.ref_name }})
-    needs: merge
+    needs: [security-gate, merge]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
