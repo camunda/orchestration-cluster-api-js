@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+
+import { Agent as UndiciAgent } from 'undici';
+
 import type { Logger } from './logger';
 import type {
   TelemetryHooks,
@@ -361,6 +365,59 @@ export interface AuthFacade {
   debug__setTokenExpiry?(epochMs: number): void;
 }
 
+type FetchLike = (input: RequestInfo, init?: RequestInit) => Promise<Response>;
+
+/** One TLS dispatcher per configuration, shared by the REST client and the OAuth manager. */
+const mtlsDispatchers = new WeakMap<object, object | null>();
+
+/**
+ * Returns the undici dispatcher carrying the configured mTLS / custom-CA material, or
+ * undefined when none is configured (or outside Node). Node's global `fetch` ignores an
+ * `https.Agent` passed as `agent`; TLS settings only take effect via `dispatcher` (issue #836).
+ */
+export function getMtlsDispatcher(cfg: CamundaConfig, logger?: Logger): object | undefined {
+  if (!cfg.mtls || typeof process === 'undefined' || !process.versions?.node) return undefined;
+  const known = mtlsDispatchers.get(cfg);
+  if (known !== undefined) return known ?? undefined;
+  let dispatcher: object | null = null;
+  try {
+    const material: { cert?: string; key?: string; ca?: string; passphrase?: string } = {};
+    // Inline PEM wins; otherwise read from the configured path.
+    const pem = (inline?: string, p?: string) =>
+      inline || (p ? fs.readFileSync(p, 'utf8') : inline);
+    if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
+    if (cfg.mtls.key || cfg.mtls.keyPath) material.key = pem(cfg.mtls.key, cfg.mtls.keyPath);
+    if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
+    if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase;
+    if (material.cert || material.key || material.ca)
+      dispatcher = new UndiciAgent({ connect: material });
+  } catch (e) {
+    logger?.warn(
+      'Failed to create mTLS dispatcher – proceeding without mTLS',
+      (e as any)?.message || e
+    );
+  }
+  mtlsDispatchers.set(cfg, dispatcher);
+  return dispatcher ?? undefined;
+}
+
+/**
+ * Wraps a fetch so every request carries the configured mTLS / custom-CA dispatcher. Returns
+ * `base` unchanged when no TLS material is configured. A missing `base` means global fetch.
+ * A dispatcher already present on `init` (e.g. from an outer wrapper) is kept.
+ */
+export function withMtlsDispatcher<F extends FetchLike | undefined>(
+  cfg: CamundaConfig,
+  base: F,
+  logger?: Logger
+): F extends undefined ? FetchLike | undefined : FetchLike {
+  const dispatcher = getMtlsDispatcher(cfg, logger);
+  if (!dispatcher) return base as any;
+  const f: FetchLike = base ?? ((i, init) => fetch(i, init));
+  return ((input: RequestInfo, init?: RequestInit) =>
+    f(input, { dispatcher, ...(init || {}) } as RequestInit)) as any;
+}
+
 export function createAuthFacade(
   config: CamundaConfig,
   opts?: {
@@ -393,42 +450,8 @@ export function createAuthFacade(
   else if (cfg.auth.strategy === 'BASIC') basic = new BasicAuthManager(cfg);
   const fetcher = (input: RequestInfo, init?: RequestInit) =>
     opts?.fetch ? opts.fetch(input, init) : fetch(input, init);
-  // mTLS: if in Node and mtls config present, create https.Agent and augment fetch with agent option.
-  let nodeAgent: any = null;
-  if (cfg.mtls && typeof process !== 'undefined' && process.versions?.node) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const fs = require('fs');
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const https = require('https');
-      const material: any = {};
-      if (cfg.mtls.cert || cfg.mtls.certPath)
-        material.cert = cfg.mtls.cert || fs.readFileSync(cfg.mtls.certPath, 'utf8');
-      if (cfg.mtls.key || cfg.mtls.keyPath)
-        material.key = cfg.mtls.key || fs.readFileSync(cfg.mtls.keyPath, 'utf8');
-      if (cfg.mtls.ca || cfg.mtls.caPath)
-        material.ca = cfg.mtls.ca || fs.readFileSync(cfg.mtls.caPath, 'utf8');
-      if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase;
-      nodeAgent = new https.Agent(material);
-      // Expose for request layer reuse without import cycles.
-      try {
-        (globalThis as any).__CAMUNDA_MTLS_AGENT = nodeAgent;
-        // eslint-disable-next-line no-empty
-      } catch {}
-    } catch (e) {
-      authLogger.warn(
-        'Failed to create mTLS agent – proceeding without mTLS',
-        (e as any)?.message || e
-      );
-    }
-  }
-  const withAgent = async (input: RequestInfo, init?: RequestInit) => {
-    if (nodeAgent) {
-      // @ts-ignore Node fetch agent injection
-      return fetcher(input, { ...(init || {}), agent: nodeAgent });
-    }
-    return fetcher(input, init);
-  };
+  // mTLS / custom CA: applied as an undici dispatcher (issue #836).
+  const withAgent = withMtlsDispatcher(cfg, fetcher, authLogger);
   return {
     async getAuthHeaders() {
       const h: Record<string, string> = {};

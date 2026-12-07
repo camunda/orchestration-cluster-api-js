@@ -5,7 +5,7 @@
 import { createClient } from '../gen/client/client.gen';
 import * as Sdk from '../gen/sdk.gen';
 import * as Schemas from '../gen/zod.gen';
-import { createAuthFacade } from '../runtime/auth';
+import { createAuthFacade, withMtlsDispatcher } from '../runtime/auth';
 import type { CamundaConfig } from '../runtime/unifiedConfiguration';
 import type { EnvOverrides } from '../runtime/configSchema';
 import { hydrateConfig } from '../runtime/unifiedConfiguration';
@@ -157,7 +157,8 @@ export class CamundaClient {
       transport: opts.log?.transport,
     });
     const baseFetch = opts.fetch;
-    this._fetch = baseFetch;
+    // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
+    this._fetch = withMtlsDispatcher(this._config, baseFetch as any, this._log) as any;
     // Telemetry wrap (after logger & config known). If user provided explicit telemetry, honor it.
     // Else if environment enabled auto telemetry logging, wrap with mirrorToLog + optional correlation.
     if (opts.telemetry) {
@@ -282,6 +283,8 @@ export class CamundaClient {
     if (next.fetch) this._fetch = next.fetch;
     const { config } = hydrateConfig({ overrides: this._overrides, env: next.env });
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
+    // Outermost dispatcher wins, so the freshly hydrated mTLS material replaces any earlier one.
+    this._fetch = withMtlsDispatcher(this._config, this._fetch as any, this._log) as any;
     // Re-wrap fetch if telemetry present OR env auto telemetry toggled
     if (next.telemetry) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {

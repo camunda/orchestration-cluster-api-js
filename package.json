@@ -93,6 +93,7 @@
   "dependencies": {
     "p-retry": "^7.1.1",
     "typed-env": "^2.0.0",
+    "undici": "^6.29.2",
     "zod": "^4"
   },
   "devDependencies": {
