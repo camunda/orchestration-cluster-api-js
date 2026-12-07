@@ -134,6 +134,30 @@ describe('mTLS against a real HTTPS server (issue #836)', () => {
     expect(seen.every((s) => s.authorized)).toBe(true);
   });
 
+  it('stops using the TLS dispatcher once configure() removes mTLS', async () => {
+    const camunda = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: base,
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_MTLS_CERT_PATH: path.join(dir, 'client.pem'),
+        CAMUNDA_MTLS_KEY_PATH: path.join(dir, 'client.key'),
+        CAMUNDA_MTLS_CA_PATH: path.join(dir, 'ca.pem'),
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+      } as any,
+    });
+    await camunda.getLicense();
+    camunda.configure({
+      config: {
+        CAMUNDA_MTLS_CERT_PATH: '',
+        CAMUNDA_MTLS_KEY_PATH: '',
+        CAMUNDA_MTLS_CA_PATH: '',
+      } as any,
+    });
+    expect(camunda.getConfig().mtls).toBeUndefined();
+    // Without the client cert and private CA the handshake must now fail.
+    await expect(camunda.getLicense()).rejects.toBeTruthy();
+  });
+
   // CA-only configuration is rejected by this branch's config validation (cert+key required),
   // so the upstream CA-only case is not backported.
 });
