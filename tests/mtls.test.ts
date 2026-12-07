@@ -62,7 +62,7 @@ describe('mTLS config precedence', () => {
     expect(true).toBe(true);
   });
 
-  it('wraps fetch when agent present (paths precedence)', async () => {
+  it('routes through a custom fetch when mTLS is configured (paths precedence)', async () => {
     const tmp = fs.mkdtempSync('/tmp/mtls-newgen-');
     const certPath = tmp + '/c.pem';
     const keyPath = tmp + '/k.pem';
@@ -70,8 +70,6 @@ describe('mTLS config precedence', () => {
     fs.writeFileSync(certPath, CERT);
     fs.writeFileSync(keyPath, KEY);
     fs.writeFileSync(caPath, CA);
-    // Simulate facade creating an agent by stubbing global variable used in integration
-    (globalThis as any).__CAMUNDA_MTLS_AGENT = { dummy: true };
     const spy = vi.fn(
       async () =>
         new Response(JSON.stringify({ ok: true }), {
@@ -91,6 +89,5 @@ describe('mTLS config precedence', () => {
 
     await camunda.getLicense();
     expect(spy).toHaveBeenCalledTimes(1);
-    delete (globalThis as any).__CAMUNDA_MTLS_AGENT;
   });
 });

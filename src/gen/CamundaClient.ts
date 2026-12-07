@@ -4,7 +4,7 @@
 import { createClient } from '../gen/client/client.gen';
 import * as Sdk from '../gen/sdk.gen';
 import * as Schemas from '../gen/zod.gen';
-import { createAuthFacade } from '../runtime/auth';
+import { createAuthFacade, withLiveMtlsDispatcher } from '../runtime/auth';
 import type { CamundaConfig } from '../runtime/unifiedConfiguration';
 import type { EnvOverrides } from '../runtime/configSchema';
 import { hydrateConfig } from '../runtime/unifiedConfiguration';
@@ -993,7 +993,8 @@ export class CamundaClient {
       transport: opts.log?.transport,
     });
     const baseFetch = opts.fetch;
-    this._fetch = baseFetch;
+    // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
+    this._fetch = withLiveMtlsDispatcher(() => this._config, baseFetch as any, this._log) as any;
     // Telemetry wrap (after logger & config known). If user provided explicit telemetry, honor it.
     // Else if environment enabled auto telemetry logging, wrap with mirrorToLog + optional correlation.
     if (opts.telemetry) {
@@ -1115,7 +1116,10 @@ export class CamundaClient {
   // Merge new overrides and re-hydrate.
   configure(next: CamundaOptions) {
     if (next.config) this._overrides = { ...this._overrides, ...next.config };
-    if (next.fetch) this._fetch = next.fetch;
+    // The live dispatcher wrapper reads the current config per request, so changing or removing
+    // mTLS here takes effect without stacking dispatcher wrappers (issue #836).
+    if (next.fetch)
+      this._fetch = withLiveMtlsDispatcher(() => this._config, next.fetch as any, this._log) as any;
     const { config } = hydrateConfig({ overrides: this._overrides, env: next.env });
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     // Re-wrap fetch if telemetry present OR env auto telemetry toggled
