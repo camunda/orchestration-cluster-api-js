@@ -35,7 +35,7 @@
 
 <p>Runtime support:</p>
 <ul>
-<li>Node 20+ (native fetch &amp; File; Node 18 needs global File polyfill)</li>
+<li>Node 22+ (<code>engines.node</code> is <code>&gt;=22</code>). Post-quantum TLS needs a Node build with OpenSSL 3.5+ (official Node 22.20.0+ or 24.5.0+) — see <a href="#post-quantum-tls">Post-quantum TLS</a>.</li>
 <li>Modern browsers (Chromium, Firefox, Safari) – global <code>fetch</code> &amp; <code>File</code> available</li>
 </ul>
 <p>For older Node versions supply a fetch ponyfill AND a <code>File</code> shim (or upgrade). For legacy browsers, add a fetch polyfill (e.g. <code>whatwg-fetch</code>).</p>
@@ -887,6 +887,50 @@ timeouts) and <strong>observational timestamps</strong> (log, telemetry and supp
 <pre><code class="ts"><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">client</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-5">config:</span><span class="hl-1"> {</span><br/><span class="hl-1">    </span><span class="hl-5">CAMUNDA_WORKER_TIMEOUT:</span><span class="hl-1"> </span><span class="hl-8">30000</span><span class="hl-1">,</span><br/><span class="hl-1">    </span><span class="hl-5">CAMUNDA_WORKER_MAX_CONCURRENT_JOBS:</span><span class="hl-1"> </span><span class="hl-8">8</span><span class="hl-1">,</span><br/><span class="hl-1">  },</span><br/><span class="hl-1">});</span>
 </code><button type="button">Copy</button></pre>
 
+<h3 id="worker-transport-rest-or-falcon-nano" class="tsd-anchor-link">Worker Transport: REST or Falcon (Nano)<a href="#worker-transport-rest-or-falcon-nano" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>Job workers created with <code>createJobWorker</code> receive jobs over one of two transports:</p>
+<ul>
+<li><strong>REST</strong> (default): long-polling <code>activateJobs</code>, available on every Camunda 8 server.</li>
+<li><strong>Falcon</strong>: jobs pushed over a single WebSocket per client, offered by <a href="https://github.com/jwulf/nano-sdk-js">Nano</a> servers. Completions, failures and errors travel over the same socket (requests the Falcon frame cannot carry, such as a completion with a <code>result</code>, still go over REST). A job command settles when Nano's correlated <code>commandResult</code> arrives, not when it is sent, so the worker's slot is held until the engine has acknowledged it, as on REST. A 429/503 reply re-sends the command over REST (with the REST retry policy); any other non-2xx rejects with that <code>status</code>; a dropped link or no reply within 30 seconds rejects with <code>outcomeUnknown: true</code>, and no automatic <code>failJob</code> follows. The handler API, <code>maxParallelJobs</code> capacity, <code>stop()</code> / <code>stopGracefully()</code> behaviour are the same on both transports. On Falcon, a client streams one subscription per job type, so create one worker per job type per client.</li>
+</ul>
+<p>Select the transport with <code>CAMUNDA_WORKER_TRANSPORT</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rest</code></td>
+<td>Default. Always long-poll over REST. No probe request.</td>
+</tr>
+<tr>
+<td><code>auto</code></td>
+<td>Probe the server once per client (<code>GET /v2/topology</code>). If it advertises a Falcon endpoint, all job workers of the client stream over Falcon; otherwise (Camunda 8) they use REST. Workers created while the probe is in flight wait for its result. If the WebSocket cannot be opened, or the handshake does not finish within 5 seconds (for example a proxy that blocks WebSocket upgrades), workers fall back to REST.</td>
+</tr>
+<tr>
+<td><code>falcon</code></td>
+<td>Always use Falcon at <code>/falcon</code>. A connection failure is logged and the worker does not start; it does not fall back to REST.</td>
+</tr>
+</tbody>
+</table>
+<p>Some workers cannot use Falcon and always use REST in <code>auto</code>, even when the probe succeeds. With <code>falcon</code> they fail to start instead of silently losing these settings:</p>
+<ul>
+<li>workers created with <code>withLease: true</code> (Falcon has no leased activation);</li>
+<li>clients whose <code>CAMUNDA_DEFAULT_TENANT_ID</code> is not <code>&lt;default&gt;</code> (Falcon serves the default tenant only);</li>
+<li>clients with custom TLS settings (mTLS certificates or a custom CA), which the WebSocket does not apply;</li>
+<li>clients with response validation enabled (<code>CAMUNDA_SDK_VALIDATION</code> with <code>res:</code> other than <code>none</code>), because pushed jobs do not pass through the REST response validation.</li>
+</ul>
+<!-- snippet-source: examples/readme.ts | regions: ReadmeWorkerTransport -->
+<pre><code class="ts"><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">client</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-5">config:</span><span class="hl-1"> { </span><span class="hl-5">CAMUNDA_WORKER_TRANSPORT:</span><span class="hl-1"> </span><span class="hl-2">&#39;auto&#39;</span><span class="hl-1"> },</span><br/><span class="hl-1">});</span><br/><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">worker</span><span class="hl-1"> = </span><span class="hl-5">client</span><span class="hl-1">.</span><span class="hl-0">createJobWorker</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-5">jobType:</span><span class="hl-1"> </span><span class="hl-2">&#39;payment&#39;</span><span class="hl-1">,</span><br/><span class="hl-1">  </span><span class="hl-0">jobHandler</span><span class="hl-5">:</span><span class="hl-1"> </span><span class="hl-6">async</span><span class="hl-1"> (</span><span class="hl-5">job</span><span class="hl-1">) </span><span class="hl-6">=&gt;</span><span class="hl-1"> </span><span class="hl-5">job</span><span class="hl-1">.</span><span class="hl-0">complete</span><span class="hl-1">(),</span><br/><span class="hl-1">});</span><br/><span class="hl-3">// &#39;pending&#39; until the server has been probed, then &#39;rest&#39; or &#39;falcon&#39;</span><br/><span class="hl-5">console</span><span class="hl-1">.</span><span class="hl-0">log</span><span class="hl-1">(</span><span class="hl-5">worker</span><span class="hl-1">.</span><span class="hl-5">transport</span><span class="hl-1">);</span>
+</code><button type="button">Copy</button></pre>
+
+<p><code>worker.transport</code> reports the transport a worker actually uses (<code>'pending'</code>, <code>'rest'</code> or <code>'falcon'</code>), so a test harness can detect a run that silently fell back to REST. <code>stopAllWorkers()</code> closes the client's Falcon connection. Stopping a single worker removes its subscription on the client but leaves the shared socket open: the server can still push up to the worker's outstanding job credits (no new credits are granted after <code>stop()</code>), and those jobs are not handled and become available again after their job timeout. Threaded job workers always use REST.</p>
+<p>The Falcon connection reuses the client's authentication: the upgrade request carries the same headers as REST calls (in Node.js; browsers cannot set headers on a WebSocket).</p>
+<p><strong>WebSocket runtime.</strong> Falcon uses the global <code>WebSocket</code> of browsers, Deno, Bun and Node.js 22+. On runtimes without one, install the optional peer dependency <a href="https://www.npmjs.com/package/ws"><code>ws</code></a> (<code>npm install ws</code>); without it, selecting Falcon fails with a <code>FalconUnavailableError</code> (<code>auto</code> falls back to REST). The SDK has no hard dependency on <code>ws</code>, and the Falcon code is loaded with a lazy <code>import()</code> only when a worker selects it, so REST-only applications do not ship or load it.</p>
+<p>Falcon errors are exported for <code>instanceof</code> checks: <code>ConnectTimeoutError</code> (handshake did not finish in time), <code>MalformedFrameError</code> (the server sent a frame missing a required field), <code>SubmissionTimeoutError</code> (no submission credit granted in time) and <code>FalconUnavailableError</code>.</p>
 <h3 id="receipt-type-unique-symbol" class="tsd-anchor-link">Receipt Type (Unique Symbol)<a href="#receipt-type-unique-symbol" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <p>Action methods return a unique symbol (not a string) to avoid accidental misuse and allow internal metrics. If you store the receipt, annotate its type as <code>JobActionReceipt</code> to preserve uniqueness:</p>
 <!-- snippet-source: examples/readme-imports.txt,examples/readme.ts | regions: ReadmeReceiptImport+ReadmeReceipt -->
@@ -1004,9 +1048,18 @@ timeouts) and <strong>observational timestamps</strong> (log, telemetry and supp
 </ul>
 <hr>
 <h2 id="authentication" class="tsd-anchor-link">Authentication<a href="#authentication" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
-<p>Set <code>CAMUNDA_AUTH_STRATEGY</code> to <code>NONE</code> (default), <code>BASIC</code>, or <code>OAUTH</code>.</p>
+<p>Set <code>CAMUNDA_AUTH_STRATEGY</code> to <code>NONE</code> (default), <code>BASIC</code>, <code>OAUTH</code>, or <code>BEARER</code>.</p>
 <p>Basic:</p>
 <pre><code><span class="hl-7">CAMUNDA_AUTH_STRATEGY</span><span class="hl-1">=</span><span class="hl-7">BASIC</span><br/><span class="hl-7">CAMUNDA_BASIC_AUTH_USERNAME</span><span class="hl-1">=</span><span class="hl-5">alice</span><br/><span class="hl-7">CAMUNDA_BASIC_AUTH_PASSWORD</span><span class="hl-1">=</span><span class="hl-5">supersecret</span>
+</code><button>Copy</button></pre>
+
+<p>Static bearer token:</p>
+<pre><code><span class="hl-7">CAMUNDA_AUTH_STRATEGY</span><span class="hl-1">=</span><span class="hl-7">BEARER</span><span class="hl-1">        # </span><span class="hl-10">optional</span><span class="hl-1">: </span><span class="hl-5">inferred</span><span class="hl-1"> </span><span class="hl-5">when</span><span class="hl-1"> </span><span class="hl-5">only</span><span class="hl-1"> </span><span class="hl-7">CAMUNDA_BEARER_TOKEN</span><span class="hl-1"> </span><span class="hl-5">is</span><span class="hl-1"> </span><span class="hl-5">set</span><br/><span class="hl-7">CAMUNDA_BEARER_TOKEN</span><span class="hl-1">=</span><span class="hl-5">yourToken</span>
+</code><button>Copy</button></pre>
+
+<p>Every request (all REST operations, including the <code>/v2/topology</code> probe) carries <code>Authorization: Bearer &lt;token&gt;</code>. The token is static (never refreshed) and is treated as a secret (redacted in config dumps and error messages). <code>BEARER</code> without a token is a configuration error at client construction. Wrapping transports can obtain the header via <code>await client.getAuthHeaders()</code>.</p>
+<p>Connecting to a remote Nano (&gt;= 0.16.0): Nano binds to loopback only unless the server is started with <code>NANOBPM_API_TOKEN</code>, and then requires that token from every non-loopback client:</p>
+<pre><code><span class="hl-1"># </span><span class="hl-0">server</span><span class="hl-1"> (</span><span class="hl-5">Nano</span><span class="hl-1"> </span><span class="hl-5">rejects</span><span class="hl-1"> </span><span class="hl-5">short</span><span class="hl-1"> </span><span class="hl-5">tokens</span><span class="hl-1"> </span><span class="hl-5">at</span><span class="hl-1"> </span><span class="hl-5">startup</span><span class="hl-1">; </span><span class="hl-5">generate</span><span class="hl-1"> </span><span class="hl-5">a</span><span class="hl-1"> </span><span class="hl-5">long</span><span class="hl-1"> </span><span class="hl-5">random</span><span class="hl-1"> </span><span class="hl-5">one</span><span class="hl-1">)</span><br/><span class="hl-6">export</span><span class="hl-1"> </span><span class="hl-7">NANOBPM_API_TOKEN</span><span class="hl-1">=</span><span class="hl-2">&quot;$(openssl rand -hex 32)&quot;</span><br/><span class="hl-5">nano</span><span class="hl-1">-</span><span class="hl-5">server</span><span class="hl-1"> ...</span><br/><span class="hl-1"># </span><span class="hl-0">client</span><span class="hl-1"> (</span><span class="hl-5">the</span><span class="hl-1"> </span><span class="hl-5">same</span><span class="hl-1"> </span><span class="hl-5">token</span><span class="hl-1"> </span><span class="hl-5">value</span><span class="hl-1">)</span><br/><span class="hl-7">CAMUNDA_REST_ADDRESS</span><span class="hl-1">=</span><span class="hl-10">http</span><span class="hl-1">:</span><span class="hl-3">//nano.example:8080</span><br/><span class="hl-7">CAMUNDA_BEARER_TOKEN</span><span class="hl-1">=&lt;</span><span class="hl-9">the</span><span class="hl-1"> </span><span class="hl-9">NANOBPM_API_TOKEN</span><span class="hl-1"> </span><span class="hl-9">value</span><span class="hl-1">&gt;</span>
 </code><button>Copy</button></pre>
 
 <p>OAuth (client credentials):</p>
@@ -1079,6 +1132,24 @@ timeouts) and <strong>observational timestamps</strong> (log, telemetry and supp
 </code><button type="button">Copy</button></pre>
 
 <p>Inline PEM values (<code>CAMUNDA_MTLS_CERT</code>, <code>CAMUNDA_MTLS_KEY</code>, <code>CAMUNDA_MTLS_CA</code>) take precedence over their <code>_PATH</code> counterparts. An <code>https.Agent</code> is attached to all outbound calls (including token fetches).</p>
+<h3 id="key-strength-cnsa-10" class="tsd-anchor-link">Key strength (CNSA 1.0)<a href="#key-strength-cnsa-10" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>For client keys and private CAs, use <strong>ECDSA P-384</strong> or <strong>RSA-3072 or larger</strong> (the CNSA 1.0 recommendations). Google Chrome stops trusting TLS chains with an ECDSA <strong>P-256</strong> CA key from <strong>2027-03-15</strong>, and P-256 should be treated as nearing the end of its safe life.</p>
+<p>The SDK does not enforce this. When the configured mTLS material (client key, client certificate or CA certificates) contains an EC P-256 key or an RSA key under 3072 bits, the SDK logs one warning naming the key type and then uses the material unchanged. Connections to servers whose chain uses P-256 keep working.</p>
+<p>The SDK also deliberately does not pin TLS versions, groups, curves, ciphers or signature algorithms, so hybrid post-quantum key exchange (X25519MLKEM768) is negotiated whenever the runtime and server support it — see <a href="#post-quantum-tls">Post-quantum TLS</a>.</p>
+<h2 id="post-quantum-tls" class="tsd-anchor-link">Post-quantum TLS<a href="#post-quantum-tls" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
+<p>The SDK does not pin TLS versions, key-exchange groups, curves or cipher suites. The TLS handshake uses the defaults of the JavaScript runtime, so post-quantum protection depends on the runtime:</p>
+<ul>
+<li><strong>Node.js 22.20.0+ or 24.5.0+</strong> (official builds bundle OpenSSL 3.5) offer the hybrid key exchange <strong>X25519MLKEM768</strong> by default. When the server supports it (for example a Camunda or Nano server configured for hybrid ML-KEM), the connection negotiates it automatically.</li>
+<li><strong>Earlier Node.js releases</strong> (Node 22 before 22.20.0, Node 24 before 24.5.0; OpenSSL 3.0–3.4) cannot negotiate X25519MLKEM768. The SDK still works, but connections use classical key exchange only. Custom or distro Node builds may link a different OpenSSL — check <code>process.versions.openssl</code> at runtime.</li>
+<li><strong>Browsers</strong> negotiate X25519MLKEM768 in current Chromium, Firefox and Safari releases; the SDK has no influence there.</li>
+</ul>
+<p>Check your runtime:</p>
+<pre><code class="bash"><span class="hl-0">node</span><span class="hl-1"> </span><span class="hl-6">-p</span><span class="hl-1"> </span><span class="hl-2">&quot;process.versions.openssl&quot;</span><span class="hl-1">   </span><span class="hl-3"># needs 3.5.0 or later</span><br/><span class="hl-0">node</span><span class="hl-1"> </span><span class="hl-6">-e</span><span class="hl-1"> </span><span class="hl-2">&quot;require(&#39;https&#39;).get(&#39;https://pq.cloudflareresearch.com/cdn-cgi/trace&#39;, r =&gt; { let d=&#39;&#39;; r.on(&#39;data&#39;, c =&gt; d+=c); r.on(&#39;end&#39;, () =&gt; console.log(d.match(/kex=.*/)[0])); })&quot;</span><br/><span class="hl-3"># kex=X25519MLKEM768 means the hybrid was negotiated</span>
+</code><button type="button">Copy</button></pre>
+
+<p>Against your own server, <code>openssl s_client -connect host:443 -groups X25519MLKEM768</code> (OpenSSL 3.5+) shows whether the server accepts the hybrid group.</p>
+<p><strong>Custom TLS configuration can disable it.</strong> You can still supply your own <code>fetch</code>, <code>https.Agent</code>, undici dispatcher or <code>NODE_OPTIONS</code> TLS flags. If that configuration sets <code>ecdhCurve</code>, <code>groups</code>, <code>ciphers</code>, <code>minVersion</code>/<code>maxVersion</code> or similar (or <code>--tls-cipher-list</code>, <code>tls.DEFAULT_ECDH_CURVE</code>), it can remove X25519MLKEM768 from the handshake and silently fall back to classical key exchange. Leave those options unset unless you need them. The mTLS environment variables above only add certificates and keys; they do not change the key exchange.</p>
+<p>A unit test (<code>tests/tls-pq-readiness.guard.test.ts</code>) fails if SDK code ever pins these TLS parameters.</p>
 <h2 id="branded-keys" class="tsd-anchor-link">Branded Keys<a href="#branded-keys" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>Import branded key helpers directly:</p>
 <!-- snippet-source: examples/readme-imports.txt,examples/readme.ts | regions: ReadmeBrandedKeysImport+ReadmeBrandedKeys -->
@@ -1589,6 +1660,7 @@ from the package entry point.</p>
 <li><a href="#multiple-workers"><span>Multiple <wbr/>Workers</span></a></li>
 <li><a href="#startup-jitter"><span>Startup <wbr/>Jitter</span></a></li>
 <li><a href="#heritable-worker-defaults"><span>Heritable <wbr/>Worker <wbr/>Defaults</span></a></li>
+<li><a href="#worker-transport-rest-or-falcon-nano"><span>Worker <wbr/>Transport: <wbr/>REST or <wbr/>Falcon (<wbr/>Nano)</span></a></li>
 <li><a href="#receipt-type-unique-symbol"><span>Receipt <wbr/>Type (<wbr/>Unique <wbr/>Symbol)</span></a></li>
 <li><a href="#when-not-to-use-the-worker"><span>When <wbr/>Not <wbr/>To <wbr/>Use <wbr/>The <wbr/>Worker</span></a></li>
 <li><a href="#guarantees-caveats"><span>Guarantees &amp; <wbr/>Caveats</span></a></li>
@@ -1615,7 +1687,9 @@ from the package entry point.</p>
 <ul>
 <li><a href="#trusting-a-self-signed-server-certificate"><span>Trusting a self-<wbr/>signed server certificate</span></a></li>
 <li><a href="#mutual-tls-client-certificate"><span>Mutual <wbr/>TLS (client certificate)</span></a></li>
-<li><a href="#full-mtls-with-custom-ca"><span>Full m<wbr/>TLS with custom <wbr/>CA</span></a></li></ul></li>
+<li><a href="#full-mtls-with-custom-ca"><span>Full m<wbr/>TLS with custom <wbr/>CA</span></a></li>
+<li><a href="#key-strength-cnsa-10"><span>Key strength (<wbr/>CNSA 1.0)</span></a></li></ul></li>
+<li><a href="#post-quantum-tls"><span>Post-<wbr/>quantum <wbr/>TLS</span></a></li>
 <li><a href="#branded-keys"><span>Branded <wbr/>Keys</span></a></li>
 <li><a href="#cancelable-operations"><span>Cancelable <wbr/>Operations</span></a></li>
 <li><a href="#per-operation-functions-tree-shakeable-subpath"><span>Per-<wbr/>Operation <wbr/>Functions (<wbr/>Tree-<wbr/>Shakeable <wbr/>Subpath)</span></a></li>
