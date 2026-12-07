@@ -1,6 +1,7 @@
 import { ZodObject, type ZodTypeAny } from 'zod';
 import { CamundaValidationError } from './errors';
 import type { Logger } from './logger';
+import { requireNode } from './nodeRequire';
 
 export type ExtrasPolicy = 'ignore' | 'warn' | 'error';
 
@@ -67,9 +68,9 @@ export function detectExtrasAndMaybeThrow(opts: DetectOptions) {
   // Capture sample (root only) if capture dir configured (always for fanatical by design)
   if (settings.captureDir) {
     try {
-      const fs = require('node:fs');
+      const fs = requireNode('node:fs');
 
-      const pathMod = require('node:path');
+      const pathMod = requireNode('node:path');
       if (!fs.existsSync(settings.captureDir))
         fs.mkdirSync(settings.captureDir, { recursive: true, mode: 0o700 });
       const sig = `${operationId}|${flatIssues.sort().join('|')}`;
@@ -83,7 +84,9 @@ export function detectExtrasAndMaybeThrow(opts: DetectOptions) {
           timestamp: new Date().toISOString(),
           sample: value,
         };
-        fs.writeFileSync(file, JSON.stringify(payload, null, 2), { mode: 0o600 });
+        fs.writeFileSync(file, JSON.stringify(payload, null, 2), {
+          mode: 0o600,
+        });
         logger?.debug?.('validation.capture', file);
       }
     } catch {

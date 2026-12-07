@@ -4,6 +4,7 @@
 
 import { packageVersion } from '../runtime/version';
 import { type EnvVarKey, isSecret, SCHEMA } from './configSchema';
+import { requireNode } from './nodeRequire';
 import { isSecretLike, type Secret } from './secret';
 import type { CamundaConfig } from './unifiedConfiguration';
 
@@ -78,10 +79,10 @@ export class CamundaSupportLogger implements SupportLogger {
     this.filepath =
       config.supportLog?.filePath ||
       (typeof process !== 'undefined'
-        ? require('node:path').join(process.cwd(), 'camunda-support.log')
+        ? requireNode('node:path').join(process.cwd(), 'camunda-support.log')
         : 'camunda-support.log');
     if (!this.enabled || !isNode()) return;
-    const fs = require('node:fs') as typeof import('node:fs');
+    const fs = requireNode('node:fs') as typeof import('node:fs');
     if (fs.existsSync(this.filepath)) {
       // ensure uniqueness; append numeric suffix, with upper bound to avoid infinite loop
       let n = 1;
@@ -103,7 +104,7 @@ export class CamundaSupportLogger implements SupportLogger {
 
   log(message: string | number | boolean | object, addTimestamp = true): void {
     if (!this.enabled || !isNode()) return;
-    const fs = require('node:fs') as typeof import('node:fs');
+    const fs = requireNode('node:fs') as typeof import('node:fs');
     const msg = typeof message === 'object' ? safeStringify(message) : String(message);
     const line = addTimestamp ? `[${new Date().toISOString()}]: ${msg}\n` : `${msg}\n`;
     try {
@@ -154,7 +155,7 @@ export function writeSupportLogPreamble(logger: SupportLogger, config: CamundaCo
     );
     logger.log(`Camunda SDK version: ${packageVersion}`, false);
     try {
-      const os = require('node:os') as typeof import('node:os');
+      const os = requireNode('node:os') as typeof import('node:os');
       const osInfo = {
         platform: os.platform(),
         release: os.release(),

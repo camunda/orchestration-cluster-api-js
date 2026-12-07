@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { format, inspect } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createCamundaClient, Secret, type SecretLike } from '../src';
+import { tlsDispatcherFactory } from '../src/runtime/auth';
 import { allKeys, isSecret } from '../src/runtime/configSchema';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
@@ -185,17 +186,19 @@ describe.each<{ label: string; wrap: (v: string) => string | SecretLike }>([
     expectNoSentinel(client, 'client after token fetch');
   });
 
-  it('mtls: the private key and passphrase reach the https.Agent', () => {
-    const g = globalThis as any;
-    g.__CAMUNDA_MTLS_AGENT = undefined;
-    const client = createCamundaClient({ config: configWith(wrap, 'BASIC') as any });
-    expectNoSentinel(client, 'client');
-    const agent = g.__CAMUNDA_MTLS_AGENT;
-    // An agent-setup failure leaves no agent, which fails here.
-    expect(agent, 'mTLS agent was not created').toBeTruthy();
-    expect(agent.options.key).toBe(sentinelFor('CAMUNDA_MTLS_KEY'));
-    expect(agent.options.passphrase).toBe(sentinelFor('CAMUNDA_MTLS_KEY_PASSPHRASE'));
-    g.__CAMUNDA_MTLS_AGENT = undefined;
+  it('mtls: the private key and passphrase reach the TLS dispatcher', () => {
+    const spy = vi.spyOn(tlsDispatcherFactory, 'create');
+    try {
+      const client = createCamundaClient({ config: configWith(wrap, 'BASIC') as any });
+      expectNoSentinel(client, 'client');
+      // A dispatcher-setup failure leaves no call, which fails here.
+      expect(spy, 'mTLS dispatcher was not created').toHaveBeenCalled();
+      const tls = spy.mock.calls[0][0] as any;
+      expect(tls.key).toBe(sentinelFor('CAMUNDA_MTLS_KEY'));
+      expect(tls.passphrase).toBe(sentinelFor('CAMUNDA_MTLS_KEY_PASSPHRASE'));
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('a retained holder cannot change the credential after construction', () => {
