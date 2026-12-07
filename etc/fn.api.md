@@ -7755,12 +7755,11 @@ interface EnrichedActivatedJobActions {
     // Warning: (ae-forgotten-export) The symbol "HandlerClock" needs to be exported by the entry point index.d.ts
     clock: HandlerClock;
     // Warning: (ae-forgotten-export) The symbol "JobResult" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "JobCompletionOptions" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "JobActionReceipt" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
     complete(variables?: {
         [k: string]: any;
-    }, result?: JobResult): Promise<JobActionReceipt>;
+    }, result?: JobResult, options?: JobCompletionOptions): Promise<JobActionReceipt>;
     // Warning: (ae-forgotten-export) The symbol "JobErrorRequest" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
@@ -12223,6 +12222,9 @@ interface JobCommandRetryOptions extends Partial<JobCommandRetryConfig> {
     deadline?: number | string | null;
 }
 
+// @public
+type JobCompletionOptions = Omit<JobCompletionRequest, 'variables' | 'result' | 'jobLeaseToken'>;
+
 // @public (undocumented)
 type JobCompletionRequest = {
     variables?: {
@@ -12285,6 +12287,9 @@ type JobFailRequest = {
     };
     jobLeaseToken?: JobLeaseToken | null;
 };
+
+// @public
+type JobFailureOptions = Omit<JobFailRequest, 'errorMessage' | 'jobLeaseToken'>;
 
 // @public
 type JobFilter = {
@@ -20020,7 +20025,8 @@ class ThreadPool {
         }, handlerError?: string, terminalActions?: Array<{
             method: string;
             args: unknown[];
-        }>) => void;
+        }>,
+        failOptions?: JobFailureOptions) => void;
         onError: (err: Error) => void;
         jobContext?: Omit<ClientCallJobContext, 'jobKey'>;
     }): Promise<void>;
@@ -23140,6 +23146,7 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "SearchPaginateOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "Paginator" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "JobFailureOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ClientCallJobContext" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "activateAdHocSubProcessActivitiesPathParam_adHocSubProcessInstanceKey" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "answerProbePathParam_probeKey" needs to be exported by the entry point index.d.ts

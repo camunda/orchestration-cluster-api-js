@@ -43,6 +43,11 @@ export type {
   WorkerTransportMode,
 } from './runtime/falcon/selection';
 export type { EnrichedActivatedJob, EnrichedActivatedJobOf } from './runtime/jobActions';
+export {
+  type JobCompletionOptions,
+  JobFailureError,
+  type JobFailureOptions,
+} from './runtime/jobFailure';
 // Public re-exports for worker API
 export type { Job, JobActionReceipt, JobWorker, JobWorkerConfig } from './runtime/jobWorker';
 export { JobActionReceipt as JobActionReceiptSymbol } from './runtime/jobWorker';

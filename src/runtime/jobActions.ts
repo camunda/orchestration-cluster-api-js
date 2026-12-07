@@ -1,6 +1,7 @@
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, JobResult, ThrowJobErrorData } from '../gen/types.gen';
 import type { HandlerClock } from './clock';
+import type { JobCompletionOptions } from './jobFailure';
 import { JobActionReceipt } from './jobWorker';
 import {
   JOB_DEADLINE_STALE_PROBE,
@@ -69,7 +70,15 @@ type JobErrorRequest = ThrowJobErrorData['body'];
 
 /** Convenience action methods spliced onto an activated job. */
 export interface EnrichedActivatedJobActions {
-  complete(variables?: { [k: string]: any }, result?: JobResult): Promise<JobActionReceipt>;
+  /**
+   * Complete the job. `options` carries the remaining `JobCompletionRequest` fields, such
+   * as `businessId`.
+   */
+  complete(
+    variables?: { [k: string]: any },
+    result?: JobResult,
+    options?: JobCompletionOptions
+  ): Promise<JobActionReceipt>;
   fail(body: any): Promise<JobActionReceipt>;
   error(error: JobErrorRequest): Promise<JobActionReceipt>;
   cancelWorkflow(): Promise<JobActionReceipt>;
@@ -325,10 +334,12 @@ export function enrichActivatedJob(
   };
   job.complete = async (
     variables: { [k: string]: any } = {},
-    result?: JobResult
+    result?: JobResult,
+    options?: JobCompletionOptions
   ): Promise<JobActionReceipt> => {
     try {
       const request = snapshotRequest({
+        ...(options ?? {}),
         variables,
         jobKey: id.jobKey,
         ...(result !== undefined && { result }),

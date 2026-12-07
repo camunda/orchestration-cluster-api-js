@@ -19,6 +19,7 @@ import {
   terminalActionsSettled,
   terminalCommandSent,
 } from './jobActions';
+import { autoFailBody, jobFailureOptionsOf } from './jobFailure';
 import {
   DEFAULT_POLL_BACKOFF_MAX_MS,
   DEFAULT_POLL_BACKOFF_MIN_MS,
@@ -931,19 +932,13 @@ export class JobWorker {
     e: any
   ): Promise<void> {
     try {
-      const retries = raw.retries;
       const outcome = await runTerminalAction(
         job,
         'fail',
         () =>
           this._commandsFor(raw).failJob(
-            {
-              jobKey: raw.jobKey,
-              errorMessage: e?.message || 'Handler error',
-              retries: typeof retries === 'number' ? Math.max(0, retries - 1) : 0,
-              // Fence the failure against a superseded activation when leased.
-              ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-            },
+            // A thrown JobFailureError carries its failure options (retries, backoff, variables).
+            autoFailBody(raw, e?.message || 'Handler error', jobFailureOptionsOf(e)) as any,
             jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
           ),
         { automatic: true }
