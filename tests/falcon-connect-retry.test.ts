@@ -72,6 +72,85 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function deferredUpgradeScenario() {
+  let releaseActivation!: () => void;
+  let activationCalls = 0;
+  const fetchMock = vi.fn(async (input: unknown) => {
+    const url = typeof input === 'string' ? input : (input as Request).url;
+    if (url.endsWith('/v2/topology')) return json(nanoTopology);
+    if (url.endsWith('/v2/jobs/activation')) {
+      activationCalls++;
+      if (activationCalls === 1) {
+        await new Promise<void>((r) => {
+          releaseActivation = r;
+        });
+        return json({
+          jobs: [
+            {
+              jobKey: '1',
+              type: 'a',
+              processInstanceKey: '2',
+              processDefinitionKey: '3',
+              processDefinitionVersion: 1,
+              bpmnProcessId: 'p',
+              elementId: 'e',
+              elementInstanceKey: '4',
+              worker: 'w',
+              retries: 1,
+              deadline: Date.now() + 60_000,
+              variables: {},
+              customHeaders: {},
+              tenantId: '<default>',
+              kind: 'BPMN_ELEMENT',
+              listenerEventType: 'UNSPECIFIED',
+              processDefinitionId: 'p',
+              rootProcessInstanceKey: null,
+              tags: [],
+            },
+          ],
+        });
+      }
+      return json({ jobs: [] });
+    }
+    return new Response(null, { status: 204 });
+  });
+  const c = createCamundaClient({
+    config: {
+      CAMUNDA_REST_ADDRESS: 'http://nano:8080',
+      CAMUNDA_AUTH_STRATEGY: 'NONE',
+      CAMUNDA_WORKER_TRANSPORT: 'auto',
+    } as any,
+    fetch: fetchMock as any,
+  });
+  let handled = 0;
+  const w = c.createJobWorker({
+    jobType: 'a',
+    maxParallelJobs: 1,
+    jobHandler: () => {
+      handled++;
+      return new Promise(() => {}) as any;
+    },
+  });
+  const first = await socketAt(0, 1);
+  first.onerror?.();
+  await vi.waitFor(() => expect(activationCalls).toBe(1));
+  const second = await socketAt(1);
+  await vi.advanceTimersByTimeAsync(1);
+  second.serverSend({ type: 'welcome', heartbeatMs: 0 });
+  await vi.waitFor(() => expect(w.transport).toBe('falcon'));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(second.sentOfType('subscribe')).toHaveLength(0);
+  return {
+    c,
+    w,
+    fetchMock,
+    second,
+    release: () => releaseActivation(),
+    activationCalls: () => activationCalls,
+    handled: () => handled,
+  };
+}
+
 describe('Falcon connect timeout and retry (#860)', () => {
   it('forced falcon: handshakes that miss the window are retried until connected; no REST activation', async () => {
     const { c, calls, activations } = client('falcon', {
@@ -295,5 +374,52 @@ describe('Falcon connect timeout and retry (#860)', () => {
     await vi.waitFor(() => expect(handled).toBe(1));
     expect((w as any).activeJobs).toBeLessThanOrEqual(1);
     c.stopAllWorkers();
+  });
+
+  // Single-flight between REST activation and Falcon subscription: configure() during a
+  // deferred upgrade must not start a second activation (REST or Falcon) while the first
+  // REST activation is still pending, or maxParallelJobs: 1 is exceeded.
+  const base = {
+    CAMUNDA_REST_ADDRESS: 'http://nano:8080',
+    CAMUNDA_AUTH_STRATEGY: 'NONE',
+  };
+  it('configure() back to rest during a deferred upgrade: no second REST poll until the first settled', async () => {
+    const s = await deferredUpgradeScenario();
+    s.c.configure({
+      config: { ...base, CAMUNDA_WORKER_TRANSPORT: 'rest' } as any,
+      fetch: s.fetchMock as any,
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(s.activationCalls()).toBe(1);
+    s.release();
+    await vi.waitFor(() => expect(s.handled()).toBe(1));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(s.handled()).toBe(1);
+    expect((s.w as any).activeJobs).toBeLessThanOrEqual(1);
+    s.c.stopAllWorkers();
+  });
+
+  it('configure() to a new endpoint during a deferred upgrade: reselected Falcon subscribes only after the REST poll settled', async () => {
+    const s = await deferredUpgradeScenario();
+    s.c.configure({
+      config: {
+        ...base,
+        CAMUNDA_REST_ADDRESS: 'http://nano2:8080',
+        CAMUNDA_WORKER_TRANSPORT: 'auto',
+      } as any,
+      fetch: s.fetchMock as any,
+    });
+    const third = await socketAt(2);
+    await vi.advanceTimersByTimeAsync(1);
+    third.serverSend({ type: 'welcome', heartbeatMs: 0 });
+    await vi.waitFor(() => expect(s.w.transport).toBe('falcon'));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(third.sentOfType('subscribe')).toHaveLength(0);
+    expect(s.activationCalls()).toBe(1);
+    s.release();
+    await vi.waitFor(() => expect(third.sentOfType('subscribe')).toHaveLength(1));
+    await vi.waitFor(() => expect(s.handled()).toBe(1));
+    expect((s.w as any).activeJobs).toBeLessThanOrEqual(1);
+    s.c.stopAllWorkers();
   });
 });

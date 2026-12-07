@@ -519,6 +519,13 @@ export class JobWorker {
     // waited: never subscribe with a stale transport.
     if (this._stopped || this._falcon !== transport) return;
     if (!this._falconStillEligible()) return;
+    // Single-flight with REST: a REST activation still in flight (e.g. a reselection after
+    // configure() during a deferred upgrade) may return jobs; subscribing now would let Falcon
+    // push past capacity. _poll() starts the subscription once that activation settled.
+    if (this._inFlightActivation) {
+      this._falconStartDeferred = true;
+      return;
+    }
     const activation = this._activation;
     const sub: Subscription = {
       jobType: this._cfg.jobType,
@@ -746,6 +753,10 @@ export class JobWorker {
 
   private async _poll() {
     if (this._stopped) return;
+    // Single-flight: an activation is already pending (e.g. configure() moved the worker back
+    // to REST during a deferred Falcon upgrade). Its settle path schedules the next poll, so a
+    // second request here could only activate jobs past maxParallelJobs.
+    if (this._inFlightActivation) return;
     // If at capacity, defer
     // Batch size is the contract kernel's: min(free activation slots, AIMD activation
     // limit). 0 means full (or not admitted): wait for a slot to free up.
