@@ -201,6 +201,8 @@ export class JobWorker {
   private _name: string;
   /** Kernel-backed activation slots and AIMD limit (see workerActivation.ts). */
   private _activation: WorkerActivation;
+  /** Clock time before which this worker must not take jobs (startup jitter); see _remainingStartDelayMs. */
+  private _startNotBefore = 0;
   /** Set when a REST-to-Falcon upgrade waits for an in-flight REST activation to settle. */
   private _falconStartDeferred = false;
   /** The pending poll wait is a capacity wait (the worker was full). */
@@ -413,7 +415,15 @@ export class JobWorker {
     // jobs against capacity those REST jobs are about to take. Subscribe once _poll() has
     // reserved them (see _startDeferredFalcon).
     if (this._inFlightActivation) this._falconStartDeferred = true;
-    else void this._beginFalcon(0);
+    else void this._beginFalcon(this._remainingStartDelayMs());
+  }
+
+  /**
+   * What is left of the startup jitter drawn at start(). An upgrade that aborts the REST jitter
+   * wait must keep the rest of that delay, or it would bypass the configured job-load spreading.
+   */
+  private _remainingStartDelayMs(): number {
+    return Math.max(0, this._startNotBefore - this._client.clock.now());
   }
 
   /** Start the Falcon subscription deferred by _upgradeToFalcon, after the REST poll settled. */
@@ -421,7 +431,7 @@ export class JobWorker {
     if (!this._falconStartDeferred) return;
     this._falconStartDeferred = false;
     if (this._stopped || !this._falcon) return;
-    void this._beginFalcon(0);
+    void this._beginFalcon(this._remainingStartDelayMs());
   }
 
   /**
@@ -487,6 +497,7 @@ export class JobWorker {
   }
 
   private _beginPolling(jitterMs: number) {
+    this._startNotBefore = this._client.clock.now() + jitterMs;
     if (this._falcon) {
       void this._beginFalcon(jitterMs);
       return;

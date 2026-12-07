@@ -300,6 +300,30 @@ describe('Falcon connect timeout and retry (#860)', () => {
     c.stopAllWorkers();
   });
 
+  it('auto upgrade during the startup jitter keeps the remaining jitter before subscribing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+    // Jitter = 0.5 * 20s = 10s, drawn at start().
+    const { c, activations } = client('auto', {}, { next: () => 0.5 });
+    const w = c.createJobWorker({
+      jobType: 'a',
+      startupJitterMaxSeconds: 20,
+      jobHandler: (j) => j.complete(),
+    });
+    const first = await socketAt(0, 1);
+    first.onerror?.();
+    await vi.waitFor(() => expect(w.transport).toBe('rest'));
+    const second = await socketAt(1);
+    second.serverSend({ type: 'welcome', heartbeatMs: 0 });
+    await vi.waitFor(() => expect(w.transport).toBe('falcon'));
+    await vi.advanceTimersByTimeAsync(100);
+    // Still inside the 10s jitter: neither transport may take jobs yet.
+    expect(second.sentOfType('subscribe')).toHaveLength(0);
+    expect(activations()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.waitFor(() => expect(second.sentOfType('subscribe')).toHaveLength(1));
+    c.stopAllWorkers();
+  });
+
   it('auto upgrade while a REST activation is in flight subscribes only after it settled', async () => {
     let releaseActivation!: () => void;
     let activationCalls = 0;
