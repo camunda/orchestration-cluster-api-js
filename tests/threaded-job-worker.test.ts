@@ -433,6 +433,17 @@ describeIf('ThreadedJobWorker', () => {
       expectFailMessages: [],
       expectErrors: 1,
     },
+    // Uncloneable JobFailureError options never discard a queued complete.
+    {
+      mode: 'complete-then-throw-uncloneable-failure',
+      expectCompletions: 1,
+      expectFailMessages: [],
+    },
+    {
+      mode: 'throw-uncloneable-failure',
+      expectCompletions: 0,
+      expectFailMessages: ['uncloneable failure options'],
+    },
   ];
   for (const tc of terminalCases) {
     it(`terminal command sequence '${tc.mode}' sends the right broker commands (#753)`, async () => {

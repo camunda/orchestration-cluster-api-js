@@ -47,6 +47,21 @@ const handler = async (job, _client) => {
     await job.error({ errorCode: 'E', errorMessage: 'rejected error' }).catch(() => {});
     throw new Error('thrown after rejected error');
   }
+  // A JobFailureError whose options cannot be structured-cloned (function value) must not
+  // discard an already queued complete, nor block the automatic failure.
+  if (mode === 'complete-then-throw-uncloneable-failure') {
+    await job.complete({ done: true });
+    throw uncloneableFailure('thrown after complete');
+  }
+  if (mode === 'throw-uncloneable-failure') {
+    throw uncloneableFailure('uncloneable failure options');
+  }
   throw new Error(`unknown mode ${mode}`);
 };
+function uncloneableFailure(message) {
+  const err = new Error(message);
+  err[Symbol.for('@camunda8/orchestration-cluster-api/JobFailureError')] = true;
+  err.options = { retries: 0, variables: { fn: () => 1 } };
+  return err;
+}
 export default handler;

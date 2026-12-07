@@ -182,6 +182,8 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
         ...(job._terminalActions?.length ? { terminalActions: job._terminalActions } : {}),
       };
       if (tryPost(result)) return;
+      // Uncloneable failure options must never discard an already queued terminal command.
+      if (failOptions && tryPost({ ...result, failOptions: undefined })) return;
     }
     const result: JobResult = {
       type: 'job-result',
@@ -191,7 +193,7 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       errorMeta: jobCommandErrorMeta(err),
       ...(failOptions ? { failOptions } : {}),
     };
-    if (!tryPost(result)) {
+    if (!tryPost(result) && !(failOptions && tryPost({ ...result, failOptions: undefined }))) {
       tryPost({ type: 'job-result', taskId, ok: false, error: String(err?.message ?? err) });
     }
   } finally {
