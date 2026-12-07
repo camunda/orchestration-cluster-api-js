@@ -1,3 +1,10 @@
+# [11.0.0-alpha.31](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.30...v11.0.0-alpha.31) (2026-12-07)
+
+
+### Features
+
+* **falcon:** configurable connect timeout and retry with backoff ([#861](https://github.com/camunda/orchestration-cluster-api-js/issues/861)) ([7ec242c](https://github.com/camunda/orchestration-cluster-api-js/commit/7ec242cfbe20a928bfaab11608db41d06961be3a)), closes [#860](https://github.com/camunda/orchestration-cluster-api-js/issues/860)
+
 # [11.0.0-alpha.30](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.29...v11.0.0-alpha.30) (2026-12-07)
 
 
