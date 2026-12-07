@@ -19061,7 +19061,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:6ab988baf993927d52ebcb2f80d484bcf05296f4f9cf1c9be6f2861f4c7ff81e";
+export const SPEC_HASH: "sha256:1c75dc80c657a5ac4d976f0e9bb955820bc54ef1073a806b2bcf9c219c1e7fd2";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //
@@ -21873,6 +21873,7 @@ export type UserTaskFilterFields = {
     priority?: IntegerFilterProperty;
     elementId?: ElementId;
     name?: StringFilterProperty;
+    displayName?: StringFilterProperty;
     candidateGroup?: StringFilterProperty;
     candidateUser?: StringFilterProperty;
     tenantId?: StringFilterProperty;
@@ -21934,6 +21935,7 @@ export type UserTaskLookupResult = {
     priority: number;
     tags: TagSet;
     businessId: BusinessId | null;
+    displayName: string | null;
     creationDate: string;
     variables: {
         [key: string]: unknown;
@@ -21970,6 +21972,7 @@ export type UserTaskProperties = {
 // @public (undocumented)
 export type UserTaskResult = {
     name: string | null;
+    displayName: string | null;
     state: UserTaskStateEnum;
     assignee: string | null;
     elementId: ElementId;
@@ -22012,7 +22015,7 @@ export type UserTaskSearchQueryResult = SearchQueryResponse & {
 
 // @public (undocumented)
 export type UserTaskSearchQuerySortRequest = {
-    field: 'creationDate' | 'completionDate' | 'followUpDate' | 'dueDate' | 'priority' | 'name' | 'businessId';
+    field: 'creationDate' | 'completionDate' | 'followUpDate' | 'dueDate' | 'priority' | 'name' | 'businessId' | 'displayName';
     order?: SortOrderEnum;
 };
 

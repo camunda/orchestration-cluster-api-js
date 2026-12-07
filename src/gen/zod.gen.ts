@@ -8047,7 +8047,8 @@ export const zUserTaskSearchQuerySortRequest = /*#__PURE__*/ (() => z.object({
         'dueDate',
         'priority',
         'name',
-        'businessId'
+        'businessId',
+        'displayName'
     ]).register(z.globalRegistry, {
         description: 'The field to sort by.'
     }),
@@ -8134,6 +8135,7 @@ export const zUserTaskStateEnum = /*#__PURE__*/ (() => z.enum([
 
 export const zUserTaskResult = /*#__PURE__*/ (() => z.object({
     name: z.string().nullable(),
+    displayName: z.string().max(256).nullable(),
     state: zUserTaskStateEnum,
     assignee: z.string().nullable(),
     elementId: zElementId,
@@ -8242,6 +8244,7 @@ export const zUserTaskLookupResult = /*#__PURE__*/ (() => z.object({
     }),
     tags: zTagSet,
     businessId: zBusinessId.nullable(),
+    displayName: z.string().max(256).nullable(),
     creationDate: z.iso.datetime().register(z.globalRegistry, {
         description: 'The creation date of the user task.'
     }),
@@ -10269,6 +10272,7 @@ export const zUserTaskFilterFields = /*#__PURE__*/ (() => z.object({
     priority: zIntegerFilterProperty.optional(),
     elementId: zElementId.optional(),
     name: zStringFilterProperty.optional(),
+    displayName: zStringFilterProperty.optional(),
     candidateGroup: zStringFilterProperty.optional(),
     candidateUser: zStringFilterProperty.optional(),
     tenantId: zStringFilterProperty.optional(),

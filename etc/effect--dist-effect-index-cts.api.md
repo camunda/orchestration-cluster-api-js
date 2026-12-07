@@ -21583,6 +21583,7 @@ type UserTaskFilterFields = {
     priority?: IntegerFilterProperty;
     elementId?: ElementId;
     name?: StringFilterProperty;
+    displayName?: StringFilterProperty;
     candidateGroup?: StringFilterProperty;
     candidateUser?: StringFilterProperty;
     tenantId?: StringFilterProperty;
@@ -21644,6 +21645,7 @@ type UserTaskLookupResult = {
     priority: number;
     tags: TagSet;
     businessId: BusinessId | null;
+    displayName: string | null;
     creationDate: string;
     variables: {
         [key: string]: unknown;
@@ -21680,6 +21682,7 @@ type UserTaskProperties = {
 // @public (undocumented)
 type UserTaskResult = {
     name: string | null;
+    displayName: string | null;
     state: UserTaskStateEnum;
     assignee: string | null;
     elementId: ElementId;
@@ -21722,7 +21725,7 @@ type UserTaskSearchQueryResult = SearchQueryResponse & {
 
 // @public (undocumented)
 type UserTaskSearchQuerySortRequest = {
-    field: 'creationDate' | 'completionDate' | 'followUpDate' | 'dueDate' | 'priority' | 'name' | 'businessId';
+    field: 'creationDate' | 'completionDate' | 'followUpDate' | 'dueDate' | 'priority' | 'name' | 'businessId' | 'displayName';
     order?: SortOrderEnum;
 };
 

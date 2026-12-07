@@ -12093,7 +12093,7 @@ export type UserTaskSearchQuerySortRequest = {
     /**
      * The field to sort by.
      */
-    field: 'creationDate' | 'completionDate' | 'followUpDate' | 'dueDate' | 'priority' | 'name' | 'businessId';
+    field: 'creationDate' | 'completionDate' | 'followUpDate' | 'dueDate' | 'priority' | 'name' | 'businessId' | 'displayName';
     order?: SortOrderEnum;
 };
 
@@ -12185,6 +12185,11 @@ export type UserTaskFilterFields = {
      */
     name?: StringFilterProperty;
     /**
+     * The display name of the user task. User tasks without a display name, because the model defines none or its evaluation failed, and user tasks created before version 8.11 have no value to match and cannot be found.
+     *
+     */
+    displayName?: StringFilterProperty;
+    /**
      * The candidate group for this user task.
      */
     candidateGroup?: StringFilterProperty;
@@ -12263,6 +12268,14 @@ export type UserTaskResult = {
      * The name for this user task.
      */
     name: string | null;
+    /**
+     * The display name of the user task, evaluated from the model when the user task was
+     * created. This is `null` when the model defines no display name, when its evaluation
+     * fails, and for user tasks created before version 8.11. An empty or failed evaluation
+     * leaves the field empty.
+     *
+     */
+    displayName: string | null;
     state: UserTaskStateEnum;
     /**
      * The assignee of the user task.
@@ -12611,6 +12624,13 @@ export type UserTaskLookupResult = {
      *
      */
     businessId: BusinessId | null;
+    /**
+     * The display name of the user task, evaluated from the model when the user task was
+     * created. This is `null` when the model defines no display name or when its evaluation
+     * fails. An empty or failed evaluation leaves the field empty.
+     *
+     */
+    displayName: string | null;
     /**
      * The creation date of the user task.
      */
@@ -25610,7 +25630,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:6ab988baf993927d52ebcb2f80d484bcf05296f4f9cf1c9be6f2861f4c7ff81e
+// specHash=sha256:1c75dc80c657a5ac4d976f0e9bb955820bc54ef1073a806b2bcf9c219c1e7fd2
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
