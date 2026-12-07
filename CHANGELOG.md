@@ -1,3 +1,10 @@
+# [11.0.0-alpha.29](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.28...v11.0.0-alpha.29) (2026-12-07)
+
+
+### Bug Fixes
+
+* let thrown errors carry fail options and job.complete carry businessId ([#858](https://github.com/camunda/orchestration-cluster-api-js/issues/858)) ([ccb686a](https://github.com/camunda/orchestration-cluster-api-js/commit/ccb686a917f02b4706974ff8c501a553ff433efe)), closes [#856](https://github.com/camunda/orchestration-cluster-api-js/issues/856)
+
 # [11.0.0-alpha.28](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.27...v11.0.0-alpha.28) (2026-12-07)
 
 
