@@ -11661,7 +11661,8 @@ export type AdvancedSecretStatusFilter = {
 /**
  * The state a secret store reports for a secret.
  *
- * - `ACTIVE`: the store reports the secret as usable.
+ * - `ACTIVE`: the store does not report the secret as disabled, expired or not yet active.
+ * This does not guarantee that its value resolves.
  * - `DISABLED`: the secret was disabled in its store.
  * - `EXPIRED`: the secret's expiry date has passed.
  * - `NOT_YET_ACTIVE`: the secret's activation date is in the future.
@@ -11670,7 +11671,9 @@ export type AdvancedSecretStatusFilter = {
  * `EXPIRED` over `NOT_YET_ACTIVE`: a secret that is both disabled and expired is listed only
  * as `DISABLED`, so an `EXPIRED` filter skips it.
  *
- * A store that cannot report states reports every secret as `ACTIVE`.
+ * A store that cannot report states reports every secret as `ACTIVE`. A store that keeps
+ * every secret as a field of one container secret may list no fields at all while that
+ * container secret is disabled, so a `DISABLED` filter returns nothing for it.
  *
  */
 export const SecretStatusEnum = {
@@ -25630,7 +25633,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:1c75dc80c657a5ac4d976f0e9bb955820bc54ef1073a806b2bcf9c219c1e7fd2
+// specHash=sha256:69e14dbb0574f527dc2da8359b7c2e37e253295e54d98b08211e638bca6fbb29
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
