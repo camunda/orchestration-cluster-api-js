@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import { FakeWebSocket } from './falcon-fake-ws';
 
@@ -61,6 +61,14 @@ async function socketAt(index: number, stepMs = 100, maxMs = 120_000): Promise<F
   expect(FakeWebSocket.instances.length).toBeGreaterThan(index);
   return FakeWebSocket.instances[index];
 }
+
+// The worker reaches the transport through a dynamic import('./transport'), which resolves in
+// real time (module loading), not fake time. socketAt() bounds its wait in fake time, so on a
+// cold module cache the whole fake budget could elapse before the first socket exists. Load
+// the module up front so every test's first socket depends only on fake time.
+beforeAll(async () => {
+  await import('../src/runtime/falcon/transport');
+});
 
 beforeEach(() => {
   vi.stubGlobal('WebSocket', FakeWebSocket);
