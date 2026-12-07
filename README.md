@@ -1466,6 +1466,14 @@ CAMUNDA_MTLS_KEY_PATH=/path/to/client.key
 
 Inline PEM values (`CAMUNDA_MTLS_CERT`, `CAMUNDA_MTLS_KEY`, `CAMUNDA_MTLS_CA`) take precedence over their `_PATH` counterparts. An `https.Agent` is attached to all outbound calls (including token fetches).
 
+### Key strength (CNSA 1.0)
+
+For client keys and private CAs, use **ECDSA P-384** or **RSA-3072 or larger** (the CNSA 1.0 recommendations). Google Chrome stops trusting TLS chains with an ECDSA **P-256** CA key from **2027-03-15**, and P-256 should be treated as nearing the end of its safe life.
+
+The SDK does not enforce this. When the configured mTLS material (client key, client certificate or CA certificates) contains an EC P-256 key or an RSA key under 3072 bits, the SDK logs one warning naming the key type and then uses the material unchanged. Connections to servers whose chain uses P-256 keep working.
+
+The SDK also deliberately does not pin TLS versions, groups, curves, ciphers or signature algorithms, so hybrid post-quantum key exchange (X25519MLKEM768) is negotiated whenever the runtime and server support it — see [Post-quantum TLS](#post-quantum-tls).
+
 ## Post-quantum TLS
 
 The SDK does not pin TLS versions, key-exchange groups, curves or cipher suites. The TLS handshake uses the defaults of the JavaScript runtime, so post-quantum protection depends on the runtime:
