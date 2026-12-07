@@ -5764,7 +5764,7 @@ export function listRuntimeBackupsAsClusterAdmin(options?: Parameters<typeof _li
 }
 
 /**
- * Look up an active user task (alpha)
+ * Look up an active user task
  *
  * Returns an active user task together with the variables visible to it, read from the
  * engine's state instead of secondary storage. The task and its variables are read at the
@@ -5784,9 +5784,6 @@ export function listRuntimeBackupsAsClusterAdmin(options?: Parameters<typeof _li
  * instance is banned: an instance that hit an unrecoverable error and can only be canceled.
  *
  * Each lookup is processed by the engine. Use it when a task is opened, not for polling.
- *
- * This endpoint is an alpha feature and may be subject to change
- * in future releases.
  *
   *
  * @example Look up an active user task
@@ -7827,4 +7824,4 @@ export function updateUserTask(options?: Parameters<typeof _updateUserTask>[0]):
   return toCancelable(signal => _updateUserTask({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
 }
 
-// SENTINEL_FACADE_PREWRITE hash=36085de4459f2db3 totalWrappers=254 elements=1567 physicalLines=4148
+// SENTINEL_FACADE_PREWRITE hash=af8221532f75f5f6 totalWrappers=254 elements=1567 physicalLines=4145

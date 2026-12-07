@@ -21852,6 +21852,7 @@ type UserTaskFilterFields = {
     userTaskKey?: UserTaskKey;
     processDefinitionKey?: ProcessDefinitionKeyFilterProperty;
     processInstanceKey?: ProcessInstanceKeyFilterProperty;
+    rootProcessInstanceKey?: ProcessInstanceKeyFilterProperty;
     elementInstanceKey?: ElementInstanceKey;
     tags?: TagSet;
 };

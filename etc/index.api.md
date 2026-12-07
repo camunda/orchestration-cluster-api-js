@@ -19050,7 +19050,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:d7ccaafb971131271da216b26f55d85ef7766309f590ced8ba6eefbf6d087cf6";
+export const SPEC_HASH: "sha256:6ab988baf993927d52ebcb2f80d484bcf05296f4f9cf1c9be6f2861f4c7ff81e";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.ts
 //
@@ -21874,6 +21874,7 @@ export type UserTaskFilterFields = {
     userTaskKey?: UserTaskKey;
     processDefinitionKey?: ProcessDefinitionKeyFilterProperty;
     processInstanceKey?: ProcessInstanceKeyFilterProperty;
+    rootProcessInstanceKey?: ProcessInstanceKeyFilterProperty;
     elementInstanceKey?: ElementInstanceKey;
     tags?: TagSet;
 };
