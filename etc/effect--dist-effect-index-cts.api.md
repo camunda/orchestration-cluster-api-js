@@ -3884,6 +3884,7 @@ interface CamundaConfig {
     };
     falcon?: {
         transport: 'rest' | 'auto' | 'falcon';
+        connectTimeoutMs?: number;
     };
     // (undocumented)
     httpRetry: {
@@ -16010,6 +16011,11 @@ const SCHEMA: {
         readonly choices: readonly ["rest", "auto", "falcon"];
         readonly default: "rest";
         readonly doc: "Job worker transport: rest, falcon, or auto (falcon if offered).";
+    };
+    readonly CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: {
+        readonly type: "int";
+        readonly default: 30000;
+        readonly doc: "Timeout in ms for one Falcon connect/handshake attempt; failures retry with backoff.";
     };
     readonly CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS: {
         readonly type: "int";

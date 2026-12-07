@@ -114,8 +114,12 @@ export interface FalconTransportOptions {
   headers?: () => Promise<Record<string, string>>;
   /** Default bound (ms) on waiting for a submission credit; unset waits indefinitely. */
   submitTimeoutMs?: number;
-  /** Bound (ms) on the handshake; unset/0 waits indefinitely. */
-  connectTimeoutMs?: number;
+  /**
+   * Bound (ms) on the handshake; unset/0 waits indefinitely. A function is re-read on every
+   * (re)connect, so a configure() that changes the timeout also applies to reconnects of a live
+   * transport.
+   */
+  connectTimeoutMs?: number | (() => number | undefined);
   /** WebSocket implementation (defaults to {@link loadWebSocket}). */
   WebSocket?: WebSocketImpl;
   /** Warning sink for dropped frames. */
@@ -176,7 +180,7 @@ export class FalconTransport {
   /** Aborts the reconnect backoff sleep on close(). */
   private reconnectAbort: AbortController | null = null;
   private readonly defaultSubmitTimeoutMs?: number;
-  private readonly connectTimeoutMs?: number;
+  private readonly connectTimeoutOpt?: number | (() => number | undefined);
   private readonly headers?: () => Promise<Record<string, string>>;
   private readonly wsImpl?: WebSocketImpl;
   private readonly warn: (msg: string) => void;
@@ -197,10 +201,14 @@ export class FalconTransport {
       opts.submitTimeoutMs !== undefined && opts.submitTimeoutMs > 0
         ? opts.submitTimeoutMs
         : undefined;
-    this.connectTimeoutMs =
-      opts.connectTimeoutMs !== undefined && opts.connectTimeoutMs > 0
-        ? opts.connectTimeoutMs
-        : undefined;
+    this.connectTimeoutOpt = opts.connectTimeoutMs;
+  }
+
+  /** The handshake bound for this (re)connect attempt; undefined waits indefinitely. */
+  private get connectTimeoutMs(): number | undefined {
+    const o = this.connectTimeoutOpt;
+    const t = typeof o === 'function' ? o() : o;
+    return t !== undefined && t > 0 ? t : undefined;
   }
 
   /** True while the socket is open and has received `welcome`. */
@@ -338,9 +346,9 @@ export class FalconTransport {
               }
             }
           };
-          ws.onerror = () => {
+          ws.onerror = (ev: unknown) => {
             if (this.ws !== ws) return;
-            if (!this.open) settleReject(new Error(`falcon connect failed: ${this.url}`));
+            if (!this.open) settleReject(connectFailure(this.url, ev));
           };
           ws.onclose = () => {
             if (this.ws !== ws) {
@@ -1022,4 +1030,28 @@ export function malformedJobField(job: unknown): string | undefined {
     if (typeof v !== 'string' || v.length === 0) return `job.${k}`;
   }
   return undefined;
+}
+
+/**
+ * The upgrade failure for a socket `error` event. The `ws` package reports a rejected upgrade as
+ * "Unexpected server response: <status>"; a 401/403 there is an authentication rejection a retry
+ * cannot fix, so it gets the name `FalconAuthRejectedError` (classified fatal by the selection).
+ * Runtimes that hide the upgrade status (browsers, Node's built-in undici WebSocket) yield a
+ * generic failure, which is retried.
+ */
+export function connectFailure(url: string, ev: unknown): Error {
+  const e = ev as { message?: unknown; error?: { message?: unknown } } | null | undefined;
+  const detail = [e?.message, e?.error?.message].find((m) => typeof m === 'string') as
+    | string
+    | undefined;
+  const status = detail ? /Unexpected server response: (\d{3})/.exec(detail)?.[1] : undefined;
+  if (status === '401' || status === '403') {
+    const err = new Error(`falcon authentication rejected (HTTP ${status}): ${url}`) as Error & {
+      status?: number;
+    };
+    err.name = 'FalconAuthRejectedError';
+    err.status = Number(status);
+    return err;
+  }
+  return new Error(`falcon connect failed: ${url}${detail ? ` (${detail})` : ''}`);
 }

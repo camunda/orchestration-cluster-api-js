@@ -57,4 +57,5 @@
 | `CAMUNDA_WORKER_REQUEST_TIMEOUT` | signedInt | — | No default |  | Default long-poll timeout in ms for all workers. Negative values cause activation to complete immediately when no jobs are available. Individual JobWorkerConfig.pollTimeoutMs overrides this. |
 | `CAMUNDA_WORKER_NAME` | string | — | No default |  | Default worker name for all workers. Individual JobWorkerConfig.workerName overrides this. |
 | `CAMUNDA_WORKER_TRANSPORT` | enum(rest \| auto \| falcon) | `rest` | Optional |  | Job worker transport: rest, falcon, or auto (falcon if offered). |
+| `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS` | int | `30000` | Optional |  | Timeout in ms for one Falcon connect/handshake attempt; failures retry with backoff. |
 | `CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS` | int | — | No default |  | Default startup jitter in seconds for all workers. Individual JobWorkerConfig.startupJitterMaxSeconds overrides this. |

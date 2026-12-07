@@ -245,7 +245,8 @@ describe('CAMUNDA_WORKER_TRANSPORT', () => {
       const w = c.createJobWorker({ jobType: 'a', jobHandler: (j) => j.complete() });
       releaseProbe();
       await FakeWebSocket.next();
-      await vi.advanceTimersByTimeAsync(6000);
+      // Default CAMUNDA_FALCON_CONNECT_TIMEOUT_MS is 30s.
+      await vi.advanceTimersByTimeAsync(31_000);
       await vi.waitFor(() => expect(w.transport).toBe('rest'));
       await vi.waitFor(() => expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(true));
       c.stopAllWorkers();

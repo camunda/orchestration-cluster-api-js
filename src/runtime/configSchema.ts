@@ -260,6 +260,11 @@ export const SCHEMA = {
     default: 'rest',
     doc: 'Job worker transport: rest, falcon, or auto (falcon if offered).',
   },
+  CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: {
+    type: 'int',
+    default: 30000,
+    doc: 'Timeout in ms for one Falcon connect/handshake attempt; failures retry with backoff.',
+  },
   CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS: {
     type: 'int',
     doc: 'Default startup jitter in seconds for all workers. Individual JobWorkerConfig.startupJitterMaxSeconds overrides this.',

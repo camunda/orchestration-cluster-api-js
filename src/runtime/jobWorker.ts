@@ -3,6 +3,7 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
+  type FalconWorkerTransportSelection,
   falconSelectionKey,
   selectWorkerTransport,
   type WorkerTransportKind,
@@ -201,6 +202,10 @@ export class JobWorker {
   private _name: string;
   /** Kernel-backed activation slots and AIMD limit (see workerActivation.ts). */
   private _activation: WorkerActivation;
+  /** Clock time before which this worker must not take jobs (startup jitter); see _remainingStartDelayMs. */
+  private _startNotBefore = 0;
+  /** Set when a REST-to-Falcon upgrade waits for an in-flight REST activation to settle. */
+  private _falconStartDeferred = false;
   /** The pending poll wait is a capacity wait (the worker was full). */
   private _waitingForCapacity = false;
   /** Handler-error settlements running after their slot was released (awaited by stopGracefully). */
@@ -362,8 +367,72 @@ export class JobWorker {
       this._transportKind = 'falcon';
     } else {
       this._transportKind = 'rest';
+      // auto: Falcon was advertised but the handshake failed. The selection re-probes it in
+      // the background; move this worker to Falcon once it connects.
+      const upgrade = selection.upgrade;
+      const key = this._falconKey;
+      if (upgrade) {
+        void upgrade.then(
+          (sel) => {
+            if (sel) this._upgradeToFalcon(sel, key);
+          },
+          () => {}
+        );
+      }
     }
     this._log.info(() => ['worker.transport', { transport: this._transportKind }]);
+  }
+
+  /** Move a REST worker (auto mode, after a failed Falcon handshake) to the re-probed socket. */
+  private _upgradeToFalcon(selection: FalconWorkerTransportSelection, key: string | undefined) {
+    if (this._stopped || this._transportKind !== 'rest' || this._falcon) return;
+    if (workerTransportMode(this._client) !== 'auto') return;
+    if (falconSelectionKey(this._client as any) !== key) return;
+    if (this._cfg.withLease) return;
+    let reason: string | undefined;
+    try {
+      reason = this._falconSettingsReason() ?? this._restOnlyReason();
+    } catch {
+      return;
+    }
+    if (reason !== undefined) return;
+    // Stop scheduling REST polls; an activation already in flight finishes and its jobs are
+    // handled (with their REST-bound commands), but it schedules no further poll.
+    this._pollWait?.abort();
+    this._pollWait = null;
+    this._waitingForCapacity = false;
+    this._falcon = selection.transport;
+    this._falconKey = key;
+    this._commands = selection.module.falconCommandClient(
+      this._client,
+      selection.transport,
+      selection.restAddress
+    );
+    this._transportKind = 'falcon';
+    this._log.info(() => ['worker.transport', { transport: 'falcon', reason: 'reprobe' }]);
+    // Not started yet (autoStart: false): start() subscribes over Falcon later.
+    if (!this._startGate.requested) return;
+    // A REST activation still in flight may return jobs: subscribing now would let Falcon push
+    // jobs against capacity those REST jobs are about to take. Subscribe once _poll() has
+    // reserved them (see _startDeferredFalcon).
+    if (this._inFlightActivation) this._falconStartDeferred = true;
+    else void this._beginFalcon(this._remainingStartDelayMs());
+  }
+
+  /**
+   * What is left of the startup jitter drawn at start(). An upgrade that aborts the REST jitter
+   * wait must keep the rest of that delay, or it would bypass the configured job-load spreading.
+   */
+  private _remainingStartDelayMs(): number {
+    return Math.max(0, this._startNotBefore - this._client.clock.now());
+  }
+
+  /** Start the Falcon subscription deferred by _upgradeToFalcon, after the REST poll settled. */
+  private _startDeferredFalcon() {
+    if (!this._falconStartDeferred) return;
+    this._falconStartDeferred = false;
+    if (this._stopped || !this._falcon) return;
+    void this._beginFalcon(this._remainingStartDelayMs());
   }
 
   /**
@@ -429,6 +498,7 @@ export class JobWorker {
   }
 
   private _beginPolling(jitterMs: number) {
+    this._startNotBefore = this._client.clock.now() + jitterMs;
     if (this._falcon) {
       void this._beginFalcon(jitterMs);
       return;
@@ -461,6 +531,13 @@ export class JobWorker {
     // waited: never subscribe with a stale transport.
     if (this._stopped || this._falcon !== transport) return;
     if (!this._falconStillEligible()) return;
+    // Single-flight with REST: a REST activation still in flight (e.g. a reselection after
+    // configure() during a deferred upgrade) may return jobs; subscribing now would let Falcon
+    // push past capacity. _poll() starts the subscription once that activation settled.
+    if (this._inFlightActivation) {
+      this._falconStartDeferred = true;
+      return;
+    }
     const activation = this._activation;
     const sub: Subscription = {
       jobType: this._cfg.jobType,
@@ -668,6 +745,8 @@ export class JobWorker {
 
   private _scheduleNext(delayMs: number) {
     if (this._stopped) return;
+    // A Falcon worker receives pushed jobs: it never polls REST (see _upgradeToFalcon).
+    if (this._falcon) return;
     const wait = new AbortController();
     this._pollWait = wait;
     // Rejects when stop() aborts the wait; nothing to do in that case.
@@ -686,6 +765,10 @@ export class JobWorker {
 
   private async _poll() {
     if (this._stopped) return;
+    // Single-flight: an activation is already pending (e.g. configure() moved the worker back
+    // to REST during a deferred Falcon upgrade). Its settle path schedules the next poll, so a
+    // second request here could only activate jobs past maxParallelJobs.
+    if (this._inFlightActivation) return;
     // If at capacity, defer
     // Batch size is the contract kernel's: min(free activation slots, AIMD activation
     // limit). 0 means full (or not admitted): wait for a slot to free up.
@@ -723,6 +806,7 @@ export class JobWorker {
       this._log.debug(() => ['activation.response', { jobs: result.length }]);
     } catch (e) {
       this._inFlightActivation = null;
+      this._startDeferredFalcon();
       if (this._stopped) return; // Ignore errors after stop
       // Suppress logging + backoff for intentional cancellation (user-initiated stop).
       if ((e as any)?.name === 'CancelSdkError') {
@@ -763,11 +847,13 @@ export class JobWorker {
       return;
     }
     if (!result || result.length === 0) {
+      this._startDeferredFalcon();
       // No jobs – simply schedule next poll
       this._scheduleNext(this._cfg.pollIntervalMs);
       return;
     }
     this._activation.reserve(result.length);
+    this._startDeferredFalcon();
     // Immediately schedule next poll (long polling already provided delay)
     this._scheduleNext(0);
     for (const raw of result) {
