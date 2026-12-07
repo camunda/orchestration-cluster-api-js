@@ -1,3 +1,19 @@
+# [11.0.0-alpha.28](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.27...v11.0.0-alpha.28) (2026-12-07)
+
+
+### Bug Fixes
+
+* apply mTLS and custom CA via an undici dispatcher ([#838](https://github.com/camunda/orchestration-cluster-api-js/issues/838)) ([0998108](https://github.com/camunda/orchestration-cluster-api-js/commit/09981083e4d4a4f3313e21f7f64198be0a155c64)), closes [#platform](https://github.com/camunda/orchestration-cluster-api-js/issues/platform) [#836](https://github.com/camunda/orchestration-cluster-api-js/issues/836) [#784](https://github.com/camunda/orchestration-cluster-api-js/issues/784)
+* **auth:** port stable/10 credential-redaction hardening to main ([#840](https://github.com/camunda/orchestration-cluster-api-js/issues/840)) ([bf1d1a4](https://github.com/camunda/orchestration-cluster-api-js/commit/bf1d1a4a2ff8bea8376c8c63bd9e0f9fa40ac342)), closes [#820](https://github.com/camunda/orchestration-cluster-api-js/issues/820)
+* resolve CodeQL ReDoS, shell-injection, workflow-permissions and tooling alerts ([#850](https://github.com/camunda/orchestration-cluster-api-js/issues/850)) ([edd0b4d](https://github.com/camunda/orchestration-cluster-api-js/commit/edd0b4d6e6d1bf1a2f37849b027533ce2e8e0e71))
+
+
+### Features
+
+* add the Falcon job-worker transport behind a lazy import ([#844](https://github.com/camunda/orchestration-cluster-api-js/issues/844)) ([d90c254](https://github.com/camunda/orchestration-cluster-api-js/commit/d90c2543b6a4b9769b218efb01d5a087741425f6)), closes [#843](https://github.com/camunda/orchestration-cluster-api-js/issues/843)
+* **auth:** add static bearer token auth strategy (BEARER) ([#842](https://github.com/camunda/orchestration-cluster-api-js/issues/842)) ([5d1c634](https://github.com/camunda/orchestration-cluster-api-js/commit/5d1c6341090f71403901d8448b5fa1be23225b52)), closes [#841](https://github.com/camunda/orchestration-cluster-api-js/issues/841)
+* **tls:** warn on weak mtls keys and document cnsa 1.0 guidance ([#852](https://github.com/camunda/orchestration-cluster-api-js/issues/852)) ([f24379f](https://github.com/camunda/orchestration-cluster-api-js/commit/f24379f3596ce950b794ea8703dad3235b982d75)), closes [#851](https://github.com/camunda/orchestration-cluster-api-js/issues/851)
+
 # [11.0.0-alpha.27](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.26...v11.0.0-alpha.27) (2026-12-02)
 
 
