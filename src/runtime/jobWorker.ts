@@ -235,6 +235,10 @@ export class JobWorker {
    * transport or endpoint while the handler runs.
    */
   private readonly _falconJobs = new WeakMap<object, CamundaClient>();
+  /** Falcon jobs whose handler (or validation failure path) has ended. */
+  private readonly _handlerEnded = new WeakSet<object>();
+  /** Falcon jobs whose command reached a final settle phase while the handler still ran. */
+  private readonly _settledAwaitingHandler = new WeakSet<object>();
   /** Releases the hold each Falcon activation keeps on the socket it was delivered on. */
   private readonly _falconHolds = new WeakMap<object, () => void>();
 
@@ -982,6 +986,7 @@ export class JobWorker {
    * Falcon acknowledgements are bounded (ack timeout), so this cannot hold the slot forever.
    */
   private _releaseAfterTerminalActions(job: Job<any, any>): void {
+    this._markHandlerEnded(job);
     // Keyed on how the job was delivered, not the current transport: a Falcon job's slot
     // is held until the kernel releases it, even after the worker switched to REST.
     if (!this._falconJobs.has(job)) {
@@ -1003,7 +1008,7 @@ export class JobWorker {
    * (`Command_Settle`). A completion is counted only on its `countCompleted` output (a
    * confirmed ack, exactly once). A Falcon job's slot (which returns a job credit) is freed
    * only on its `releaseSlot` output: exactly once, when the command reaches a final phase
-   * (confirmed, rejected, or outcome unknown — never resent). A REST job's slot is freed
+   * (confirmed, rejected, or outcome unknown — never resent) AND its handler has ended. A REST job's slot is freed
    * when its handler ends (see _releaseAfterTerminalActions).
    */
   private _trackSettle(job: object): void {
@@ -1011,6 +1016,11 @@ export class JobWorker {
     trackCommandSettle(job, falcon ? 'falcon' : 'rest', (out) => {
       if (out.countCompleted) this._completedJobs++;
       if (out.releaseSlot && falcon) {
+        if (!this._handlerEnded.has(job)) {
+          // The handler is still running: hold the slot until it ends.
+          this._settledAwaitingHandler.add(job);
+          return;
+        }
         this._releaseFalconHold(job);
         this._decrementOnce();
       }
@@ -1095,7 +1105,23 @@ export class JobWorker {
         this._releaseFalconHold(raw);
         this._decrementOnce();
       }
+      this._markHandlerEnded(raw);
       finishCommandSettle(raw);
+    }
+  }
+
+  /**
+   * The handler (or the validation-failure path) has ended. A Falcon slot is freed only once
+   * BOTH the handler has ended and the command reached a final settle phase; otherwise an
+   * acked `await job.complete()` followed by more handler work would return a job credit
+   * while the handler still runs, exceeding maxParallelJobs.
+   */
+  private _markHandlerEnded(job: object): void {
+    this._handlerEnded.add(job);
+    if (this._settledAwaitingHandler.has(job)) {
+      this._settledAwaitingHandler.delete(job);
+      this._releaseFalconHold(job);
+      this._decrementOnce();
     }
   }
 
