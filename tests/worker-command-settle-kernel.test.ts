@@ -8,9 +8,11 @@ import type { SettleOutput } from '../src/runtime/contractKernel';
 import {
   commandSettleOf,
   finishCommandSettle,
+  jobCommandCallOptions,
   runTerminalAction,
   trackCommandSettle,
 } from '../src/runtime/jobActions';
+import { executeJobCommandWithRetry, JOB_COMMAND_NO_ACK_PROBE } from '../src/runtime/retry';
 
 type Outcome = { name: string; result: () => Promise<unknown> };
 
@@ -138,4 +140,60 @@ describe('worker command settle via the contract kernel', () => {
     expect(count('releaseSlot')).toBe(1);
     expect(count('countCompleted')).toBe(1);
   });
+
+  const COMMANDS = ['complete', 'fail', 'error', 'cancelWorkflow'] as const;
+
+  for (const command of COMMANDS) {
+    it(`${command}: no command reaches the transport once the kernel abandoned the activation`, async () => {
+      const { job, count } = tracked('falcon');
+      finishCommandSettle(job); // handler ended without a command: slot released
+      let sent = false;
+      const r = await runTerminalAction(job, command, async () => {
+        sent = true;
+      });
+      expect(r).toBe('skipped');
+      expect(sent).toBe(false);
+      expect(count('releaseSlot')).toBe(1);
+      expect(count('countCompleted')).toBe(0);
+    });
+
+    it(`${command}: a send that resolves without an ack (retry answered 404/409) is not counted`, async () => {
+      const { job, count } = tracked('rest');
+      await runTerminalAction(job, command, async () => {
+        // The retry layer reports a resolved-without-ack outcome through the call options.
+        const opts = jobCommandCallOptions(job as any) as any;
+        opts.jobCommandRetry[JOB_COMMAND_NO_ACK_PROBE]();
+      });
+      expect(commandSettleOf(job)?.phase).toBe('rejected');
+      expect(count('releaseSlot')).toBe(1);
+      expect(count('countCompleted')).toBe(0);
+    });
+  }
+
+  for (const [opId, status, fenced] of [
+    ['completeJob', 404, false],
+    ['failJob', 404, true],
+    ['completeJob', 409, true],
+    ['throwJobError', 409, true],
+  ] as const) {
+    it(`retry layer: ${opId} retry answered ${status} reports no ack`, async () => {
+      let calls = 0;
+      let noAck = 0;
+      const r = await executeJobCommandWithRetry(
+        async () => {
+          calls++;
+          throw httpError(calls === 1 ? 503 : status);
+        },
+        {
+          opId,
+          body: { jobKey: '1', ...(fenced ? { jobLeaseToken: 't' } : {}) },
+          settings: { unfencedFailAndError: 'off', leaseMarginMs: 0 },
+          onNoAck: () => noAck++,
+        },
+        { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0 }
+      );
+      expect(r).toBeUndefined();
+      expect(noAck).toBe(1);
+    });
+  }
 });

@@ -1089,14 +1089,18 @@ export class JobWorker {
 
   private async _failValidation(raw: ActivatedJobResult, msg: string) {
     try {
-      await this._commandsFor(raw).failJob(
-        {
-          jobKey: raw.jobKey,
-          errorMessage: msg,
-          // Fence the failure against a superseded activation when leased.
-          ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-        },
-        jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
+      // Through the activation's terminal state machine, so the settle kernel sees the send
+      // and its outcome (a confirmed failJob is final; it is not abandoned untouched).
+      await runTerminalAction(raw, 'fail', () =>
+        this._commandsFor(raw).failJob(
+          {
+            jobKey: raw.jobKey,
+            errorMessage: msg,
+            // Fence the failure against a superseded activation when leased.
+            ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+          },
+          jobCommandCallOptions(raw, this._cfg.jobCommandRetry)
+        )
       );
     } catch (e) {
       this._log.error('job.fail.validation.error', e);

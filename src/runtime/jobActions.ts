@@ -4,6 +4,7 @@ import type { HandlerClock } from './clock';
 import {
   type CommandSettle,
   makeCommandSettle,
+  maySend,
   type SettleEvent,
   type SettleOutput,
   type SettleTransport,
@@ -12,6 +13,7 @@ import {
 import type { JobCompletionOptions } from './jobFailure';
 import { JobActionReceipt } from './jobWorker';
 import {
+  JOB_COMMAND_NO_ACK_PROBE,
   JOB_DEADLINE_STALE_PROBE,
   type JobCommandRetryConfig,
   type OperationOptions,
@@ -69,6 +71,10 @@ export function jobCommandCallOptions(
       ...(typeof d === 'number' || typeof d === 'string' ? { deadline: d } : {}),
       // Live: a timeout change while this command backs off stops its within-lease retries.
       [JOB_DEADLINE_STALE_PROBE]: () => !!job?.[JOB_DEADLINE_STALE],
+      // A resolved send that got no successful ack (retry answered 404/409) is not confirmed.
+      [JOB_COMMAND_NO_ACK_PROBE]: () => {
+        if (job && typeof job === 'object') noAckJobs.add(job);
+      },
     } as OperationOptions['jobCommandRetry'],
   };
 }
@@ -239,6 +245,9 @@ interface SettleTracker {
 
 const settleTrackers = new WeakMap<object, SettleTracker>();
 
+/** Activations whose current send resolved without a successful acknowledgement. */
+const noAckJobs = new WeakSet<object>();
+
 /** Track this activation's job-command settle lifecycle through the contract kernel. */
 export function trackCommandSettle(
   job: object,
@@ -308,11 +317,16 @@ export function runTerminalAction(
   const run = ledger.tail.then(async (): Promise<'sent' | 'skipped'> => {
     if (ledger.state === 'settled') return 'skipped';
     if (opts.automatic && ledger.state !== 'idle') return 'skipped';
+    // The settle kernel already reached a final phase (e.g. abandoned once the handler ended
+    // and its slot was released): no further command may reach the broker.
+    const tracked = settleTrackers.get(job);
+    if (tracked && !maySend(tracked.cmd)) return 'skipped';
     const attempt = { command };
     ledger.attempts.push(attempt);
     const before = ledger.state;
     ledger.state = 'terminal-sent';
     feedSettle(job, 'send', command);
+    noAckJobs.delete(job);
     try {
       await send();
     } catch (e) {
@@ -325,7 +339,11 @@ export function runTerminalAction(
       }
       throw e;
     }
-    feedSettle(job, 'ackOk', command);
+    // A retry answered 404 (job gone) or 409 (superseded) resolves without an ack: final,
+    // but not a confirmed completion.
+    const noAck = noAckJobs.has(job);
+    noAckJobs.delete(job);
+    feedSettle(job, noAck ? 'ackRejected' : 'ackOk', command);
     ledger.state = 'settled';
     return 'sent';
   });
