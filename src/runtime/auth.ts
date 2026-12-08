@@ -1,4 +1,5 @@
 import { type Clock, liveClock } from './clock';
+import { splitPemCertificates } from './linearText';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
 import { createRedactor, redactSecrets } from './secretRedaction';
@@ -808,9 +809,8 @@ function warnWeakMtlsKeys(
   } catch {
     /* unparsable or encrypted key: the TLS layer reports real problems */
   }
-  const certs = (pem: string | undefined) =>
-    // Include OpenSSL TRUSTED CERTIFICATE blocks: Node's X509Certificate and TLS accept them.
-    pem?.match(/-----BEGIN (TRUSTED )?CERTIFICATE-----[\s\S]+?-----END \1CERTIFICATE-----/g) ?? [];
+  // Include OpenSSL TRUSTED CERTIFICATE blocks: Node's X509Certificate and TLS accept them.
+  const certs = splitPemCertificates;
   const inspect = (what: string, pem: string | undefined) => {
     for (const c of certs(pem)) {
       try {

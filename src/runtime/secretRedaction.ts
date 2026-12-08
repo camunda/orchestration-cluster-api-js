@@ -1,3 +1,5 @@
+import { stripTrailingEquals } from './linearText';
+
 /**
  * Redaction of known secret values from foreign text (error messages, names, codes, logs).
  *
@@ -39,7 +41,7 @@ function base64Forms(s: string): string[] {
   const b64 = base64(s);
   if (!b64) return [];
   const url = b64.replace(/\+/g, '-').replace(/\//g, '_');
-  return [b64, b64.replace(/=+$/, ''), url, url.replace(/=+$/, '')].filter((f) => f.length > 0);
+  return [b64, stripTrailingEquals(b64), url, stripTrailingEquals(url)].filter((f) => f.length > 0);
 }
 
 const JSON_SHORT: Record<string, string> = {
