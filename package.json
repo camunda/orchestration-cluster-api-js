@@ -164,6 +164,7 @@
     "@semantic-release/git": "^11.0.0",
     "@types/node": "^22.20.7",
     "@types/single-line-log": "^1.1.2",
+    "@types/ws": "^8.18.2",
     "assert-json-body": "^1.8.1",
     "camunda-schema-bundler": "^2.6.0",
     "chalk": "^5.6.2",
@@ -178,7 +179,8 @@
     "typedoc": "^0.28.19",
     "typedoc-plugin-markdown": "^4.12.0",
     "typescript": "^5.4.5",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.9",
+    "ws": "^8.23.1"
   },
   "overrides": {
     "@semantic-release/github": "^11.0.6",

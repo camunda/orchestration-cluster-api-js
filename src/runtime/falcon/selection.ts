@@ -3,9 +3,11 @@
 // Small and eager by design: the Falcon transport itself is reached only via the
 // dynamic `import('./transport')` below, so a REST-only consumer never loads it.
 
+import { getMtlsMaterial, type MtlsMaterial } from '../auth';
 import { type Clock, liveClock } from '../clock';
 import { liveRandom, type RandomSource } from '../random';
 import { isSecretLike, secretDigest } from '../secret';
+import type { CamundaConfig } from '../unifiedConfiguration';
 import type { FalconTransport } from './transport';
 
 /** Job-worker transport mode (`CAMUNDA_WORKER_TRANSPORT`). */
@@ -53,7 +55,11 @@ export interface FalconSelectionClient {
     /** OAuth token audience: the socket's token is minted for it, so a change needs a new socket. */
     tokenAudience?: string;
     falcon?: { transport: WorkerTransportMode; connectTimeoutMs?: number };
-    /** Custom TLS (mTLS / private CA): the WebSocket cannot carry it, so Falcon is not used. */
+    /**
+     * Custom TLS (mTLS / private CA). On Node the Falcon socket carries it through the `ws`
+     * package, using the same resolved material as REST; without `ws` (or in a browser) Falcon
+     * is not used.
+     */
     mtls?: object;
   };
   getAuthHeaders(): Promise<Record<string, string>>;
@@ -157,6 +163,40 @@ function fingerprint(o: object | undefined): string {
   return fp;
 }
 
+/** Digests of resolved TLS material (hash only: the PEMs never leave auth.ts in plaintext form). */
+const materialDigests = new WeakMap<object, string>();
+/**
+ * Fingerprint of the TLS settings AND the material they resolve to. Certificate/key/CA files
+ * renewed in place keep the same paths, so the settings alone would not change; REST re-reads
+ * them for a new configuration object, and Falcon must notice the same rotation.
+ */
+function tlsFingerprint(cfg: ReturnType<FalconSelectionClient['getConfig']>): string {
+  if (!cfg.mtls) return '-';
+  let material: MtlsMaterial | undefined;
+  try {
+    material = getMtlsMaterial(cfg as unknown as CamundaConfig);
+  } catch {
+    material = undefined;
+  }
+  let digest = '-';
+  if (material) {
+    const known = materialDigests.get(material);
+    if (known !== undefined) digest = known;
+    else {
+      digest = hashString(
+        JSON.stringify([
+          material.ca ?? null,
+          material.cert ?? null,
+          material.key ?? null,
+          material.passphrase ?? null,
+        ])
+      );
+      materialDigests.set(material, digest);
+    }
+  }
+  return `${fingerprint(cfg.mtls)}:${digest}`;
+}
+
 /**
  * Key of the configuration a Falcon selection was made for. A worker compares it with the
  * current key to detect that its active subscription no longer matches the configuration.
@@ -173,7 +213,7 @@ export function falconSelectionKey(client: FalconSelectionClient): string {
     fingerprint(cfg.oauth),
     `aud:${cfg.tokenAudience ?? ''}`,
     // TLS settings decide whether Falcon is usable at all, so a change invalidates the selection.
-    fingerprint(cfg.mtls),
+    tlsFingerprint(cfg),
   ].join('|');
 }
 
@@ -262,12 +302,13 @@ async function select(
     const now = client.getConfig();
     return now.restAddress !== boundAddress || (now.restAddressExact === true) !== boundExact;
   };
-  // A (re)connect must also stop once configure() made the socket ineligible: custom TLS the
-  // socket would not apply, or a mode that no longer uses Falcon.
+  // A (re)connect must also stop once configure() made the socket ineligible: TLS settings
+  // other than the ones this socket was built with, or a mode that no longer uses Falcon.
+  const boundTls = tlsFingerprint(cfg);
   const ineligible = () => {
     const now = client.getConfig();
     const m = now.falcon?.transport;
-    return !!now.mtls || (m !== 'auto' && m !== 'falcon');
+    return tlsFingerprint(now) !== boundTls || (m !== 'auto' && m !== 'falcon');
   };
   const boundHeaders = async () => {
     if (endpointChanged())
@@ -290,15 +331,36 @@ async function select(
   const log = client.logger().scope('falcon');
   // The mode can change after a worker was created (autoStart: false + reconfigure): honour it.
   if (mode !== 'auto' && mode !== 'falcon') return { kind: 'rest' };
+  let tls: MtlsMaterial | undefined;
   if (cfg.mtls) {
-    // The REST client applies custom TLS through its fetch dispatcher; the WebSocket would not.
-    const msg = 'falcon: custom TLS (mTLS / CA) settings are not supported by the Falcon socket';
-    if (mode === 'falcon') throw new Error(`${msg}; set CAMUNDA_WORKER_TRANSPORT=rest or auto`);
-    log.info(`${msg}; job workers use REST`);
-    return { kind: 'rest' };
+    // Custom TLS rides on the `ws` package (Node only), with the very material the REST
+    // dispatcher uses. When that is impossible, say why once and stay on REST.
+    const unsupported = (why: string): WorkerTransportSelection => {
+      const msg = `falcon: custom TLS (mTLS / CA) settings ${why}`;
+      if (mode === 'falcon') throw new Error(`${msg}; set CAMUNDA_WORKER_TRANSPORT=rest or auto`);
+      log.info(`${msg}; job workers use REST`);
+      return { kind: 'rest' };
+    };
+    // Undefined outside Node (a browser WebSocket cannot carry TLS) or when unreadable.
+    tls = getMtlsMaterial(cfg as unknown as CamundaConfig, log as any);
+    if (!tls) return unsupported('cannot be applied to the Falcon socket in this runtime');
+    let available = false;
+    try {
+      available = await (await loadTransportModule()).isWsAvailable();
+    } catch {
+      available = false;
+    }
+    if (!available)
+      return unsupported(
+        'need the optional peer dependency "ws" on the Falcon socket, and it is not installed (npm install ws)'
+      );
+    if (entry.closed) return { kind: 'rest' };
   }
   let path = DEFAULT_FALCON_PATH;
   if (mode === 'auto') {
+    // configure() may have run during the asynchronous `ws` check: the probe would pair this
+    // selection's endpoint with the client's new fetch (and its new mTLS identity).
+    if (entry.closed || endpointChanged() || ineligible()) return { kind: 'rest' };
     const nano = await detectNano(
       cfg.restAddress,
       clientFetch(client),
@@ -342,6 +404,7 @@ async function select(
         // Re-read on every (re)connect of this transport, not only the first handshake.
         connectTimeoutMs,
         warn: (m) => log.warn(m),
+        tls,
         clock: client.clock,
         random: client.random,
       });

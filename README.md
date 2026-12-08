@@ -1160,8 +1160,10 @@ Some workers cannot use Falcon and always use REST in `auto`, even when the prob
 
 - workers created with `withLease: true` (Falcon has no leased activation);
 - clients whose `CAMUNDA_DEFAULT_TENANT_ID` is not `<default>` (Falcon serves the default tenant only);
-- clients with custom TLS settings (mTLS certificates or a custom CA), which the WebSocket does not apply;
+- clients with custom TLS settings (mTLS certificates or a custom CA) when the optional `ws` package is not installed, or in a browser (the client logs why once);
 - clients with response validation enabled (`CAMUNDA_SDK_VALIDATION` with `res:` other than `none`), because pushed jobs do not pass through the REST response validation.
+
+With custom TLS settings on Node.js, install `ws` (`npm install ws`): the Falcon socket then uses it with the same CA, client certificate, key and passphrase as the REST requests, instead of the built-in WebSocket, which cannot carry them.
 
 <!-- snippet-source: examples/readme.ts | regions: ReadmeWorkerTransport -->
 ```ts

@@ -657,8 +657,78 @@ export function configuredSecretsForRedaction(cfg: CamundaConfig): (string | und
 
 type FetchLike = (input: RequestInfo, init?: RequestInit) => Promise<Response>;
 
+/** TLS material (PEM strings) read from the mTLS / custom-CA configuration. */
+export interface MtlsMaterial {
+  cert?: string;
+  key?: string;
+  ca?: string;
+  passphrase?: string;
+}
+
+/**
+ * One resolved TLS material object per configuration: the REST dispatcher and the Falcon
+ * WebSocket (issue #873) both use exactly this object, so the two transports never drift.
+ */
+const mtlsMaterials = new WeakMap<object, MtlsMaterial | null>();
 /** One TLS dispatcher per configuration, shared by the REST client and the OAuth manager. */
 const mtlsDispatchers = new WeakMap<object, object | null>();
+
+/**
+ * Returns the configured mTLS / custom-CA material (inline PEM wins over a path), or
+ * undefined when none is configured, outside Node, or when it cannot be loaded (a warning is
+ * logged once per configuration). Never throws.
+ */
+export function getMtlsMaterial(cfg: CamundaConfig, logger?: Logger): MtlsMaterial | undefined {
+  if (!cfg.mtls || !node || typeof process === 'undefined' || !process.versions?.node)
+    return undefined;
+  const known = mtlsMaterials.get(cfg);
+  if (known !== undefined) return known ?? undefined;
+  let result: MtlsMaterial | null = null;
+  try {
+    const { fs } = node;
+    const material: MtlsMaterial = {};
+    // Inline PEM wins; otherwise read from the configured path.
+    const pem = (inline?: string, path?: string) =>
+      inline || (path ? fs.readFileSync(path, 'utf8') : inline);
+    if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
+    if (cfg.mtls.key || cfg.mtls.keyPath)
+      material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
+    if (typeof material.key === 'string' && material.key) {
+      // Seed redaction with the exact snapshot the transports retain; drop any cache computed
+      // from a different read of the key file.
+      loadedMtlsKeys.set(cfg, material.key);
+      configuredSecretsCache.delete(cfg);
+    }
+    if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
+    if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
+    warnWeakMtlsKeys(material, logger);
+    if (material.cert || material.key || material.ca) result = Object.freeze(material);
+  } catch (e) {
+    logMtlsFailure(cfg, e, logger);
+  }
+  try {
+    mtlsMaterials.set(cfg, result);
+  } catch {
+    /* ignore */
+  }
+  return result ?? undefined;
+}
+
+function logMtlsFailure(cfg: CamundaConfig, e: unknown, logger?: Logger): void {
+  // Only a redacted message is logged: the raw error may echo key material.
+  try {
+    const m: unknown = (e as any)?.message;
+    logger?.warn(
+      'Failed to create mTLS dispatcher – proceeding without mTLS',
+      redactSecrets(typeof m === 'string' ? m : 'unknown error', [
+        cfg.mtls?.key?.reveal(),
+        cfg.mtls?.keyPassphrase?.reveal(),
+      ])
+    );
+  } catch {
+    /* never throw */
+  }
+}
 
 /**
  * Returns the undici dispatcher carrying the configured mTLS / custom-CA material, or
@@ -671,39 +741,13 @@ export function getMtlsDispatcher(cfg: CamundaConfig, logger?: Logger): object |
   const known = mtlsDispatchers.get(cfg);
   if (known !== undefined) return known ?? undefined;
   let dispatcher: object | null = null;
-  try {
-    const { fs } = node;
-    const material: { cert?: string; key?: string; ca?: string; passphrase?: string } = {};
-    // Inline PEM wins; otherwise read from the configured path.
-    const pem = (inline?: string, path?: string) =>
-      inline || (path ? fs.readFileSync(path, 'utf8') : inline);
-    if (cfg.mtls.cert || cfg.mtls.certPath) material.cert = pem(cfg.mtls.cert, cfg.mtls.certPath);
-    if (cfg.mtls.key || cfg.mtls.keyPath)
-      material.key = pem(cfg.mtls.key?.reveal(), cfg.mtls.keyPath);
-    if (typeof material.key === 'string' && material.key) {
-      // Seed redaction with the exact snapshot the dispatcher retains; drop any cache computed
-      // from a different read of the key file.
-      loadedMtlsKeys.set(cfg, material.key);
-      configuredSecretsCache.delete(cfg);
-    }
-    if (cfg.mtls.ca || cfg.mtls.caPath) material.ca = pem(cfg.mtls.ca, cfg.mtls.caPath);
-    if (cfg.mtls.keyPassphrase) material.passphrase = cfg.mtls.keyPassphrase.reveal();
-    warnWeakMtlsKeys(material, logger);
-    if (material.cert || material.key || material.ca)
-      dispatcher = node.createTlsDispatcher(material);
-  } catch (e) {
-    // Only a redacted message is logged: the raw error may echo key material.
-    let msg = 'unknown error';
+  const material = getMtlsMaterial(cfg, logger);
+  if (material) {
     try {
-      const m: unknown = (e as any)?.message;
-      if (typeof m === 'string') msg = m;
-    } catch {
-      /* ignore */
+      dispatcher = node.createTlsDispatcher({ ...material });
+    } catch (e) {
+      logMtlsFailure(cfg, e, logger);
     }
-    logger?.warn(
-      'Failed to create mTLS dispatcher – proceeding without mTLS',
-      redactSecrets(msg, [cfg.mtls.key?.reveal(), cfg.mtls.keyPassphrase?.reveal()])
-    );
   }
   try {
     mtlsDispatchers.set(cfg, dispatcher);

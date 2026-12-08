@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
+import { _setWsImporter } from '../src/runtime/falcon/transport';
 import { FakeWebSocket } from './falcon-fake-ws';
 
 /** Falcon review fixes (PR 844, round 23): configure() re-checks a
@@ -52,7 +53,15 @@ async function subscribed(w: any) {
 }
 
 beforeEach(() => vi.stubGlobal('WebSocket', FakeWebSocket));
+// Custom TLS needs the `ws` package (issue #873); these cases cover the "ws not installed"
+// fallback, so a real socket is never dialled.
+beforeEach(() =>
+  _setWsImporter(async () => {
+    throw new Error('Cannot find module ws');
+  })
+);
 afterEach(() => {
+  _setWsImporter();
   FakeWebSocket.reset();
   vi.unstubAllGlobals();
 });
@@ -78,11 +87,12 @@ describe('configure() moves an idle Falcon worker without a pushed job', () => {
     });
   }
 
-  it('forced falcon + custom TLS: stops the idle worker', async () => {
+  // Issue #873: on Node the socket carries custom TLS via `ws`; without it, forced Falcon stops.
+  it('forced falcon + custom TLS (ws missing): stops the idle worker', async () => {
     const { c, w, calls, config } = setup('falcon');
     await subscribed(w);
     c.configure({ config: { ...config, CAMUNDA_MTLS_CA: 'ca-pem' } } as any);
-    expect((w as any)._stopped).toBe(true);
+    await vi.waitFor(() => expect((w as any)._stopped).toBe(true));
     await new Promise((r) => setTimeout(r, 30));
     expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(false);
     c.stopAllWorkers();
