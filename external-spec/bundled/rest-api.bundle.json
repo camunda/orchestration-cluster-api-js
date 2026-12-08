@@ -52251,7 +52251,7 @@
             ]
           },
           "elementId": {
-            "description": "The model-defined id of the element that caused this change, if any.",
+            "description": "The model-defined id of the element that caused this change, if any. This can\nbelong to a different process instance than the variable, for example the parent's\ncall activity for `CALL_ACTIVITY_INPUT`.\n",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ElementIdFilterProperty"
@@ -52259,7 +52259,7 @@
             ]
           },
           "elementInstanceKey": {
-            "description": "The key of the element instance that caused this change, if any.",
+            "description": "The key of the element instance that caused this change, if any. This can belong to\na different process instance than the variable, for example the parent's call\nactivity for `CALL_ACTIVITY_INPUT`.\n",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ElementInstanceKeyFilterProperty"
@@ -52467,7 +52467,7 @@
                 "$ref": "#/components/schemas/ElementInstanceKey"
               }
             ],
-            "description": "The key of the element instance that caused this change, if any.",
+            "description": "The key of the element instance that caused this change, if any. This can belong to\na different process instance than the variable, for example the parent's call\nactivity for `CALL_ACTIVITY_INPUT`.\n",
             "nullable": true
           },
           "elementId": {
@@ -52476,7 +52476,7 @@
                 "$ref": "#/components/schemas/ElementId"
               }
             ],
-            "description": "The model-defined id of the element that caused this change, if any.",
+            "description": "The model-defined id of the element that caused this change, if any. This can\nbelong to a different process instance than the variable, for example the parent's\ncall activity for `CALL_ACTIVITY_INPUT`.\n",
             "nullable": true
           },
           "processInstanceKey": {

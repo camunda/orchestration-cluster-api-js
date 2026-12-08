@@ -19264,7 +19264,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:eed8b21514ba741265b6594e5f906dc00359f546f7ea8252b8f9c7454a0962af";
+export const SPEC_HASH: "sha256:1e631416ee8ff0fb3e9248e9850f4a49641f704a097f65f3661732474441af51";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.ts
 //
