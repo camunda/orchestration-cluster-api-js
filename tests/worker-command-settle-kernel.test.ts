@@ -1,0 +1,141 @@
+// The worker's job-command settle path runs through the contract kernel's `settle` machine
+// (src/runtime/contractKernel.ts, `Command_Settle` in camunda/orchestration-cluster-api-ada).
+// Every way a terminal command can end is mapped to a kernel event, and the slot release and
+// completion count come only from the kernel's outputs: each fires at most once, a completion
+// only on a confirmed ack, and nothing follows an unknown outcome.
+import { describe, expect, it } from 'vitest';
+import type { SettleOutput } from '../src/runtime/contractKernel';
+import {
+  commandSettleOf,
+  finishCommandSettle,
+  runTerminalAction,
+  trackCommandSettle,
+} from '../src/runtime/jobActions';
+
+type Outcome = { name: string; result: () => Promise<unknown> };
+
+const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
+
+/** Every way one send can end, with the settle phase and outputs it must produce. */
+const OUTCOMES: Array<
+  Outcome & { phase: string; released: number; completed: number; laterSendSkipped: boolean }
+> = [
+  {
+    name: 'ack ok',
+    result: async () => undefined,
+    phase: 'confirmed',
+    released: 1,
+    completed: 1,
+    laterSendSkipped: true,
+  },
+  {
+    name: '404 (job gone)',
+    result: async () => {
+      throw httpError(404);
+    },
+    phase: 'rejected',
+    released: 1,
+    completed: 0,
+    laterSendSkipped: true,
+  },
+  {
+    name: 'outcome unknown',
+    result: async () => {
+      throw Object.assign(new Error('socket hang up'), { outcomeUnknown: true });
+    },
+    phase: 'unknown',
+    released: 1,
+    completed: 0,
+    laterSendSkipped: true,
+  },
+  {
+    name: '504 after send',
+    result: async () => {
+      throw httpError(504);
+    },
+    phase: 'unknown',
+    released: 1,
+    completed: 0,
+    laterSendSkipped: true,
+  },
+  {
+    name: '400 rejected with a response',
+    result: async () => {
+      throw httpError(400);
+    },
+    phase: 'pending',
+    released: 0,
+    completed: 0,
+    laterSendSkipped: false,
+  },
+  {
+    name: 'provably unsent',
+    result: async () => {
+      throw new Error('request was never sent');
+    },
+    phase: 'pending',
+    released: 0,
+    completed: 0,
+    laterSendSkipped: false,
+  },
+];
+
+function tracked(transport: 'rest' | 'falcon') {
+  const job = {};
+  const outputs: SettleOutput[] = [];
+  trackCommandSettle(job, transport, (o) => outputs.push(o));
+  const count = (k: 'releaseSlot' | 'countCompleted') => outputs.filter((o) => o[k]).length;
+  return { job, outputs, count };
+}
+
+describe('worker command settle via the contract kernel', () => {
+  for (const transport of ['rest', 'falcon'] as const) {
+    for (const c of OUTCOMES) {
+      it(`${transport}: ${c.name} → ${c.phase}`, async () => {
+        const { job, count } = tracked(transport);
+        await runTerminalAction(job, 'complete', c.result).catch(() => {});
+        expect(commandSettleOf(job)?.phase).toBe(c.phase);
+        expect(count('releaseSlot')).toBe(c.released);
+        expect(count('countCompleted')).toBe(c.completed);
+
+        // A later command: skipped after a final phase (never resent after unknown).
+        let sent = false;
+        const r = await runTerminalAction(job, 'fail', async () => {
+          sent = true;
+        });
+        expect(r === 'skipped').toBe(c.laterSendSkipped);
+        expect(sent).toBe(!c.laterSendSkipped);
+
+        // The handler ends: the slot is released exactly once overall, completion counted
+        // at most once, whatever happened.
+        finishCommandSettle(job);
+        finishCommandSettle(job);
+        expect(count('releaseSlot')).toBe(1);
+        expect(count('countCompleted')).toBeLessThanOrEqual(1);
+      });
+    }
+  }
+
+  it('a handler that sends nothing is abandoned: slot released, not counted', () => {
+    const { job, count } = tracked('falcon');
+    finishCommandSettle(job);
+    expect(commandSettleOf(job)?.phase).toBe('rejected');
+    expect(count('releaseSlot')).toBe(1);
+    expect(count('countCompleted')).toBe(0);
+  });
+
+  it('the slot is not released while a command is in flight', async () => {
+    const { job, count } = tracked('falcon');
+    let ack!: () => void;
+    const p = runTerminalAction(job, 'complete', () => new Promise<void>((r) => (ack = r)));
+    await Promise.resolve();
+    await Promise.resolve();
+    finishCommandSettle(job); // ignored: the command is `sent`
+    expect(commandSettleOf(job)?.phase).toBe('sent');
+    expect(count('releaseSlot')).toBe(0);
+    ack();
+    await p;
+    expect(count('releaseSlot')).toBe(1);
+    expect(count('countCompleted')).toBe(1);
+  });
+});

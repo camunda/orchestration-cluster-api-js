@@ -13,12 +13,14 @@ import type { FalconTransport, JobFrame, Subscription } from './falcon/transport
 import {
   type EnrichedActivatedJob,
   enrichActivatedJob,
+  finishCommandSettle,
   JOB_COMMAND_RETRY_OVERRIDE,
   jobCommandCallOptions,
   runTerminalAction,
   terminalActionIssued,
   terminalActionsSettled,
   terminalCommandSent,
+  trackCommandSettle,
 } from './jobActions';
 import { autoFailBody, jobFailureOptionsOf } from './jobFailure';
 import {
@@ -210,6 +212,8 @@ export class JobWorker {
   private _waitingForCapacity = false;
   /** Handler-error settlements running after their slot was released (awaited by stopGracefully). */
   private readonly _backgroundSettlements = new Set<Promise<unknown>>();
+  /** Jobs whose terminal command the broker confirmed (kernel `countCompleted` outputs). */
+  private _completedJobs = 0;
   private _stopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null; // CancelablePromise-like
@@ -292,6 +296,13 @@ export class JobWorker {
   }
   get activeJobs() {
     return this._activation.inFlight;
+  }
+  /**
+   * Number of jobs whose terminal command (complete, fail, error) this worker sent and the
+   * broker confirmed. A command with an unknown outcome or a rejection is not counted.
+   */
+  get completedJobs() {
+    return this._completedJobs;
   }
   get stopped() {
     return this._stopped;
@@ -874,6 +885,7 @@ export class JobWorker {
       this._decrementOnce();
       return;
     }
+    this._trackSettle(raw);
     // Validation of input/custom headers
     let job: Job<any, any>;
     // Preparing the job (schema validation, enrichment) must never strand its permit:
@@ -971,18 +983,38 @@ export class JobWorker {
    */
   private _releaseAfterTerminalActions(job: Job<any, any>): void {
     // Keyed on how the job was delivered, not the current transport: a Falcon job's slot
-    // is held until its command settles even after the worker switched to REST.
-    if (this._falconJobs.has(job) && terminalActionIssued(job)) {
+    // is held until the kernel releases it, even after the worker switched to REST.
+    if (!this._falconJobs.has(job)) {
+      // REST: a freed slot returns no job credit, so a stalled command must not hold it.
+      this._releaseFalconHold(job);
+      this._decrementOnce();
+    }
+    if (terminalActionIssued(job)) {
       void terminalActionsSettled(job)
         .catch(() => {})
-        .finally(() => {
-          this._releaseFalconHold(job);
-          this._decrementOnce();
-        });
+        .finally(() => finishCommandSettle(job));
       return;
     }
-    this._releaseFalconHold(job);
-    this._decrementOnce();
+    finishCommandSettle(job);
+  }
+
+  /**
+   * Route this activation's job commands through the contract kernel's settle machine
+   * (`Command_Settle`). A completion is counted only on its `countCompleted` output (a
+   * confirmed ack, exactly once). A Falcon job's slot (which returns a job credit) is freed
+   * only on its `releaseSlot` output: exactly once, when the command reaches a final phase
+   * (confirmed, rejected, or outcome unknown — never resent). A REST job's slot is freed
+   * when its handler ends (see _releaseAfterTerminalActions).
+   */
+  private _trackSettle(job: object): void {
+    const falcon = this._falconJobs.has(job);
+    trackCommandSettle(job, falcon ? 'falcon' : 'rest', (out) => {
+      if (out.countCompleted) this._completedJobs++;
+      if (out.releaseSlot && falcon) {
+        this._releaseFalconHold(job);
+        this._decrementOnce();
+      }
+    });
   }
 
   /**
@@ -1059,8 +1091,11 @@ export class JobWorker {
     } catch (e) {
       this._log.error('job.fail.validation.error', e);
     } finally {
-      this._releaseFalconHold(raw);
-      this._decrementOnce();
+      if (!this._falconJobs.has(raw)) {
+        this._releaseFalconHold(raw);
+        this._decrementOnce();
+      }
+      finishCommandSettle(raw);
     }
   }
 

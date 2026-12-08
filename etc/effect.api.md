@@ -12648,6 +12648,7 @@ class JobWorker {
     constructor(client: CamundaClient, cfg: JobWorkerConfig);
     // (undocumented)
     get activeJobs(): number;
+    get completedJobs(): number;
     // (undocumented)
     get name(): string;
     // @internal

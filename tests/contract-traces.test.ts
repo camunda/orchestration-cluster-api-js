@@ -29,10 +29,12 @@ interface TraceFile {
 const TRACE_DIR = join(__dirname, 'contract', 'traces');
 const EXPECTED_FILES = [
   'backpressure.json',
+  'handler.json',
   'http_gate.json',
   'lease.json',
   'retry.json',
   'rpc_gate.json',
+  'settle.json',
   'slots.json',
 ];
 
@@ -237,6 +239,63 @@ const httpGate: Machine<K.HttpGateState> = {
   },
 };
 
+const handler: Machine<null> = {
+  make: () => null,
+  apply(_s, e) {
+    if (e.type !== 'decide') return unknownEvent('handler', e.type);
+    return {
+      state: null,
+      output: K.decideHandler({
+        outcome: e.outcome,
+        kind: e.kind,
+        ledgerTerminal: e.ledgerTerminal,
+        jobRetries: e.jobRetries,
+        askedRetries: e.askedRetries,
+      }),
+    };
+  },
+  project: () => ({}),
+};
+
+const SETTLE_EVENTS = new Set<string>([
+  'send',
+  'ackOk',
+  'ackRejected',
+  'ackNotApplied',
+  'errorBeforeSend',
+  'errorAfterSend',
+  'duplicateAck',
+  'ackForUnknownCommand',
+  'fallbackToRest',
+  'abandon',
+  'tick',
+]);
+
+const settle: Machine<K.CommandSettle> = {
+  make: (i) => K.makeCommandSettle(i.transport, i.ackTimeoutMs),
+  apply(s, e) {
+    if (!SETTLE_EVENTS.has(e.type)) return unknownEvent('settle', e.type);
+    const r = K.settleStep(s, e.type as K.SettleEvent, e.elapsedMs ?? 0);
+    return {
+      state: r.state,
+      output: {
+        ...r.output,
+        countsAsCompleted: K.countsAsCompleted(r.state),
+        mayReleaseSlot: K.mayReleaseSlot(r.state),
+        maySend: K.maySend(r.state),
+        mayRetry: K.mayRetry(r.state),
+      },
+    };
+  },
+  project: (s) => ({
+    phase: s.phase,
+    transport: s.transport,
+    attempted: s.attempted,
+    released: s.released,
+    completed: s.completed,
+  }),
+};
+
 const MACHINES: Record<string, Machine<any>> = {
   'slots.json': slots,
   'backpressure.json': backpressure,
@@ -244,6 +303,8 @@ const MACHINES: Record<string, Machine<any>> = {
   'lease.json': lease,
   'retry.json': retry,
   'http_gate.json': httpGate,
+  'handler.json': handler,
+  'settle.json': settle,
 };
 
 function normalizeExpectedState(file: string, st: Record<string, any>): Record<string, any> {

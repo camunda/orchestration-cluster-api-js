@@ -1,6 +1,14 @@
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, JobResult, ThrowJobErrorData } from '../gen/types.gen';
 import type { HandlerClock } from './clock';
+import {
+  type CommandSettle,
+  makeCommandSettle,
+  type SettleEvent,
+  type SettleOutput,
+  type SettleTransport,
+  settleStep,
+} from './contractKernel';
 import type { JobCompletionOptions } from './jobFailure';
 import { JobActionReceipt } from './jobWorker';
 import {
@@ -219,6 +227,57 @@ export function terminalActionsSettled(job: object): Promise<void> {
   return terminalLedgers.get(job)?.tail ?? Promise.resolve();
 }
 
+/**
+ * Worker-side settle tracker: one contract-kernel `Command_Settle` per activation. The
+ * worker frees the job's slot and counts a completion only on the kernel's outputs
+ * (`releaseSlot` / `countCompleted`), each of which fires at most once.
+ */
+interface SettleTracker {
+  cmd: CommandSettle;
+  onOutput: (out: SettleOutput, command: TerminalJobCommand | undefined) => void;
+}
+
+const settleTrackers = new WeakMap<object, SettleTracker>();
+
+/** Track this activation's job-command settle lifecycle through the contract kernel. */
+export function trackCommandSettle(
+  job: object,
+  transport: SettleTransport,
+  onOutput: SettleTracker['onOutput']
+): void {
+  settleTrackers.set(job, { cmd: makeCommandSettle(transport), onOutput });
+}
+
+function feedSettle(job: object, event: SettleEvent, command?: TerminalJobCommand): void {
+  const t = settleTrackers.get(job);
+  if (!t) return;
+  const r = settleStep(t.cmd, event);
+  t.cmd = r.state;
+  if (!r.output.ignored) t.onOutput(r.output, command);
+}
+
+/**
+ * The activation is done with job commands (the handler ended and every command it issued
+ * settled). A command still pending (none sent, or every attempt proven not applied) is
+ * abandoned, which releases the slot. A no-op once the command reached a final phase.
+ */
+export function finishCommandSettle(job: object): void {
+  feedSettle(job, 'abandon');
+}
+
+/** Current kernel settle state for this activation (undefined when not tracked). */
+export function commandSettleOf(job: object): CommandSettle | undefined {
+  return settleTrackers.get(job)?.cmd;
+}
+
+/** Map a failed job-command attempt to its settle event. */
+function settleEventForError(e: unknown): SettleEvent {
+  const err = e && typeof e === 'object' ? (e as any) : undefined;
+  if (err?.status === 404) return 'ackRejected'; // the job is gone: final, not a completion
+  if (mayHaveApplied(e)) return 'errorAfterSend'; // outcome unknown: never resend
+  return 'ackNotApplied'; // proven not applied (unsent, or rejected with a response)
+}
+
 /** True when a failed terminal action may have been applied, so no later one may follow. */
 function mayHaveApplied(e: unknown): boolean {
   const err = e && typeof e === 'object' ? (e as any) : undefined;
@@ -253,9 +312,11 @@ export function runTerminalAction(
     ledger.attempts.push(attempt);
     const before = ledger.state;
     ledger.state = 'terminal-sent';
+    feedSettle(job, 'send', command);
     try {
       await send();
     } catch (e) {
+      feedSettle(job, settleEventForError(e), command);
       if (mayHaveApplied(e)) ledger.state = 'settled';
       else if (isProvablyUnsent(e)) {
         const i = ledger.attempts.indexOf(attempt);
@@ -264,6 +325,7 @@ export function runTerminalAction(
       }
       throw e;
     }
+    feedSettle(job, 'ackOk', command);
     ledger.state = 'settled';
     return 'sent';
   });
