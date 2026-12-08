@@ -1,11 +1,12 @@
 # Vendored Camunda contract traces
 
-Source: https://github.com/camunda/orchestration-cluster-api-ada/tree/6a6d02dfdb4e98f94da21632442550f809ba86de/spec
+Source: https://github.com/camunda/orchestration-cluster-api-ada/tree/d9f9bb04f4169495fab79ff06b3e465b7def2b3b/spec
 
-Pinned commit: `6a6d02dfdb4e98f94da21632442550f809ba86de` (`main`, includes
+Pinned commit: `d9f9bb04f4169495fab79ff06b3e465b7def2b3b` (`main`, includes
 https://github.com/camunda/orchestration-cluster-api-ada/pull/26 — generation-tagged HTTP
-permits — and https://github.com/camunda/orchestration-cluster-api-ada/pull/33 — AIMD tuning
-for Camunda 8 routine backpressure).
+permits — https://github.com/camunda/orchestration-cluster-api-ada/pull/33 — AIMD tuning
+for Camunda 8 routine backpressure — and the `settle` (job-command settle lifecycle,
+https://github.com/camunda/orchestration-cluster-api-ada/issues/62) and `handler` machines).
 
 - `traces/*.json` — `spec/traces/*.json`, byte-for-byte.
 - `schema.json` — `spec/schema.json`, byte-for-byte.
@@ -15,7 +16,7 @@ update the SHA above:
 
 ```sh
 SHA=<commit>
-for f in backpressure http_gate lease retry rpc_gate slots; do
+for f in backpressure handler http_gate lease retry rpc_gate settle slots; do
   gh api "repos/camunda/orchestration-cluster-api-ada/contents/spec/traces/$f.json?ref=$SHA" \
     -H 'Accept: application/vnd.github.raw' > tests/contract/traces/$f.json
 done

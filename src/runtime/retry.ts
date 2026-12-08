@@ -331,6 +331,16 @@ export const JOB_COMMAND_PRIOR_ATTEMPT: unique symbol = Symbol.for(
   '@camunda8/orchestration-cluster-api/jobCommandPriorAttempt'
 );
 
+/**
+ * Internal key on per-call `jobCommandRetry` options: a callback invoked when the command
+ * resolves WITHOUT a successful acknowledgement — a retry answered 404 (job gone) or 409
+ * (superseded leased command). The caller must not count such a result as confirmed.
+ * @internal
+ */
+export const JOB_COMMAND_NO_ACK_PROBE: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobCommandNoAckProbe'
+);
+
 export const DEFAULT_JOB_COMMAND_RETRY: JobCommandRetryConfig = {
   unfencedFailAndError: 'off',
   leaseMarginMs: 2000,
@@ -388,6 +398,8 @@ export interface JobCommandExecution {
   deadline?: number | string | null;
   /** Live check: true once the job's timeout was changed, so `deadline` no longer applies. */
   deadlineStale?: () => boolean;
+  /** Called when the command resolves without a successful ack (retry answered 404/409). */
+  onNoAck?: () => void;
   /**
    * The error of a not-applied attempt already sent over another transport (Falcon 429/503).
    * The first REST send then counts as a retry: the lease fence is checked before it and at
@@ -541,6 +553,7 @@ export async function executeJobCommandWithRetry<T>(
         const decision = contractStep(kernelArgs);
         if (cls === 'unknown') anyUnknown = true;
         if (decision.action === 'done') {
+          exec.onNoAck?.();
           if (cls === 'not-found') {
             opts.logger?.debug(() => [
               'job.command.retry.notFound',

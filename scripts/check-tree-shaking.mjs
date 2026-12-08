@@ -39,7 +39,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // retry and worker activation: the effect client measured ~610 KB.
 // Raised to 624 KB when Falcon send-time endpoint checks (#843) landed on top of the
 // #820 redaction hardening: the effect client measured ~616.5 KB.
-const CLIENT_BUDGET = 624 * 1024;
+// Raised to 632 KB for the handler/settle contract machines (#875): the effect client
+// measured ~625 KB.
+const CLIENT_BUDGET = 632 * 1024;
 const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
@@ -99,6 +101,7 @@ const FN = {
   // 184 KB: Falcon over mTLS / custom CA via `ws` (#873) — shared TLS material between the
   // REST dispatcher and the socket, and the selection's ws-availability check — took the
   // core to ~180.3 KB.
+  // 184 KB: job-command no-ack reporting for the settle machine (#875): ~180 KB.
   coreBudget: 184 * 1024,
   opBudget: 96 * 1024,
 };

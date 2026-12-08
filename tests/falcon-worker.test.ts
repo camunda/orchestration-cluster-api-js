@@ -205,6 +205,33 @@ describe('CAMUNDA_WORKER_TRANSPORT', () => {
     c.stopAllWorkers();
   });
 
+  for (const status of [204, 404] as const) {
+    it(`the slot (job credit) is held until the handler ends, even after a final ack (${status})`, async () => {
+      let finish!: () => void;
+      const handlerDone = new Promise<void>((r) => (finish = r));
+      const { c, ws } = await nanoWorker(async (job) => {
+        try {
+          await job.complete();
+        } catch {
+          // a handler may catch a failed command and keep working
+        }
+        await handlerDone;
+        return { __jobActionReceipt: true } as any;
+      });
+      await vi.waitFor(() => expect(ws.sentOfType('completeJob')).toHaveLength(1));
+      ws.serverSend({
+        type: 'commandResult',
+        corr: ws.sentOfType('completeJob')[0].corr,
+        status,
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(ws.sentOfType('jobCredits')).toEqual([]);
+      finish();
+      await vi.waitFor(() => expect(ws.sentOfType('jobCredits')).toHaveLength(1));
+      c.stopAllWorkers();
+    });
+  }
+
   it('a backpressure ack (503) re-sends the command over REST', async () => {
     const { c, ws, calls } = await nanoWorker((job) => job.complete({ x: 1 }));
     await vi.waitFor(() => expect(ws.sentOfType('completeJob')).toHaveLength(1));

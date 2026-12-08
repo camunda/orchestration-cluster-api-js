@@ -1,9 +1,19 @@
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, JobResult, ThrowJobErrorData } from '../gen/types.gen';
 import type { HandlerClock } from './clock';
+import {
+  type CommandSettle,
+  makeCommandSettle,
+  maySend,
+  type SettleEvent,
+  type SettleOutput,
+  type SettleTransport,
+  settleStep,
+} from './contractKernel';
 import type { JobCompletionOptions } from './jobFailure';
 import { JobActionReceipt } from './jobWorker';
 import {
+  JOB_COMMAND_NO_ACK_PROBE,
   JOB_DEADLINE_STALE_PROBE,
   type JobCommandRetryConfig,
   type OperationOptions,
@@ -61,6 +71,10 @@ export function jobCommandCallOptions(
       ...(typeof d === 'number' || typeof d === 'string' ? { deadline: d } : {}),
       // Live: a timeout change while this command backs off stops its within-lease retries.
       [JOB_DEADLINE_STALE_PROBE]: () => !!job?.[JOB_DEADLINE_STALE],
+      // A resolved send that got no successful ack (retry answered 404/409) is not confirmed.
+      [JOB_COMMAND_NO_ACK_PROBE]: () => {
+        if (job && typeof job === 'object') noAckJobs.add(job);
+      },
     } as OperationOptions['jobCommandRetry'],
   };
 }
@@ -214,9 +228,81 @@ export function terminalActionIssued(job: object): boolean {
   return terminalLedgers.has(job);
 }
 
-/** Resolves once every terminal action issued for this activation so far has settled. */
-export function terminalActionsSettled(job: object): Promise<void> {
-  return terminalLedgers.get(job)?.tail ?? Promise.resolve();
+/**
+ * Resolves once every terminal action issued for this activation so far has settled.
+ * `onStable` runs synchronously in the same turn the drain observes a stable tail, before
+ * any continuation can queue another action — use it to finalize state (e.g. abandon the
+ * settle tracker) without a gap in which a follow-up command could start unobserved.
+ */
+export async function terminalActionsSettled(job: object, onStable?: () => void): Promise<void> {
+  // Drain: an action queued while an earlier one was in flight extends the tail, so wait
+  // until the tail stops changing — otherwise callers could finish before a later send.
+  for (;;) {
+    const tail = terminalLedgers.get(job)?.tail;
+    if (!tail) {
+      onStable?.();
+      return;
+    }
+    await tail.catch(() => {});
+    if (terminalLedgers.get(job)?.tail === tail) {
+      onStable?.();
+      return;
+    }
+  }
+}
+
+/**
+ * Worker-side settle tracker: one contract-kernel `Command_Settle` per activation. The
+ * worker frees the job's slot and counts a completion only on the kernel's outputs
+ * (`releaseSlot` / `countCompleted`), each of which fires at most once.
+ */
+interface SettleTracker {
+  cmd: CommandSettle;
+  onOutput: (out: SettleOutput, command: TerminalJobCommand | undefined) => void;
+}
+
+const settleTrackers = new WeakMap<object, SettleTracker>();
+
+/** Activations whose current send resolved without a successful acknowledgement. */
+const noAckJobs = new WeakSet<object>();
+
+/** Track this activation's job-command settle lifecycle through the contract kernel. */
+export function trackCommandSettle(
+  job: object,
+  transport: SettleTransport,
+  onOutput: SettleTracker['onOutput']
+): void {
+  settleTrackers.set(job, { cmd: makeCommandSettle(transport), onOutput });
+}
+
+function feedSettle(job: object, event: SettleEvent, command?: TerminalJobCommand): void {
+  const t = settleTrackers.get(job);
+  if (!t) return;
+  const r = settleStep(t.cmd, event);
+  t.cmd = r.state;
+  if (!r.output.ignored) t.onOutput(r.output, command);
+}
+
+/**
+ * The activation is done with job commands (the handler ended and every command it issued
+ * settled). A command still pending (none sent, or every attempt proven not applied) is
+ * abandoned, which releases the slot. A no-op once the command reached a final phase.
+ */
+export function finishCommandSettle(job: object): void {
+  feedSettle(job, 'abandon');
+}
+
+/** Current kernel settle state for this activation (undefined when not tracked). */
+export function commandSettleOf(job: object): CommandSettle | undefined {
+  return settleTrackers.get(job)?.cmd;
+}
+
+/** Map a failed job-command attempt to its settle event. */
+function settleEventForError(e: unknown): SettleEvent {
+  const err = e && typeof e === 'object' ? (e as any) : undefined;
+  if (err?.status === 404) return 'ackRejected'; // the job is gone: final, not a completion
+  if (mayHaveApplied(e)) return 'errorAfterSend'; // outcome unknown: never resend
+  return 'ackNotApplied'; // proven not applied (unsent, or rejected with a response)
 }
 
 /** True when a failed terminal action may have been applied, so no later one may follow. */
@@ -249,13 +335,20 @@ export function runTerminalAction(
   const run = ledger.tail.then(async (): Promise<'sent' | 'skipped'> => {
     if (ledger.state === 'settled') return 'skipped';
     if (opts.automatic && ledger.state !== 'idle') return 'skipped';
+    // The settle kernel already reached a final phase (e.g. abandoned once the handler ended
+    // and its slot was released): no further command may reach the broker.
+    const tracked = settleTrackers.get(job);
+    if (tracked && !maySend(tracked.cmd)) return 'skipped';
     const attempt = { command };
     ledger.attempts.push(attempt);
     const before = ledger.state;
     ledger.state = 'terminal-sent';
+    feedSettle(job, 'send', command);
+    noAckJobs.delete(job);
     try {
       await send();
     } catch (e) {
+      feedSettle(job, settleEventForError(e), command);
       if (mayHaveApplied(e)) ledger.state = 'settled';
       else if (isProvablyUnsent(e)) {
         const i = ledger.attempts.indexOf(attempt);
@@ -264,6 +357,11 @@ export function runTerminalAction(
       }
       throw e;
     }
+    // A retry answered 404 (job gone) or 409 (superseded) resolves without an ack: final,
+    // but not a confirmed completion.
+    const noAck = noAckJobs.has(job);
+    noAckJobs.delete(job);
+    feedSettle(job, noAck ? 'ackRejected' : 'ackOk', command);
     ledger.state = 'settled';
     return 'sent';
   });

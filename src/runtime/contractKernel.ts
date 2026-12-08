@@ -600,3 +600,198 @@ export function gateSnapshot(g: HttpGateState): GateSnapshot {
     consecutive: g.consecutive,
   };
 }
+
+// ---------------------------------------------------------------------------------------
+// §6 Handler settlement decision (`Decide_Handler`)
+// ---------------------------------------------------------------------------------------
+
+export type HandlerOutcome = 'returned' | 'raised' | 'commandError';
+export type SettlementKind = 'complete' | 'leave' | 'fail' | 'throw';
+export type HandlerCommand = 'none' | 'complete' | 'fail' | 'throw';
+export type HandlerReason = 'apply' | 'leave' | 'skipLedger' | 'commandError';
+
+export interface HandlerDecision {
+  command: HandlerCommand;
+  retries: number;
+  reason: HandlerReason;
+  suppressed: HandlerCommand;
+}
+
+/** Retries for a failJob: the asked count when given (>= 0), else `jobRetries - 1` (min 0). */
+export function failRetries(askedRetries: number, jobRetries: number): number {
+  if (askedRetries >= 0) return Math.trunc(askedRetries);
+  return jobRetries > 0 ? Math.trunc(jobRetries) - 1 : 0;
+}
+
+/**
+ * What the worker sends once a handler ends. A raised handler fails the job (never a BPMN
+ * error). A command error sends nothing. A terminal ledger suppresses every command
+ * (except an explicit `leave`, which sends nothing anyway).
+ */
+export function decideHandler(args: {
+  outcome: HandlerOutcome;
+  kind?: SettlementKind;
+  ledgerTerminal?: boolean;
+  jobRetries?: number;
+  askedRetries?: number;
+}): HandlerDecision {
+  const kind = args.kind ?? 'complete';
+  const jobRetries = Math.max(0, Math.trunc(args.jobRetries ?? 1));
+  const askedRetries = Math.trunc(args.askedRetries ?? -1);
+  const { outcome } = args;
+  if (args.ledgerTerminal && !(outcome === 'returned' && kind === 'leave')) {
+    const suppressed: HandlerCommand =
+      outcome !== 'returned' || kind === 'leave' || kind === 'fail' ? 'fail' : kind;
+    return { command: 'none', retries: 0, reason: 'skipLedger', suppressed };
+  }
+  if (outcome === 'commandError') {
+    return { command: 'none', retries: 0, reason: 'commandError', suppressed: 'none' };
+  }
+  if (outcome === 'raised') {
+    return {
+      command: 'fail',
+      retries: failRetries(-1, jobRetries),
+      reason: 'apply',
+      suppressed: 'none',
+    };
+  }
+  switch (kind) {
+    case 'complete':
+      return { command: 'complete', retries: 0, reason: 'apply', suppressed: 'none' };
+    case 'leave':
+      return { command: 'none', retries: 0, reason: 'leave', suppressed: 'none' };
+    case 'throw':
+      return { command: 'throw', retries: 0, reason: 'apply', suppressed: 'none' };
+    case 'fail':
+      return {
+        command: 'fail',
+        retries: failRetries(askedRetries, jobRetries),
+        reason: 'apply',
+        suppressed: 'none',
+      };
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// §7 Job-command settle lifecycle (`Command_Settle`, REST and Falcon)
+// ---------------------------------------------------------------------------------------
+
+export type SettleTransport = 'rest' | 'falcon';
+export type SettlePhase = 'pending' | 'sent' | 'confirmed' | 'rejected' | 'unknown';
+export type SettleEvent =
+  | 'send'
+  | 'ackOk'
+  | 'ackRejected'
+  | 'ackNotApplied'
+  | 'errorBeforeSend'
+  | 'errorAfterSend'
+  | 'duplicateAck'
+  | 'ackForUnknownCommand'
+  | 'fallbackToRest'
+  | 'abandon'
+  | 'tick';
+
+export interface CommandSettle {
+  readonly phase: SettlePhase;
+  readonly transport: SettleTransport;
+  /** An earlier attempt was proven not applied. */
+  readonly attempted: boolean;
+  /** The slot was released (exactly once, on entering a final phase). */
+  readonly released: boolean;
+  /** The command counted as a completion (exactly once, on `confirmed`). */
+  readonly completed: boolean;
+  readonly ackTimeoutMs: number;
+}
+
+export interface SettleOutput {
+  /** Free the job's slot now. True exactly once per command. */
+  releaseSlot: boolean;
+  /** Count one completion now. True exactly once, and only on a confirmed ack. */
+  countCompleted: boolean;
+  /** The event did not change the state. */
+  ignored: boolean;
+}
+
+export function makeCommandSettle(
+  transport: SettleTransport,
+  ackTimeoutMs = 30_000
+): CommandSettle {
+  return {
+    phase: 'pending',
+    transport,
+    attempted: false,
+    released: false,
+    completed: false,
+    ackTimeoutMs: clampInt(ackTimeoutMs, 1, MAX_POSITIVE_MS),
+  };
+}
+
+function isFinalSettlePhase(p: SettlePhase): boolean {
+  return p === 'confirmed' || p === 'rejected' || p === 'unknown';
+}
+
+export function countsAsCompleted(c: CommandSettle): boolean {
+  return c.phase === 'confirmed';
+}
+
+export function mayReleaseSlot(c: CommandSettle): boolean {
+  return isFinalSettlePhase(c.phase);
+}
+
+export function maySend(c: CommandSettle): boolean {
+  return c.phase === 'pending';
+}
+
+/** A resend is allowed only after an attempt proven not applied. Never after `unknown`. */
+export function mayRetry(c: CommandSettle): boolean {
+  return c.phase === 'pending' && c.attempted;
+}
+
+/**
+ * One settle transition. A final phase (`confirmed`, `rejected`, `unknown`) absorbs every
+ * later event: late or duplicate acks are ignored, and an unknown outcome is never resent.
+ */
+export function settleStep(
+  c: CommandSettle,
+  event: SettleEvent,
+  elapsedMs = 0
+): { state: CommandSettle; output: SettleOutput } {
+  const ignored = {
+    state: c,
+    output: { releaseSlot: false, countCompleted: false, ignored: true },
+  };
+  const moved = (state: CommandSettle) => ({
+    state,
+    output: { releaseSlot: false, countCompleted: false, ignored: false },
+  });
+  const finish = (phase: 'confirmed' | 'rejected' | 'unknown') => ({
+    state: { ...c, phase, released: true, completed: phase === 'confirmed' },
+    output: { releaseSlot: true, countCompleted: phase === 'confirmed', ignored: false },
+  });
+  if (isFinalSettlePhase(c.phase)) return ignored;
+  switch (event) {
+    case 'send':
+      return c.phase === 'pending' ? moved({ ...c, phase: 'sent' }) : ignored;
+    case 'ackOk':
+      return c.phase === 'sent' ? finish('confirmed') : ignored;
+    case 'ackRejected':
+      return c.phase === 'sent' ? finish('rejected') : ignored;
+    case 'ackNotApplied':
+      return c.phase === 'sent' ? moved({ ...c, phase: 'pending', attempted: true }) : ignored;
+    case 'errorBeforeSend':
+      return c.phase === 'pending' ? moved({ ...c, attempted: true }) : ignored;
+    case 'errorAfterSend':
+      return c.phase === 'sent' ? finish('unknown') : ignored;
+    case 'duplicateAck':
+    case 'ackForUnknownCommand':
+      return ignored;
+    case 'fallbackToRest':
+      // The link dropped after the write: never resend.
+      if (c.phase === 'sent') return finish('unknown');
+      return c.transport === 'falcon' ? moved({ ...c, transport: 'rest' }) : ignored;
+    case 'abandon':
+      return c.phase === 'pending' ? finish('rejected') : ignored;
+    case 'tick':
+      return c.phase === 'sent' && elapsedMs >= c.ackTimeoutMs ? finish('unknown') : ignored;
+  }
+}
