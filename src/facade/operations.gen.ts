@@ -1769,7 +1769,7 @@ type _searchCases_Body = SearchCasesData extends { body?: infer B } ? B : never;
  *       sort: [{ field: 'state', order: 'ASC' }],
  *       page: { limit: 10 },
  *     },
- *     { consistency: { waitUpToMs: 5000 } }
+ *     { consistency: { waitUpToMs: 0 } }
  *   );
  * 
  *   for (const caseResult of result.items ?? []) {
