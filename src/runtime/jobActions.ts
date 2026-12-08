@@ -229,8 +229,15 @@ export function terminalActionIssued(job: object): boolean {
 }
 
 /** Resolves once every terminal action issued for this activation so far has settled. */
-export function terminalActionsSettled(job: object): Promise<void> {
-  return terminalLedgers.get(job)?.tail ?? Promise.resolve();
+export async function terminalActionsSettled(job: object): Promise<void> {
+  // Drain: an action queued while an earlier one was in flight extends the tail, so wait
+  // until the tail stops changing — otherwise callers could finish before a later send.
+  for (;;) {
+    const tail = terminalLedgers.get(job)?.tail;
+    if (!tail) return;
+    await tail.catch(() => {});
+    if (terminalLedgers.get(job)?.tail === tail) return;
+  }
 }
 
 /**
