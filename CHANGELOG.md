@@ -1,3 +1,16 @@
+# [11.0.0-alpha.32](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.31...v11.0.0-alpha.32) (2026-12-08)
+
+
+### Bug Fixes
+
+* replace polynomial-ReDoS regexes in PEM splitting and base64 padding ([#878](https://github.com/camunda/orchestration-cluster-api-js/issues/878)) ([b4d508c](https://github.com/camunda/orchestration-cluster-api-js/commit/b4d508c57ef2f4dad99193162cccc1e994141eb2)), closes [#877](https://github.com/camunda/orchestration-cluster-api-js/issues/877)
+
+
+### Features
+
+* **falcon:** carry mTLS / custom CA on the WebSocket via ws ([#874](https://github.com/camunda/orchestration-cluster-api-js/issues/874)) ([943cad6](https://github.com/camunda/orchestration-cluster-api-js/commit/943cad658fdc2591537be3ca53dbabbff383cc8f)), closes [#873](https://github.com/camunda/orchestration-cluster-api-js/issues/873)
+* **worker:** add settle and handler contract machines and route job-command settle through the kernel ([#876](https://github.com/camunda/orchestration-cluster-api-js/issues/876)) ([55c9948](https://github.com/camunda/orchestration-cluster-api-js/commit/55c99482e1fe3c042525fe0fe352357475a032af)), closes [#875](https://github.com/camunda/orchestration-cluster-api-js/issues/875)
+
 # [11.0.0-alpha.31](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.30...v11.0.0-alpha.31) (2026-12-07)
 
 
