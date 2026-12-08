@@ -1,6 +1,6 @@
 {
-  "operations": 254,
-  "tests": 257,
+  "operations": 255,
+  "tests": 258,
   "missing": [],
   "ignored": [],
   "files": [
@@ -180,6 +180,7 @@
     "searchAuthorizations.test.ts",
     "searchBatchOperationItems.test.ts",
     "searchBatchOperations.test.ts",
+    "searchCases.test.ts",
     "searchClientsForGroup.test.ts",
     "searchClientsForRole.test.ts",
     "searchClientsForTenant.test.ts",

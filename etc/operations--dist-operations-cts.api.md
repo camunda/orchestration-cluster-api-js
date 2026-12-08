@@ -1782,6 +1782,16 @@ export const operations: {
         readonly requestBodyContentTypes: readonly ["application/json"];
         readonly successStatus: 200;
     };
+    readonly searchCases: {
+        readonly operationId: "searchCases";
+        readonly method: "POST";
+        readonly server: "rest";
+        readonly path: "/cases/search";
+        readonly pathParams: readonly [];
+        readonly queryParams: readonly [];
+        readonly requestBodyContentTypes: readonly ["application/json"];
+        readonly successStatus: 200;
+    };
     readonly searchClientsForGroup: {
         readonly operationId: "searchClientsForGroup";
         readonly method: "POST";

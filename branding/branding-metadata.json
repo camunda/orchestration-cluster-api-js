@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.1.0",
-  "specHash": "sha256:69e14dbb0574f527dc2da8359b7c2e37e253295e54d98b08211e638bca6fbb29",
+  "specHash": "sha256:eed8b21514ba741265b6594e5f906dc00359f546f7ea8252b8f9c7454a0962af",
   "generator": {
     "name": "@hey-api/openapi-ts"
   },
@@ -334,6 +334,48 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BusinessId"
+      }
+    },
+    {
+      "name": "CaseKey",
+      "semanticType": "CaseKey",
+      "category": "system-key",
+      "description": "System-generated key for a case.",
+      "composition": {
+        "schemaKind": "allOf",
+        "refs": [
+          "LongKey"
+        ],
+        "inlineFragments": 0
+      },
+      "constraints": {
+        "pattern": "^-?[0-9]+$",
+        "minLength": 1,
+        "maxLength": 25
+      },
+      "examples": [
+        "2251799813690746"
+      ],
+      "extensions": {
+        "x-semantic-type": "CaseKey"
+      },
+      "flags": {
+        "semanticKey": true,
+        "includesLongKeyRef": true,
+        "deprecated": false
+      },
+      "stableId": "case-key",
+      "brand": {
+        "tsType": "CamundaKey<'CaseKey'>"
+      },
+      "zod": {
+        "schemaName": "zCaseKey",
+        "transformPipeline": [
+          "brand-cast"
+        ]
+      },
+      "source": {
+        "schemaPointer": "#/components/schemas/CaseKey"
       }
     },
     {
@@ -2350,6 +2392,75 @@
       }
     },
     {
+      "name": "CaseKeyFilterProperty",
+      "kind": "union-wrapper",
+      "description": "CaseKey property with full advanced search capabilities.",
+      "branches": [
+        {
+          "branchType": "branded-ref",
+          "ref": "CaseKeyExactMatch"
+        },
+        {
+          "branchType": "branded-ref",
+          "ref": "AdvancedCaseKeyFilter"
+        }
+      ],
+      "stableId": "case-key-filter-property",
+      "tsType": "CaseKeyExactMatch | AdvancedCaseKeyFilter",
+      "zod": {
+        "schemaName": "zCaseKeyFilterProperty"
+      },
+      "source": {
+        "schemaPointer": "#/components/schemas/CaseKeyFilterProperty"
+      }
+    },
+    {
+      "name": "CaseStageStateFilterProperty",
+      "kind": "union-wrapper",
+      "description": "CaseStageStateEnum property with full advanced search capabilities.",
+      "branches": [
+        {
+          "branchType": "branded-ref",
+          "ref": "CaseStageStateExactMatch"
+        },
+        {
+          "branchType": "branded-ref",
+          "ref": "AdvancedCaseStageStateFilter"
+        }
+      ],
+      "stableId": "case-stage-state-filter-property",
+      "tsType": "CaseStageStateExactMatch | AdvancedCaseStageStateFilter",
+      "zod": {
+        "schemaName": "zCaseStageStateFilterProperty"
+      },
+      "source": {
+        "schemaPointer": "#/components/schemas/CaseStageStateFilterProperty"
+      }
+    },
+    {
+      "name": "CaseStateFilterProperty",
+      "kind": "union-wrapper",
+      "description": "CaseStateEnum property with full advanced search capabilities.",
+      "branches": [
+        {
+          "branchType": "branded-ref",
+          "ref": "CaseStateExactMatch"
+        },
+        {
+          "branchType": "branded-ref",
+          "ref": "AdvancedCaseStateFilter"
+        }
+      ],
+      "stableId": "case-state-filter-property",
+      "tsType": "CaseStateExactMatch | AdvancedCaseStateFilter",
+      "zod": {
+        "schemaName": "zCaseStateFilterProperty"
+      },
+      "source": {
+        "schemaPointer": "#/components/schemas/CaseStateFilterProperty"
+      }
+    },
+    {
       "name": "CategoryFilterProperty",
       "kind": "union-wrapper",
       "description": "AuditLogCategoryEnum property with full advanced search capabilities.",
@@ -3795,8 +3906,8 @@
     }
   ],
   "integrity": {
-    "totalPrimaryKeys": 47,
-    "totalUnionWrappers": 78,
+    "totalPrimaryKeys": 48,
+    "totalUnionWrappers": 81,
     "implicitCamundaKeys": []
   }
 }

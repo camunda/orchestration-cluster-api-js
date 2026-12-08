@@ -2834,6 +2834,235 @@ export type AdvancedBatchOperationItemStateFilter = {
     $like?: LikeFilter;
 };
 
+export type CaseSearchQuerySortRequest = {
+    /**
+     * The field to sort by.
+     */
+    field: 'caseKey' | 'processInstanceKey' | 'processDefinitionId' | 'tenantId' | 'businessId' | 'title' | 'state';
+    order?: SortOrderEnum;
+};
+
+/**
+ * Case search request.
+ */
+export type CaseSearchQuery = SearchQueryRequest & {
+    /**
+     * Sort field criteria.
+     */
+    sort?: Array<CaseSearchQuerySortRequest>;
+    /**
+     * The case search filters.
+     */
+    filter?: CaseFilter;
+};
+
+/**
+ * Case search filter.
+ */
+export type CaseFilter = {
+    /**
+     * The unique key of the case.
+     */
+    caseKey?: CaseKeyFilterProperty;
+    /**
+     * The key of the process instance the case runs in.
+     */
+    processInstanceKey?: ProcessInstanceKeyFilterProperty;
+    /**
+     * The BPMN process id of the process definition the case belongs to.
+     */
+    processDefinitionId?: ProcessDefinitionIdFilterProperty;
+    /**
+     * The tenant ID of the case.
+     */
+    tenantId?: StringFilterProperty;
+    /**
+     * The business id of the case.
+     */
+    businessId?: StringFilterProperty;
+    /**
+     * The title of the case.
+     */
+    title?: StringFilterProperty;
+    /**
+     * The state of the case.
+     */
+    state?: CaseStateFilterProperty;
+    /**
+     * Filters cases by their stages. A case matches an entry when at least one of its
+     * stages matches all properties of that entry. The case must match all entries.
+     *
+     */
+    stages?: Array<CaseStageFilter>;
+};
+
+/**
+ * Case stage search filter.
+ */
+export type CaseStageFilter = {
+    /**
+     * The BPMN element id of the stage.
+     */
+    elementId?: ElementIdFilterProperty;
+    /**
+     * The state of the stage.
+     */
+    state?: CaseStageStateFilterProperty;
+};
+
+/**
+ * Case search response.
+ */
+export type CaseSearchQueryResult = SearchQueryResponse & {
+    /**
+     * The matching cases.
+     */
+    items: Array<CaseResult>;
+};
+
+export type CaseResult = {
+    /**
+     * The unique key of the case.
+     */
+    caseKey: CaseKey;
+    /**
+     * The key of the process instance the case runs in.
+     */
+    processInstanceKey: ProcessInstanceKey;
+    /**
+     * The BPMN process id of the process definition the case belongs to.
+     */
+    processDefinitionId: ProcessDefinitionId;
+    /**
+     * The tenant ID of the case.
+     */
+    tenantId: TenantId;
+    /**
+     * The business id of the case, or `null` if none was provided.
+     */
+    businessId: BusinessId | null;
+    /**
+     * The title of the case, or `null` if it has none.
+     */
+    title: string | null;
+    /**
+     * The state of the case.
+     */
+    state: CaseStateEnum;
+    /**
+     * The stages of the case with their state and the stage graph.
+     */
+    stages: Array<CaseStageResult>;
+};
+
+/**
+ * A stage of a case.
+ */
+export type CaseStageResult = {
+    /**
+     * The BPMN element id of the stage.
+     */
+    elementId: ElementId;
+    /**
+     * The name of the stage, or an empty string if it has none.
+     */
+    name: string;
+    /**
+     * Whether the case can start with this stage.
+     */
+    start: boolean;
+    /**
+     * Whether the stage is marked as alternative, that is, off the main path of the case.
+     */
+    alternative: boolean;
+    /**
+     * The state of the stage.
+     */
+    state: CaseStageStateEnum;
+    /**
+     * The element ids of the stages the case can enter directly after this stage.
+     */
+    nextStageIds: Array<ElementId>;
+};
+
+/**
+ * The state of a case.
+ */
+export const CaseStateEnum = {
+  ACTIVE: 'ACTIVE',
+  SUSPENDED: 'SUSPENDED',
+  COMPLETED: 'COMPLETED',
+  TERMINATED: 'TERMINATED',
+} as const;
+export type CaseStateEnum = (typeof CaseStateEnum)[keyof typeof CaseStateEnum];
+/**
+ * The state of a case stage.
+ */
+export const CaseStageStateEnum = {
+  NOT_STARTED: 'NOT_STARTED',
+  ACTIVE: 'ACTIVE',
+  COMPLETED: 'COMPLETED',
+  TERMINATED: 'TERMINATED',
+} as const;
+export type CaseStageStateEnum = (typeof CaseStageStateEnum)[keyof typeof CaseStageStateEnum];
+/**
+ * CaseStateEnum property with full advanced search capabilities.
+ */
+export type CaseStateFilterProperty = CaseStateExactMatch | AdvancedCaseStateFilter;
+
+/**
+ * Advanced filter
+ *
+ * Advanced CaseStateEnum filter.
+ */
+export type AdvancedCaseStateFilter = {
+    /**
+     * Checks for equality with the provided value.
+     */
+    $eq?: CaseStateEnum;
+    /**
+     * Checks for inequality with the provided value.
+     */
+    $neq?: CaseStateEnum;
+    /**
+     * Checks if the current property exists.
+     */
+    $exists?: boolean;
+    /**
+     * Checks if the property matches any of the provided values.
+     */
+    $in?: Array<CaseStateEnum>;
+};
+
+/**
+ * CaseStageStateEnum property with full advanced search capabilities.
+ */
+export type CaseStageStateFilterProperty = CaseStageStateExactMatch | AdvancedCaseStageStateFilter;
+
+/**
+ * Advanced filter
+ *
+ * Advanced CaseStageStateEnum filter.
+ */
+export type AdvancedCaseStageStateFilter = {
+    /**
+     * Checks for equality with the provided value.
+     */
+    $eq?: CaseStageStateEnum;
+    /**
+     * Checks for inequality with the provided value.
+     */
+    $neq?: CaseStageStateEnum;
+    /**
+     * Checks if the current property exists.
+     */
+    $exists?: boolean;
+    /**
+     * Checks if the property matches any of the provided values.
+     */
+    $in?: Array<CaseStageStateEnum>;
+};
+
 export type ClockAddRequest = {
     /**
      * The time to add to the clock, as an ISO 8601 duration in days, hours, minutes, and
@@ -8174,6 +8403,11 @@ export type AgentInstanceKey = CamundaKey<'AgentInstanceKey'>;
 export type AgentHistoryItemKey = CamundaKey<'AgentHistoryItemKey'>;
 
 /**
+ * System-generated key for a case.
+ */
+export type CaseKey = CamundaKey<'CaseKey'>;
+
+/**
  * System-generated key for an audit log entry.
  */
 export type AuditLogKey = CamundaKey<'AuditLogKey'>;
@@ -8706,6 +8940,39 @@ export type AdvancedDecisionRequirementsKeyFilter = {
      * Checks if the property matches none of the provided values.
      */
     $notIn?: Array<DecisionRequirementsKey>;
+};
+
+/**
+ * CaseKey property with full advanced search capabilities.
+ */
+export type CaseKeyFilterProperty = CaseKeyExactMatch | AdvancedCaseKeyFilter;
+
+/**
+ * Advanced filter
+ *
+ * Advanced CaseKey filter.
+ */
+export type AdvancedCaseKeyFilter = {
+    /**
+     * Checks for equality with the provided value.
+     */
+    $eq?: CaseKey;
+    /**
+     * Checks for inequality with the provided value.
+     */
+    $neq?: CaseKey;
+    /**
+     * Checks if the current property exists.
+     */
+    $exists?: boolean;
+    /**
+     * Checks if the property matches any of the provided values.
+     */
+    $in?: Array<CaseKey>;
+    /**
+     * Checks if the property matches none of the provided values.
+     */
+    $notIn?: Array<CaseKey>;
 };
 
 /**
@@ -13505,6 +13772,20 @@ export type BatchOperationItemStateExactMatch = BatchOperationItemStateEnum;
  *
  * Matches the value exactly.
  */
+export type CaseStateExactMatch = CaseStateEnum;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export type CaseStageStateExactMatch = CaseStageStateEnum;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
 export type ClusterVariableScopeExactMatch = ClusterVariableScopeEnum;
 
 /**
@@ -13730,6 +14011,13 @@ export type DecisionEvaluationKeyExactMatch = DecisionEvaluationKey;
  * Matches the value exactly.
  */
 export type DecisionRequirementsKeyExactMatch = DecisionRequirementsKey;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export type CaseKeyExactMatch = CaseKey;
 
 /**
  * Exact match
@@ -14048,6 +14336,11 @@ export type AgentInstanceKeyWritable = LongKey;
 export type AgentHistoryItemKeyWritable = LongKey;
 
 /**
+ * System-generated key for a case.
+ */
+export type CaseKeyWritable = LongKey;
+
+/**
  * System-generated key for an audit log entry.
  */
 export type AuditLogKeyWritable = LongKey;
@@ -14157,6 +14450,20 @@ export type BatchOperationStateExactMatchWritable = BatchOperationStateEnum;
  * Matches the value exactly.
  */
 export type BatchOperationItemStateExactMatchWritable = BatchOperationItemStateEnum;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export type CaseStateExactMatchWritable = CaseStateEnum;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export type CaseStageStateExactMatchWritable = CaseStageStateEnum;
 
 /**
  * Exact match
@@ -14388,6 +14695,13 @@ export type DecisionEvaluationKeyExactMatchWritable = DecisionEvaluationKeyWrita
  * Matches the value exactly.
  */
 export type DecisionRequirementsKeyExactMatchWritable = DecisionRequirementsKeyWritable;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export type CaseKeyExactMatchWritable = CaseKeyWritable;
 
 /**
  * Exact match
@@ -15894,6 +16208,43 @@ export type SuspendBatchOperationResponses = {
 };
 
 export type SuspendBatchOperationResponse = SuspendBatchOperationResponses[keyof SuspendBatchOperationResponses];
+
+export type SearchCasesData = {
+    body?: CaseSearchQuery;
+    path?: never;
+    query?: never;
+    url: '/cases/search';
+};
+
+export type SearchCasesErrors = {
+    /**
+     * The provided data is not valid.
+     */
+    400: ProblemDetail;
+    /**
+     * The request lacks valid authentication credentials.
+     */
+    401: ProblemDetail;
+    /**
+     * Forbidden. The request is not allowed.
+     */
+    403: ProblemDetail;
+    /**
+     * An internal error occurred while processing the request.
+     */
+    500: ProblemDetail;
+};
+
+export type SearchCasesError = SearchCasesErrors[keyof SearchCasesErrors];
+
+export type SearchCasesResponses = {
+    /**
+     * The case search result.
+     */
+    200: CaseSearchQueryResult;
+};
+
+export type SearchCasesResponse = SearchCasesResponses[keyof SearchCasesResponses];
 
 export type GetClockData = {
     body?: never;
@@ -25633,7 +25984,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:69e14dbb0574f527dc2da8359b7c2e37e253295e54d98b08211e638bca6fbb29
+// specHash=sha256:eed8b21514ba741265b6594e5f906dc00359f546f7ea8252b8f9c7454a0962af
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
@@ -25773,6 +26124,24 @@ export const BusinessId: {
   isValid(value: string): boolean {
     try {
       assertConstraint(value, 'BusinessId', { minLength: 1, maxLength: 256 });
+      return true;
+    } catch { return false; }
+  },
+};
+// System-generated key for a case.
+export const CaseKey: {
+  assumeExists(value: string): CaseKey;
+  getValue(key: CaseKey): string;
+  isValid(value: string): boolean;
+} = {
+  assumeExists(value: string): CaseKey {
+    assertConstraint(value, 'CaseKey', { pattern: "^-?[0-9]+$", minLength: 1, maxLength: 25 });
+    return value as any;
+  },
+  getValue(key: CaseKey): string { return key; },
+  isValid(value: string): boolean {
+    try {
+      assertConstraint(value, 'CaseKey', { pattern: "^-?[0-9]+$", minLength: 1, maxLength: 25 });
       return true;
     } catch { return false; }
   },

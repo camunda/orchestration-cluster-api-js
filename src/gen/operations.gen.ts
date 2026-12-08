@@ -9,7 +9,7 @@ import { enrichActivatedJob, EnrichedActivatedJob, EnrichedActivatedJobOf } from
 import * as Sdk from './sdk.gen';
 
 // Generated
-// Operations: 254
+// Operations: 255
 type _RawReturn<F> = F extends (...a:any)=>Promise<infer R> ? R : never;
 type _DataOf<F> = Exclude<_RawReturn<F> extends { data: infer D } ? D : _RawReturn<F>, undefined>;
 type activateAdHocSubProcessActivitiesOptions = Parameters<typeof Sdk.activateAdHocSubProcessActivities>[0];
@@ -853,6 +853,14 @@ export type searchBatchOperationsInput = searchBatchOperationsBody;
 export type searchBatchOperationsConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
     consistency: ConsistencyOptions<_DataOf<typeof Sdk.searchBatchOperations>> 
+};
+type searchCasesOptions = Parameters<typeof Sdk.searchCases>[0];
+type searchCasesBody = (NonNullable<searchCasesOptions> extends { body?: infer B } ? B : never);
+export type searchCasesInput = searchCasesBody;
+/** Management of eventual consistency **/
+export type searchCasesConsistency = { 
+/** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
+    consistency: ConsistencyOptions<_DataOf<typeof Sdk.searchCases>> 
 };
 type searchClientsForGroupOptions = Parameters<typeof Sdk.searchClientsForGroup>[0];
 type searchClientsForGroupBody = (NonNullable<searchClientsForGroupOptions> extends { body?: infer B } ? B : never);
@@ -13112,6 +13120,75 @@ export function searchBatchOperations(core: CamundaCore, arg: any, /** Managemen
     };
     const invoke = () => toCancelable(()=>call());
     if (useConsistency) return eventualPoll('searchBatchOperations', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    return invoke();
+  });
+}
+
+/**
+ * Search cases
+ *
+ * Search for cases based on given criteria. Each case is returned with its stages.
+ *
+  *
+ * @operationId searchCases
+ * @tags Case
+ * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
+ */
+export function searchCases(core: CamundaCore, input: searchCasesInput, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCases>>;
+export function searchCases(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<any> {
+  const rt = core as unknown as OperationRuntime;
+  if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
+  const useConsistency = consistencyManagement.consistency;
+  return toCancelable(async signal => {
+    const _body = arg;
+    let envelope: any = {};
+    envelope.body = _body;
+    if (rt._validation.settings.req !== 'none') {
+      const _schemas = await import('./zod/searchCases.gen');
+      if (envelope.body !== undefined) {
+        const maybeBody = await rt._validation.gateRequest('searchCases', _schemas.zSearchCasesBody, envelope.body);
+        if (rt._validation.settings.req === 'strict') envelope.body = maybeBody;
+      }
+    }
+    const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (envelope.body !== undefined) opts.body = envelope.body;
+    const call = async () => {
+      try {
+      const _raw = await Sdk.searchCases(opts);
+      let data = rt._evaluateResponse(_raw, 'searchCases', (resp: any) => {
+        const st = resp.status ?? resp.response?.status;
+        if (!st) return undefined;
+        const candidate = st === 429 || st === 503 || st === 500;
+        if (!candidate) return undefined;
+        let prob: any = undefined;
+        if (resp.error && typeof resp.error === 'object') prob = resp.error;
+        const err: any = new Error((prob && (prob.title || prob.detail)) ? (prob.title || prob.detail) : ('HTTP ' + st));
+        err.status = st; err.name = 'HttpSdkError';
+        if (prob) { for (const k of ['type','title','detail','instance']) if (prob[k] !== undefined) err[k] = prob[k]; }
+        const isBp = (st === 429) || (st === 503 && err.title === 'RESOURCE_EXHAUSTED') || (st === 500 && (typeof err.detail === 'string' && /RESOURCE_EXHAUSTED/.test(err.detail)));
+        if (!isBp) err.nonRetryable = true;
+        return err;
+      });
+      const _respSchemaName = 'zSearchCasesResponse';
+      if (_isVoidResponse(_respSchemaName)) {
+        data = undefined;
+      }
+      if (rt._validation.settings.res !== 'none') {
+        const _schemas = await import('./zod/searchCases.gen');
+        const _schema = _schemas.zSearchCasesResponse;
+        if (_schema) {
+          const maybeR = await rt._validation.gateResponse('searchCases', _schema, data);
+          if (rt._validation.settings.res === 'strict') data = maybeR;
+        }
+      }
+      return data;
+      } catch(e) {
+        // Defer normalization to outer executeWithHttpRetry boundary
+        throw e;
+      }
+    };
+    const invoke = () => toCancelable(()=>call());
+    if (useConsistency) return eventualPoll('searchCases', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
     return invoke();
   });
 }

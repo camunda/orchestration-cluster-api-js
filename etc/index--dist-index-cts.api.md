@@ -403,6 +403,31 @@ export type AdvancedBatchOperationTypeFilter = {
 };
 
 // @public
+export type AdvancedCaseKeyFilter = {
+    $eq?: CaseKey;
+    $neq?: CaseKey;
+    $exists?: boolean;
+    $in?: Array<CaseKey>;
+    $notIn?: Array<CaseKey>;
+};
+
+// @public
+export type AdvancedCaseStageStateFilter = {
+    $eq?: CaseStageStateEnum;
+    $neq?: CaseStageStateEnum;
+    $exists?: boolean;
+    $in?: Array<CaseStageStateEnum>;
+};
+
+// @public
+export type AdvancedCaseStateFilter = {
+    $eq?: CaseStateEnum;
+    $neq?: CaseStateEnum;
+    $exists?: boolean;
+    $in?: Array<CaseStateEnum>;
+};
+
+// @public
 export type AdvancedCategoryFilter = {
     $eq?: AuditLogCategoryEnum;
     $neq?: AuditLogCategoryEnum;
@@ -3357,6 +3382,8 @@ export class CamundaClientBase extends CamundaCore {
     searchBatchOperationItems(input: searchBatchOperationItemsInput, consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchBatchOperationItems$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchBatchOperations$1" needs to be exported by the entry point index.d.cts
     searchBatchOperations(input: searchBatchOperationsInput, consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchBatchOperations$1>>;
+    // Warning: (ae-forgotten-export) The symbol "searchCases$1" needs to be exported by the entry point index.d.cts
+    searchCases(input: searchCasesInput, consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchCases$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchClientsForGroup$1" needs to be exported by the entry point index.d.cts
     searchClientsForGroup(input: searchClientsForGroupInput, consistencyManagement: searchClientsForGroupConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchClientsForGroup$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchClientsForRole$1" needs to be exported by the entry point index.d.cts
@@ -4036,6 +4063,125 @@ interface CancelSdkError extends Error {
     // (undocumented)
     operationId?: string;
 }
+
+// @public
+export type CaseFilter = {
+    caseKey?: CaseKeyFilterProperty;
+    processInstanceKey?: ProcessInstanceKeyFilterProperty;
+    processDefinitionId?: ProcessDefinitionIdFilterProperty;
+    tenantId?: StringFilterProperty;
+    businessId?: StringFilterProperty;
+    title?: StringFilterProperty;
+    state?: CaseStateFilterProperty;
+    stages?: Array<CaseStageFilter>;
+};
+
+// @public
+export type CaseKey = CamundaKey<'CaseKey'>;
+
+// @public (undocumented)
+export const CaseKey: {
+    assumeExists(value: string): CaseKey;
+    getValue(key: CaseKey): string;
+    isValid(value: string): boolean;
+};
+
+// @public
+export type CaseKeyExactMatch = CaseKey;
+
+// @public
+export type CaseKeyExactMatchWritable = CaseKeyWritable;
+
+// @public
+export type CaseKeyFilterProperty = CaseKeyExactMatch | AdvancedCaseKeyFilter;
+
+// @public
+export type CaseKeyWritable = LongKey;
+
+// @public (undocumented)
+export type CaseResult = {
+    caseKey: CaseKey;
+    processInstanceKey: ProcessInstanceKey;
+    processDefinitionId: ProcessDefinitionId;
+    tenantId: TenantId;
+    businessId: BusinessId | null;
+    title: string | null;
+    state: CaseStateEnum;
+    stages: Array<CaseStageResult>;
+};
+
+// @public
+export type CaseSearchQuery = SearchQueryRequest & {
+    sort?: Array<CaseSearchQuerySortRequest>;
+    filter?: CaseFilter;
+};
+
+// @public
+export type CaseSearchQueryResult = SearchQueryResponse & {
+    items: Array<CaseResult>;
+};
+
+// @public (undocumented)
+export type CaseSearchQuerySortRequest = {
+    field: 'caseKey' | 'processInstanceKey' | 'processDefinitionId' | 'tenantId' | 'businessId' | 'title' | 'state';
+    order?: SortOrderEnum;
+};
+
+// @public
+export type CaseStageFilter = {
+    elementId?: ElementIdFilterProperty;
+    state?: CaseStageStateFilterProperty;
+};
+
+// @public
+export type CaseStageResult = {
+    elementId: ElementId;
+    name: string;
+    start: boolean;
+    alternative: boolean;
+    state: CaseStageStateEnum;
+    nextStageIds: Array<ElementId>;
+};
+
+// @public
+export const CaseStageStateEnum: {
+    readonly NOT_STARTED: "NOT_STARTED";
+    readonly ACTIVE: "ACTIVE";
+    readonly COMPLETED: "COMPLETED";
+    readonly TERMINATED: "TERMINATED";
+};
+
+// @public (undocumented)
+export type CaseStageStateEnum = (typeof CaseStageStateEnum)[keyof typeof CaseStageStateEnum];
+
+// @public
+export type CaseStageStateExactMatch = CaseStageStateEnum;
+
+// @public
+export type CaseStageStateExactMatchWritable = CaseStageStateEnum;
+
+// @public
+export type CaseStageStateFilterProperty = CaseStageStateExactMatch | AdvancedCaseStageStateFilter;
+
+// @public
+export const CaseStateEnum: {
+    readonly ACTIVE: "ACTIVE";
+    readonly SUSPENDED: "SUSPENDED";
+    readonly COMPLETED: "COMPLETED";
+    readonly TERMINATED: "TERMINATED";
+};
+
+// @public (undocumented)
+export type CaseStateEnum = (typeof CaseStateEnum)[keyof typeof CaseStateEnum];
+
+// @public
+export type CaseStateExactMatch = CaseStateEnum;
+
+// @public
+export type CaseStateExactMatchWritable = CaseStateEnum;
+
+// @public
+export type CaseStateFilterProperty = CaseStateExactMatch | AdvancedCaseStateFilter;
 
 // @public
 export type CategoryExactMatch = AuditLogCategoryEnum;
@@ -16482,6 +16628,56 @@ export type SearchBody = {
 } & Record<string, unknown>;
 
 // @public
+const searchCases$1: <ThrowOnError extends boolean = true>(options?: Options<SearchCasesData, ThrowOnError>) => RequestResult<SearchCasesResponses, SearchCasesErrors, ThrowOnError>;
+
+// Warning: (ae-forgotten-export) The symbol "searchCasesOptions" needs to be exported by the entry point index.d.cts
+//
+// @public (undocumented)
+type searchCasesBody = (NonNullable<searchCasesOptions> extends {
+    body?: infer B;
+} ? B : never);
+
+// @public
+export type searchCasesConsistency = {
+    consistency: ConsistencyOptions<_DataOf$1<typeof searchCases$1>>;
+};
+
+// @public (undocumented)
+export type SearchCasesData = {
+    body?: CaseSearchQuery;
+    path?: never;
+    query?: never;
+    url: '/cases/search';
+};
+
+// @public (undocumented)
+export type SearchCasesError = SearchCasesErrors[keyof SearchCasesErrors];
+
+// @public (undocumented)
+export type SearchCasesErrors = {
+    400: ProblemDetail;
+    401: ProblemDetail;
+    403: ProblemDetail;
+    500: ProblemDetail;
+};
+
+// Warning: (ae-forgotten-export) The symbol "searchCasesBody" needs to be exported by the entry point index.d.cts
+//
+// @public (undocumented)
+export type searchCasesInput = searchCasesBody;
+
+// @public (undocumented)
+type searchCasesOptions = Parameters<typeof searchCases$1>[0];
+
+// @public (undocumented)
+export type SearchCasesResponse = SearchCasesResponses[keyof SearchCasesResponses];
+
+// @public (undocumented)
+export type SearchCasesResponses = {
+    200: CaseSearchQueryResult;
+};
+
+// @public
 const searchClientsForGroup$1: <ThrowOnError extends boolean = true>(options: Options<SearchClientsForGroupData, ThrowOnError>) => RequestResult<SearchClientsForGroupResponses, SearchClientsForGroupErrors, ThrowOnError>;
 
 // Warning: (ae-forgotten-export) The symbol "searchClientsForGroupOptions" needs to be exported by the entry point index.d.cts
@@ -19068,7 +19264,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:69e14dbb0574f527dc2da8359b7c2e37e253295e54d98b08211e638bca6fbb29";
+export const SPEC_HASH: "sha256:eed8b21514ba741265b6594e5f906dc00359f546f7ea8252b8f9c7454a0962af";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //

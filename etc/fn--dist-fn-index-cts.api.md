@@ -426,6 +426,31 @@ type AdvancedBatchOperationTypeFilter = {
 };
 
 // @public
+type AdvancedCaseKeyFilter = {
+    $eq?: CaseKey;
+    $neq?: CaseKey;
+    $exists?: boolean;
+    $in?: Array<CaseKey>;
+    $notIn?: Array<CaseKey>;
+};
+
+// @public
+type AdvancedCaseStageStateFilter = {
+    $eq?: CaseStageStateEnum;
+    $neq?: CaseStageStateEnum;
+    $exists?: boolean;
+    $in?: Array<CaseStageStateEnum>;
+};
+
+// @public
+type AdvancedCaseStateFilter = {
+    $eq?: CaseStateEnum;
+    $neq?: CaseStateEnum;
+    $exists?: boolean;
+    $in?: Array<CaseStateEnum>;
+};
+
+// @public
 type AdvancedCategoryFilter = {
     $eq?: AuditLogCategoryEnum;
     $neq?: AuditLogCategoryEnum;
@@ -3385,6 +3410,8 @@ class CamundaClientBase extends CamundaCore {
     searchBatchOperationItems(input: searchBatchOperationItemsInput, consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchBatchOperationItems$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchBatchOperations$1" needs to be exported by the entry point index.d.cts
     searchBatchOperations(input: searchBatchOperationsInput, consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchBatchOperations$1>>;
+    // Warning: (ae-forgotten-export) The symbol "searchCases$1" needs to be exported by the entry point index.d.cts
+    searchCases(input: searchCasesInput, consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchCases$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchClientsForGroup$1" needs to be exported by the entry point index.d.cts
     searchClientsForGroup(input: searchClientsForGroupInput, consistencyManagement: searchClientsForGroupConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchClientsForGroup$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchClientsForRole$1" needs to be exported by the entry point index.d.cts
@@ -4036,6 +4063,122 @@ type cancelProcessInstancesBatchOperationOptions = Parameters<typeof cancelProce
 type CancelProcessInstancesBatchOperationResponses = {
     200: BatchOperationCreatedResult;
 };
+
+// @public
+type CaseFilter = {
+    caseKey?: CaseKeyFilterProperty;
+    processInstanceKey?: ProcessInstanceKeyFilterProperty;
+    processDefinitionId?: ProcessDefinitionIdFilterProperty;
+    tenantId?: StringFilterProperty;
+    businessId?: StringFilterProperty;
+    title?: StringFilterProperty;
+    state?: CaseStateFilterProperty;
+    stages?: Array<CaseStageFilter>;
+};
+
+// @public
+type CaseKey = CamundaKey<'CaseKey'>;
+
+// @public (undocumented)
+const CaseKey: {
+    assumeExists(value: string): CaseKey;
+    getValue(key: CaseKey): string;
+    isValid(value: string): boolean;
+};
+
+// @public
+type CaseKeyExactMatch = CaseKey;
+
+// Warning: (ae-forgotten-export) The symbol "CaseKeyExactMatch" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "AdvancedCaseKeyFilter" needs to be exported by the entry point index.d.cts
+//
+// @public
+type CaseKeyFilterProperty = CaseKeyExactMatch | AdvancedCaseKeyFilter;
+
+// @public (undocumented)
+type CaseResult = {
+    caseKey: CaseKey;
+    processInstanceKey: ProcessInstanceKey;
+    processDefinitionId: ProcessDefinitionId;
+    tenantId: TenantId;
+    businessId: BusinessId | null;
+    title: string | null;
+    state: CaseStateEnum;
+    stages: Array<CaseStageResult>;
+};
+
+// @public
+type CaseSearchQuery = SearchQueryRequest & {
+    sort?: Array<CaseSearchQuerySortRequest>;
+    filter?: CaseFilter;
+};
+
+// @public
+type CaseSearchQueryResult = SearchQueryResponse & {
+    items: Array<CaseResult>;
+};
+
+// @public (undocumented)
+type CaseSearchQuerySortRequest = {
+    field: 'caseKey' | 'processInstanceKey' | 'processDefinitionId' | 'tenantId' | 'businessId' | 'title' | 'state';
+    order?: SortOrderEnum;
+};
+
+// @public
+type CaseStageFilter = {
+    elementId?: ElementIdFilterProperty;
+    state?: CaseStageStateFilterProperty;
+};
+
+// @public
+type CaseStageResult = {
+    elementId: ElementId;
+    name: string;
+    start: boolean;
+    alternative: boolean;
+    state: CaseStageStateEnum;
+    nextStageIds: Array<ElementId>;
+};
+
+// @public
+const CaseStageStateEnum: {
+    readonly NOT_STARTED: "NOT_STARTED";
+    readonly ACTIVE: "ACTIVE";
+    readonly COMPLETED: "COMPLETED";
+    readonly TERMINATED: "TERMINATED";
+};
+
+// @public (undocumented)
+type CaseStageStateEnum = (typeof CaseStageStateEnum)[keyof typeof CaseStageStateEnum];
+
+// @public
+type CaseStageStateExactMatch = CaseStageStateEnum;
+
+// Warning: (ae-forgotten-export) The symbol "CaseStageStateExactMatch" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "AdvancedCaseStageStateFilter" needs to be exported by the entry point index.d.cts
+//
+// @public
+type CaseStageStateFilterProperty = CaseStageStateExactMatch | AdvancedCaseStageStateFilter;
+
+// @public
+const CaseStateEnum: {
+    readonly ACTIVE: "ACTIVE";
+    readonly SUSPENDED: "SUSPENDED";
+    readonly COMPLETED: "COMPLETED";
+    readonly TERMINATED: "TERMINATED";
+};
+
+// @public (undocumented)
+type CaseStateEnum = (typeof CaseStateEnum)[keyof typeof CaseStateEnum];
+
+// @public
+type CaseStateExactMatch = CaseStateEnum;
+
+// Warning: (ae-forgotten-export) The symbol "CaseStateExactMatch" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "AdvancedCaseStateFilter" needs to be exported by the entry point index.d.cts
+//
+// @public
+type CaseStateFilterProperty = CaseStateExactMatch | AdvancedCaseStateFilter;
 
 // @public
 type CategoryExactMatch = AuditLogCategoryEnum;
@@ -16417,6 +16560,57 @@ type SearchBatchOperationsResponses = {
     200: BatchOperationSearchQueryResult;
 };
 
+// Warning: (ae-forgotten-export) The symbol "SearchCasesData" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "SearchCasesResponses" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "SearchCasesErrors" needs to be exported by the entry point index.d.cts
+//
+// @public
+const searchCases$1: <ThrowOnError extends boolean = true>(options?: Options<SearchCasesData, ThrowOnError>) => RequestResult<SearchCasesResponses, SearchCasesErrors, ThrowOnError>;
+
+// @public
+export function searchCases(core: CamundaCore, input: searchCasesInput, consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf$1<typeof searchCases$1>>;
+
+// Warning: (ae-forgotten-export) The symbol "searchCasesOptions" needs to be exported by the entry point index.d.cts
+//
+// @public (undocumented)
+type searchCasesBody = (NonNullable<searchCasesOptions> extends {
+    body?: infer B;
+} ? B : never);
+
+// @public
+export type searchCasesConsistency = {
+    consistency: ConsistencyOptions<_DataOf$1<typeof searchCases$1>>;
+};
+
+// @public (undocumented)
+type SearchCasesData = {
+    body?: CaseSearchQuery;
+    path?: never;
+    query?: never;
+    url: '/cases/search';
+};
+
+// @public (undocumented)
+type SearchCasesErrors = {
+    400: ProblemDetail;
+    401: ProblemDetail;
+    403: ProblemDetail;
+    500: ProblemDetail;
+};
+
+// Warning: (ae-forgotten-export) The symbol "searchCasesBody" needs to be exported by the entry point index.d.cts
+//
+// @public (undocumented)
+export type searchCasesInput = searchCasesBody;
+
+// @public (undocumented)
+type searchCasesOptions = Parameters<typeof searchCases$1>[0];
+
+// @public (undocumented)
+type SearchCasesResponses = {
+    200: CaseSearchQueryResult;
+};
+
 // Warning: (ae-forgotten-export) The symbol "SearchClientsForGroupData" needs to be exported by the entry point index.d.cts
 // Warning: (ae-forgotten-export) The symbol "SearchClientsForGroupResponses" needs to be exported by the entry point index.d.cts
 // Warning: (ae-forgotten-export) The symbol "SearchClientsForGroupErrors" needs to be exported by the entry point index.d.cts
@@ -22603,6 +22797,16 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "BatchOperationTypeEnum" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "BatchOperationStateEnum" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "BatchOperationItemStateEnum" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseSearchQuerySortRequest" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseFilter" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseKeyFilterProperty" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseStateFilterProperty" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseStageFilter" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseStageStateFilterProperty" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseResult" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseStageResult" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseStateEnum" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseStageStateEnum" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ClusterBrokerInfo" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "PhysicalTenantTopology" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "PhysicalTenantBrokerTopology" needs to be exported by the entry point index.d.cts
@@ -22756,6 +22960,7 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "FormKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "DecisionEvaluationKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "DecisionRequirementsKey" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "MappingRuleSearchQuerySortRequest" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "MappingRuleFilter" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "MessageSubscriptionResult" needs to be exported by the entry point index.d.cts
@@ -22895,6 +23100,8 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "BatchOperationItemSearchQueryResult" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "BatchOperationSearchQuery" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "BatchOperationSearchQueryResult" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseSearchQuery" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "CaseSearchQueryResult" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ClockPinRequest" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ClockAddRequest" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ClockResult" needs to be exported by the entry point index.d.cts

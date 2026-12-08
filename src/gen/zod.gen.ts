@@ -862,6 +862,66 @@ export const zBatchOperationTypeEnum = /*#__PURE__*/ (() => z.enum([
     description: 'The type of the batch operation.'
 }))();
 
+/**
+ * The state of a case.
+ */
+export const zCaseStateEnum = /*#__PURE__*/ (() => z.enum([
+    'ACTIVE',
+    'SUSPENDED',
+    'COMPLETED',
+    'TERMINATED'
+]).register(z.globalRegistry, {
+    description: 'The state of a case.'
+}))();
+
+/**
+ * The state of a case stage.
+ */
+export const zCaseStageStateEnum = /*#__PURE__*/ (() => z.enum([
+    'NOT_STARTED',
+    'ACTIVE',
+    'COMPLETED',
+    'TERMINATED'
+]).register(z.globalRegistry, {
+    description: 'The state of a case stage.'
+}))();
+
+/**
+ * Advanced filter
+ *
+ * Advanced CaseStateEnum filter.
+ */
+export const zAdvancedCaseStateFilter = /*#__PURE__*/ (() => z.object({
+    $eq: zCaseStateEnum.optional(),
+    $neq: zCaseStateEnum.optional(),
+    $exists: z.boolean().register(z.globalRegistry, {
+        description: 'Checks if the current property exists.'
+    }).optional(),
+    $in: z.array(zCaseStateEnum).register(z.globalRegistry, {
+        description: 'Checks if the property matches any of the provided values.'
+    }).optional()
+}).register(z.globalRegistry, {
+    description: 'Advanced CaseStateEnum filter.'
+}))();
+
+/**
+ * Advanced filter
+ *
+ * Advanced CaseStageStateEnum filter.
+ */
+export const zAdvancedCaseStageStateFilter = /*#__PURE__*/ (() => z.object({
+    $eq: zCaseStageStateEnum.optional(),
+    $neq: zCaseStageStateEnum.optional(),
+    $exists: z.boolean().register(z.globalRegistry, {
+        description: 'Checks if the current property exists.'
+    }).optional(),
+    $in: z.array(zCaseStageStateEnum).register(z.globalRegistry, {
+        description: 'Checks if the property matches any of the provided values.'
+    }).optional()
+}).register(z.globalRegistry, {
+    description: 'Advanced CaseStageStateEnum filter.'
+}))();
+
 export const zClockAddRequest = /*#__PURE__*/ (() => z.object({
     offset: z.string().register(z.globalRegistry, {
         description: 'The time to add to the clock, as an ISO 8601 duration in days, hours, minutes, and\nseconds (for example `PT1H` for one hour or `P1D` for one day). Use a negative\nduration such as `-PT1H` to move the clock backward. The request is rejected if the\nnew time would be before 1970-01-01T00:00:00Z.\n'
@@ -2655,6 +2715,28 @@ export const zProcessInstanceModificationMoveBatchOperationInstruction = /*#__PU
     targetElementId: zElementId
 }).register(z.globalRegistry, {
     description: 'Instructions describing a move operation. This instruction will terminate all active\nelement instances at `sourceElementId` and activate a new element instance for each\nterminated one at `targetElementId`. The new element instances are created in the parent\nscope of the source element instances.\n'
+}))();
+
+/**
+ * A stage of a case.
+ */
+export const zCaseStageResult = /*#__PURE__*/ (() => z.object({
+    elementId: zElementId,
+    name: z.string().register(z.globalRegistry, {
+        description: 'The name of the stage, or an empty string if it has none.'
+    }),
+    start: z.boolean().register(z.globalRegistry, {
+        description: 'Whether the case can start with this stage.'
+    }),
+    alternative: z.boolean().register(z.globalRegistry, {
+        description: 'Whether the stage is marked as alternative, that is, off the main path of the case.'
+    }),
+    state: zCaseStageStateEnum,
+    nextStageIds: z.array(zElementId).register(z.globalRegistry, {
+        description: 'The element ids of the stages the case can enter directly after this stage.'
+    })
+}).register(z.globalRegistry, {
+    description: 'A stage of a case.'
 }))();
 
 export const zAdHocSubProcessActivateActivityReference = /*#__PURE__*/ (() => z.object({
@@ -4739,6 +4821,24 @@ export const zAgentInstanceHistoryItemResult = /*#__PURE__*/ (() => z.object({
 }))();
 
 /**
+ * System-generated key for a case.
+ */
+export const zCaseKey = zLongKey;
+
+export const zCaseResult = /*#__PURE__*/ (() => z.object({
+    caseKey: zCaseKey,
+    processInstanceKey: zProcessInstanceKey,
+    processDefinitionId: zProcessDefinitionId,
+    tenantId: zTenantId,
+    businessId: zBusinessId.nullable(),
+    title: z.string().nullable(),
+    state: zCaseStateEnum,
+    stages: z.array(zCaseStageResult).register(z.globalRegistry, {
+        description: 'The stages of the case with their state and the stage graph.'
+    })
+}))();
+
+/**
  * System-generated key for an audit log entry.
  */
 export const zAuditLogKey = zLongKey;
@@ -5120,6 +5220,27 @@ export const zAdvancedDecisionRequirementsKeyFilter = /*#__PURE__*/ (() => z.obj
     }).optional()
 }).register(z.globalRegistry, {
     description: 'Advanced DecisionRequirementsKey filter.'
+}))();
+
+/**
+ * Advanced filter
+ *
+ * Advanced CaseKey filter.
+ */
+export const zAdvancedCaseKeyFilter = /*#__PURE__*/ (() => z.object({
+    $eq: zCaseKey.optional(),
+    $neq: zCaseKey.optional(),
+    $exists: z.boolean().register(z.globalRegistry, {
+        description: 'Checks if the current property exists.'
+    }).optional(),
+    $in: z.array(zCaseKey).register(z.globalRegistry, {
+        description: 'Checks if the property matches any of the provided values.'
+    }).optional(),
+    $notIn: z.array(zCaseKey).register(z.globalRegistry, {
+        description: 'Checks if the property matches none of the provided values.'
+    }).optional()
+}).register(z.globalRegistry, {
+    description: 'Advanced CaseKey filter.'
 }))();
 
 /**
@@ -6705,6 +6826,21 @@ export const zBatchOperationItemSearchQuerySortRequest = /*#__PURE__*/ (() => z.
     order: zSortOrderEnum.optional()
 }))();
 
+export const zCaseSearchQuerySortRequest = /*#__PURE__*/ (() => z.object({
+    field: z.enum([
+        'caseKey',
+        'processInstanceKey',
+        'processDefinitionId',
+        'tenantId',
+        'businessId',
+        'title',
+        'state'
+    ]).register(z.globalRegistry, {
+        description: 'The field to sort by.'
+    }),
+    order: zSortOrderEnum.optional()
+}))();
+
 export const zClusterVariableSearchQuerySortRequest = /*#__PURE__*/ (() => z.object({
     field: z.enum([
         'name',
@@ -7272,6 +7408,17 @@ export const zBatchOperationItemSearchQueryResult = /*#__PURE__*/ (() => zSearch
         description: 'The matching batch operation items.'
     })
 })))();
+
+/**
+ * Case search response.
+ */
+export const zCaseSearchQueryResult = /*#__PURE__*/ (() => zSearchQueryResponse.and(z.object({
+    items: z.array(zCaseResult).register(z.globalRegistry, {
+        description: 'The matching cases.'
+    })
+})).register(z.globalRegistry, {
+    description: 'Case search response.'
+}))();
 
 /**
  * Cluster variable search query response.
@@ -8918,6 +9065,36 @@ export const zBatchOperationItemStateFilterProperty = /*#__PURE__*/ (() => z.uni
  *
  * Matches the value exactly.
  */
+export const zCaseStateExactMatch = zCaseStateEnum;
+
+/**
+ * CaseStateEnum property with full advanced search capabilities.
+ */
+export const zCaseStateFilterProperty = /*#__PURE__*/ (() => z.union([
+    zCaseStateExactMatch,
+    zAdvancedCaseStateFilter
+]))();
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export const zCaseStageStateExactMatch = zCaseStageStateEnum;
+
+/**
+ * CaseStageStateEnum property with full advanced search capabilities.
+ */
+export const zCaseStageStateFilterProperty = /*#__PURE__*/ (() => z.union([
+    zCaseStageStateExactMatch,
+    zAdvancedCaseStageStateFilter
+]))();
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
 export const zClusterVariableScopeExactMatch = zClusterVariableScopeEnum;
 
 /**
@@ -9161,6 +9338,16 @@ export const zElementIdFilterProperty = /*#__PURE__*/ (() => z.union([
     zElementIdExactMatch,
     zAdvancedElementIdFilter
 ]))();
+
+/**
+ * Case stage search filter.
+ */
+export const zCaseStageFilter = /*#__PURE__*/ (() => z.object({
+    elementId: zElementIdFilterProperty.optional(),
+    state: zCaseStageStateFilterProperty.optional()
+}).register(z.globalRegistry, {
+    description: 'Case stage search filter.'
+}))();
 
 /**
  * Element instance filter fields.
@@ -9933,6 +10120,51 @@ export const zDecisionInstanceSearchQuery = /*#__PURE__*/ (() => zSearchQueryReq
  *
  * Matches the value exactly.
  */
+export const zCaseKeyExactMatch = zCaseKey;
+
+/**
+ * CaseKey property with full advanced search capabilities.
+ */
+export const zCaseKeyFilterProperty = /*#__PURE__*/ (() => z.union([
+    zCaseKeyExactMatch,
+    zAdvancedCaseKeyFilter
+]))();
+
+/**
+ * Case search filter.
+ */
+export const zCaseFilter = /*#__PURE__*/ (() => z.object({
+    caseKey: zCaseKeyFilterProperty.optional(),
+    processInstanceKey: zProcessInstanceKeyFilterProperty.optional(),
+    processDefinitionId: zProcessDefinitionIdFilterProperty.optional(),
+    tenantId: zStringFilterProperty.optional(),
+    businessId: zStringFilterProperty.optional(),
+    title: zStringFilterProperty.optional(),
+    state: zCaseStateFilterProperty.optional(),
+    stages: z.array(zCaseStageFilter).register(z.globalRegistry, {
+        description: 'Filters cases by their stages. A case matches an entry when at least one of its\nstages matches all properties of that entry. The case must match all entries.\n'
+    }).optional()
+}).register(z.globalRegistry, {
+    description: 'Case search filter.'
+}))();
+
+/**
+ * Case search request.
+ */
+export const zCaseSearchQuery = /*#__PURE__*/ (() => zSearchQueryRequest.and(z.object({
+    sort: z.array(zCaseSearchQuerySortRequest).register(z.globalRegistry, {
+        description: 'Sort field criteria.'
+    }).optional(),
+    filter: zCaseFilter.optional()
+})).register(z.globalRegistry, {
+    description: 'Case search request.'
+}))();
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
 export const zMessageSubscriptionTypeExactMatch = zMessageSubscriptionTypeEnum;
 
 /**
@@ -10643,6 +10875,11 @@ export const zAgentInstanceKeyWritable = zLongKey;
 export const zAgentHistoryItemKeyWritable = zLongKey;
 
 /**
+ * System-generated key for a case.
+ */
+export const zCaseKeyWritable = zLongKey;
+
+/**
  * System-generated key for an audit log entry.
  */
 export const zAuditLogKeyWritable = zLongKey;
@@ -10752,6 +10989,20 @@ export const zBatchOperationStateExactMatchWritable = zBatchOperationStateEnum;
  * Matches the value exactly.
  */
 export const zBatchOperationItemStateExactMatchWritable = zBatchOperationItemStateEnum;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export const zCaseStateExactMatchWritable = zCaseStateEnum;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export const zCaseStageStateExactMatchWritable = zCaseStageStateEnum;
 
 /**
  * Exact match
@@ -10983,6 +11234,13 @@ export const zDecisionEvaluationKeyExactMatchWritable = zDecisionEvaluationKeyWr
  * Matches the value exactly.
  */
 export const zDecisionRequirementsKeyExactMatchWritable = zDecisionRequirementsKeyWritable;
+
+/**
+ * Exact match
+ *
+ * Matches the value exactly.
+ */
+export const zCaseKeyExactMatchWritable = zCaseKeyWritable;
 
 /**
  * Exact match
@@ -11340,6 +11598,13 @@ export const zSuspendBatchOperationPath = /*#__PURE__*/ (() => z.object({
 export const zSuspendBatchOperationResponse = /*#__PURE__*/ (() => z.void().register(z.globalRegistry, {
     description: 'The batch operation pause request was created.'
 }))();
+
+export const zSearchCasesBody = zCaseSearchQuery;
+
+/**
+ * The case search result.
+ */
+export const zSearchCasesResponse = zCaseSearchQueryResult;
 
 /**
  * The current time of the clock.

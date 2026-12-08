@@ -1747,6 +1747,16 @@ export const operations = {
     requestBodyContentTypes: ["application/json"],
     successStatus: 200,
   },
+  searchCases: {
+    operationId: "searchCases",
+    method: "POST",
+    server: "rest",
+    path: "/cases/search",
+    pathParams: [],
+    queryParams: [],
+    requestBodyContentTypes: ["application/json"],
+    successStatus: 200,
+  },
   searchClientsForGroup: {
     operationId: "searchClientsForGroup",
     method: "POST",
