@@ -14,7 +14,10 @@ const PEM_KINDS = ['', 'TRUSTED '] as const;
 export function splitPemCertificates(pem: string | undefined): string[] {
   if (!pem) return [];
   const out: string[] = [];
-  // Once no END marker of a kind exists at or after some offset, none exists further on.
+  // Next BEGIN offset per kind (-1 = none left), re-searched only once `pos` passes it, so
+  // each kind's BEGIN scan moves forward monotonically. Once no END marker of a kind exists at
+  // or after some offset, none exists further on.
+  const nextBegin = [-2, -2];
   const exhausted = [false, false];
   let pos = 0;
   while (pos < pem.length) {
@@ -22,8 +25,15 @@ export function splitPemCertificates(pem: string | undefined): string[] {
     let kind = -1;
     for (let k = 0; k < PEM_KINDS.length; k++) {
       if (exhausted[k]) continue;
-      const i = pem.indexOf(`-----BEGIN ${PEM_KINDS[k]}CERTIFICATE-----`, pos);
-      if (i !== -1 && (best === -1 || i < best)) {
+      if (nextBegin[k] !== -1 && nextBegin[k] < pos) {
+        nextBegin[k] = pem.indexOf(`-----BEGIN ${PEM_KINDS[k]}CERTIFICATE-----`, pos);
+      }
+      const i = nextBegin[k];
+      if (i === -1) {
+        exhausted[k] = true;
+        continue;
+      }
+      if (best === -1 || i < best) {
         best = i;
         kind = k;
       }

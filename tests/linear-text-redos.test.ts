@@ -54,6 +54,20 @@ describe('adversarial inputs run in linear time', () => {
     expect(splitPemCertificates(input)).toEqual([]);
     expect(performance.now() - t).toBeLessThan(200);
   });
+  it('PEM: 50,000 complete plain certs (no TRUSTED block)', () => {
+    const input = '-----BEGIN CERTIFICATE-----x-----END CERTIFICATE-----'.repeat(50_000);
+    const t = performance.now();
+    expect(splitPemCertificates(input)).toHaveLength(50_000);
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+  it('PEM: 50,000 complete TRUSTED certs (no plain block)', () => {
+    const input = '-----BEGIN TRUSTED CERTIFICATE-----x-----END TRUSTED CERTIFICATE-----'.repeat(
+      50_000
+    );
+    const t = performance.now();
+    expect(splitPemCertificates(input)).toHaveLength(50_000);
+    expect(performance.now() - t).toBeLessThan(500);
+  });
   it('padding: 100,000 "=" then a non-"=" character', () => {
     const input = `${'='.repeat(100_000)}x`;
     const t = performance.now();
