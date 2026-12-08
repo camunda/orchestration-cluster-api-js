@@ -196,10 +196,21 @@ function canSendHeaders(): boolean {
 
 /** TLS material per transport, outside the instance so inspection cannot reach it. */
 const transportTls = new WeakMap<object, NonNullable<FalconTransportOptions['tls']>>();
+/**
+ * The live socket per transport, also outside the instance: a connected TLS socket retains the
+ * key and passphrase it was created with, so an inspectable `ws` field would leak them.
+ */
+const transportSockets = new WeakMap<object, WebSocket>();
 
 export class FalconTransport {
   readonly url: string;
-  private ws: WebSocket | null = null;
+  private get ws(): WebSocket | null {
+    return transportSockets.get(this) ?? null;
+  }
+  private set ws(v: WebSocket | null) {
+    if (v) transportSockets.set(this, v);
+    else transportSockets.delete(this);
+  }
   private open = false;
   private corr = 0;
   private pending = new Map<number, Pending>();

@@ -272,10 +272,11 @@ describe('Falcon custom TLS: review hardening (issue #873)', () => {
     const ws = await FakeWebSocket.next();
     ws.serverSend({ type: 'welcome', heartbeatMs: 0 });
     const s = await sel;
-    // The test fake records its constructor options; only the SDK's own objects are under test.
-    (ws as any).init = undefined;
+    // The fake records its constructor options (key included), like a real TLS socket retains them:
+    // the socket itself must be unreachable from the client.
+    expect(JSON.stringify((ws as any).init ?? {})).toContain('a2V5');
     expect(s.kind).toBe('falcon');
-    const out = inspect({ c, s }, { depth: null });
+    const out = inspect({ c, s }, { depth: null, showHidden: true });
     expect(out).not.toContain('a2V5');
     closeFalconTransport(c as any);
   });
