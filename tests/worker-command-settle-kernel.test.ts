@@ -10,6 +10,7 @@ import {
   finishCommandSettle,
   jobCommandCallOptions,
   runTerminalAction,
+  terminalActionsSettled,
   trackCommandSettle,
 } from '../src/runtime/jobActions';
 import { executeJobCommandWithRetry, JOB_COMMAND_NO_ACK_PROBE } from '../src/runtime/retry';
@@ -196,4 +197,39 @@ describe('worker command settle via the contract kernel', () => {
       expect(noAck).toBe(1);
     });
   }
+});
+
+describe('drain finalization has no gap for a follow-up command', () => {
+  // The worker finalizes the settle tracker (abandon) when the drain sees a stable tail. It
+  // must do so synchronously at that check: any continuation of a settled drain (where a
+  // follow-up command could be queued and start) must already observe a final phase, or a
+  // follow-up that is `sent` when `abandon` arrives makes it ignored and, after a second
+  // 400, leaves the Falcon slot held forever.
+  it('a continuation of the settled drain already observes the finalized tracker', async () => {
+    const job = {};
+    const outs: SettleOutput[] = [];
+    trackCommandSettle(job, 'falcon', (o) => outs.push(o));
+    const first = runTerminalAction(job, 'complete', async () => {
+      throw httpError(400);
+    });
+    first.catch(() => {});
+    let seen: string | undefined;
+    const finalizing = terminalActionsSettled(job, () => finishCommandSettle(job));
+    // Registered before any `.finally()` a finalizer could add: runs in the gap.
+    void finalizing.then(() => {
+      seen = commandSettleOf(job)?.phase;
+    });
+    await finalizing;
+    expect(seen).toBeDefined();
+    expect(seen).not.toBe('pending');
+    expect(outs.filter((o) => o.releaseSlot).length).toBe(1);
+    // A follow-up issued now is skipped: it never reaches the transport.
+    let sent = false;
+    expect(
+      await runTerminalAction(job, 'fail', async () => {
+        sent = true;
+      })
+    ).toBe('skipped');
+    expect(sent).toBe(false);
+  });
 });

@@ -228,15 +228,26 @@ export function terminalActionIssued(job: object): boolean {
   return terminalLedgers.has(job);
 }
 
-/** Resolves once every terminal action issued for this activation so far has settled. */
-export async function terminalActionsSettled(job: object): Promise<void> {
+/**
+ * Resolves once every terminal action issued for this activation so far has settled.
+ * `onStable` runs synchronously in the same turn the drain observes a stable tail, before
+ * any continuation can queue another action — use it to finalize state (e.g. abandon the
+ * settle tracker) without a gap in which a follow-up command could start unobserved.
+ */
+export async function terminalActionsSettled(job: object, onStable?: () => void): Promise<void> {
   // Drain: an action queued while an earlier one was in flight extends the tail, so wait
   // until the tail stops changing — otherwise callers could finish before a later send.
   for (;;) {
     const tail = terminalLedgers.get(job)?.tail;
-    if (!tail) return;
+    if (!tail) {
+      onStable?.();
+      return;
+    }
     await tail.catch(() => {});
-    if (terminalLedgers.get(job)?.tail === tail) return;
+    if (terminalLedgers.get(job)?.tail === tail) {
+      onStable?.();
+      return;
+    }
   }
 }
 

@@ -995,9 +995,10 @@ export class JobWorker {
       this._decrementOnce();
     }
     if (terminalActionIssued(job)) {
-      void terminalActionsSettled(job)
-        .catch(() => {})
-        .finally(() => finishCommandSettle(job));
+      // Finalize synchronously at the drain's stable-tail check: a `.finally()` would leave
+      // a microtask gap in which a follow-up command (queued from a rejection's
+      // continuation) could start, so `abandon` would be ignored while it is `sent`.
+      void terminalActionsSettled(job, () => finishCommandSettle(job)).catch(() => {});
       return;
     }
     finishCommandSettle(job);
