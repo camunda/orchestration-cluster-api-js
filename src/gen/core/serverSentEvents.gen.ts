@@ -319,13 +319,15 @@ function __anySignal879(signals: AbortSignal[]): {
       return response;
     }
     const reader = body.getReader();
-    const wrapped = new ReadableStream<Uint8Array>({
+    const source: UnderlyingDefaultSource<Uint8Array> = {
       async pull(ctrl) {
         try {
           const { done, value } = await reader.read();
           if (done) {
             dispose();
             ctrl.close();
+            // A pending BYOB read on a byte stream resolves only via respond(0).
+            (ctrl as { byobRequest?: { respond(n: number): void } | null }).byobRequest?.respond(0);
           } else {
             ctrl.enqueue(value);
           }
@@ -338,7 +340,14 @@ function __anySignal879(signals: AbortSignal[]): {
         dispose();
         return reader.cancel(reason);
       },
-    });
+    };
+    // Keep BYOB reader support (parseAs: 'stream') where byte streams exist.
+    let wrapped: ReadableStream<Uint8Array>;
+    try {
+      wrapped = new ReadableStream({ ...source, type: 'bytes' } as never);
+    } catch {
+      wrapped = new ReadableStream<Uint8Array>(source);
+    }
     const tracked = new Response(wrapped, {
       status: response.status,
       statusText: response.statusText,
