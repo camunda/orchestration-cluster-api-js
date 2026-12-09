@@ -105,6 +105,9 @@ export const createClient = (config: Config = {}): Client => {
     // (transport, abort, interceptor, parse) must reject unconditionally.
     // Injected by hooks/post/640-fix-transport-error-rejection.ts.
     let __isHttpErrorResponse = false;
+    let __sig879: ReturnType<typeof __anySignal879> | undefined;
+    let __tracked879: Response | undefined;
+    let __failed879 = false;
 
     try {
       const { opts, url } = await beforeRequest(options);
@@ -126,7 +129,14 @@ export const createClient = (config: Config = {}): Client => {
       // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
       const _fetch = opts.fetch!;
 
-      response = await _fetch(request);
+      __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; /* #879: signal in fetch init survives GC (v6) */
+      try {
+        response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
+      } catch (e) {
+        __sig879?.dispose();
+        throw e;
+      }
+      if (__sig879) response = __tracked879 = __sig879.track(response);
 
       for (const fn of interceptors.response.fns) {
         if (fn) {
@@ -226,6 +236,7 @@ export const createClient = (config: Config = {}): Client => {
       __isHttpErrorResponse = true;
       throw jsonError ?? textError;
     } catch (error) {
+      __failed879 = true;
       let finalError = error;
 
       for (const fn of interceptors.error.fns) {
@@ -248,6 +259,26 @@ export const createClient = (config: Config = {}): Client => {
             request,
             response,
           };
+    } finally {
+      // Release an abandoned tracked body: on failure, or when a response
+      // interceptor replaced it without reading or forwarding its stream.
+      // (A read or piped body is locked; one forwarded as-is via
+      // `new Response(res.body)` is shared and unlocked until the caller
+      // reads it, so keep it. track() detaches when the body ends.)
+      if (
+        __tracked879 &&
+        (__failed879 || (response !== __tracked879 && response?.body !== __tracked879.body))
+      ) {
+        if (__failed879) __sig879?.dispose();
+        if (__tracked879.body && !__tracked879.body.locked && !__tracked879.bodyUsed) {
+          __sig879?.dispose();
+          __tracked879.body.cancel().catch(() => {});
+        }
+      } else if (__failed879) {
+        __sig879?.dispose();
+      }
+      __sig879 = undefined;
+      __tracked879 = undefined;
     }
   };
 
@@ -304,3 +335,100 @@ export const createClient = (config: Config = {}): Client => {
     trace: makeMethodFn('TRACE'),
   } as Client;
 };
+
+
+/* #879: signal in fetch init survives GC (v6) */
+function __anySignal879(signals: AbortSignal[]): {
+  signal: AbortSignal;
+  dispose: () => void;
+  track: (response: Response) => Response;
+} {
+  const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
+  if (typeof any === 'function') {
+    return { signal: any.call(AbortSignal, signals), dispose: () => {}, track: (r) => r };
+  }
+  const controller = new AbortController();
+  const listeners = new Map<AbortSignal, () => void>();
+  const dispose = () => {
+    for (const [s, l] of listeners) s.removeEventListener('abort', l);
+    listeners.clear();
+  };
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      break;
+    }
+    const l = () => {
+      dispose();
+      controller.abort(s.reason);
+    };
+    listeners.set(s, l);
+    s.addEventListener('abort', l, { once: true });
+  }
+  if (controller.signal.aborted) dispose();
+  // Keep the link until the body is done, then detach.
+  const track = (response: Response): Response => {
+    const body = response.body;
+    // The client returns without reading the body for these (empty) responses.
+    const empty =
+      [204, 205, 304].includes(response.status) ||
+      response.headers.get('Content-Length') === '0';
+    if (!body || empty || listeners.size === 0) {
+      dispose();
+      return response;
+    }
+    const reader = body.getReader();
+    const source: UnderlyingDefaultSource<Uint8Array> = {
+      async pull(ctrl) {
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+              dispose();
+              ctrl.close();
+              // A pending BYOB read on a byte stream resolves only via respond(0).
+              (ctrl as { byobRequest?: { respond(n: number): void } | null }).byobRequest?.respond(0);
+              return;
+            }
+            // A byte stream rejects zero-length chunks and non-view chunks, and
+            // detaches the enqueued buffer: skip empties, enqueue a Uint8Array copy.
+            const chunk: unknown = value;
+            const bytes = ArrayBuffer.isView(chunk)
+              ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice()
+              : chunk instanceof ArrayBuffer
+                ? new Uint8Array(chunk.slice(0))
+                : undefined;
+            if (!bytes) throw new TypeError('Response body chunk is not an ArrayBuffer or ArrayBufferView');
+            if (bytes.byteLength === 0) continue;
+            ctrl.enqueue(bytes);
+            return;
+          }
+        } catch (e) {
+          dispose();
+          ctrl.error(e);
+        }
+      },
+      cancel(reason) {
+        dispose();
+        return reader.cancel(reason);
+      },
+    };
+    // Keep BYOB reader support (parseAs: 'stream') where byte streams exist.
+    let wrapped: ReadableStream<Uint8Array>;
+    try {
+      wrapped = new ReadableStream({ ...source, type: 'bytes' } as never);
+    } catch {
+      wrapped = new ReadableStream<Uint8Array>(source);
+    }
+    const tracked = new Response(wrapped, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+    for (const k of ['url', 'redirected', 'type'] as const) {
+      Object.defineProperty(tracked, k, { value: response[k] });
+    }
+    return tracked;
+  };
+  return { signal: controller.signal, dispose, track };
+}

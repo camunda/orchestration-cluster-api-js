@@ -153,9 +153,20 @@ export function createSseClient<TData = unknown>({
         // fetch must be assigned here, otherwise it would throw the error:
         // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
         const _fetch = options.fetch ?? globalThis.fetch;
-        const response = await _fetch(request);
+        const __sig879 = __anySignal879([signal, request.signal]); /* #879: signal in fetch init survives GC (v6) */
+        let response: Response;
+        try {
+          response = __sig879.track(await _fetch(request, { signal: __sig879.signal }));
+        } catch (e) {
+          __sig879.dispose();
+          throw e;
+        }
 
-        if (!response.ok) throw new Error(`SSE failed: ${response.status} ${response.statusText}`);
+        if (!response.ok) {
+          __sig879.dispose();
+          response.body?.cancel().catch(() => {});
+          throw new Error(`SSE failed: ${response.status} ${response.statusText}`);
+        }
 
         if (!response.body) throw new Error('No body in SSE response');
 
@@ -240,7 +251,9 @@ export function createSseClient<TData = unknown>({
           }
         } finally {
           signal.removeEventListener('abort', abortHandler);
+          reader.cancel().catch(() => {});
           reader.releaseLock();
+          __sig879.dispose();
         }
 
         break; // exit loop on normal completion
@@ -262,4 +275,101 @@ export function createSseClient<TData = unknown>({
   const stream = createStream();
 
   return { stream };
+}
+
+
+/* #879: signal in fetch init survives GC (v6) */
+function __anySignal879(signals: AbortSignal[]): {
+  signal: AbortSignal;
+  dispose: () => void;
+  track: (response: Response) => Response;
+} {
+  const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
+  if (typeof any === 'function') {
+    return { signal: any.call(AbortSignal, signals), dispose: () => {}, track: (r) => r };
+  }
+  const controller = new AbortController();
+  const listeners = new Map<AbortSignal, () => void>();
+  const dispose = () => {
+    for (const [s, l] of listeners) s.removeEventListener('abort', l);
+    listeners.clear();
+  };
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      break;
+    }
+    const l = () => {
+      dispose();
+      controller.abort(s.reason);
+    };
+    listeners.set(s, l);
+    s.addEventListener('abort', l, { once: true });
+  }
+  if (controller.signal.aborted) dispose();
+  // Keep the link until the body is done, then detach.
+  const track = (response: Response): Response => {
+    const body = response.body;
+    // The client returns without reading the body for these (empty) responses.
+    const empty =
+      [204, 205, 304].includes(response.status) ||
+      response.headers.get('Content-Length') === '0';
+    if (!body || empty || listeners.size === 0) {
+      dispose();
+      return response;
+    }
+    const reader = body.getReader();
+    const source: UnderlyingDefaultSource<Uint8Array> = {
+      async pull(ctrl) {
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+              dispose();
+              ctrl.close();
+              // A pending BYOB read on a byte stream resolves only via respond(0).
+              (ctrl as { byobRequest?: { respond(n: number): void } | null }).byobRequest?.respond(0);
+              return;
+            }
+            // A byte stream rejects zero-length chunks and non-view chunks, and
+            // detaches the enqueued buffer: skip empties, enqueue a Uint8Array copy.
+            const chunk: unknown = value;
+            const bytes = ArrayBuffer.isView(chunk)
+              ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice()
+              : chunk instanceof ArrayBuffer
+                ? new Uint8Array(chunk.slice(0))
+                : undefined;
+            if (!bytes) throw new TypeError('Response body chunk is not an ArrayBuffer or ArrayBufferView');
+            if (bytes.byteLength === 0) continue;
+            ctrl.enqueue(bytes);
+            return;
+          }
+        } catch (e) {
+          dispose();
+          ctrl.error(e);
+        }
+      },
+      cancel(reason) {
+        dispose();
+        return reader.cancel(reason);
+      },
+    };
+    // Keep BYOB reader support (parseAs: 'stream') where byte streams exist.
+    let wrapped: ReadableStream<Uint8Array>;
+    try {
+      wrapped = new ReadableStream({ ...source, type: 'bytes' } as never);
+    } catch {
+      wrapped = new ReadableStream<Uint8Array>(source);
+    }
+    const tracked = new Response(wrapped, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+    for (const k of ['url', 'redirected', 'type'] as const) {
+      Object.defineProperty(tracked, k, { value: response[k] });
+    }
+    return tracked;
+  };
+  return { signal: controller.signal, dispose, track };
 }
