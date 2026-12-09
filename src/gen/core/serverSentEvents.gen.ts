@@ -153,7 +153,7 @@ export function createSseClient<TData = unknown>({
         // fetch must be assigned here, otherwise it would throw the error:
         // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
         const _fetch = options.fetch ?? globalThis.fetch;
-        const response = await _fetch(request, { signal: AbortSignal.any([signal, request.signal]) }); /* #879: signal in fetch init survives GC (v2) */
+        const response = await _fetch(request, { signal: __anySignal879([signal, request.signal]) }); /* #879: signal in fetch init survives GC (v3) */
 
         if (!response.ok) throw new Error(`SSE failed: ${response.status} ${response.statusText}`);
 
@@ -262,4 +262,30 @@ export function createSseClient<TData = unknown>({
   const stream = createStream();
 
   return { stream };
+}
+
+
+/* #879: signal in fetch init survives GC (v3) */
+function __anySignal879(signals: AbortSignal[]): AbortSignal {
+  const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
+  if (typeof any === 'function') return any.call(AbortSignal, signals);
+  const controller = new AbortController();
+  const listeners = new Map<AbortSignal, () => void>();
+  const onAbort = (s: AbortSignal) => {
+    for (const [other, l] of listeners) other.removeEventListener('abort', l);
+    controller.abort(s.reason);
+  };
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      break;
+    }
+    const l = () => onAbort(s);
+    listeners.set(s, l);
+    s.addEventListener('abort', l, { once: true });
+  }
+  if (controller.signal.aborted) {
+    for (const [s, l] of listeners) s.removeEventListener('abort', l);
+  }
+  return controller.signal;
 }

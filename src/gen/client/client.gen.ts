@@ -126,7 +126,7 @@ export const createClient = (config: Config = {}): Client => {
       // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
       const _fetch = opts.fetch!;
 
-      response = await _fetch(request, opts.signal ? { signal: AbortSignal.any([opts.signal, request.signal]) } : undefined); /* #879: signal in fetch init survives GC (v2) */
+      response = await _fetch(request, opts.signal ? { signal: __anySignal879([opts.signal, request.signal]) } : undefined); /* #879: signal in fetch init survives GC (v3) */
 
       for (const fn of interceptors.response.fns) {
         if (fn) {
@@ -304,3 +304,29 @@ export const createClient = (config: Config = {}): Client => {
     trace: makeMethodFn('TRACE'),
   } as Client;
 };
+
+
+/* #879: signal in fetch init survives GC (v3) */
+function __anySignal879(signals: AbortSignal[]): AbortSignal {
+  const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
+  if (typeof any === 'function') return any.call(AbortSignal, signals);
+  const controller = new AbortController();
+  const listeners = new Map<AbortSignal, () => void>();
+  const onAbort = (s: AbortSignal) => {
+    for (const [other, l] of listeners) other.removeEventListener('abort', l);
+    controller.abort(s.reason);
+  };
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      break;
+    }
+    const l = () => onAbort(s);
+    listeners.set(s, l);
+    s.addEventListener('abort', l, { once: true });
+  }
+  if (controller.signal.aborted) {
+    for (const [s, l] of listeners) s.removeEventListener('abort', l);
+  }
+  return controller.signal;
+}
