@@ -126,12 +126,14 @@ export const createClient = (config: Config = {}): Client => {
       // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
       const _fetch = opts.fetch!;
 
-      const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; /* #879: signal in fetch init survives GC (v4) */
+      const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; /* #879: signal in fetch init survives GC (v5) */
       try {
         response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
-      } finally {
+      } catch (e) {
         __sig879?.dispose();
+        throw e;
       }
+      if (__sig879) response = __sig879.track(response);
 
       for (const fn of interceptors.response.fns) {
         if (fn) {
@@ -311,10 +313,16 @@ export const createClient = (config: Config = {}): Client => {
 };
 
 
-/* #879: signal in fetch init survives GC (v4) */
-function __anySignal879(signals: AbortSignal[]): { signal: AbortSignal; dispose: () => void } {
+/* #879: signal in fetch init survives GC (v5) */
+function __anySignal879(signals: AbortSignal[]): {
+  signal: AbortSignal;
+  dispose: () => void;
+  track: (response: Response) => Response;
+} {
   const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
-  if (typeof any === 'function') return { signal: any.call(AbortSignal, signals), dispose: () => {} };
+  if (typeof any === 'function') {
+    return { signal: any.call(AbortSignal, signals), dispose: () => {}, track: (r) => r };
+  }
   const controller = new AbortController();
   const listeners = new Map<AbortSignal, () => void>();
   const dispose = () => {
@@ -334,5 +342,43 @@ function __anySignal879(signals: AbortSignal[]): { signal: AbortSignal; dispose:
     s.addEventListener('abort', l, { once: true });
   }
   if (controller.signal.aborted) dispose();
-  return { signal: controller.signal, dispose };
+  // Keep the link until the body is done, then detach.
+  const track = (response: Response): Response => {
+    const body = response.body;
+    if (!body || listeners.size === 0) {
+      dispose();
+      return response;
+    }
+    const reader = body.getReader();
+    const wrapped = new ReadableStream<Uint8Array>({
+      async pull(ctrl) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            dispose();
+            ctrl.close();
+          } else {
+            ctrl.enqueue(value);
+          }
+        } catch (e) {
+          dispose();
+          ctrl.error(e);
+        }
+      },
+      cancel(reason) {
+        dispose();
+        return reader.cancel(reason);
+      },
+    });
+    const tracked = new Response(wrapped, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+    for (const k of ['url', 'redirected', 'type'] as const) {
+      Object.defineProperty(tracked, k, { value: response[k] });
+    }
+    return tracked;
+  };
+  return { signal: controller.signal, dispose, track };
 }
