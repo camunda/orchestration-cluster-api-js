@@ -446,3 +446,57 @@ describe('fetch signal propagation survives GC (#879)', () => {
     }
   });
 });
+
+describe('fallback body wrapper accepts every chunk the original stream yields (#879)', () => {
+  const chunks: [string, unknown[], string][] = [
+    [
+      'empty Uint8Array chunks',
+      [new Uint8Array(0), 'he', new Uint8Array(0), 'llo', new Uint8Array(0)],
+      'hello',
+    ],
+    [
+      'non-Uint8Array views and ArrayBuffers',
+      [
+        new DataView(new TextEncoder().encode('he').buffer),
+        'l',
+        new TextEncoder().encode('lo').buffer,
+      ],
+      'hello',
+    ],
+  ];
+  for (const parseAs of ['text', 'stream'] as const) {
+    for (const [name, parts, expected] of chunks) {
+      it(`${parseAs}: ${name}`, async () => {
+        const original = (AbortSignal as any).any;
+        (AbortSignal as any).any = undefined;
+        try {
+          const fetchMock = vi.fn(async () => {
+            const body = new ReadableStream({
+              start: (c) => {
+                for (const p of parts)
+                  c.enqueue(typeof p === 'string' ? new TextEncoder().encode(p) : p);
+                c.close();
+              },
+            });
+            return new Response(body as any);
+          });
+          const c = createClient(
+            createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
+          );
+          const caller = new AbortController();
+          const { data, error } = await (c as any).get({
+            url: '/x',
+            parseAs,
+            signal: caller.signal,
+          });
+          expect(error).toBeUndefined();
+          let text = data as string;
+          if (parseAs === 'stream') text = await new Response(data as ReadableStream).text();
+          expect(text).toBe(expected);
+        } finally {
+          (AbortSignal as any).any = original;
+        }
+      });
+    }
+  }
+});
