@@ -258,6 +258,10 @@ describe('fetch signal propagation survives GC (#879)', () => {
       ['request', 'response-interceptor-throws'],
       ['request', 'validator-throws'],
       ['request', 'error-interceptor-throws'],
+      // A response interceptor swaps in a fresh Response, leaving ours unread.
+      ['request', 'response-interceptor-replaces'],
+      // ...or forwards the original body stream (read to completion).
+      ['request', 'response-interceptor-forwards'],
     ] as const;
     for (const [p, shape] of cases) {
       it(`${p} (${shape}): long-lived signals do not accumulate listeners`, async () => {
@@ -317,6 +321,10 @@ describe('fetch signal propagation survives GC (#879)', () => {
           c.interceptors.response.use((res) => {
             retained.push(new WeakRef(res));
             if (shape === 'response-interceptor-throws') throw new Error('hook');
+            if (shape === 'response-interceptor-replaces') return new Response('{}');
+            if (shape === 'response-interceptor-forwards') {
+              return new Response(res.body, { status: res.status, headers: res.headers });
+            }
             return res;
           });
           if (shape === 'error-interceptor-throws') {
@@ -396,6 +404,45 @@ describe('fetch signal propagation survives GC (#879)', () => {
           (AbortSignal as any).any = original;
         }
       });
+    }
+  });
+
+  it('request() without AbortSignal.any: stream bodies keep BYOB reader support', async () => {
+    const original = (AbortSignal as any).any;
+    (AbortSignal as any).any = undefined;
+    try {
+      const bytes = new TextEncoder().encode('hello');
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream({
+              type: 'bytes',
+              start: (c) => {
+                c.enqueue(bytes.slice());
+                c.close();
+              },
+            })
+          )
+      );
+      const c = createClient(
+        createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
+      );
+      const caller = new AbortController();
+      const { data } = await (c as any).get({
+        url: '/x',
+        parseAs: 'stream',
+        signal: caller.signal,
+      });
+      const reader = (data as ReadableStream<Uint8Array>).getReader({ mode: 'byob' });
+      const out: number[] = [];
+      for (;;) {
+        const { done, value } = await reader.read(new Uint8Array(16));
+        if (done) break;
+        out.push(...value);
+      }
+      expect(new TextDecoder().decode(new Uint8Array(out))).toBe('hello');
+    } finally {
+      (AbortSignal as any).any = original;
     }
   });
 });

@@ -32,7 +32,8 @@ import path from 'node:path';
 // loop can leave a body unfinished (consumer returns from an open stream, or a
 // non-OK response throws into the retry path), so it cancels the body and
 // disposes the link itself on those paths. Likewise \`request()\` releases the
-// link and cancels an unread body in a \`finally\` whenever response
+// link and cancels an unread body in a \`finally\` when a response interceptor
+// abandons it (returns a different Response), or whenever response
 // processing fails (a throwing interceptor, parse or validator).
 
 const root = process.cwd();
@@ -81,13 +82,15 @@ function __anySignal879(signals: AbortSignal[]): {
       return response;
     }
     const reader = body.getReader();
-    const wrapped = new ReadableStream<Uint8Array>({
+    const source: UnderlyingDefaultSource<Uint8Array> = {
       async pull(ctrl) {
         try {
           const { done, value } = await reader.read();
           if (done) {
             dispose();
             ctrl.close();
+            // A pending BYOB read on a byte stream resolves only via respond(0).
+            (ctrl as { byobRequest?: { respond(n: number): void } | null }).byobRequest?.respond(0);
           } else {
             ctrl.enqueue(value);
           }
@@ -100,7 +103,14 @@ function __anySignal879(signals: AbortSignal[]): {
         dispose();
         return reader.cancel(reason);
       },
-    });
+    };
+    // Keep BYOB reader support (parseAs: 'stream') where byte streams exist.
+    let wrapped: ReadableStream<Uint8Array>;
+    try {
+      wrapped = new ReadableStream({ ...source, type: 'bytes' } as never);
+    } catch {
+      wrapped = new ReadableStream<Uint8Array>(source);
+    }
     const tracked = new Response(wrapped, {
       status: response.status,
       statusText: response.statusText,
@@ -159,11 +169,17 @@ const PATCHES: { target: string; edits: { from: string; to: string }[] }[] = [
             response,
           };
     } finally {
-      if (__failed879) {
-        __sig879?.dispose();
-        if (__tracked879?.body && !__tracked879.body.locked) {
+      // Release an abandoned tracked body: on failure, or when a response
+      // interceptor replaced it without reading or forwarding its stream.
+      // (A forwarded or read body is locked; track() detaches when it ends.)
+      if (__tracked879 && (__failed879 || response !== __tracked879)) {
+        if (__failed879) __sig879?.dispose();
+        if (__tracked879.body && !__tracked879.body.locked && !__tracked879.bodyUsed) {
+          __sig879?.dispose();
           __tracked879.body.cancel().catch(() => {});
         }
+      } else if (__failed879) {
+        __sig879?.dispose();
       }
       __sig879 = undefined;
       __tracked879 = undefined;
