@@ -25,20 +25,26 @@ import path from 'node:path';
 // `AbortSignal.any` is missing in browsers the SDK supports (Safari < 17.4,
 // Chrome < 116, Firefox < 124), so the patched files get a local helper that
 // uses it when present and otherwise links both sources to one controller.
-// The fallback's listeners are detached once fetch settles (dispose), so a
-// long-lived source signal does not gain one listener per request. After that
-// point the Request's own signal (which follows the caller's signal normally in
-// browsers) and the SSE reader's own abort handler cover body reads.
+// The fallback's listeners stay attached until the response body finishes,
+// errors or is cancelled (`track`), because the init signal also governs body
+// reads and SSE streams; they are detached then (or when fetch rejects), so a
+// long-lived source signal does not gain one listener per request.
 
 const root = process.cwd();
-const TAG = '/* #879: signal in fetch init survives GC (v4) */';
+const TAG = '/* #879: signal in fetch init survives GC (v5) */';
 
 const HELPER = `
 
 ${TAG}
-function __anySignal879(signals: AbortSignal[]): { signal: AbortSignal; dispose: () => void } {
+function __anySignal879(signals: AbortSignal[]): {
+  signal: AbortSignal;
+  dispose: () => void;
+  track: (response: Response) => Response;
+} {
   const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
-  if (typeof any === 'function') return { signal: any.call(AbortSignal, signals), dispose: () => {} };
+  if (typeof any === 'function') {
+    return { signal: any.call(AbortSignal, signals), dispose: () => {}, track: (r) => r };
+  }
   const controller = new AbortController();
   const listeners = new Map<AbortSignal, () => void>();
   const dispose = () => {
@@ -58,7 +64,45 @@ function __anySignal879(signals: AbortSignal[]): { signal: AbortSignal; dispose:
     s.addEventListener('abort', l, { once: true });
   }
   if (controller.signal.aborted) dispose();
-  return { signal: controller.signal, dispose };
+  // Keep the link until the body is done, then detach.
+  const track = (response: Response): Response => {
+    const body = response.body;
+    if (!body || listeners.size === 0) {
+      dispose();
+      return response;
+    }
+    const reader = body.getReader();
+    const wrapped = new ReadableStream<Uint8Array>({
+      async pull(ctrl) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            dispose();
+            ctrl.close();
+          } else {
+            ctrl.enqueue(value);
+          }
+        } catch (e) {
+          dispose();
+          ctrl.error(e);
+        }
+      },
+      cancel(reason) {
+        dispose();
+        return reader.cancel(reason);
+      },
+    });
+    const tracked = new Response(wrapped, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+    for (const k of ['url', 'redirected', 'type'] as const) {
+      Object.defineProperty(tracked, k, { value: response[k] });
+    }
+    return tracked;
+  };
+  return { signal: controller.signal, dispose, track };
 }
 `;
 
@@ -69,9 +113,11 @@ const PATCHES: { target: string; from: string; to: string }[] = [
     to: `const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; ${TAG}
       try {
         response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
-      } finally {
+      } catch (e) {
         __sig879?.dispose();
-      }`,
+        throw e;
+      }
+      if (__sig879) response = __sig879.track(response);`,
   },
   {
     target: 'src/gen/core/serverSentEvents.gen.ts',
@@ -79,9 +125,10 @@ const PATCHES: { target: string; from: string; to: string }[] = [
     to: `const __sig879 = __anySignal879([signal, request.signal]); ${TAG}
         let response: Response;
         try {
-          response = await _fetch(request, { signal: __sig879.signal });
-        } finally {
+          response = __sig879.track(await _fetch(request, { signal: __sig879.signal }));
+        } catch (e) {
           __sig879.dispose();
+          throw e;
         }`,
   },
 ];

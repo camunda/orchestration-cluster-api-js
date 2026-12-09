@@ -177,6 +177,67 @@ describe('fetch signal propagation survives GC (#879)', () => {
       }
     }
 
+    // Aborts after headers arrive must still cancel the body read / SSE
+    // stream: the init signal overrides the Request's, so the fallback link
+    // has to live until the body finishes, errors or is cancelled.
+    for (const p of ['request', 'sse'] as const) {
+      for (const a of ['caller', 'interceptor'] as const) {
+        it(`${p}: ${a} abort after headers cancels the body`, async () => {
+          const original = (AbortSignal as any).any;
+          (AbortSignal as any).any = undefined;
+          try {
+            const shutdown = new AbortController();
+            const ac = new AbortController();
+            let initSignal: AbortSignal | undefined;
+            const fetchMock = vi.fn(async (_input: Request, i?: RequestInit) => {
+              initSignal = i?.signal as AbortSignal;
+              const enc = new TextEncoder();
+              const body = new ReadableStream<Uint8Array>({
+                start(ctrl) {
+                  if (p === 'sse') ctrl.enqueue(enc.encode('data: 1\n\n'));
+                  initSignal?.addEventListener('abort', () => ctrl.error(initSignal?.reason));
+                },
+              });
+              return new Response(body, {
+                headers: { 'Content-Type': p === 'sse' ? 'text/event-stream' : 'text/plain' },
+              });
+            });
+            const c = createClient(
+              createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
+            );
+            c.interceptors.request.use((req) => new Request(req, { signal: shutdown.signal }));
+            const abort = () => (a === 'caller' ? ac : shutdown).abort();
+            if (p === 'sse') {
+              const { stream } = await (c as any).sse.get({
+                url: '/x',
+                signal: ac.signal,
+                sseMaxRetryAttempts: 1,
+              });
+              const it = stream[Symbol.asyncIterator]();
+              await it.next();
+              expect(initSignal?.aborted).toBe(false);
+              abort();
+              await it.next().catch(() => {});
+              await it.return?.();
+            } else {
+              const res = await (c as any).get({
+                url: '/x',
+                parseAs: 'stream',
+                signal: ac.signal,
+              });
+              const reader = (res.data as ReadableStream).getReader();
+              expect(initSignal?.aborted).toBe(false);
+              abort();
+              await reader.read().catch(() => {});
+            }
+            expect(initSignal?.aborted).toBe(true);
+          } finally {
+            (AbortSignal as any).any = original;
+          }
+        });
+      }
+    }
+
     // A long-lived source signal (shutdown signal from an interceptor, a
     // caller signal reused across polls) must not gain a listener per request.
     for (const p of ['request', 'sse'] as const) {
