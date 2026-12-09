@@ -21,20 +21,52 @@ import path from 'node:path';
 // signal is still held directly (GC-safe) and the final Request's signal keeps
 // cancelling. `request` stays referenced for the whole call, so its signal
 // stays alive too.
+//
+// `AbortSignal.any` is missing in browsers the SDK supports (Safari < 17.4,
+// Chrome < 116, Firefox < 124), so the patched files get a local helper that
+// uses it when present and otherwise links both sources to one controller.
 
 const root = process.cwd();
-const TAG = '/* #879: signal in fetch init survives GC (v2) */';
+const TAG = '/* #879: signal in fetch init survives GC (v3) */';
+
+const HELPER = `
+
+${TAG}
+function __anySignal879(signals: AbortSignal[]): AbortSignal {
+  const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
+  if (typeof any === 'function') return any.call(AbortSignal, signals);
+  const controller = new AbortController();
+  const listeners = new Map<AbortSignal, () => void>();
+  const onAbort = (s: AbortSignal) => {
+    for (const [other, l] of listeners) other.removeEventListener('abort', l);
+    controller.abort(s.reason);
+  };
+  for (const s of signals) {
+    if (s.aborted) {
+      controller.abort(s.reason);
+      break;
+    }
+    const l = () => onAbort(s);
+    listeners.set(s, l);
+    s.addEventListener('abort', l, { once: true });
+  }
+  if (controller.signal.aborted) {
+    for (const [s, l] of listeners) s.removeEventListener('abort', l);
+  }
+  return controller.signal;
+}
+`;
 
 const PATCHES: { target: string; from: string; to: string }[] = [
   {
     target: 'src/gen/client/client.gen.ts',
     from: 'response = await _fetch(request);',
-    to: `response = await _fetch(request, opts.signal ? { signal: AbortSignal.any([opts.signal, request.signal]) } : undefined); ${TAG}`,
+    to: `response = await _fetch(request, opts.signal ? { signal: __anySignal879([opts.signal, request.signal]) } : undefined); ${TAG}`,
   },
   {
     target: 'src/gen/core/serverSentEvents.gen.ts',
     from: 'const response = await _fetch(request);',
-    to: `const response = await _fetch(request, { signal: AbortSignal.any([signal, request.signal]) }); ${TAG}`,
+    to: `const response = await _fetch(request, { signal: __anySignal879([signal, request.signal]) }); ${TAG}`,
   },
 ];
 
@@ -57,6 +89,6 @@ for (const { target, from, to } of PATCHES) {
     );
     process.exit(1);
   }
-  fs.writeFileSync(file, source.replace(from, to), 'utf8');
+  fs.writeFileSync(file, source.replace(from, to) + HELPER, 'utf8');
   console.log(`[pass-signal-to-fetch] ${target}: caller signal now passed in fetch init`);
 }

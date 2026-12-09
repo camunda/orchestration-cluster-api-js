@@ -128,4 +128,49 @@ describe('fetch signal propagation survives GC (#879)', () => {
       await it.return?.();
     });
   }
+  // Browsers before Safari 17.4 / Chrome 116 / Firefox 124 lack
+  // AbortSignal.any. The combined init signal must not depend on it.
+  describe('without AbortSignal.any', () => {
+    const run = async (path: 'request' | 'sse', abort: 'caller' | 'interceptor') => {
+      const original = (AbortSignal as any).any;
+      (AbortSignal as any).any = undefined;
+      try {
+        let init: RequestInit | undefined;
+        const fetchMock = vi.fn(async (_input: Request, i?: RequestInit) => {
+          init = i;
+          return path === 'sse'
+            ? new Response('data: 1\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+            : new Response('{}');
+        });
+        const c = createClient(
+          createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
+        );
+        const shutdown = new AbortController();
+        c.interceptors.request.use((req) => new Request(req, { signal: shutdown.signal }));
+        const ac = new AbortController();
+        let it: AsyncIterator<unknown> | undefined;
+        if (path === 'sse') {
+          const { stream } = await (c as any).sse.get({ url: '/x', signal: ac.signal });
+          it = stream[Symbol.asyncIterator]();
+          await it!.next();
+        } else {
+          await (c as any).post({ url: '/x', body: { a: 1 }, signal: ac.signal });
+        }
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const sig = init?.signal as AbortSignal;
+        expect(sig.aborted).toBe(false);
+        (abort === 'caller' ? ac : shutdown).abort();
+        expect(sig.aborted).toBe(true);
+        ac.abort();
+        await it?.return?.();
+      } finally {
+        (AbortSignal as any).any = original;
+      }
+    };
+    for (const p of ['request', 'sse'] as const) {
+      for (const a of ['caller', 'interceptor'] as const) {
+        it(`${p}: ${a} signal cancels`, () => run(p, a));
+      }
+    }
+  });
 });
