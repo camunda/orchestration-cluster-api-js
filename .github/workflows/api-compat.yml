@@ -35,7 +35,7 @@ jobs:
           # Tags are needed to find the last release on the base branch.
           fetch-depth: 0
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.x
           cache: 'npm'
