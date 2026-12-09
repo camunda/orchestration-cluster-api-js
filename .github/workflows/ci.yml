@@ -111,7 +111,7 @@ jobs:
           exit 1
       - name: Upload Drift Patch
         if: failure() && steps.drift.outcome == 'failure'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: generation-drift
           path: _generation-drift.patch
@@ -185,7 +185,7 @@ jobs:
         # Only upload a single canonical drift patch from the lowest supported
         # Node to avoid artifact 409 conflicts
         if: steps.drift.outputs.drift == 'true' && matrix.node == '22.x' && matrix.stack == 'simple'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: upstream-spec-drift
           path: _upstream-spec-drift.patch
