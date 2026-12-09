@@ -153,7 +153,7 @@ export function createSseClient<TData = unknown>({
         // fetch must be assigned here, otherwise it would throw the error:
         // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
         const _fetch = options.fetch ?? globalThis.fetch;
-        const __sig879 = __anySignal879([signal, request.signal]); /* #879: signal in fetch init survives GC (v5) */
+        const __sig879 = __anySignal879([signal, request.signal]); /* #879: signal in fetch init survives GC (v6) */
         let response: Response;
         try {
           response = __sig879.track(await _fetch(request, { signal: __sig879.signal }));
@@ -162,7 +162,11 @@ export function createSseClient<TData = unknown>({
           throw e;
         }
 
-        if (!response.ok) throw new Error(`SSE failed: ${response.status} ${response.statusText}`);
+        if (!response.ok) {
+          __sig879.dispose();
+          response.body?.cancel().catch(() => {});
+          throw new Error(`SSE failed: ${response.status} ${response.statusText}`);
+        }
 
         if (!response.body) throw new Error('No body in SSE response');
 
@@ -247,7 +251,9 @@ export function createSseClient<TData = unknown>({
           }
         } finally {
           signal.removeEventListener('abort', abortHandler);
+          reader.cancel().catch(() => {});
           reader.releaseLock();
+          __sig879.dispose();
         }
 
         break; // exit loop on normal completion
@@ -272,7 +278,7 @@ export function createSseClient<TData = unknown>({
 }
 
 
-/* #879: signal in fetch init survives GC (v5) */
+/* #879: signal in fetch init survives GC (v6) */
 function __anySignal879(signals: AbortSignal[]): {
   signal: AbortSignal;
   dispose: () => void;

@@ -126,7 +126,7 @@ export const createClient = (config: Config = {}): Client => {
       // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
       const _fetch = opts.fetch!;
 
-      const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; /* #879: signal in fetch init survives GC (v5) */
+      const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; /* #879: signal in fetch init survives GC (v6) */
       try {
         response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
       } catch (e) {
@@ -313,7 +313,7 @@ export const createClient = (config: Config = {}): Client => {
 };
 
 
-/* #879: signal in fetch init survives GC (v5) */
+/* #879: signal in fetch init survives GC (v6) */
 function __anySignal879(signals: AbortSignal[]): {
   signal: AbortSignal;
   dispose: () => void;
