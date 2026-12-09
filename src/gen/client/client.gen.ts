@@ -345,7 +345,11 @@ function __anySignal879(signals: AbortSignal[]): {
   // Keep the link until the body is done, then detach.
   const track = (response: Response): Response => {
     const body = response.body;
-    if (!body || listeners.size === 0) {
+    // The client returns without reading the body for these (empty) responses.
+    const empty =
+      [204, 205, 304].includes(response.status) ||
+      response.headers.get('Content-Length') === '0';
+    if (!body || empty || listeners.size === 0) {
       dispose();
       return response;
     }
