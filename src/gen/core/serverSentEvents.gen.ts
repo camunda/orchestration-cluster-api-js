@@ -153,7 +153,7 @@ export function createSseClient<TData = unknown>({
         // fetch must be assigned here, otherwise it would throw the error:
         // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
         const _fetch = options.fetch ?? globalThis.fetch;
-        const response = await _fetch(request);
+        const response = await _fetch(request, { signal }); /* #879: signal in fetch init survives GC */
 
         if (!response.ok) throw new Error(`SSE failed: ${response.status} ${response.statusText}`);
 
