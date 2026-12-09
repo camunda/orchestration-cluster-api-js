@@ -500,3 +500,35 @@ describe('fallback body wrapper accepts every chunk the original stream yields (
     }
   }
 });
+
+describe('interceptor replacements that forward the tracked body stay readable (#879)', () => {
+  for (const native of [true, false]) {
+    for (const parseAs of ['stream', 'text'] as const) {
+      it(`${parseAs} (AbortSignal.any ${native ? 'native' : 'fallback'}): new Response(res.body)`, async () => {
+        const original = (AbortSignal as any).any;
+        if (!native) (AbortSignal as any).any = undefined;
+        try {
+          const fetchMock = vi.fn(async () => new Response('hello'));
+          const c = createClient(
+            createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
+          );
+          c.interceptors.response.use(
+            (res: Response) => new Response(res.body, { status: res.status, headers: res.headers })
+          );
+          const caller = new AbortController();
+          const { data, error } = await (c as any).get({
+            url: '/x',
+            parseAs,
+            signal: caller.signal,
+          });
+          expect(error).toBeUndefined();
+          let text = data as string;
+          if (parseAs === 'stream') text = await new Response(data as ReadableStream).text();
+          expect(text).toBe('hello');
+        } finally {
+          (AbortSignal as any).any = original;
+        }
+      });
+    }
+  }
+});

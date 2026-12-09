@@ -184,8 +184,13 @@ const PATCHES: { target: string; edits: { from: string; to: string }[] }[] = [
     } finally {
       // Release an abandoned tracked body: on failure, or when a response
       // interceptor replaced it without reading or forwarding its stream.
-      // (A forwarded or read body is locked; track() detaches when it ends.)
-      if (__tracked879 && (__failed879 || response !== __tracked879)) {
+      // (A read or piped body is locked; one forwarded as-is via
+      // \`new Response(res.body)\` is shared and unlocked until the caller
+      // reads it, so keep it. track() detaches when the body ends.)
+      if (
+        __tracked879 &&
+        (__failed879 || (response !== __tracked879 && response?.body !== __tracked879.body))
+      ) {
         if (__failed879) __sig879?.dispose();
         if (__tracked879.body && !__tracked879.body.locked && !__tracked879.bodyUsed) {
           __sig879?.dispose();
