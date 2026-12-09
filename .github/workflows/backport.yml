@@ -224,7 +224,7 @@ jobs:
           persist-credentials: false
       # No npm cache: this job runs untrusted code and must not seed shared caches.
       - name: Use Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.x
       - name: Regenerate and write the patch
