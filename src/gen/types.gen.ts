@@ -2007,7 +2007,9 @@ export type StateCode = 'DOES_NOT_EXIST' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED
 export type TakeRuntimeBackupRequest = {
     /**
      * The id of the backup to take. Must be omitted if continuous backups and/or a
-     * backup or checkpoint schedule is enabled for the physical tenant.
+     * backup or checkpoint schedule is enabled for the physical tenant. Required for
+     * physical tenants with an Elasticsearch or OpenSearch secondary storage, even with
+     * continuous backups enabled.
      *
      */
     backupId?: BackupId | null;
@@ -25996,7 +25998,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:1e631416ee8ff0fb3e9248e9850f4a49641f704a097f65f3661732474441af51
+// specHash=sha256:645b9492f3f3fc13fae3bbedea2b5bf2d66ba31c76583354744d290b7eeaa2e1
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
