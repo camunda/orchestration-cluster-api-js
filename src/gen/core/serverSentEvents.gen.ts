@@ -322,14 +322,27 @@ function __anySignal879(signals: AbortSignal[]): {
     const source: UnderlyingDefaultSource<Uint8Array> = {
       async pull(ctrl) {
         try {
-          const { done, value } = await reader.read();
-          if (done) {
-            dispose();
-            ctrl.close();
-            // A pending BYOB read on a byte stream resolves only via respond(0).
-            (ctrl as { byobRequest?: { respond(n: number): void } | null }).byobRequest?.respond(0);
-          } else {
-            ctrl.enqueue(value);
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+              dispose();
+              ctrl.close();
+              // A pending BYOB read on a byte stream resolves only via respond(0).
+              (ctrl as { byobRequest?: { respond(n: number): void } | null }).byobRequest?.respond(0);
+              return;
+            }
+            // A byte stream rejects zero-length chunks and non-view chunks, and
+            // detaches the enqueued buffer: skip empties, enqueue a Uint8Array copy.
+            const chunk: unknown = value;
+            const bytes = ArrayBuffer.isView(chunk)
+              ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice()
+              : chunk instanceof ArrayBuffer
+                ? new Uint8Array(chunk.slice(0))
+                : undefined;
+            if (!bytes) throw new TypeError('Response body chunk is not an ArrayBuffer or ArrayBufferView');
+            if (bytes.byteLength === 0) continue;
+            ctrl.enqueue(bytes);
+            return;
           }
         } catch (e) {
           dispose();
