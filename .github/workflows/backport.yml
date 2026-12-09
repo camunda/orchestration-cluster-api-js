@@ -106,7 +106,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
@@ -212,11 +212,11 @@ jobs:
         target: ${{ fromJSON(needs.backport.outputs.targets) }}
     steps:
       # Trusted copy of this workflow's commit, for the restore list only.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: trusted
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: work
           ref: ${{ matrix.target.sha }}
@@ -292,7 +292,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
 
       # This workflow's own commit: the only code this job executes.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: trusted
           persist-credentials: false
