@@ -1,3 +1,10 @@
+# [11.0.0-alpha.34](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.33...v11.0.0-alpha.34) (2026-12-09)
+
+
+### Bug Fixes
+
+* pass caller abort signal in fetch init so cancellation survives GC ([#882](https://github.com/camunda/orchestration-cluster-api-js/issues/882)) ([3ad58cd](https://github.com/camunda/orchestration-cluster-api-js/commit/3ad58cd4265378e604ac1f5a813541c9d1ca143b)), closes [#879](https://github.com/camunda/orchestration-cluster-api-js/issues/879)
+
 # [11.0.0-alpha.33](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.32...v11.0.0-alpha.33) (2026-12-09)
 
 
