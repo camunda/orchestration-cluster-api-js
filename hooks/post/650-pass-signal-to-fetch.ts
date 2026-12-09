@@ -25,35 +25,40 @@ import path from 'node:path';
 // `AbortSignal.any` is missing in browsers the SDK supports (Safari < 17.4,
 // Chrome < 116, Firefox < 124), so the patched files get a local helper that
 // uses it when present and otherwise links both sources to one controller.
+// The fallback's listeners are detached once fetch settles (dispose), so a
+// long-lived source signal does not gain one listener per request. After that
+// point the Request's own signal (which follows the caller's signal normally in
+// browsers) and the SSE reader's own abort handler cover body reads.
 
 const root = process.cwd();
-const TAG = '/* #879: signal in fetch init survives GC (v3) */';
+const TAG = '/* #879: signal in fetch init survives GC (v4) */';
 
 const HELPER = `
 
 ${TAG}
-function __anySignal879(signals: AbortSignal[]): AbortSignal {
+function __anySignal879(signals: AbortSignal[]): { signal: AbortSignal; dispose: () => void } {
   const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
-  if (typeof any === 'function') return any.call(AbortSignal, signals);
+  if (typeof any === 'function') return { signal: any.call(AbortSignal, signals), dispose: () => {} };
   const controller = new AbortController();
   const listeners = new Map<AbortSignal, () => void>();
-  const onAbort = (s: AbortSignal) => {
-    for (const [other, l] of listeners) other.removeEventListener('abort', l);
-    controller.abort(s.reason);
+  const dispose = () => {
+    for (const [s, l] of listeners) s.removeEventListener('abort', l);
+    listeners.clear();
   };
   for (const s of signals) {
     if (s.aborted) {
       controller.abort(s.reason);
       break;
     }
-    const l = () => onAbort(s);
+    const l = () => {
+      dispose();
+      controller.abort(s.reason);
+    };
     listeners.set(s, l);
     s.addEventListener('abort', l, { once: true });
   }
-  if (controller.signal.aborted) {
-    for (const [s, l] of listeners) s.removeEventListener('abort', l);
-  }
-  return controller.signal;
+  if (controller.signal.aborted) dispose();
+  return { signal: controller.signal, dispose };
 }
 `;
 
@@ -61,12 +66,23 @@ const PATCHES: { target: string; from: string; to: string }[] = [
   {
     target: 'src/gen/client/client.gen.ts',
     from: 'response = await _fetch(request);',
-    to: `response = await _fetch(request, opts.signal ? { signal: __anySignal879([opts.signal, request.signal]) } : undefined); ${TAG}`,
+    to: `const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; ${TAG}
+      try {
+        response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
+      } finally {
+        __sig879?.dispose();
+      }`,
   },
   {
     target: 'src/gen/core/serverSentEvents.gen.ts',
     from: 'const response = await _fetch(request);',
-    to: `const response = await _fetch(request, { signal: __anySignal879([signal, request.signal]) }); ${TAG}`,
+    to: `const __sig879 = __anySignal879([signal, request.signal]); ${TAG}
+        let response: Response;
+        try {
+          response = await _fetch(request, { signal: __sig879.signal });
+        } finally {
+          __sig879.dispose();
+        }`,
   },
 ];
 

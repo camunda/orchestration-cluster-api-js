@@ -135,9 +135,16 @@ describe('fetch signal propagation survives GC (#879)', () => {
       const original = (AbortSignal as any).any;
       (AbortSignal as any).any = undefined;
       try {
-        let init: RequestInit | undefined;
+        const shutdown = new AbortController();
+        const ac = new AbortController();
+        // Abort while fetch is in flight: the fallback detaches its listeners
+        // once fetch settles, so that is the window the init signal must cover.
+        const seen: boolean[] = [];
         const fetchMock = vi.fn(async (_input: Request, i?: RequestInit) => {
-          init = i;
+          const sig = i?.signal as AbortSignal;
+          seen.push(sig.aborted);
+          (abort === 'caller' ? ac : shutdown).abort();
+          seen.push(sig.aborted);
           return path === 'sse'
             ? new Response('data: 1\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
             : new Response('{}');
@@ -145,24 +152,21 @@ describe('fetch signal propagation survives GC (#879)', () => {
         const c = createClient(
           createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
         );
-        const shutdown = new AbortController();
         c.interceptors.request.use((req) => new Request(req, { signal: shutdown.signal }));
-        const ac = new AbortController();
-        let it: AsyncIterator<unknown> | undefined;
         if (path === 'sse') {
-          const { stream } = await (c as any).sse.get({ url: '/x', signal: ac.signal });
-          it = stream[Symbol.asyncIterator]();
-          await it!.next();
+          const { stream } = await (c as any).sse.get({
+            url: '/x',
+            signal: ac.signal,
+            sseMaxRetryAttempts: 1,
+          });
+          const it = stream[Symbol.asyncIterator]();
+          await it.next().catch(() => {});
+          await it.return?.();
         } else {
-          await (c as any).post({ url: '/x', body: { a: 1 }, signal: ac.signal });
+          await (c as any).post({ url: '/x', body: { a: 1 }, signal: ac.signal }).catch(() => {});
         }
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        const sig = init?.signal as AbortSignal;
-        expect(sig.aborted).toBe(false);
-        (abort === 'caller' ? ac : shutdown).abort();
-        expect(sig.aborted).toBe(true);
-        ac.abort();
-        await it?.return?.();
+        expect(fetchMock).toHaveBeenCalled();
+        expect(seen.slice(0, 2)).toEqual([false, true]);
       } finally {
         (AbortSignal as any).any = original;
       }
@@ -171,6 +175,84 @@ describe('fetch signal propagation survives GC (#879)', () => {
       for (const a of ['caller', 'interceptor'] as const) {
         it(`${p}: ${a} signal cancels`, () => run(p, a));
       }
+    }
+
+    // A long-lived source signal (shutdown signal from an interceptor, a
+    // caller signal reused across polls) must not gain a listener per request.
+    for (const p of ['request', 'sse'] as const) {
+      it(`${p}: long-lived signals do not accumulate listeners`, async () => {
+        const original = (AbortSignal as any).any;
+        (AbortSignal as any).any = undefined;
+        const realAdd = AbortSignal.prototype.addEventListener;
+        const realRemove = AbortSignal.prototype.removeEventListener;
+        const addStacks: string[] = [];
+        const add = vi
+          .spyOn(AbortSignal.prototype, 'addEventListener')
+          .mockImplementation(function (this: AbortSignal, ...a: any[]) {
+            addStacks.push(new Error().stack ?? '');
+            return (realAdd as any).apply(this, a);
+          });
+        const remove = vi
+          .spyOn(AbortSignal.prototype, 'removeEventListener')
+          .mockImplementation(function (this: AbortSignal, ...a: any[]) {
+            return (realRemove as any).apply(this, a);
+          });
+
+        try {
+          const shutdown = new AbortController();
+          const caller = new AbortController();
+          const fetchMock = vi.fn(async () =>
+            p === 'sse'
+              ? new Response('data: 1\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+              : new Response('{}')
+          );
+          const c = createClient(
+            createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
+          );
+          c.interceptors.request.use((req) => new Request(req, { signal: shutdown.signal }));
+          const tracked = new Set<AbortSignal>([shutdown.signal, caller.signal]);
+          // Count only listeners the fallback attaches; undici's own Request
+          // signal following (held weakly) is out of scope here.
+          const fromHelper = (k: number) =>
+            add.mock.calls[k][0] === 'abort' &&
+            tracked.has(add.mock.contexts[k] as AbortSignal) &&
+            addStacks[k].includes('__anySignal879');
+          const count = () => {
+            const live = new Set<string>();
+            const key = (sig: unknown, fn: unknown) =>
+              `${[...tracked].indexOf(sig as AbortSignal)}:${fns.indexOf(fn)}`;
+            const fns: unknown[] = [];
+            add.mock.calls.forEach((c, k) => {
+              if (!fromHelper(k)) return;
+              fns.push(c[1]);
+              live.add(key(add.mock.contexts[k], c[1]));
+            });
+            remove.mock.calls.forEach((c, k) => {
+              live.delete(key(remove.mock.contexts[k], c[1]));
+            });
+            return live.size;
+          };
+          const N = 20;
+          for (let k = 0; k < N; k++) {
+            if (p === 'sse') {
+              const { stream } = await (c as any).sse.get({ url: '/x', signal: caller.signal });
+              const it = stream[Symbol.asyncIterator]();
+              await it.next();
+              await it.return?.();
+            } else {
+              await (c as any).post({ url: '/x', body: { a: 1 }, signal: caller.signal });
+            }
+          }
+          expect(fetchMock).toHaveBeenCalledTimes(N);
+          // Allow a constant overhead (e.g. one per-stream handler), not N.
+          expect(add.mock.calls.some((_, k) => fromHelper(k))).toBe(true);
+          expect(count()).toBe(0);
+        } finally {
+          add.mockRestore();
+          remove.mockRestore();
+          (AbortSignal as any).any = original;
+        }
+      });
     }
   });
 });
