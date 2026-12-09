@@ -14,20 +14,27 @@ import path from 'node:path';
 //
 // See camunda/orchestration-cluster-api-js#879; fixed upstream in undici
 // 8.12.4 (nodejs/undici#6070), which Node 22/24 do not bundle.
+//
+// A request interceptor (or SSE `onRequest`) may return a Request carrying a
+// different signal (timeout, shutdown). The init signal overrides the
+// Request's, so we pass `AbortSignal.any([source, request.signal])`: the caller
+// signal is still held directly (GC-safe) and the final Request's signal keeps
+// cancelling. `request` stays referenced for the whole call, so its signal
+// stays alive too.
 
 const root = process.cwd();
-const TAG = '/* #879: signal in fetch init survives GC */';
+const TAG = '/* #879: signal in fetch init survives GC (v2) */';
 
 const PATCHES: { target: string; from: string; to: string }[] = [
   {
     target: 'src/gen/client/client.gen.ts',
     from: 'response = await _fetch(request);',
-    to: `response = await _fetch(request, opts.signal ? { signal: opts.signal } : undefined); ${TAG}`,
+    to: `response = await _fetch(request, opts.signal ? { signal: AbortSignal.any([opts.signal, request.signal]) } : undefined); ${TAG}`,
   },
   {
     target: 'src/gen/core/serverSentEvents.gen.ts',
     from: 'const response = await _fetch(request);',
-    to: `const response = await _fetch(request, { signal }); ${TAG}`,
+    to: `const response = await _fetch(request, { signal: AbortSignal.any([signal, request.signal]) }); ${TAG}`,
   },
 ];
 

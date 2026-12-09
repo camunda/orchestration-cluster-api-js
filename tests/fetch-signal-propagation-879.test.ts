@@ -49,7 +49,28 @@ describe('fetch signal propagation survives GC (#879)', () => {
     const ac = new AbortController();
     await (c as any).post({ url: '/x', body: { a: 1 }, signal: ac.signal });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1]?.signal).toBe(ac.signal);
+    const sig = fetchMock.mock.calls[0][1]?.signal as AbortSignal;
+    expect(sig.aborted).toBe(false);
+    ac.abort();
+    expect(sig.aborted).toBe(true);
+  });
+
+  // An interceptor may attach its own signal (timeout, shutdown). The init
+  // signal must not drop it: both the caller signal and the signal of the
+  // Request handed to fetch must cancel the request.
+  it('request(): interceptor-supplied signal still cancels when a caller signal is present', async () => {
+    const fetchMock = vi.fn(async (_input: Request, _init?: RequestInit) => new Response('{}'));
+    const c = createClient(
+      createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
+    );
+    const shutdown = new AbortController();
+    c.interceptors.request.use((req) => new Request(req, { signal: shutdown.signal }));
+    const ac = new AbortController();
+    await (c as any).post({ url: '/x', body: { a: 1 }, signal: ac.signal });
+    const sig = fetchMock.mock.calls[0][1]?.signal as AbortSignal;
+    expect(sig.aborted).toBe(false);
+    shutdown.abort();
+    expect(sig.aborted).toBe(true);
   });
 
   it('request(): without a caller signal, fetch init stays untouched', async () => {
@@ -77,6 +98,34 @@ describe('fetch signal propagation survives GC (#879)', () => {
       /* abort is fine */
     }
     expect(fetchMock).toHaveBeenCalled();
-    expect(fetchMock.mock.calls[0][1]?.signal).toBe(ac.signal);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
+
+  for (const withCaller of [true, false]) {
+    it(`sse: interceptor-supplied signal still cancels (caller signal: ${withCaller})`, async () => {
+      let init: RequestInit | undefined;
+      const fetchMock = vi.fn(async (_input: Request, i?: RequestInit) => {
+        init = i;
+        return new Response('data: 1\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+      });
+      const c = createClient(
+        createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
+      );
+      const shutdown = new AbortController();
+      c.interceptors.request.use((req) => new Request(req, { signal: shutdown.signal }));
+      const ac = new AbortController();
+      const { stream } = await (c as any).sse.get({
+        url: '/x',
+        ...(withCaller ? { signal: ac.signal } : {}),
+      });
+      const it = stream[Symbol.asyncIterator]();
+      await it.next();
+      const sig = init?.signal as AbortSignal;
+      expect(sig.aborted).toBe(false);
+      shutdown.abort();
+      expect(sig.aborted).toBe(true);
+      ac.abort();
+      await it.return?.();
+    });
+  }
 });
