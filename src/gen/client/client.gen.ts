@@ -126,7 +126,12 @@ export const createClient = (config: Config = {}): Client => {
       // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
       const _fetch = opts.fetch!;
 
-      response = await _fetch(request, opts.signal ? { signal: __anySignal879([opts.signal, request.signal]) } : undefined); /* #879: signal in fetch init survives GC (v3) */
+      const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; /* #879: signal in fetch init survives GC (v4) */
+      try {
+        response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
+      } finally {
+        __sig879?.dispose();
+      }
 
       for (const fn of interceptors.response.fns) {
         if (fn) {
@@ -306,27 +311,28 @@ export const createClient = (config: Config = {}): Client => {
 };
 
 
-/* #879: signal in fetch init survives GC (v3) */
-function __anySignal879(signals: AbortSignal[]): AbortSignal {
+/* #879: signal in fetch init survives GC (v4) */
+function __anySignal879(signals: AbortSignal[]): { signal: AbortSignal; dispose: () => void } {
   const any = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any;
-  if (typeof any === 'function') return any.call(AbortSignal, signals);
+  if (typeof any === 'function') return { signal: any.call(AbortSignal, signals), dispose: () => {} };
   const controller = new AbortController();
   const listeners = new Map<AbortSignal, () => void>();
-  const onAbort = (s: AbortSignal) => {
-    for (const [other, l] of listeners) other.removeEventListener('abort', l);
-    controller.abort(s.reason);
+  const dispose = () => {
+    for (const [s, l] of listeners) s.removeEventListener('abort', l);
+    listeners.clear();
   };
   for (const s of signals) {
     if (s.aborted) {
       controller.abort(s.reason);
       break;
     }
-    const l = () => onAbort(s);
+    const l = () => {
+      dispose();
+      controller.abort(s.reason);
+    };
     listeners.set(s, l);
     s.addEventListener('abort', l, { once: true });
   }
-  if (controller.signal.aborted) {
-    for (const [s, l] of listeners) s.removeEventListener('abort', l);
-  }
-  return controller.signal;
+  if (controller.signal.aborted) dispose();
+  return { signal: controller.signal, dispose };
 }
