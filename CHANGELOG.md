@@ -1,3 +1,10 @@
+# [11.0.0-alpha.33](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.32...v11.0.0-alpha.33) (2026-12-09)
+
+
+### Features
+
+* add example coverage for searchCases ([#881](https://github.com/camunda/orchestration-cluster-api-js/issues/881)) ([6b295a0](https://github.com/camunda/orchestration-cluster-api-js/commit/6b295a058967eb633e8df67fa61360fb9cba4955))
+
 # [11.0.0-alpha.32](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.31...v11.0.0-alpha.32) (2026-12-08)
 
 
