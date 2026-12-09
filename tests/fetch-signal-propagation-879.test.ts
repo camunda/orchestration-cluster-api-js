@@ -240,8 +240,14 @@ describe('fetch signal propagation survives GC (#879)', () => {
 
     // A long-lived source signal (shutdown signal from an interceptor, a
     // caller signal reused across polls) must not gain a listener per request.
-    for (const p of ['request', 'sse'] as const) {
-      it(`${p}: long-lived signals do not accumulate listeners`, async () => {
+    const cases = [
+      ['sse', 'body'],
+      ['request', 'body'],
+      ['request', 'content-length-0'],
+      ['request', '204'],
+    ] as const;
+    for (const [p, shape] of cases) {
+      it(`${p} (${shape}): long-lived signals do not accumulate listeners`, async () => {
         const original = (AbortSignal as any).any;
         (AbortSignal as any).any = undefined;
         const realAdd = AbortSignal.prototype.addEventListener;
@@ -265,7 +271,13 @@ describe('fetch signal propagation survives GC (#879)', () => {
           const fetchMock = vi.fn(async () =>
             p === 'sse'
               ? new Response('data: 1\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
-              : new Response('{}')
+              : shape === '204'
+                ? new Response(null, { status: 204 })
+                : shape === 'content-length-0'
+                  ? new Response(new ReadableStream({ start: (c) => c.close() }), {
+                      headers: { 'Content-Length': '0', 'Content-Type': 'application/json' },
+                    })
+                  : new Response('{}')
           );
           const c = createClient(
             createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
