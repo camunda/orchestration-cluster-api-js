@@ -28,10 +28,13 @@ import path from 'node:path';
 // The fallback's listeners stay attached until the response body finishes,
 // errors or is cancelled (`track`), because the init signal also governs body
 // reads and SSE streams; they are detached then (or when fetch rejects), so a
-// long-lived source signal does not gain one listener per request.
+// long-lived source signal does not gain one listener per request. The SSE
+// loop can leave a body unfinished (consumer returns from an open stream, or a
+// non-OK response throws into the retry path), so it cancels the body and
+// disposes the link itself on those paths.
 
 const root = process.cwd();
-const TAG = '/* #879: signal in fetch init survives GC (v5) */';
+const TAG = '/* #879: signal in fetch init survives GC (v6) */';
 
 const HELPER = `
 
@@ -110,11 +113,13 @@ function __anySignal879(signals: AbortSignal[]): {
 }
 `;
 
-const PATCHES: { target: string; from: string; to: string }[] = [
+const PATCHES: { target: string; edits: { from: string; to: string }[] }[] = [
   {
     target: 'src/gen/client/client.gen.ts',
-    from: 'response = await _fetch(request);',
-    to: `const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; ${TAG}
+    edits: [
+      {
+        from: 'response = await _fetch(request);',
+        to: `const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; ${TAG}
       try {
         response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
       } catch (e) {
@@ -122,11 +127,15 @@ const PATCHES: { target: string; from: string; to: string }[] = [
         throw e;
       }
       if (__sig879) response = __sig879.track(response);`,
+      },
+    ],
   },
   {
     target: 'src/gen/core/serverSentEvents.gen.ts',
-    from: 'const response = await _fetch(request);',
-    to: `const __sig879 = __anySignal879([signal, request.signal]); ${TAG}
+    edits: [
+      {
+        from: 'const response = await _fetch(request);',
+        to: `const __sig879 = __anySignal879([signal, request.signal]); ${TAG}
         let response: Response;
         try {
           response = __sig879.track(await _fetch(request, { signal: __sig879.signal }));
@@ -134,10 +143,30 @@ const PATCHES: { target: string; from: string; to: string }[] = [
           __sig879.dispose();
           throw e;
         }`,
+      },
+      {
+        // Non-OK: the body is never read; release it and the link before retrying.
+        from: 'if (!response.ok) throw new Error(`SSE failed: ${response.status} ${response.statusText}`);',
+        to: `if (!response.ok) {
+          __sig879.dispose();
+          response.body?.cancel().catch(() => {});
+          throw new Error(\`SSE failed: \${response.status} \${response.statusText}\`);
+        }`,
+      },
+      {
+        // Consumer returned (or the loop threw) with the stream still open.
+        from: `signal.removeEventListener('abort', abortHandler);
+          reader.releaseLock();`,
+        to: `signal.removeEventListener('abort', abortHandler);
+          reader.cancel().catch(() => {});
+          reader.releaseLock();
+          __sig879.dispose();`,
+      },
+    ],
   },
 ];
 
-for (const { target, from, to } of PATCHES) {
+for (const { target, edits } of PATCHES) {
   const file = path.join(root, target);
   if (!fs.existsSync(file)) {
     console.error(`[pass-signal-to-fetch] ${target} not found`);
@@ -148,14 +177,18 @@ for (const { target, from, to } of PATCHES) {
     console.log(`[pass-signal-to-fetch] ${target} already patched — skipping`);
     continue;
   }
-  const count = source.split(from).length - 1;
-  if (count !== 1) {
-    console.error(
-      `[pass-signal-to-fetch] ${target}: expected exactly one \`${from}\`, found ${count} — ` +
-        'the @hey-api/client-fetch template may have changed; review this hook.'
-    );
-    process.exit(1);
+  let out = source;
+  for (const { from, to } of edits) {
+    const count = out.split(from).length - 1;
+    if (count !== 1) {
+      console.error(
+        `[pass-signal-to-fetch] ${target}: expected exactly one \`${from}\`, found ${count} — ` +
+          'the @hey-api/client-fetch template may have changed; review this hook.'
+      );
+      process.exit(1);
+    }
+    out = out.replace(from, () => to);
   }
-  fs.writeFileSync(file, source.replace(from, to) + HELPER, 'utf8');
+  fs.writeFileSync(file, out + HELPER, 'utf8');
   console.log(`[pass-signal-to-fetch] ${target}: caller signal now passed in fetch init`);
 }

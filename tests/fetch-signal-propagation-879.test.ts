@@ -242,6 +242,10 @@ describe('fetch signal propagation survives GC (#879)', () => {
     // caller signal reused across polls) must not gain a listener per request.
     const cases = [
       ['sse', 'body'],
+      // Consumer returns while the stream is still open.
+      ['sse', 'open-stream'],
+      // Non-OK response with a body: SSE throws/retries without reading it.
+      ['sse', 'non-ok'],
       ['request', 'body'],
       ['request', 'content-length-0'],
       ['request', '204'],
@@ -270,7 +274,18 @@ describe('fetch signal propagation survives GC (#879)', () => {
           const caller = new AbortController();
           const fetchMock = vi.fn(async () =>
             p === 'sse'
-              ? new Response('data: 1\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+              ? shape === 'non-ok'
+                ? new Response('boom', { status: 500 })
+                : shape === 'open-stream'
+                  ? new Response(
+                      new ReadableStream({
+                        start: (c) => c.enqueue(new TextEncoder().encode('data: 1\n\n')),
+                      }),
+                      { headers: { 'Content-Type': 'text/event-stream' } }
+                    )
+                  : new Response('data: 1\n\n', {
+                      headers: { 'Content-Type': 'text/event-stream' },
+                    })
               : shape === '204'
                 ? new Response(null, { status: 204 })
                 : shape === 'content-length-0'
@@ -308,7 +323,11 @@ describe('fetch signal propagation survives GC (#879)', () => {
           const N = 20;
           for (let k = 0; k < N; k++) {
             if (p === 'sse') {
-              const { stream } = await (c as any).sse.get({ url: '/x', signal: caller.signal });
+              const { stream } = await (c as any).sse.get({
+                url: '/x',
+                signal: caller.signal,
+                sseMaxRetryAttempts: 1,
+              });
               const it = stream[Symbol.asyncIterator]();
               await it.next();
               await it.return?.();
