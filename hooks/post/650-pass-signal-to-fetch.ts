@@ -31,7 +31,9 @@ import path from 'node:path';
 // long-lived source signal does not gain one listener per request. The SSE
 // loop can leave a body unfinished (consumer returns from an open stream, or a
 // non-OK response throws into the retry path), so it cancels the body and
-// disposes the link itself on those paths.
+// disposes the link itself on those paths. Likewise \`request()\` releases the
+// link and cancels an unread body in a \`finally\` whenever response
+// processing fails (a throwing interceptor, parse or validator).
 
 const root = process.cwd();
 const TAG = '/* #879: signal in fetch init survives GC (v6) */';
@@ -118,15 +120,55 @@ const PATCHES: { target: string; edits: { from: string; to: string }[] }[] = [
     target: 'src/gen/client/client.gen.ts',
     edits: [
       {
+        // Hoist the link so the outer \`finally\` can release it on failure.
+        from: 'let __isHttpErrorResponse = false;',
+        to: `let __isHttpErrorResponse = false;
+    let __sig879: ReturnType<typeof __anySignal879> | undefined;
+    let __tracked879: Response | undefined;
+    let __failed879 = false;`,
+      },
+      {
         from: 'response = await _fetch(request);',
-        to: `const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; ${TAG}
+        to: `__sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; ${TAG}
       try {
         response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
       } catch (e) {
         __sig879?.dispose();
         throw e;
       }
-      if (__sig879) response = __sig879.track(response);`,
+      if (__sig879) response = __tracked879 = __sig879.track(response);`,
+      },
+      {
+        // Response processing failed (interceptor, parse, validator, HTTP
+        // error): the body may be unread, so detach and cancel it here.
+        from: `    } catch (error) {
+      let finalError = error;`,
+        to: `    } catch (error) {
+      __failed879 = true;
+      let finalError = error;`,
+      },
+      {
+        from: `            error: finalError,
+            request,
+            response,
+          };
+    }
+  };`,
+        to: `            error: finalError,
+            request,
+            response,
+          };
+    } finally {
+      if (__failed879) {
+        __sig879?.dispose();
+        if (__tracked879?.body && !__tracked879.body.locked) {
+          __tracked879.body.cancel().catch(() => {});
+        }
+      }
+      __sig879 = undefined;
+      __tracked879 = undefined;
+    }
+  };`,
       },
     ],
   },

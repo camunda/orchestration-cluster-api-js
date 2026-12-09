@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { createClient, createConfig } from '../src/gen/client';
 
@@ -15,6 +17,8 @@ import { createClient, createConfig } from '../src/gen/client';
 // Contract: every fetch call site in the generated client forwards the caller
 // signal in the fetch init, not only via an (interceptor-copied) Request.
 // Patched by hooks/post/650-pass-signal-to-fetch.ts.
+
+setFlagsFromString('--expose-gc');
 
 const GEN = path.join(__dirname, '..', 'src', 'gen');
 
@@ -249,6 +253,11 @@ describe('fetch signal propagation survives GC (#879)', () => {
       ['request', 'body'],
       ['request', 'content-length-0'],
       ['request', '204'],
+      // Response processing fails: the error path must still detach.
+      ['request', 'invalid-json'],
+      ['request', 'response-interceptor-throws'],
+      ['request', 'validator-throws'],
+      ['request', 'error-interceptor-throws'],
     ] as const;
     for (const [p, shape] of cases) {
       it(`${p} (${shape}): long-lived signals do not accumulate listeners`, async () => {
@@ -292,12 +301,29 @@ describe('fetch signal propagation survives GC (#879)', () => {
                   ? new Response(new ReadableStream({ start: (c) => c.close() }), {
                       headers: { 'Content-Length': '0', 'Content-Type': 'application/json' },
                     })
-                  : new Response('{}')
+                  : shape === 'invalid-json'
+                    ? new Response('not json', {
+                        headers: { 'Content-Type': 'application/json' },
+                      })
+                    : shape === 'error-interceptor-throws'
+                      ? new Response('boom', { status: 500 })
+                      : new Response('{}')
           );
           const c = createClient(
             createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
           );
           c.interceptors.request.use((req) => new Request(req, { signal: shutdown.signal }));
+          const retained: WeakRef<Response>[] = [];
+          c.interceptors.response.use((res) => {
+            retained.push(new WeakRef(res));
+            if (shape === 'response-interceptor-throws') throw new Error('hook');
+            return res;
+          });
+          if (shape === 'error-interceptor-throws') {
+            c.interceptors.error.use(() => {
+              throw new Error('hook');
+            });
+          }
           const tracked = new Set<AbortSignal>([shutdown.signal, caller.signal]);
           // Count only listeners the fallback attaches; undici's own Request
           // signal following (held weakly) is out of scope here.
@@ -332,13 +358,38 @@ describe('fetch signal propagation survives GC (#879)', () => {
               await it.next();
               await it.return?.();
             } else {
-              await (c as any).post({ url: '/x', body: { a: 1 }, signal: caller.signal });
+              await (c as any)
+                .post({
+                  url: '/x',
+                  body: { a: 1 },
+                  signal: caller.signal,
+                  throwOnError: true,
+                  ...(shape === 'validator-throws'
+                    ? {
+                        responseValidator: async () => {
+                          throw new Error('invalid');
+                        },
+                      }
+                    : {}),
+                })
+                .catch(() => {});
             }
           }
           expect(fetchMock).toHaveBeenCalledTimes(N);
           // Allow a constant overhead (e.g. one per-stream handler), not N.
           expect(add.mock.calls.some((_, k) => fromHelper(k))).toBe(true);
           expect(count()).toBe(0);
+          // Nothing keeps the responses alive once the calls settled.
+          if (p === 'request') {
+            fetchMock.mockClear(); // the mock records the responses it returned
+            const gc = runInNewContext('gc') as () => void;
+            for (let k = 0; k < 5 && retained.some((r) => r.deref()); k++) {
+              await new Promise((r) => setTimeout(r, 0));
+              gc();
+            }
+            expect(retained.length).toBe(N);
+            expect(retained.filter((r) => r.deref()).length).toBe(0);
+          }
         } finally {
           add.mockRestore();
           remove.mockRestore();
