@@ -105,6 +105,9 @@ export const createClient = (config: Config = {}): Client => {
     // (transport, abort, interceptor, parse) must reject unconditionally.
     // Injected by hooks/post/640-fix-transport-error-rejection.ts.
     let __isHttpErrorResponse = false;
+    let __sig879: ReturnType<typeof __anySignal879> | undefined;
+    let __tracked879: Response | undefined;
+    let __failed879 = false;
 
     try {
       const { opts, url } = await beforeRequest(options);
@@ -126,14 +129,14 @@ export const createClient = (config: Config = {}): Client => {
       // TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation
       const _fetch = opts.fetch!;
 
-      const __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; /* #879: signal in fetch init survives GC (v6) */
+      __sig879 = opts.signal ? __anySignal879([opts.signal, request.signal]) : undefined; /* #879: signal in fetch init survives GC (v6) */
       try {
         response = await _fetch(request, __sig879 ? { signal: __sig879.signal } : undefined);
       } catch (e) {
         __sig879?.dispose();
         throw e;
       }
-      if (__sig879) response = __sig879.track(response);
+      if (__sig879) response = __tracked879 = __sig879.track(response);
 
       for (const fn of interceptors.response.fns) {
         if (fn) {
@@ -233,6 +236,7 @@ export const createClient = (config: Config = {}): Client => {
       __isHttpErrorResponse = true;
       throw jsonError ?? textError;
     } catch (error) {
+      __failed879 = true;
       let finalError = error;
 
       for (const fn of interceptors.error.fns) {
@@ -255,6 +259,15 @@ export const createClient = (config: Config = {}): Client => {
             request,
             response,
           };
+    } finally {
+      if (__failed879) {
+        __sig879?.dispose();
+        if (__tracked879?.body && !__tracked879.body.locked) {
+          __tracked879.body.cancel().catch(() => {});
+        }
+      }
+      __sig879 = undefined;
+      __tracked879 = undefined;
     }
   };
 
