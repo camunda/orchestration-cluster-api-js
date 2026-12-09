@@ -5393,6 +5393,25 @@ export class CamundaClientBase extends CamundaCore {
    * Search for cases based on given criteria. Each case is returned with its stages.
    *
     *
+   * @example Search cases
+   * ```ts
+   * async function searchCasesExample(processDefinitionId: ProcessDefinitionId) {
+   *   const camunda = createCamundaClient();
+   * 
+   *   const result = await camunda.searchCases(
+   *     {
+   *       filter: { processDefinitionId },
+   *       sort: [{ field: 'state', order: 'ASC' }],
+   *       page: { limit: 10 },
+   *     },
+   *     { consistency: { waitUpToMs: 0 } }
+   *   );
+   * 
+   *   for (const caseResult of result.items ?? []) {
+   *     console.log(`${caseResult.caseKey}: ${caseResult.state} (${caseResult.processDefinitionId})`);
+   *   }
+   * }
+   * ```
    * @operationId searchCases
    * @tags Case
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.

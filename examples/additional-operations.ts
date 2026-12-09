@@ -9,6 +9,7 @@ import {
   type DecisionRequirementsKey,
   type DocumentId,
   type JobKey,
+  type ProcessDefinitionId,
   type UserTaskKey,
 } from '@camunda8/orchestration-cluster-api';
 
@@ -170,6 +171,25 @@ async function searchJobsExample() {
 }
 //#endregion SearchJobs
 
+//#region SearchCases
+async function searchCasesExample(processDefinitionId: ProcessDefinitionId) {
+  const camunda = createCamundaClient();
+
+  const result = await camunda.searchCases(
+    {
+      filter: { processDefinitionId },
+      sort: [{ field: 'state', order: 'ASC' }],
+      page: { limit: 10 },
+    },
+    { consistency: { waitUpToMs: 0 } }
+  );
+
+  for (const caseResult of result.items ?? []) {
+    console.log(`${caseResult.caseKey}: ${caseResult.state} (${caseResult.processDefinitionId})`);
+  }
+}
+//#endregion SearchCases
+
 //#region GetUserTask
 async function getUserTaskExample(userTaskKey: UserTaskKey) {
   const camunda = createCamundaClient();
@@ -324,6 +344,7 @@ void deleteDocumentExample;
 void throwJobErrorExample;
 void updateJobExample;
 void searchJobsExample;
+void searchCasesExample;
 void getUserTaskExample;
 void updateUserTaskExample;
 void getUserTaskFormExample;

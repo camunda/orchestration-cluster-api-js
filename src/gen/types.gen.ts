@@ -13370,11 +13370,17 @@ export type VariableHistoryItemFilter = {
      */
     scopeKey?: ScopeKeyFilterProperty;
     /**
-     * The model-defined id of the element that caused this change, if any.
+     * The model-defined id of the element that caused this change, if any. This can
+     * belong to a different process instance than the variable, for example the parent's
+     * call activity for `CALL_ACTIVITY_INPUT`.
+     *
      */
     elementId?: ElementIdFilterProperty;
     /**
-     * The key of the element instance that caused this change, if any.
+     * The key of the element instance that caused this change, if any. This can belong to
+     * a different process instance than the variable, for example the parent's call
+     * activity for `CALL_ACTIVITY_INPUT`.
+     *
      */
     elementInstanceKey?: ElementInstanceKeyFilterProperty;
     /**
@@ -13479,11 +13485,17 @@ export type VariableHistoryItemResultBase = {
      */
     scopeKey: ScopeKey;
     /**
-     * The key of the element instance that caused this change, if any.
+     * The key of the element instance that caused this change, if any. This can belong to
+     * a different process instance than the variable, for example the parent's call
+     * activity for `CALL_ACTIVITY_INPUT`.
+     *
      */
     elementInstanceKey: ElementInstanceKey | null;
     /**
-     * The model-defined id of the element that caused this change, if any.
+     * The model-defined id of the element that caused this change, if any. This can
+     * belong to a different process instance than the variable, for example the parent's
+     * call activity for `CALL_ACTIVITY_INPUT`.
+     *
      */
     elementId: ElementId | null;
     /**
@@ -25984,7 +25996,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:eed8b21514ba741265b6594e5f906dc00359f546f7ea8252b8f9c7454a0962af
+// specHash=sha256:1e631416ee8ff0fb3e9248e9850f4a49641f704a097f65f3661732474441af51
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

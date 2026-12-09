@@ -1758,6 +1758,25 @@ type _searchCases_Body = SearchCasesData extends { body?: infer B } ? B : never;
  * Search for cases based on given criteria. Each case is returned with its stages.
  *
   *
+ * @example Search cases
+ * ```ts
+ * async function searchCasesExample(processDefinitionId: ProcessDefinitionId) {
+ *   const camunda = createCamundaClient();
+ * 
+ *   const result = await camunda.searchCases(
+ *     {
+ *       filter: { processDefinitionId },
+ *       sort: [{ field: 'state', order: 'ASC' }],
+ *       page: { limit: 10 },
+ *     },
+ *     { consistency: { waitUpToMs: 0 } }
+ *   );
+ * 
+ *   for (const caseResult of result.items ?? []) {
+ *     console.log(`${caseResult.caseKey}: ${caseResult.state} (${caseResult.processDefinitionId})`);
+ *   }
+ * }
+ * ```
  * @operationId searchCases
  * @tags Case
   *
