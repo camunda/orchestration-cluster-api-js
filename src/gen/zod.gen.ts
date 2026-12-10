@@ -1466,7 +1466,7 @@ export const zClusterModeChangeResponse = /*#__PURE__*/ (() => z.object({
 }))();
 
 /**
- * A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.
+ * A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.
  */
 export const zClusterRestoreBrokerOperation = /*#__PURE__*/ (() => z.object({
     operation: z.string().register(z.globalRegistry, {
@@ -1476,7 +1476,7 @@ export const zClusterRestoreBrokerOperation = /*#__PURE__*/ (() => z.object({
         description: 'The ID of the broker that applies the operation, including its zone if it belongs to one.'
     })
 }).register(z.globalRegistry, {
-    description: 'A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.'
+    description: 'A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.'
 }))();
 
 /**
@@ -1555,6 +1555,8 @@ export const zClusterRestoreAwaitModeChangeOperation = /*#__PURE__*/ (() => z.ob
  */
 export const zClusterRestoreOperation = /*#__PURE__*/ (() => z.discriminatedUnion('operation', [
     zClusterRestoreBrokerOperation.extend({ operation: z.literal('UpdateIncarnationNumberOperation') }),
+    zClusterRestoreBrokerOperation.extend({ operation: z.literal('SchemaInitializationOperation') }),
+    zClusterRestoreBrokerOperation.extend({ operation: z.literal('UpdateRoutingState') }),
     zClusterRestorePartitionOperation.extend({ operation: z.literal('PartitionPreRestoreOperation') }),
     zClusterRestorePartitionRestoreOperation.extend({ operation: z.literal('PartitionRestoreOperation') }),
     zClusterRestoreModeChangeOperation.extend({ operation: z.literal('ModeChangeOperation') }),
