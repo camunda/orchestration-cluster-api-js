@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "specHash": "sha256:34eed1ad376b7113957772e77d110c78ab65f1f647c56a3b1f4408d6b98627de",
+  "specHash": "sha256:b0e1b647020df1ededfd1501790148edb455b441b3ee32786e95f31c56f5c15e",
   "generator": {
     "name": "@hey-api/openapi-ts"
   },
@@ -1135,7 +1135,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/Tag",
-        "lineStart": 12460
+        "lineStart": 12491
       },
       "extensions": {
         "x-semantic-type": "Tag"
@@ -1177,7 +1177,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/TenantId",
-        "lineStart": 12480
+        "lineStart": 12511
       },
       "extensions": {
         "x-semantic-type": "TenantId"
@@ -1219,7 +1219,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/Username",
-        "lineStart": 12489
+        "lineStart": 12520
       },
       "extensions": {
         "x-semantic-type": "Username"
@@ -1367,7 +1367,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BatchOperationItemStateFilterProperty",
-        "lineStart": 12252
+        "lineStart": 12260
       },
       "stableId": "batch-operation-item-state-filter-property"
     },
@@ -1393,7 +1393,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BatchOperationStateFilterProperty",
-        "lineStart": 12156
+        "lineStart": 12164
       },
       "stableId": "batch-operation-state-filter-property"
     },
@@ -1419,7 +1419,7 @@
       },
       "source": {
         "schemaPointer": "#/components/schemas/BatchOperationTypeFilterProperty",
-        "lineStart": 12123
+        "lineStart": 12131
       },
       "stableId": "batch-operation-type-filter-property"
     },
@@ -2042,7 +2042,7 @@
       "uniqueItems": true,
       "source": {
         "schemaPointer": "#/components/schemas/TagSet",
-        "lineStart": 12469
+        "lineStart": 12500
       }
     }
   ],

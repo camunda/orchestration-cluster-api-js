@@ -5145,6 +5145,16 @@ export type CreateProcessInstanceResult = {
     tags?: TagSet;
 };
 
+/**
+ * A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+ * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+ * rather than being silently ignored.
+ * An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+ * accepted and the empty list is ignored.
+ * This also applies to the properties of each `$or` branch and to the `value` of each
+ * `variables` entry.
+ *
+ */
 export type ProcessInstanceMigrationBatchOperationRequest = {
     filter: ProcessInstanceFilter;
     migrationPlan: ProcessInstanceMigrationBatchOperationPlan;
@@ -5665,6 +5675,14 @@ export type BatchOperationItemResponse = {
 
 /**
  * The process instance filter that defines which process instances should be canceled.
+ * A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+ * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+ * rather than being silently ignored.
+ * An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+ * accepted and the empty list is ignored.
+ * This also applies to the properties of each `$or` branch and to the `value` of each
+ * `variables` entry.
+ *
  */
 export type ProcessInstanceCancellationBatchOperationRequest = {
     filter: ProcessInstanceFilter;
@@ -5672,6 +5690,14 @@ export type ProcessInstanceCancellationBatchOperationRequest = {
 
 /**
  * The process instance filter that defines which process instances should have their incidents resolved.
+ * A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+ * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+ * rather than being silently ignored.
+ * An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+ * accepted and the empty list is ignored.
+ * This also applies to the properties of each `$or` branch and to the `value` of each
+ * `variables` entry.
+ *
  */
 export type ProcessInstanceIncidentResolutionBatchOperationRequest = {
     filter: ProcessInstanceFilter;
@@ -5680,7 +5706,14 @@ export type ProcessInstanceIncidentResolutionBatchOperationRequest = {
 /**
  * The process instance filter to define on which process instances tokens should be moved,
  * as well as mapping instructions which active element instances should be terminated and which
- * new element instances should be activated
+ * new element instances should be activated.
+ * A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+ * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+ * rather than being silently ignored.
+ * An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+ * accepted and the empty list is ignored.
+ * This also applies to the properties of each `$or` branch and to the `value` of each
+ * `variables` entry.
  *
  */
 export type ProcessInstanceModificationBatchOperationRequest = {
@@ -12200,7 +12233,7 @@ export type ClientOptions = {
 
 // branding-plugin generated
 // schemaVersion=1.0.0
-// specHash=sha256:34eed1ad376b7113957772e77d110c78ab65f1f647c56a3b1f4408d6b98627de
+// specHash=sha256:b0e1b647020df1ededfd1501790148edb455b441b3ee32786e95f31c56f5c15e
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern).test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

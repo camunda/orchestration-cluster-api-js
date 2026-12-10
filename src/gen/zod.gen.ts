@@ -4300,9 +4300,21 @@ export const zProcessInstanceMigrationBatchOperationPlan = z.object({
     description: 'The migration instructions describe how to migrate a process instance from one process definition to another.\n'
 });
 
+/**
+ * A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+ * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+ * rather than being silently ignored.
+ * An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+ * accepted and the empty list is ignored.
+ * This also applies to the properties of each `$or` branch and to the `value` of each
+ * `variables` entry.
+ *
+ */
 export const zProcessInstanceMigrationBatchOperationRequest = z.object({
     filter: zProcessInstanceFilter,
     migrationPlan: zProcessInstanceMigrationBatchOperationPlan
+}).register(z.globalRegistry, {
+    description: 'A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n'
 });
 
 /**
@@ -4725,20 +4737,36 @@ export const zBatchOperationItemSearchQueryResult = zSearchQueryResponse.and(z.o
 
 /**
  * The process instance filter that defines which process instances should be canceled.
+ * A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+ * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+ * rather than being silently ignored.
+ * An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+ * accepted and the empty list is ignored.
+ * This also applies to the properties of each `$or` branch and to the `value` of each
+ * `variables` entry.
+ *
  */
 export const zProcessInstanceCancellationBatchOperationRequest = z.object({
     filter: zProcessInstanceFilter
 }).register(z.globalRegistry, {
-    description: 'The process instance filter that defines which process instances should be canceled.'
+    description: 'The process instance filter that defines which process instances should be canceled.\nA filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n'
 });
 
 /**
  * The process instance filter that defines which process instances should have their incidents resolved.
+ * A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+ * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+ * rather than being silently ignored.
+ * An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+ * accepted and the empty list is ignored.
+ * This also applies to the properties of each `$or` branch and to the `value` of each
+ * `variables` entry.
+ *
  */
 export const zProcessInstanceIncidentResolutionBatchOperationRequest = z.object({
     filter: zProcessInstanceFilter
 }).register(z.globalRegistry, {
-    description: 'The process instance filter that defines which process instances should have their incidents resolved.'
+    description: 'The process instance filter that defines which process instances should have their incidents resolved.\nA filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n'
 });
 
 /**
@@ -4755,7 +4783,14 @@ export const zProcessInstanceModificationMoveBatchOperationInstruction = z.objec
 /**
  * The process instance filter to define on which process instances tokens should be moved,
  * as well as mapping instructions which active element instances should be terminated and which
- * new element instances should be activated
+ * new element instances should be activated.
+ * A filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value
+ * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
+ * rather than being silently ignored.
+ * An empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is
+ * accepted and the empty list is ignored.
+ * This also applies to the properties of each `$or` branch and to the `value` of each
+ * `variables` entry.
  *
  */
 export const zProcessInstanceModificationBatchOperationRequest = z.object({
@@ -4764,7 +4799,7 @@ export const zProcessInstanceModificationBatchOperationRequest = z.object({
         description: 'Instructions describing which elements should be activated in which scopes and which variables should be created.'
     })
 }).register(z.globalRegistry, {
-    description: 'The process instance filter to define on which process instances tokens should be moved,\nas well as mapping instructions which active element instances should be terminated and which\nnew element instances should be activated\n'
+    description: 'The process instance filter to define on which process instances tokens should be moved,\nas well as mapping instructions which active element instances should be terminated and which\nnew element instances should be activated.\nA filter property whose `$in` or `$notIn` list contains `null`, or that has no usable value\nat all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error\nrather than being silently ignored.\nAn empty list next to another operator (for example, `{"$eq": "1", "$in": []}`) is\naccepted and the empty list is ignored.\nThis also applies to the properties of each `$or` branch and to the `value` of each\n`variables` entry.\n'
 });
 
 export const zGetTopologyData = z.object({
