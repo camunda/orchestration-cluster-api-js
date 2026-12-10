@@ -27,11 +27,13 @@ export function installAuthInterceptor(
     try {
       if (getStrategy() === 'NONE') return request;
       hdrs = await getAuthHeaders();
-    } catch {
+    } catch (error) {
       // A failed lookup must not bypass the post-lookup identity check: the client may
       // have been replaced while it was pending.
       check();
-      return request;
+      // Sending the request without credentials would turn the lookup failure (e.g.
+      // TOKEN_FETCH_FAILED for a wrong OAuth URL) into a misleading 401 from the cluster.
+      throw error;
     }
     check();
     try {
