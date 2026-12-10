@@ -1,3 +1,10 @@
+## [10.4.7](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.4.6...v10.4.7) (2026-12-10)
+
+
+### Bug Fixes
+
+* surface TOKEN_FETCH_FAILED instead of sending the request without credentials ([#912](https://github.com/camunda/orchestration-cluster-api-js/issues/912)) ([c77e03d](https://github.com/camunda/orchestration-cluster-api-js/commit/c77e03df1a4b96bdff4c71b97248f462607f33c3)), closes [#909](https://github.com/camunda/orchestration-cluster-api-js/issues/909)
+
 ## [10.4.6](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.4.5...v10.4.6) (2026-12-07)
 
 
