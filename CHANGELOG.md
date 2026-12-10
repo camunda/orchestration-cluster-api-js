@@ -1,3 +1,10 @@
+# [11.0.0-alpha.35](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.34...v11.0.0-alpha.35) (2026-12-10)
+
+
+### Bug Fixes
+
+* fail a request whose credential lookup fails instead of sending it unauthenticated ([#909](https://github.com/camunda/orchestration-cluster-api-js/issues/909)) ([e9e0aef](https://github.com/camunda/orchestration-cluster-api-js/commit/e9e0aef062dc277a5c5c85f96969b3004ffc8bb0))
+
 # [11.0.0-alpha.34](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.33...v11.0.0-alpha.34) (2026-12-09)
 
 
