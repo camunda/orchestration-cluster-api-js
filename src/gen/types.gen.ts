@@ -4041,8 +4041,6 @@ export type ClusterRestorePlannedChange = {
  * A single operation that is part of a restore. Every operation names the broker that applies it; the rest of its properties depend on what the operation does, so it is reported as one of the variants below, distinguished by `operation`. A property a variant does not declare is absent from the response rather than reported as null.
  */
 export type ClusterRestoreOperation = ({
-    operation: 'UpdateIncarnationNumberOperation';
-} & ClusterRestoreBrokerOperation) | ({
     operation: 'PartitionPreRestoreOperation';
 } & ClusterRestorePartitionOperation) | ({
     operation: 'PartitionRestoreOperation';
@@ -4050,10 +4048,16 @@ export type ClusterRestoreOperation = ({
     operation: 'ModeChangeOperation';
 } & ClusterRestoreModeChangeOperation) | ({
     operation: 'AwaitModeChangeOperation';
-} & ClusterRestoreAwaitModeChangeOperation);
+} & ClusterRestoreAwaitModeChangeOperation) | ({
+    operation: 'UpdateIncarnationNumberOperation';
+} & ClusterRestoreBrokerOperation) | ({
+    operation: 'SchemaInitializationOperation';
+} & ClusterRestoreBrokerOperation) | ({
+    operation: 'UpdateRoutingState';
+} & ClusterRestoreBrokerOperation);
 
 /**
- * A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.
+ * A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.
  */
 export type ClusterRestoreBrokerOperation = {
     /**
@@ -10146,9 +10150,10 @@ export type ProcessDefinitionSuspensionVersionResult = {
      * `ALREADY_SUSPENDED` if the version was already suspended, so its state is unchanged.
      * With `includeProcessInstances`, its process instances are still suspended by the
      * batch operation.
-     * `DRAINING` if it is being deleted and is left unchanged. This only occurs when the
-     * request selects by ID without a version; selecting a single draining version is rejected
-     * with 409.
+     * `DRAINING` if it is being deleted and is left unchanged. With `includeProcessInstances`,
+     * its process instances are still suspended by the batch operation. This only occurs when
+     * the request selects by ID without a version; selecting a single draining version is
+     * rejected with 409.
      *
      */
     outcome: 'SUSPENDED' | 'ALREADY_SUSPENDED' | 'DRAINING';
@@ -10232,9 +10237,10 @@ export type ProcessDefinitionResumptionVersionResult = {
      * `ALREADY_RESUMED` if the version was already active, so its state is unchanged.
      * With `includeProcessInstances`, its suspended process instances are still resumed by
      * the batch operation.
-     * `DRAINING` if it is being deleted and is left unchanged. This only occurs when the
-     * request selects by ID without a version; selecting a single draining version is rejected
-     * with 409.
+     * `DRAINING` if it is being deleted and is left unchanged. With `includeProcessInstances`,
+     * its suspended process instances are still resumed by the batch operation. This only
+     * occurs when the request selects by ID without a version; selecting a single draining
+     * version is rejected with 409.
      *
      */
     outcome: 'RESUMED' | 'ALREADY_RESUMED' | 'DRAINING';
@@ -10260,21 +10266,14 @@ export type ProcessDefinitionSearchQuery = SearchQueryRequest & {
 };
 
 /**
- * Process definition search filter.
+ * Fields that can be used as top-level filters and inside a `$or` group of the process definition search filter.
+ *
  */
-export type ProcessDefinitionFilter = {
+export type ProcessDefinitionFilterFields = {
     /**
      * Name of this process definition.
      */
     name?: StringFilterProperty;
-    /**
-     * Whether to only return the latest version of each process definition.
-     * When using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`.
-     * The response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`.
-     * When using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.
-     *
-     */
-    isLatestVersion?: boolean;
     /**
      * Resource name of this process definition.
      */
@@ -10315,6 +10314,43 @@ export type ProcessDefinitionFilter = {
      *
      */
     state?: 'ACTIVE' | 'DRAINING' | 'DELETED' | 'SUSPENDED';
+};
+
+/**
+ * Process definition search filter.
+ */
+export type ProcessDefinitionFilter = ProcessDefinitionFilterFields & {
+    /**
+     * Whether to only return the latest version of each process definition.
+     * When using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`.
+     * The response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`.
+     * When using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.
+     *
+     */
+    isLatestVersion?: boolean;
+    /**
+     * Defines a list of alternative filter groups combined using OR logic. Each object in the array is evaluated independently, and the filter matches if any one of them is satisfied.
+     * Each group must contain at least one field.
+     *
+     * Top-level fields and the `$or` clause are combined using AND logic, meaning (top-level filters) AND (any of the `$or` filters) must match.
+     *
+     * When used together with `isLatestVersion`, the filters are applied first and the latest version is then picked among the matching process definitions.
+     * <br>
+     * <em>Example:</em>
+     *
+     * ```json
+     * {
+     * "isLatestVersion": true,
+     * "$or": [
+     * { "processDefinitionId": { "$like": "*invoice*" } },
+     * { "name": { "$like": "*invoice*" } }
+     * ]
+     * }
+     * ```
+     * This matches process definitions whose <code>processDefinitionId</code> or <code>name</code> contains <em>invoice</em>.
+     *
+     */
+    $or?: Array<ProcessDefinitionFilterFields>;
 };
 
 export type ProcessDefinitionSearchQueryResult = SearchQueryResponse & {
@@ -26066,7 +26102,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:85dd07d817b7d235e767ad8afa8248e67574165a2497592098b403e3acce101a
+// specHash=sha256:063a0fa3320d861278098132e0dc88a8abaae5b8cdeaf7de3be4d0c41aea2b8a
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

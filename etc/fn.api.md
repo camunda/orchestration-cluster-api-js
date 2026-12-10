@@ -4553,16 +4553,14 @@ type ClusterRestoreModeChangeOperation = {
     mode: string;
 };
 
-// Warning: (ae-forgotten-export) The symbol "ClusterRestoreBrokerOperation" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "ClusterRestorePartitionOperation" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "ClusterRestorePartitionRestoreOperation" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "ClusterRestoreModeChangeOperation" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "ClusterRestoreAwaitModeChangeOperation" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "ClusterRestoreBrokerOperation" needs to be exported by the entry point index.d.ts
 //
 // @public
 type ClusterRestoreOperation = ({
-    operation: 'UpdateIncarnationNumberOperation';
-} & ClusterRestoreBrokerOperation) | ({
     operation: 'PartitionPreRestoreOperation';
 } & ClusterRestorePartitionOperation) | ({
     operation: 'PartitionRestoreOperation';
@@ -4570,7 +4568,13 @@ type ClusterRestoreOperation = ({
     operation: 'ModeChangeOperation';
 } & ClusterRestoreModeChangeOperation) | ({
     operation: 'AwaitModeChangeOperation';
-} & ClusterRestoreAwaitModeChangeOperation);
+} & ClusterRestoreAwaitModeChangeOperation) | ({
+    operation: 'UpdateIncarnationNumberOperation';
+} & ClusterRestoreBrokerOperation) | ({
+    operation: 'SchemaInitializationOperation';
+} & ClusterRestoreBrokerOperation) | ({
+    operation: 'UpdateRoutingState';
+} & ClusterRestoreBrokerOperation);
 
 // @public
 type ClusterRestorePartitionOperation = {
@@ -14253,10 +14257,17 @@ type ProcessDefinitionElementStatisticsQueryResult = {
     items: Array<ProcessElementStatisticsResult>;
 };
 
+// Warning: (ae-forgotten-export) The symbol "ProcessDefinitionFilterFields" needs to be exported by the entry point index.d.ts
+//
 // @public
-type ProcessDefinitionFilter = {
-    name?: StringFilterProperty;
+type ProcessDefinitionFilter = ProcessDefinitionFilterFields & {
     isLatestVersion?: boolean;
+    $or?: Array<ProcessDefinitionFilterFields>;
+};
+
+// @public
+type ProcessDefinitionFilterFields = {
+    name?: StringFilterProperty;
     resourceName?: string;
     version?: number;
     versionTag?: string;

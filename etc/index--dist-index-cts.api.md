@@ -4573,8 +4573,6 @@ export type ClusterRestoreModeChangeOperation = {
 
 // @public
 export type ClusterRestoreOperation = ({
-    operation: 'UpdateIncarnationNumberOperation';
-} & ClusterRestoreBrokerOperation) | ({
     operation: 'PartitionPreRestoreOperation';
 } & ClusterRestorePartitionOperation) | ({
     operation: 'PartitionRestoreOperation';
@@ -4582,7 +4580,13 @@ export type ClusterRestoreOperation = ({
     operation: 'ModeChangeOperation';
 } & ClusterRestoreModeChangeOperation) | ({
     operation: 'AwaitModeChangeOperation';
-} & ClusterRestoreAwaitModeChangeOperation);
+} & ClusterRestoreAwaitModeChangeOperation) | ({
+    operation: 'UpdateIncarnationNumberOperation';
+} & ClusterRestoreBrokerOperation) | ({
+    operation: 'SchemaInitializationOperation';
+} & ClusterRestoreBrokerOperation) | ({
+    operation: 'UpdateRoutingState';
+} & ClusterRestoreBrokerOperation);
 
 // @public
 export type ClusterRestorePartitionOperation = {
@@ -14341,9 +14345,14 @@ export type ProcessDefinitionElementStatisticsQueryResult = {
 };
 
 // @public
-export type ProcessDefinitionFilter = {
-    name?: StringFilterProperty;
+export type ProcessDefinitionFilter = ProcessDefinitionFilterFields & {
     isLatestVersion?: boolean;
+    $or?: Array<ProcessDefinitionFilterFields>;
+};
+
+// @public
+export type ProcessDefinitionFilterFields = {
+    name?: StringFilterProperty;
     resourceName?: string;
     version?: number;
     versionTag?: string;
@@ -19264,7 +19273,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:85dd07d817b7d235e767ad8afa8248e67574165a2497592098b403e3acce101a";
+export const SPEC_HASH: "sha256:063a0fa3320d861278098132e0dc88a8abaae5b8cdeaf7de3be4d0c41aea2b8a";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //

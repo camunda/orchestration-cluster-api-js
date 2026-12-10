@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.1.0",
-  "specHash": "sha256:85dd07d817b7d235e767ad8afa8248e67574165a2497592098b403e3acce101a",
+  "specHash": "sha256:063a0fa3320d861278098132e0dc88a8abaae5b8cdeaf7de3be4d0c41aea2b8a",
   "semanticKeys": [
     {
       "name": "AgentDefinitionKey",
@@ -10299,6 +10299,10 @@
           {
             "resourceType": "PROCESS_DEFINITION",
             "permissionType": "SUSPEND_PROCESS_DEFINITION"
+          },
+          {
+            "dynamic": true,
+            "note": "With includeProcessInstances, additionally requires SUSPEND_PROCESS_INSTANCE on PROCESS_DEFINITION, and CREATE or CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE on BATCH."
           }
         ],
         "x-added-in-version": "8.11",
@@ -10503,6 +10507,10 @@
           {
             "resourceType": "PROCESS_DEFINITION",
             "permissionType": "SUSPEND_PROCESS_DEFINITION"
+          },
+          {
+            "dynamic": true,
+            "note": "With includeProcessInstances, additionally requires SUSPEND_PROCESS_INSTANCE on PROCESS_DEFINITION, and CREATE or CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE on BATCH."
           }
         ],
         "x-added-in-version": "8.11",

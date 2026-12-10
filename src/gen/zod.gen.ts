@@ -1539,7 +1539,7 @@ export const zClusterModeChangeResponse = /*#__PURE__*/ (() => z.object({
 }))();
 
 /**
- * A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.
+ * A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.
  */
 export const zClusterRestoreBrokerOperation = /*#__PURE__*/ (() => z.object({
     operation: z.string().register(z.globalRegistry, {
@@ -1549,7 +1549,7 @@ export const zClusterRestoreBrokerOperation = /*#__PURE__*/ (() => z.object({
         description: 'The ID of the broker that applies the operation, including its zone if it belongs to one.'
     })
 }).register(z.globalRegistry, {
-    description: 'A restore operation that applies to a broker as a whole, such as the one that updates its incarnation number.'
+    description: 'A restore operation that applies to a broker as a whole: updating its incarnation number, initializing its schema, or updating its routing state.'
 }))();
 
 /**
@@ -1628,6 +1628,8 @@ export const zClusterRestoreAwaitModeChangeOperation = /*#__PURE__*/ (() => z.ob
  */
 export const zClusterRestoreOperation = /*#__PURE__*/ (() => z.discriminatedUnion('operation', [
     zClusterRestoreBrokerOperation.extend({ operation: z.literal('UpdateIncarnationNumberOperation') }),
+    zClusterRestoreBrokerOperation.extend({ operation: z.literal('SchemaInitializationOperation') }),
+    zClusterRestoreBrokerOperation.extend({ operation: z.literal('UpdateRoutingState') }),
     zClusterRestorePartitionOperation.extend({ operation: z.literal('PartitionPreRestoreOperation') }),
     zClusterRestorePartitionRestoreOperation.extend({ operation: z.literal('PartitionRestoreOperation') }),
     zClusterRestoreModeChangeOperation.extend({ operation: z.literal('ModeChangeOperation') }),
@@ -5786,7 +5788,7 @@ export const zProcessDefinitionSuspensionVersionResult = /*#__PURE__*/ (() => z.
         'ALREADY_SUSPENDED',
         'DRAINING'
     ]).register(z.globalRegistry, {
-        description: '`SUSPENDED` if the version was active and is now suspended. The suspension applies to\nall partitions shortly after the response.\n`ALREADY_SUSPENDED` if the version was already suspended, so its state is unchanged.\nWith `includeProcessInstances`, its process instances are still suspended by the\nbatch operation.\n`DRAINING` if it is being deleted and is left unchanged. This only occurs when the\nrequest selects by ID without a version; selecting a single draining version is rejected\nwith 409.\n'
+        description: '`SUSPENDED` if the version was active and is now suspended. The suspension applies to\nall partitions shortly after the response.\n`ALREADY_SUSPENDED` if the version was already suspended, so its state is unchanged.\nWith `includeProcessInstances`, its process instances are still suspended by the\nbatch operation.\n`DRAINING` if it is being deleted and is left unchanged. With `includeProcessInstances`,\nits process instances are still suspended by the batch operation. This only occurs when\nthe request selects by ID without a version; selecting a single draining version is\nrejected with 409.\n'
     })
 }))();
 
@@ -5840,7 +5842,7 @@ export const zProcessDefinitionResumptionVersionResult = /*#__PURE__*/ (() => z.
         'ALREADY_RESUMED',
         'DRAINING'
     ]).register(z.globalRegistry, {
-        description: '`RESUMED` if the version was suspended and is now active again. The resumption applies\nto all partitions shortly after the response.\n`ALREADY_RESUMED` if the version was already active, so its state is unchanged.\nWith `includeProcessInstances`, its suspended process instances are still resumed by\nthe batch operation.\n`DRAINING` if it is being deleted and is left unchanged. This only occurs when the\nrequest selects by ID without a version; selecting a single draining version is rejected\nwith 409.\n'
+        description: '`RESUMED` if the version was suspended and is now active again. The resumption applies\nto all partitions shortly after the response.\n`ALREADY_RESUMED` if the version was already active, so its state is unchanged.\nWith `includeProcessInstances`, its suspended process instances are still resumed by\nthe batch operation.\n`DRAINING` if it is being deleted and is left unchanged. With `includeProcessInstances`,\nits suspended process instances are still resumed by the batch operation. This only\noccurs when the request selects by ID without a version; selecting a single draining\nversion is rejected with 409.\n'
     })
 }))();
 
@@ -5852,13 +5854,11 @@ export const zProcessDefinitionResumptionResult = /*#__PURE__*/ (() => z.object(
 }))();
 
 /**
- * Process definition search filter.
+ * Fields that can be used as top-level filters and inside a `$or` group of the process definition search filter.
+ *
  */
-export const zProcessDefinitionFilter = /*#__PURE__*/ (() => z.object({
+export const zProcessDefinitionFilterFields = /*#__PURE__*/ (() => z.object({
     name: zStringFilterProperty.optional(),
-    isLatestVersion: z.boolean().register(z.globalRegistry, {
-        description: 'Whether to only return the latest version of each process definition.\nWhen using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`.\nThe response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`.\nWhen using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.\n'
-    }).optional(),
     resourceName: z.string().register(z.globalRegistry, {
         description: 'Resource name of this process definition.'
     }).optional(),
@@ -5883,8 +5883,20 @@ export const zProcessDefinitionFilter = /*#__PURE__*/ (() => z.object({
         description: 'Filter by the process definition\'s state.\nWhen not set, process definitions in any state are returned.\nSet to `ACTIVE` to exclude draining, deleted, and suspended definitions (recommended for most use cases).\nSet to `DRAINING` to return only definitions that are being deleted but still have\nactive process instances draining.\nSet to `DELETED` to return only definitions that have been deleted but are still\nretained in secondary storage.\nSet to `SUSPENDED` to return only definitions that are suspended: no new process instances can be created from them.\n'
     }).optional()
 }).register(z.globalRegistry, {
-    description: 'Process definition search filter.'
+    description: 'Fields that can be used as top-level filters and inside a `$or` group of the process definition search filter.\n'
 }))();
+
+/**
+ * Process definition search filter.
+ */
+export const zProcessDefinitionFilter = /*#__PURE__*/ (() => zProcessDefinitionFilterFields.and(z.object({
+    isLatestVersion: z.boolean().register(z.globalRegistry, {
+        description: 'Whether to only return the latest version of each process definition.\nWhen using this filter, pagination functionality is limited, you can only paginate forward using `after` and `limit`.\nThe response contains no `startCursor` in the `page`, and requests ignore the `from` and `before` in the `page`.\nWhen using this filter, sorting is limited to `processDefinitionId` and `tenantId` fields only.\n'
+    }).optional(),
+    $or: z.array(zProcessDefinitionFilterFields).register(z.globalRegistry, {
+        description: 'Defines a list of alternative filter groups combined using OR logic. Each object in the array is evaluated independently, and the filter matches if any one of them is satisfied.\nEach group must contain at least one field.\n\nTop-level fields and the `$or` clause are combined using AND logic, meaning (top-level filters) AND (any of the `$or` filters) must match.\n\nWhen used together with `isLatestVersion`, the filters are applied first and the latest version is then picked among the matching process definitions.\n<br>\n<em>Example:</em>\n\n```json\n{\n  "isLatestVersion": true,\n  "$or": [\n    { "processDefinitionId": { "$like": "*invoice*" } },\n    { "name": { "$like": "*invoice*" } }\n  ]\n}\n```\nThis matches process definitions whose <code>processDefinitionId</code> or <code>name</code> contains <em>invoice</em>.\n'
+    }).optional()
+})))();
 
 export const zProcessDefinitionResult = /*#__PURE__*/ (() => z.object({
     name: z.string().nullable(),
