@@ -11,9 +11,11 @@ export function installAuthInterceptor(
   getAuthHeaders: () => Promise<Record<string, string>>
 ) {
   client.interceptors.request.use(async (request) => {
+    if (getStrategy() === 'NONE') return request;
+    // Not swallowed: sending the request without credentials would turn a failed lookup
+    // (e.g. TOKEN_FETCH_FAILED for a wrong OAuth URL) into a misleading 401 from the cluster.
+    const hdrs = await getAuthHeaders();
     try {
-      if (getStrategy() === 'NONE') return request;
-      const hdrs = await getAuthHeaders();
       const auth = hdrs?.Authorization;
       if (auth && !request.headers.get('Authorization')) {
         const h = new Headers(request.headers);
