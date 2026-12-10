@@ -36,7 +36,7 @@ jobs:
       contents: read
       security-events: read
       id-token: write   # Vault login in the gate's read-only collect job
-    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
     with:
       override-reason: ${{ vars.SECURITY_GATE_OVERRIDE_REASON }}
       override-expires: ${{ vars.SECURITY_GATE_OVERRIDE_EXPIRES }}
@@ -82,7 +82,7 @@ jobs:
         run: npm test
 
       - name: Start Integration Stack
-        uses: camunda/sdk-infra/actions/start-camunda@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+        uses: camunda/sdk-infra/actions/start-camunda@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
         with:
           stack: ${{ matrix.stack }}
           docker-dir: docker
@@ -142,7 +142,7 @@ jobs:
 
       - name: Stop Integration Stack
         if: always()
-        uses: camunda/sdk-infra/actions/stop-camunda@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+        uses: camunda/sdk-infra/actions/stop-camunda@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
         with:
           stack: ${{ matrix.stack }}
           docker-dir: docker
@@ -413,7 +413,7 @@ jobs:
           node-version: 24.x
 
       - name: Start Camunda
-        uses: camunda/sdk-infra/actions/start-camunda@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+        uses: camunda/sdk-infra/actions/start-camunda@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
         with:
           docker-dir: docker
 
@@ -463,7 +463,7 @@ jobs:
 
       - name: Stop Camunda
         if: always()
-        uses: camunda/sdk-infra/actions/stop-camunda@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+        uses: camunda/sdk-infra/actions/stop-camunda@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
         with:
           docker-dir: docker
           artifact-name: post-release-smoke-docker-logs
@@ -472,7 +472,7 @@ jobs:
     needs: [security-gate, generate, merge, api-compat-baselines, publish, post-release-smoke]
     if: ${{ always() && contains(needs.*.result, 'failure') }}
     permissions: {}
-    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
     with:
       repo-name: orchestration-cluster-api-js
       workflow-name: Release
