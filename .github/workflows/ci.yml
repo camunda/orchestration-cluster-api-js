@@ -18,11 +18,11 @@ permissions:
 jobs:
   commitlint:
     if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
 
   breaking-change-guard:
     if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
     # The guard reads the PR's labels to honour `breaking-change-approved`.
     permissions:
       contents: read
@@ -194,7 +194,7 @@ jobs:
 
       - name: Start Integration Stack
         id: start-camunda
-        uses: camunda/sdk-infra/actions/start-camunda@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+        uses: camunda/sdk-infra/actions/start-camunda@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
         with:
           stack: ${{ matrix.stack }}
           docker-dir: docker
@@ -239,7 +239,7 @@ jobs:
         run: npm run test:cross-runtime
       - name: Stop Integration Stack
         if: always()
-        uses: camunda/sdk-infra/actions/stop-camunda@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
+        uses: camunda/sdk-infra/actions/stop-camunda@22f75a2cbcb6383768b3a5de310140dcd9ce7c9e # v1
         with:
           stack: ${{ matrix.stack }}
           docker-dir: docker
