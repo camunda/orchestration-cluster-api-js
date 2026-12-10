@@ -243,7 +243,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/regen"
           git diff --cached --binary --no-renames HEAD > "$RUNNER_TEMP/regen/regen.patch"
           git diff --cached --stat HEAD
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: regen-${{ matrix.target.pr }}
           path: ${{ runner.temp }}/regen/regen.patch
@@ -297,7 +297,7 @@ jobs:
           path: trusted
           persist-credentials: false
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         id: patch
         continue-on-error: true
         with:
