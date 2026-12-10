@@ -92,6 +92,10 @@ export function isPresentWhenUnsupportedError(e: unknown): e is PresentWhenUnsup
 export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError {
   if (isSdkError(err)) return err as SdkError;
   const e: any = err || {};
+  // A failed credential lookup is classified by its type, before the message heuristics
+  // below: the message of a token request that timed out contains "aborted", which must
+  // not read as a cancellation by the caller.
+  if (e?.name === 'CamundaAuthError') return toAuthSdkError(e);
   // Explicit cancellation (AbortController / manual cancel) classification FIRST so we don't
   // downgrade into generic NetworkSdkError.
   // An AbortError carrying an HTTP status is a transport timeout while reading an error
@@ -152,14 +156,7 @@ export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError 
     return vErr;
   }
   // Auth
-  if (/auth/i.test(e?.message || '') || e?.name === 'AuthError') {
-    const aErr = new Error(e.message || 'Authentication error') as AuthSdkError;
-    aErr.name = 'AuthSdkError';
-    aErr.status = e.status;
-    aErr.cause = e;
-    if (e.stack) aErr.stack = e.stack;
-    return aErr;
-  }
+  if (/auth/i.test(e?.message || '') || e?.name === 'AuthError') return toAuthSdkError(e);
   // Network
   if (e?.name === 'TypeError' || /network/i.test(e?.message || '')) {
     const nErr = new Error(e.message || 'Network error') as NetworkSdkError;
@@ -174,6 +171,15 @@ export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError 
   if (e.stack) unk.stack = e.stack;
   return unk;
 }
+function toAuthSdkError(e: any): AuthSdkError {
+  const aErr = new Error(e.message || 'Authentication error') as AuthSdkError;
+  aErr.name = 'AuthSdkError';
+  aErr.status = e.status;
+  aErr.cause = e;
+  if (e.stack) aErr.stack = e.stack;
+  return aErr;
+}
+
 export class CamundaValidationError extends Error {
   side: 'request' | 'response';
   operationId?: string;
