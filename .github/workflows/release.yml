@@ -36,7 +36,7 @@ jobs:
       contents: read
       security-events: read
       id-token: write   # Vault login in the gate's read-only collect job
-    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@7630ca5ec4ddad99f669eba094d80e73d87a714f # v1
     with:
       override-reason: ${{ vars.SECURITY_GATE_OVERRIDE_REASON }}
       override-expires: ${{ vars.SECURITY_GATE_OVERRIDE_EXPIRES }}
