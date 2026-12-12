@@ -1345,7 +1345,7 @@ export class CamundaClientBase extends CamundaCore {
    * @operationId createGroup
    * @tags Group
    */
-  createGroup(input: createGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createGroup>>;
+  createGroup(input?: createGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createGroup>>;
   createGroup(arg: any, options?: OperationOptions): CancelablePromise<any> {
     return Ops.createGroup(this, arg, options);
   }
@@ -1374,7 +1374,7 @@ export class CamundaClientBase extends CamundaCore {
    * @operationId createMappingRule
    * @tags Mapping rule
    */
-  createMappingRule(input: createMappingRuleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createMappingRule>>;
+  createMappingRule(input?: createMappingRuleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createMappingRule>>;
   createMappingRule(arg: any, options?: OperationOptions): CancelablePromise<any> {
     return Ops.createMappingRule(this, arg, options);
   }
@@ -1516,7 +1516,7 @@ export class CamundaClientBase extends CamundaCore {
    * @operationId createRole
    * @tags Role
    */
-  createRole(input: createRoleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createRole>>;
+  createRole(input?: createRoleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createRole>>;
   createRole(arg: any, options?: OperationOptions): CancelablePromise<any> {
     return Ops.createRole(this, arg, options);
   }
@@ -3288,7 +3288,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Process definition
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  getProcessDefinitionInstanceStatistics(input: getProcessDefinitionInstanceStatisticsInput, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionInstanceStatistics>>;
+  getProcessDefinitionInstanceStatistics(input: getProcessDefinitionInstanceStatisticsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionInstanceStatistics>>;
   getProcessDefinitionInstanceStatistics(arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.getProcessDefinitionInstanceStatistics(this, arg, consistencyManagement, options);
   }
@@ -3359,7 +3359,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Process definition
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  getProcessDefinitionMessageSubscriptionStatistics(input: getProcessDefinitionMessageSubscriptionStatisticsInput, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionMessageSubscriptionStatistics>>;
+  getProcessDefinitionMessageSubscriptionStatistics(input: getProcessDefinitionMessageSubscriptionStatisticsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionMessageSubscriptionStatistics>>;
   getProcessDefinitionMessageSubscriptionStatistics(arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.getProcessDefinitionMessageSubscriptionStatistics(this, arg, consistencyManagement, options);
   }
@@ -3597,7 +3597,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Incident
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  getProcessInstanceStatisticsByError(input: getProcessInstanceStatisticsByErrorInput, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessInstanceStatisticsByError>>;
+  getProcessInstanceStatisticsByError(input: getProcessInstanceStatisticsByErrorInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessInstanceStatisticsByError>>;
   getProcessInstanceStatisticsByError(arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.getProcessInstanceStatisticsByError(this, arg, consistencyManagement, options);
   }
@@ -4429,7 +4429,7 @@ export class CamundaClientBase extends CamundaCore {
    * @operationId listSecrets
    * @tags Secret
    */
-  listSecrets(input: listSecretsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.listSecrets>>;
+  listSecrets(input?: listSecretsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.listSecrets>>;
   listSecrets(arg: any, options?: OperationOptions): CancelablePromise<any> {
     return Ops.listSecrets(this, arg, options);
   }
@@ -5186,7 +5186,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Agent definition
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchAgentDefinitions(input: searchAgentDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentDefinitions>>;
+  searchAgentDefinitions(input: searchAgentDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentDefinitions>>;
   searchAgentDefinitions(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchAgentDefinitions(this, arg, consistencyManagement, options);
   }
@@ -5257,7 +5257,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Agent instance
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchAgentInstances(input: searchAgentInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentInstances>>;
+  searchAgentInstances(input: searchAgentInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentInstances>>;
   searchAgentInstances(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchAgentInstances(this, arg, consistencyManagement, options);
   }
@@ -5288,7 +5288,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Audit Log
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchAuditLogs(input: searchAuditLogsInput, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuditLogs>>;
+  searchAuditLogs(input: searchAuditLogsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuditLogs>>;
   searchAuditLogs(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchAuditLogs(this, arg, consistencyManagement, options);
   }
@@ -5320,7 +5320,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Authorization
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchAuthorizations(input: searchAuthorizationsInput, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuthorizations>>;
+  searchAuthorizations(input: searchAuthorizationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuthorizations>>;
   searchAuthorizations(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchAuthorizations(this, arg, consistencyManagement, options);
   }
@@ -5351,7 +5351,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Batch operation
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchBatchOperationItems(input: searchBatchOperationItemsInput, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperationItems>>;
+  searchBatchOperationItems(input: searchBatchOperationItemsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperationItems>>;
   searchBatchOperationItems(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchBatchOperationItems(this, arg, consistencyManagement, options);
   }
@@ -5382,7 +5382,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Batch operation
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchBatchOperations(input: searchBatchOperationsInput, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperations>>;
+  searchBatchOperations(input: searchBatchOperationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperations>>;
   searchBatchOperations(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchBatchOperations(this, arg, consistencyManagement, options);
   }
@@ -5416,7 +5416,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Case
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchCases(input: searchCasesInput, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCases>>;
+  searchCases(input: searchCasesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCases>>;
   searchCases(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchCases(this, arg, consistencyManagement, options);
   }
@@ -5532,7 +5532,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Cluster Variable
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchClusterVariables(input: searchClusterVariablesInput, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchClusterVariables>>;
+  searchClusterVariables(input: searchClusterVariablesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchClusterVariables>>;
   searchClusterVariables(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchClusterVariables(this, arg, consistencyManagement, options);
   }
@@ -5563,7 +5563,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Message subscription
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchCorrelatedMessageSubscriptions(input: searchCorrelatedMessageSubscriptionsInput, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCorrelatedMessageSubscriptions>>;
+  searchCorrelatedMessageSubscriptions(input: searchCorrelatedMessageSubscriptionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCorrelatedMessageSubscriptions>>;
   searchCorrelatedMessageSubscriptions(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchCorrelatedMessageSubscriptions(this, arg, consistencyManagement, options);
   }
@@ -5594,7 +5594,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Decision definition
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchDecisionDefinitions(input: searchDecisionDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionDefinitions>>;
+  searchDecisionDefinitions(input: searchDecisionDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionDefinitions>>;
   searchDecisionDefinitions(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchDecisionDefinitions(this, arg, consistencyManagement, options);
   }
@@ -5625,7 +5625,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Decision instance
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchDecisionInstances(input: searchDecisionInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionInstances>>;
+  searchDecisionInstances(input: searchDecisionInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionInstances>>;
   searchDecisionInstances(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchDecisionInstances(this, arg, consistencyManagement, options);
   }
@@ -5656,7 +5656,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Decision requirements
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchDecisionRequirements(input: searchDecisionRequirementsInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionRequirements>>;
+  searchDecisionRequirements(input: searchDecisionRequirementsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionRequirements>>;
   searchDecisionRequirements(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchDecisionRequirements(this, arg, consistencyManagement, options);
   }
@@ -5726,7 +5726,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Element instance
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchElementInstances(input: searchElementInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstances>>;
+  searchElementInstances(input: searchElementInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstances>>;
   searchElementInstances(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchElementInstances(this, arg, consistencyManagement, options);
   }
@@ -5770,7 +5770,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Element instance
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchElementInstanceWaitStates(input: searchElementInstanceWaitStatesInput, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstanceWaitStates>>;
+  searchElementInstanceWaitStates(input: searchElementInstanceWaitStatesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstanceWaitStates>>;
   searchElementInstanceWaitStates(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchElementInstanceWaitStates(this, arg, consistencyManagement, options);
   }
@@ -5801,7 +5801,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Global listener
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchGlobalTaskListeners(input: searchGlobalTaskListenersInput, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGlobalTaskListeners>>;
+  searchGlobalTaskListeners(input: searchGlobalTaskListenersInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGlobalTaskListeners>>;
   searchGlobalTaskListeners(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchGlobalTaskListeners(this, arg, consistencyManagement, options);
   }
@@ -5861,7 +5861,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Group
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchGroups(input: searchGroupsInput, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGroups>>;
+  searchGroups(input: searchGroupsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGroups>>;
   searchGroups(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchGroups(this, arg, consistencyManagement, options);
   }
@@ -5925,7 +5925,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Incident
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchIncidents(input: searchIncidentsInput, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchIncidents>>;
+  searchIncidents(input: searchIncidentsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchIncidents>>;
   searchIncidents(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchIncidents(this, arg, consistencyManagement, options);
   }
@@ -5957,7 +5957,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Job
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchJobs(input: searchJobsInput, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchJobs>>;
+  searchJobs(input: searchJobsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchJobs>>;
   searchJobs(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchJobs(this, arg, consistencyManagement, options);
   }
@@ -5989,7 +5989,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Mapping rule
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchMappingRule(input: searchMappingRuleInput, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMappingRule>>;
+  searchMappingRule(input: searchMappingRuleInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMappingRule>>;
   searchMappingRule(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchMappingRule(this, arg, consistencyManagement, options);
   }
@@ -6120,7 +6120,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Message subscription
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchMessageSubscriptions(input: searchMessageSubscriptionsInput, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMessageSubscriptions>>;
+  searchMessageSubscriptions(input: searchMessageSubscriptionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMessageSubscriptions>>;
   searchMessageSubscriptions(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchMessageSubscriptions(this, arg, consistencyManagement, options);
   }
@@ -6152,7 +6152,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Authentication
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchOwnAuthorizations(input: searchOwnAuthorizationsInput, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchOwnAuthorizations>>;
+  searchOwnAuthorizations(input: searchOwnAuthorizationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchOwnAuthorizations>>;
   searchOwnAuthorizations(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchOwnAuthorizations(this, arg, consistencyManagement, options);
   }
@@ -6183,7 +6183,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Process definition
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchProcessDefinitions(input: searchProcessDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessDefinitions>>;
+  searchProcessDefinitions(input: searchProcessDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessDefinitions>>;
   searchProcessDefinitions(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchProcessDefinitions(this, arg, consistencyManagement, options);
   }
@@ -6285,7 +6285,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Process instance
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchProcessInstances(input: searchProcessInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessInstances>>;
+  searchProcessInstances(input: searchProcessInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessInstances>>;
   searchProcessInstances(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchProcessInstances(this, arg, consistencyManagement, options);
   }
@@ -6320,7 +6320,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Resource
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchResources(input: searchResourcesInput, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchResources>>;
+  searchResources(input: searchResourcesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchResources>>;
   searchResources(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchResources(this, arg, consistencyManagement, options);
   }
@@ -6351,7 +6351,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Role
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchRoles(input: searchRolesInput, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchRoles>>;
+  searchRoles(input: searchRolesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchRoles>>;
   searchRoles(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchRoles(this, arg, consistencyManagement, options);
   }
@@ -6440,7 +6440,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Tenant
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchTenants(input: searchTenantsInput, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchTenants>>;
+  searchTenants(input: searchTenantsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchTenants>>;
   searchTenants(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchTenants(this, arg, consistencyManagement, options);
   }
@@ -6472,7 +6472,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags User
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchUsers(input: searchUsersInput, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUsers>>;
+  searchUsers(input: searchUsersInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUsers>>;
   searchUsers(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchUsers(this, arg, consistencyManagement, options);
   }
@@ -6656,7 +6656,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags User task
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchUserTasks(input: searchUserTasksInput, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUserTasks>>;
+  searchUserTasks(input: searchUserTasksInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUserTasks>>;
   searchUserTasks(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchUserTasks(this, arg, consistencyManagement, options);
   }
@@ -6739,7 +6739,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Variable
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchVariableHistory(input: searchVariableHistoryInput, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariableHistory>>;
+  searchVariableHistory(input: searchVariableHistoryInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariableHistory>>;
   searchVariableHistory(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchVariableHistory(this, arg, consistencyManagement, options);
   }
@@ -6781,7 +6781,7 @@ export class CamundaClientBase extends CamundaCore {
    * @tags Variable
    * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
    */
-  searchVariables(input: searchVariablesInput, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariables>>;
+  searchVariables(input: searchVariablesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariables>>;
   searchVariables(arg: any, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<any> {
     return Ops.searchVariables(this, arg, consistencyManagement, options);
   }
@@ -7059,7 +7059,7 @@ export class CamundaClientBase extends CamundaCore {
    * @operationId takeRuntimeBackup
    * @tags Backup
    */
-  takeRuntimeBackup(input: takeRuntimeBackupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackup>>;
+  takeRuntimeBackup(input?: takeRuntimeBackupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackup>>;
   takeRuntimeBackup(arg: any, options?: OperationOptions): CancelablePromise<any> {
     return Ops.takeRuntimeBackup(this, arg, options);
   }
@@ -7097,7 +7097,7 @@ export class CamundaClientBase extends CamundaCore {
    * @operationId takeRuntimeBackupAsClusterAdmin
    * @tags Backup
    */
-  takeRuntimeBackupAsClusterAdmin(input: takeRuntimeBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackupAsClusterAdmin>>;
+  takeRuntimeBackupAsClusterAdmin(input?: takeRuntimeBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackupAsClusterAdmin>>;
   takeRuntimeBackupAsClusterAdmin(arg: any, options?: OperationOptions): CancelablePromise<any> {
     return Ops.takeRuntimeBackupAsClusterAdmin(this, arg, options);
   }
@@ -7156,7 +7156,7 @@ export class CamundaClientBase extends CamundaCore {
    * @operationId triggerClusterRebalance
    * @tags Cluster
    */
-  triggerClusterRebalance(input: triggerClusterRebalanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.triggerClusterRebalance>>;
+  triggerClusterRebalance(input?: triggerClusterRebalanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.triggerClusterRebalance>>;
   triggerClusterRebalance(arg: any, options?: OperationOptions): CancelablePromise<any> {
     return Ops.triggerClusterRebalance(this, arg, options);
   }
