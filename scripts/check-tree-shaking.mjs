@@ -45,6 +45,8 @@ const DEFAULT_BUDGET = 8 * 1024;
 // merged with #469 (Config-based effect layer): together the effect client measured ~638 KB.
 const CLIENT_BUDGET = 640 * 1024;
 const SPEC_METADATA_BUDGET = 448 * 1024;
+/** Effect job-worker exports (see HEAVY): measured ~8.7 KB minified. */
+const EFFECT_WORKER_BUDGET = 10 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
   // cost about 0.2 KB, not 24 KB. Pin it well under the default budget so the
@@ -57,6 +59,12 @@ const HEAVY = {
   '. createCamundaClientLoose': CLIENT_BUDGET,
   '. createCamundaResultClient': CLIENT_BUDGET,
   './effect layer': CLIENT_BUDGET,
+  // The Effect job-worker entry points carry the worker loop, its metrics (job counters and
+  // handler-duration histogram) and the activation-generation cleanup for superseded jobs (#782).
+  // When #782 merged on top of the worker metrics, they measured ~8.7 KB minified (~3.1 KB gz).
+  './effect createCamundaEffectWorker': EFFECT_WORKER_BUDGET,
+  './effect runWorkerLoop': EFFECT_WORKER_BUDGET,
+  './effect workerLayer': EFFECT_WORKER_BUDGET,
   './effect createCamundaEffectClient': CLIENT_BUDGET,
   // Builds the full effect client from a Config-resolved configuration (#469).
   './effect layerFromConfig': CLIENT_BUDGET,
