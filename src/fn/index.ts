@@ -13,9 +13,9 @@
  * methods delegate to these functions. One intentional exception: for operations
  * that take no input (e.g. `getTopology`), the standalone functions honor their
  * `options` argument (`getTopology(core, { retry: false })` disables retry), while
- * the legacy class methods ignore an options argument passed to them
+ * the legacy class methods ignore the `retry` setting of an options argument passed to them
  * (`client.getTopology({ retry: false })` retries as usual) — a quirk preserved for
- * backward compatibility. Bundlers keep only the operations you import,
+ * backward compatibility; its `headers` are still sent. Bundlers keep only the operations you import,
  * plus the zod schemas those operations validate with (loaded lazily, and only when
  * validation is enabled). One caveat: this relies on the bundler tree-shaking dead
  * dynamic-`import()` targets (Rollup, or esbuild without code splitting). esbuild's

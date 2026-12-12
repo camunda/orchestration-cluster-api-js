@@ -413,10 +413,15 @@ function buildEffectClient(
    * logs to Effect. Used at construction and again for every `configure()`, which
    * otherwise rebuilds the fetch pipeline without the hooks.
    */
+  // The caller's telemetry options in force. A `configure()` that omits `telemetry` keeps
+  // them (as the Promise client keeps its retry hook); without this, chaining the bridge
+  // into that call would silently replace the caller's hooks with the bridge's alone.
+  let userTelemetry = clientOptions.telemetry;
   const adapt = (opts: CamundaOptions, initial: boolean): CamundaOptions => {
     const out: CamundaOptions = { ...opts };
     if (observed) {
-      out.telemetry = { ...opts.telemetry, hooks: bridge.hooks(opts.telemetry?.hooks) };
+      const telemetry = opts.telemetry ?? userTelemetry;
+      out.telemetry = { ...telemetry, hooks: bridge.hooks(telemetry?.hooks) };
     }
     // Strip the SDK-internal operation-key header before the request is sent. Applied at
     // construction and when `configure()` brings a new `fetch`; without one, `configure()`
@@ -579,7 +584,9 @@ function buildEffectClient(
         const configure = value;
         // `configure()` rebuilds the fetch pipeline from its argument; keep the bridge in it.
         value = function (this: unknown, next?: CamundaOptions) {
-          return configure.call(base, adapt(next ?? {}, false));
+          const result = configure.call(base, adapt(next ?? {}, false));
+          if (next?.telemetry) userTelemetry = next.telemetry;
+          return result;
         };
       }
       if (typeof value === 'function') {
