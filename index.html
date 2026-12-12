@@ -848,6 +848,18 @@ timeouts) and <strong>observational timestamps</strong> (log, telemetry and supp
 </code><button type="button">Copy</button></pre>
 
 <p>A value of <code>0</code> (the default) means no delay.</p>
+<h3 id="multi-tenant-workers" class="tsd-anchor-link">Multi-tenant Workers<a href="#multi-tenant-workers" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>A worker activates jobs for a tenant set resolved in this order:</p>
+<ol>
+<li><code>tenantIds</code> on the worker config (when non-empty);</li>
+<li><code>CAMUNDA_TENANT_IDS</code> — a comma-separated list, e.g. <code>CAMUNDA_TENANT_IDS=tenant-a,tenant-b</code>;</li>
+<li><code>[CAMUNDA_DEFAULT_TENANT_ID]</code>.</li>
+</ol>
+<p>Set <code>tenantFilter: 'ASSIGNED'</code> to activate for the tenants assigned to the authenticated principal instead; no <code>tenantIds</code> are sent then. The same <code>tenantIds</code> / <code>tenantFilter</code> options exist on <code>createThreadedJobWorker</code> and the Effect worker.</p>
+<!-- snippet-source: examples/readme.ts | regions: ReadmeJobWorkerTenants -->
+<pre><code class="ts"><span class="hl-5">client</span><span class="hl-1">.</span><span class="hl-0">createJobWorker</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-5">jobType:</span><span class="hl-1"> </span><span class="hl-2">&#39;process-order&#39;</span><span class="hl-1">,</span><br/><span class="hl-1">  </span><span class="hl-3">// Activate jobs for these tenants. Overrides CAMUNDA_TENANT_IDS / CAMUNDA_DEFAULT_TENANT_ID.</span><br/><span class="hl-1">  </span><span class="hl-5">tenantIds:</span><span class="hl-1"> [</span><span class="hl-2">&#39;tenant-a&#39;</span><span class="hl-1">, </span><span class="hl-2">&#39;tenant-b&#39;</span><span class="hl-1">],</span><br/><span class="hl-1">  </span><span class="hl-0">jobHandler</span><span class="hl-5">:</span><span class="hl-1"> </span><span class="hl-6">async</span><span class="hl-1"> (</span><span class="hl-5">job</span><span class="hl-1">) </span><span class="hl-6">=&gt;</span><span class="hl-1"> </span><span class="hl-5">job</span><span class="hl-1">.</span><span class="hl-0">complete</span><span class="hl-1">(),</span><br/><span class="hl-1">});</span>
+</code><button type="button">Copy</button></pre>
+
 <h3 id="heritable-worker-defaults" class="tsd-anchor-link">Heritable Worker Defaults<a href="#heritable-worker-defaults" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <p>When running many workers with the same base configuration, you can set global defaults via environment variables (or equivalent keys in <code>CamundaOptions.config</code>). These apply to every worker created by the client (both <code>createJobWorker</code> and <code>createThreadedJobWorker</code>) unless the individual worker config explicitly overrides them.</p>
 <table>
@@ -932,7 +944,7 @@ timeouts) and <strong>observational timestamps</strong> (log, telemetry and supp
 <p>Some workers cannot use Falcon and always use REST in <code>auto</code>, even when the probe succeeds. With <code>falcon</code> they fail to start instead of silently losing these settings:</p>
 <ul>
 <li>workers created with <code>withLease: true</code> (Falcon has no leased activation);</li>
-<li>clients whose <code>CAMUNDA_DEFAULT_TENANT_ID</code> is not <code>&lt;default&gt;</code> (Falcon serves the default tenant only);</li>
+<li>workers whose resolved tenant set (<code>tenantIds</code>, <code>CAMUNDA_TENANT_IDS</code> or <code>CAMUNDA_DEFAULT_TENANT_ID</code>) is anything other than <code>&lt;default&gt;</code>, or that set <code>tenantFilter: 'ASSIGNED'</code> (Falcon serves the default tenant only);</li>
 <li>clients with custom TLS settings (mTLS certificates or a custom CA) when the optional <code>ws</code> package is not installed, or in a browser (the client logs why once);</li>
 <li>clients with response validation enabled (<code>CAMUNDA_SDK_VALIDATION</code> with <code>res:</code> other than <code>none</code>), because pushed jobs do not pass through the REST response validation.</li>
 </ul>
@@ -1673,6 +1685,7 @@ from the package entry point.</p>
 <li><a href="#graceful-shutdown"><span>Graceful <wbr/>Shutdown</span></a></li>
 <li><a href="#multiple-workers"><span>Multiple <wbr/>Workers</span></a></li>
 <li><a href="#startup-jitter"><span>Startup <wbr/>Jitter</span></a></li>
+<li><a href="#multi-tenant-workers"><span>Multi-<wbr/>tenant <wbr/>Workers</span></a></li>
 <li><a href="#heritable-worker-defaults"><span>Heritable <wbr/>Worker <wbr/>Defaults</span></a></li>
 <li><a href="#worker-transport-rest-or-falcon-nano"><span>Worker <wbr/>Transport: <wbr/>REST or <wbr/>Falcon (<wbr/>Nano)</span></a></li>
 <li><a href="#receipt-type-unique-symbol"><span>Receipt <wbr/>Type (<wbr/>Unique <wbr/>Symbol)</span></a></li>

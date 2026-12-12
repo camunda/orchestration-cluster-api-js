@@ -11,7 +11,7 @@
 <li><a href="../modules/index.html">index</a></li>
 <li><a href="" aria-current="page">UserTaskSearchQuery</a></li></ul>
 <h1>Type Alias UserTaskSearchQuery</h1></div>
-<div class="tsd-signature"><span class="tsd-kind-type-alias">UserTaskSearchQuery</span><span class="tsd-signature-symbol">:</span> <a href="index.SearchQueryRequest.html" class="tsd-signature-type tsd-kind-type-alias">SearchQueryRequest</a> <span class="tsd-signature-symbol">&amp;</span> <span class="tsd-signature-symbol">{</span><br/>    <span class="tsd-kind-property">filter</span><span class="tsd-signature-symbol">?:</span> <a href="index.UserTaskFilter.html" class="tsd-signature-type tsd-kind-type-alias">UserTaskFilter</a><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">sort</span><span class="tsd-signature-symbol">?:</span> <a href="index.UserTaskSearchQuerySortRequest.html" class="tsd-signature-type tsd-kind-type-alias">UserTaskSearchQuerySortRequest</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div>
+<div class="tsd-signature"><span class="tsd-kind-type-alias">UserTaskSearchQuery</span><span class="tsd-signature-symbol">:</span> <a href="index.SearchQueryRequest.html" class="tsd-signature-type tsd-kind-type-alias">SearchQueryRequest</a> <span class="tsd-signature-symbol">&amp;</span> <span class="tsd-signature-symbol">{</span><br/>    <span class="tsd-kind-property">filter</span><span class="tsd-signature-symbol">?:</span> <a href="index.UserTaskFilter.html" class="tsd-signature-type tsd-kind-type-alias">UserTaskFilter</a><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">includeVariables</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">sort</span><span class="tsd-signature-symbol">?:</span> <a href="index.UserTaskSearchQuerySortRequest.html" class="tsd-signature-type tsd-kind-type-alias">UserTaskSearchQuerySortRequest</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div>
 <div class="tsd-comment tsd-typography"><p>User task search query request.</p>
 </div>
 <div class="tsd-type-declaration">
@@ -22,11 +22,21 @@
 <div class="tsd-comment tsd-typography"><p>The user task search filters.</p>
 </div></li>
 <li class="tsd-parameter">
+<h5><code class="tsd-tag">Optional</code><span class="tsd-kind-property">includeVariables</span><span class="tsd-signature-symbol">?: </span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></h5>
+<div class="tsd-comment tsd-typography"><p>The names of the variables to return with each user task. It never filters
+user tasks: every user task that matches the filter is returned, each with the named
+variables it has, so a user task that has only some or none of them is still returned.
+An empty array returns an empty <code>variables</code> array for every user task. A name repeated
+in the array still counts toward the limit, and its variable is returned once.</p>
+<p>When this is set, the request is rejected with a 400 <code>INVALID_ARGUMENT</code> if it names
+more than 10 variables or if <code>page.limit</code> is greater than 100.</p>
+</div></li>
+<li class="tsd-parameter">
 <h5><code class="tsd-tag">Optional</code><span class="tsd-kind-property">sort</span><span class="tsd-signature-symbol">?: </span><a href="index.UserTaskSearchQuerySortRequest.html" class="tsd-signature-type tsd-kind-type-alias">UserTaskSearchQuerySortRequest</a><span class="tsd-signature-symbol">[]</span></h5>
 <div class="tsd-comment tsd-typography"><p>Sort field criteria.</p>
 </div></li></ul></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/598a9805c0ec2ba7806c1550276b3875722f55ff/src/gen/types.gen.ts#L12479">src/gen/types.gen.ts:12479</a></li></ul></aside></div>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/ba330043df75e34a43f607170c8c830e9db25d25/src/gen/types.gen.ts#L12479">src/gen/types.gen.ts:12479</a></li></ul></aside></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
