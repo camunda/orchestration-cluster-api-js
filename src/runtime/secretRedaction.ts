@@ -369,7 +369,16 @@ function escapeSpans(text: string, em: EscapeMatcher): Scan {
   // (the next one it needs): that text is a suffix of the input that the automata hold open, so
   // it is at most `open` long. Older rows were already broken off by a near miss (#853).
   const open = Math.max(openDepth(em.exact, se), openDepth(em.ci, sc));
-  let partial = text.length - open;
+  // The open suffix may only prefix an internal character's form (e.g. `%4` for `D` in `aD`),
+  // which cannot begin a secret: only a suffix that prefixes a FIRST-character form starts a new
+  // occurrence. Ring rows (below) cover occurrences already past their first character (#853).
+  let partial = text.length;
+  for (let len = open; len > 0 && partial === text.length; len--)
+    for (let v = 0; v < nv; v++)
+      if (canContinue(text, text.length - len, em.chars[v][0])) {
+        partial = text.length - len;
+        break;
+      }
   for (let q = Math.max(0, text.length - depth + 1, text.length - open); q <= text.length; q++) {
     const row = (q % depth) * width;
     for (let v = 0; v < nv; v++)
@@ -612,7 +621,12 @@ function redactPrepared(text: string, prep: Prepared): string {
     // Any client_secret field that survived (e.g. an unforeseen encoding) is cut too.
     out = out
       .replace(/(client_secret=)[^&\s]*/gi, (_, k: string) => k + marker)
-      .replace(/("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*"/gi, (_, k: string) => `${k}${marker}"`);
+      // A value cut off at the end (truncation removed its closing quote, possibly mid-escape)
+      // is redacted too: everything after the opening quote is secret.
+      .replace(
+        /("client_?secret"\s*:\s*")(?:[^"\\]|\\.)*("|\\?$)/gi,
+        (_, k: string, q: string) => `${k}${marker}${q === '"' ? '"' : ''}`
+      );
     return cutEscapedSecretMembers(out, marker);
   };
   let out = pass(text, marker);

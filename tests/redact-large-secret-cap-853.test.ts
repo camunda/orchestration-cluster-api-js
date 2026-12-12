@@ -130,4 +130,27 @@ describe('truncation boundary (#853 review)', () => {
       expect(redact(`${kept}${lead}${'y'.repeat(100)}`)).toBe(kept + TRUNCATED);
     }
   });
+
+  it('an open suffix that only prefixes an internal character escape is kept', () => {
+    // `%4` prefixes `%44` (`D`) but no form of the first character `a` (`%61`, base64 `Y…`).
+    const redact = createRedactor(['aD']);
+    const c = capOf(redact);
+    for (const lead of ['%4', '%44', '\\u004']) {
+      const head = 'z'.repeat(c - lead.length);
+      expect(redact(`${head}${lead}${'y'.repeat(100)}`)).toBe(head + lead + TRUNCATED);
+    }
+  });
+
+  it('redacts an unconfigured JSON client_secret whose closing quote falls past the cap', () => {
+    const redact = createRedactor(['known-secret']);
+    const c = capOf(redact);
+    for (const value of ['UNREGISTERED', 'UNREG\\"ISTERED', 'UNREGISTERED\\']) {
+      const prefix = `{"client_secret":"${value}`;
+      const head = 'z'.repeat(c - prefix.length);
+      const out = redact(`${head}${prefix}${'Q'.repeat(100)}"}`);
+      expect(out.endsWith(TRUNCATED)).toBe(true);
+      expect(out).not.toContain('UNREG');
+      expect(out).toContain('"client_secret":"');
+    }
+  });
 });
