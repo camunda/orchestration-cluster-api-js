@@ -72,6 +72,11 @@ export interface CamundaConfig {
   restAddressExact: boolean;
   tokenAudience: string;
   defaultTenantId: string; // branded at usage sites as TenantId
+  /**
+   * Tenants job workers activate for: CAMUNDA_TENANT_IDS split on commas, untrimmed (workers
+   * trim entries and drop blanks). Empty when unset.
+   */
+  tenantIds: string[]; // branded at usage sites as TenantId
   httpRetry: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number }; // generic HTTP operation retry policy
   /** Job-command retry rule for unfenced failJob/throwJobError (issue #744). */
   jobCommandRetry: {
@@ -764,6 +769,8 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     restAddressExact: _restAddressExact,
     tokenAudience: reqStr('CAMUNDA_TOKEN_AUDIENCE'),
     defaultTenantId: reqStr('CAMUNDA_DEFAULT_TENANT_ID'),
+    // Raw comma-split entries; workers trim them and drop blanks (kept out of the core bundle).
+    tenantIds: rawMap.CAMUNDA_TENANT_IDS?.split(',') ?? [],
     httpRetry: {
       maxAttempts: reqInt('CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS'),
       baseDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS'),

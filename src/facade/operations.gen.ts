@@ -3,6 +3,7 @@
 import { /* underlying */ activateAdHocSubProcessActivities as _activateAdHocSubProcessActivities, activateJobs as _activateJobs, activateProbes as _activateProbes, addClock as _addClock, answerProbe as _answerProbe, assignClientToGroup as _assignClientToGroup, assignClientToTenant as _assignClientToTenant, assignGroupToTenant as _assignGroupToTenant, assignMappingRuleToGroup as _assignMappingRuleToGroup, assignMappingRuleToTenant as _assignMappingRuleToTenant, assignProcessInstanceBusinessId as _assignProcessInstanceBusinessId, assignRoleToClient as _assignRoleToClient, assignRoleToGroup as _assignRoleToGroup, assignRoleToMappingRule as _assignRoleToMappingRule, assignRoleToTenant as _assignRoleToTenant, assignRoleToUser as _assignRoleToUser, assignUserTask as _assignUserTask, assignUserToGroup as _assignUserToGroup, assignUserToTenant as _assignUserToTenant, broadcastSignal as _broadcastSignal, cancelBatchOperation as _cancelBatchOperation, cancelClusterRebalance as _cancelClusterRebalance, cancelProcessInstance as _cancelProcessInstance, cancelProcessInstancesBatchOperation as _cancelProcessInstancesBatchOperation, changeClusterMode as _changeClusterMode, changeClusterModeAsClusterAdmin as _changeClusterModeAsClusterAdmin, completeJob as _completeJob, completeUserTask as _completeUserTask, correlateMessage as _correlateMessage, createAdminUser as _createAdminUser, createAgentInstance as _createAgentInstance, createAuthorization as _createAuthorization, createDeployment as _createDeployment, createDocument as _createDocument, createDocumentLink as _createDocumentLink, createDocuments as _createDocuments, createElementInstanceVariables as _createElementInstanceVariables, createGlobalClusterVariable as _createGlobalClusterVariable, createGlobalTaskListener as _createGlobalTaskListener, createGroup as _createGroup, createMappingRule as _createMappingRule, createProbe as _createProbe, createProcessInstance as _createProcessInstance, createRole as _createRole, createTenant as _createTenant, createTenantClusterVariable as _createTenantClusterVariable, createUser as _createUser, deleteAuthorization as _deleteAuthorization, deleteDecisionInstance as _deleteDecisionInstance, deleteDecisionInstancesBatchOperation as _deleteDecisionInstancesBatchOperation, deleteDocument as _deleteDocument, deleteGlobalClusterVariable as _deleteGlobalClusterVariable, deleteGlobalTaskListener as _deleteGlobalTaskListener, deleteGroup as _deleteGroup, deleteHistoryBackup as _deleteHistoryBackup, deleteHistoryBackupAsClusterAdmin as _deleteHistoryBackupAsClusterAdmin, deleteMappingRule as _deleteMappingRule, deleteProcessInstance as _deleteProcessInstance, deleteProcessInstancesBatchOperation as _deleteProcessInstancesBatchOperation, deleteResource as _deleteResource, deleteRole as _deleteRole, deleteRuntimeBackup as _deleteRuntimeBackup, deleteRuntimeBackupAsClusterAdmin as _deleteRuntimeBackupAsClusterAdmin, deleteRuntimeBackupState as _deleteRuntimeBackupState, deleteRuntimeBackupStateAsClusterAdmin as _deleteRuntimeBackupStateAsClusterAdmin, deleteTenant as _deleteTenant, deleteTenantClusterVariable as _deleteTenantClusterVariable, deleteUser as _deleteUser, evaluateConditionals as _evaluateConditionals, evaluateDecision as _evaluateDecision, evaluateExpression as _evaluateExpression, failJob as _failJob, getAgentDefinition as _getAgentDefinition, getAgentInstance as _getAgentInstance, getAuditLog as _getAuditLog, getAuthentication as _getAuthentication, getAuthorization as _getAuthorization, getBatchOperation as _getBatchOperation, getClock as _getClock, getClusterExportingStatus as _getClusterExportingStatus, getClusterRebalance as _getClusterRebalance, getClusterStatus as _getClusterStatus, getClusterTopology as _getClusterTopology, getClusterUpgradeStatus as _getClusterUpgradeStatus, getDecisionDefinition as _getDecisionDefinition, getDecisionDefinitionXml as _getDecisionDefinitionXml, getDecisionInstance as _getDecisionInstance, getDecisionRequirements as _getDecisionRequirements, getDecisionRequirementsXml as _getDecisionRequirementsXml, getDocument as _getDocument, getElementInstance as _getElementInstance, getExportingStatus as _getExportingStatus, getFormByKey as _getFormByKey, getGlobalClusterVariable as _getGlobalClusterVariable, getGlobalJobStatistics as _getGlobalJobStatistics, getGlobalTaskListener as _getGlobalTaskListener, getGroup as _getGroup, getHistoryBackup as _getHistoryBackup, getHistoryBackupAsClusterAdmin as _getHistoryBackupAsClusterAdmin, getIncident as _getIncident, getJobErrorStatistics as _getJobErrorStatistics, getJobTimeSeriesStatistics as _getJobTimeSeriesStatistics, getJobTypeStatistics as _getJobTypeStatistics, getJobWorkerStatistics as _getJobWorkerStatistics, getLicense as _getLicense, getMappingRule as _getMappingRule, getProcessDefinition as _getProcessDefinition, getProcessDefinitionInstanceStatistics as _getProcessDefinitionInstanceStatistics, getProcessDefinitionInstanceVersionStatistics as _getProcessDefinitionInstanceVersionStatistics, getProcessDefinitionMessageSubscriptionStatistics as _getProcessDefinitionMessageSubscriptionStatistics, getProcessDefinitionStatistics as _getProcessDefinitionStatistics, getProcessDefinitionXml as _getProcessDefinitionXml, getProcessInstance as _getProcessInstance, getProcessInstanceCallHierarchy as _getProcessInstanceCallHierarchy, getProcessInstanceSequenceFlows as _getProcessInstanceSequenceFlows, getProcessInstanceStatistics as _getProcessInstanceStatistics, getProcessInstanceStatisticsByDefinition as _getProcessInstanceStatisticsByDefinition, getProcessInstanceStatisticsByError as _getProcessInstanceStatisticsByError, getProcessInstanceWaitStateStatistics as _getProcessInstanceWaitStateStatistics, getResource as _getResource, getResourceContent as _getResourceContent, getResourceContentBinary as _getResourceContentBinary, getRestoreStatus as _getRestoreStatus, getRole as _getRole, getRuntimeBackup as _getRuntimeBackup, getRuntimeBackupAsClusterAdmin as _getRuntimeBackupAsClusterAdmin, getRuntimeBackupState as _getRuntimeBackupState, getRuntimeBackupStateAsClusterAdmin as _getRuntimeBackupStateAsClusterAdmin, getStartProcessForm as _getStartProcessForm, getStatus as _getStatus, getSystemConfiguration as _getSystemConfiguration, getTenant as _getTenant, getTenantClusterVariable as _getTenantClusterVariable, getTopology as _getTopology, getUsageMetrics as _getUsageMetrics, getUser as _getUser, getUserTask as _getUserTask, getUserTaskForm as _getUserTaskForm, getVariable as _getVariable, getVariableHistoryItem as _getVariableHistoryItem, listHistoryBackups as _listHistoryBackups, listHistoryBackupsAsClusterAdmin as _listHistoryBackupsAsClusterAdmin, listRuntimeBackups as _listRuntimeBackups, listRuntimeBackupsAsClusterAdmin as _listRuntimeBackupsAsClusterAdmin, listSecrets as _listSecrets, lookupUserTask as _lookupUserTask, migrateProcessInstance as _migrateProcessInstance, migrateProcessInstancesBatchOperation as _migrateProcessInstancesBatchOperation, modifyProcessInstance as _modifyProcessInstance, modifyProcessInstancesBatchOperation as _modifyProcessInstancesBatchOperation, pauseClusterExporting as _pauseClusterExporting, pauseExporting as _pauseExporting, pinClock as _pinClock, publishMessage as _publishMessage, resetClock as _resetClock, resolveIncident as _resolveIncident, resolveIncidentsBatchOperation as _resolveIncidentsBatchOperation, resolveProcessInstanceIncidents as _resolveProcessInstanceIncidents, resolveSecrets as _resolveSecrets, restore as _restore, restoreAsClusterAdmin as _restoreAsClusterAdmin, resumeBatchOperation as _resumeBatchOperation, resumeClusterExporting as _resumeClusterExporting, resumeExporting as _resumeExporting, resumeProcessDefinitions as _resumeProcessDefinitions, resumeProcessInstance as _resumeProcessInstance, resumeProcessInstancesBatchOperation as _resumeProcessInstancesBatchOperation, searchAgentDefinitions as _searchAgentDefinitions, searchAgentInstanceHistory as _searchAgentInstanceHistory, searchAgentInstances as _searchAgentInstances, searchAuditLogs as _searchAuditLogs, searchAuthorizations as _searchAuthorizations, searchBatchOperationItems as _searchBatchOperationItems, searchBatchOperations as _searchBatchOperations, searchCases as _searchCases, searchClientsForGroup as _searchClientsForGroup, searchClientsForRole as _searchClientsForRole, searchClientsForTenant as _searchClientsForTenant, searchClusterVariables as _searchClusterVariables, searchCorrelatedMessageSubscriptions as _searchCorrelatedMessageSubscriptions, searchDecisionDefinitions as _searchDecisionDefinitions, searchDecisionInstances as _searchDecisionInstances, searchDecisionRequirements as _searchDecisionRequirements, searchElementInstanceIncidents as _searchElementInstanceIncidents, searchElementInstances as _searchElementInstances, searchElementInstanceWaitStates as _searchElementInstanceWaitStates, searchGlobalTaskListeners as _searchGlobalTaskListeners, searchGroupIdsForTenant as _searchGroupIdsForTenant, searchGroups as _searchGroups, searchGroupsForRole as _searchGroupsForRole, searchIncidents as _searchIncidents, searchJobs as _searchJobs, searchMappingRule as _searchMappingRule, searchMappingRulesForGroup as _searchMappingRulesForGroup, searchMappingRulesForRole as _searchMappingRulesForRole, searchMappingRulesForTenant as _searchMappingRulesForTenant, searchMessageSubscriptions as _searchMessageSubscriptions, searchOwnAuthorizations as _searchOwnAuthorizations, searchProcessDefinitions as _searchProcessDefinitions, searchProcessDefinitionVariableNames as _searchProcessDefinitionVariableNames, searchProcessInstanceIncidents as _searchProcessInstanceIncidents, searchProcessInstances as _searchProcessInstances, searchResources as _searchResources, searchRoles as _searchRoles, searchRolesForGroup as _searchRolesForGroup, searchRolesForTenant as _searchRolesForTenant, searchTenants as _searchTenants, searchUsers as _searchUsers, searchUsersForGroup as _searchUsersForGroup, searchUsersForRole as _searchUsersForRole, searchUsersForTenant as _searchUsersForTenant, searchUserTaskAuditLogs as _searchUserTaskAuditLogs, searchUserTaskEffectiveVariables as _searchUserTaskEffectiveVariables, searchUserTasks as _searchUserTasks, searchUserTaskVariables as _searchUserTaskVariables, searchVariableHistory as _searchVariableHistory, searchVariables as _searchVariables, suspendBatchOperation as _suspendBatchOperation, suspendProcessDefinitions as _suspendProcessDefinitions, suspendProcessInstance as _suspendProcessInstance, suspendProcessInstancesBatchOperation as _suspendProcessInstancesBatchOperation, syncRuntimeBackupState as _syncRuntimeBackupState, syncRuntimeBackupStateAsClusterAdmin as _syncRuntimeBackupStateAsClusterAdmin, takeHistoryBackup as _takeHistoryBackup, takeHistoryBackupAsClusterAdmin as _takeHistoryBackupAsClusterAdmin, takeRuntimeBackup as _takeRuntimeBackup, takeRuntimeBackupAsClusterAdmin as _takeRuntimeBackupAsClusterAdmin, throwJobError as _throwJobError, triggerClusterRebalance as _triggerClusterRebalance, unassignClientFromGroup as _unassignClientFromGroup, unassignClientFromTenant as _unassignClientFromTenant, unassignGroupFromTenant as _unassignGroupFromTenant, unassignMappingRuleFromGroup as _unassignMappingRuleFromGroup, unassignMappingRuleFromTenant as _unassignMappingRuleFromTenant, unassignRoleFromClient as _unassignRoleFromClient, unassignRoleFromGroup as _unassignRoleFromGroup, unassignRoleFromMappingRule as _unassignRoleFromMappingRule, unassignRoleFromTenant as _unassignRoleFromTenant, unassignRoleFromUser as _unassignRoleFromUser, unassignUserFromGroup as _unassignUserFromGroup, unassignUserFromTenant as _unassignUserFromTenant, unassignUserTask as _unassignUserTask, updateAgentInstance as _updateAgentInstance, updateAuthorization as _updateAuthorization, updateGlobalClusterVariable as _updateGlobalClusterVariable, updateGlobalTaskListener as _updateGlobalTaskListener, updateGroup as _updateGroup, updateJob as _updateJob, updateJobsBatchOperation as _updateJobsBatchOperation, updateMappingRule as _updateMappingRule, updateRole as _updateRole, updateTenant as _updateTenant, updateTenantClusterVariable as _updateTenantClusterVariable, updateUser as _updateUser, updateUserTask as _updateUserTask } from '../gen/sdk.gen';
 import { ActivateJobsData, ActivateProbesData, AddClockData, BroadcastSignalData, CancelProcessInstancesBatchOperationData, CorrelateMessageData, CreateAdminUserData, CreateAgentInstanceData, CreateAuthorizationData, CreateDeploymentData, CreateGlobalClusterVariableData, CreateGlobalTaskListenerData, CreateGroupData, CreateMappingRuleData, CreateProbeData, CreateProcessInstanceData, CreateRoleData, CreateTenantData, CreateUserData, DeleteDecisionInstancesBatchOperationData, DeleteProcessInstancesBatchOperationData, EvaluateConditionalsData, EvaluateDecisionData, EvaluateExpressionData, GetJobErrorStatisticsData, GetJobTimeSeriesStatisticsData, GetJobTypeStatisticsData, GetJobWorkerStatisticsData, GetProcessDefinitionInstanceStatisticsData, GetProcessDefinitionInstanceVersionStatisticsData, GetProcessDefinitionMessageSubscriptionStatisticsData, GetProcessInstanceStatisticsByDefinitionData, GetProcessInstanceStatisticsByErrorData, ListSecretsData, MigrateProcessInstancesBatchOperationData, ModifyProcessInstancesBatchOperationData, PinClockData, PublishMessageData, ResolveIncidentsBatchOperationData, ResolveSecretsData, ResumeProcessDefinitionsData, ResumeProcessInstancesBatchOperationData, SearchAgentDefinitionsData, SearchAgentInstancesData, SearchAuditLogsData, SearchAuthorizationsData, SearchBatchOperationItemsData, SearchBatchOperationsData, SearchCasesData, SearchCorrelatedMessageSubscriptionsData, SearchDecisionDefinitionsData, SearchDecisionInstancesData, SearchDecisionRequirementsData, SearchElementInstancesData, SearchElementInstanceWaitStatesData, SearchGlobalTaskListenersData, SearchGroupsData, SearchIncidentsData, SearchJobsData, SearchMappingRuleData, SearchMessageSubscriptionsData, SearchOwnAuthorizationsData, SearchProcessDefinitionsData, SearchProcessInstancesData, SearchResourcesData, SearchRolesData, SearchTenantsData, SearchUsersData, SearchUserTasksData, SuspendProcessDefinitionsData, SuspendProcessInstancesBatchOperationData, TakeHistoryBackupData, TakeRuntimeBackupData, UpdateJobsBatchOperationData } from '../gen/types.gen';
 import { eventualPoll, ConsistencyOptions } from '../runtime/eventual';
+function facadePollDefaultMs(): number | undefined { const raw = typeof process !== "undefined" ? process.env?.CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS : undefined; const n = raw ? Number(raw) : NaN; return Number.isFinite(n) && n > 0 ? n : undefined; }
 
 // Lightweight CancelablePromise implementation (local to facade)
 export class CancelError extends Error { constructor(){ super("Cancelled"); this.name = "CancelError"; } }
@@ -461,8 +462,8 @@ type _createGroup_Body = CreateGroupData extends { body?: infer B } ? B : never;
  * @operationId createGroup
  * @tags Group
  */
-export function createGroup(body: _createGroup_Body): CancelablePromise<_DataOf<typeof _createGroup>> {
-  return toCancelable(signal => _createGroup({ body, signal }).then((r:any)=> (r as any).data));
+export function createGroup(body?: _createGroup_Body): CancelablePromise<_DataOf<typeof _createGroup>> {
+  return toCancelable(signal => _createGroup({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _createMappingRule_Body = CreateMappingRuleData extends { body?: infer B } ? B : never;
@@ -490,8 +491,8 @@ type _createMappingRule_Body = CreateMappingRuleData extends { body?: infer B } 
  * @operationId createMappingRule
  * @tags Mapping rule
  */
-export function createMappingRule(body: _createMappingRule_Body): CancelablePromise<_DataOf<typeof _createMappingRule>> {
-  return toCancelable(signal => _createMappingRule({ body, signal }).then((r:any)=> (r as any).data));
+export function createMappingRule(body?: _createMappingRule_Body): CancelablePromise<_DataOf<typeof _createMappingRule>> {
+  return toCancelable(signal => _createMappingRule({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _createProbe_Body = CreateProbeData extends { body?: infer B } ? B : never;
@@ -632,8 +633,8 @@ type _createRole_Body = CreateRoleData extends { body?: infer B } ? B : never;
  * @operationId createRole
  * @tags Role
  */
-export function createRole(body: _createRole_Body): CancelablePromise<_DataOf<typeof _createRole>> {
-  return toCancelable(signal => _createRole({ body, signal }).then((r:any)=> (r as any).data));
+export function createRole(body?: _createRole_Body): CancelablePromise<_DataOf<typeof _createRole>> {
+  return toCancelable(signal => _createRole({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _createTenant_Body = CreateTenantData extends { body?: infer B } ? B : never;
@@ -894,7 +895,7 @@ type _getJobErrorStatistics_Body = GetJobErrorStatisticsData extends { body?: in
 export function getJobErrorStatistics(body: _getJobErrorStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getJobErrorStatistics>> }): CancelablePromise<_DataOf<typeof _getJobErrorStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getJobErrorStatistics({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getJobErrorStatistics', false, invoke, ec.consistency);
+  return eventualPoll('getJobErrorStatistics', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _getJobTimeSeriesStatistics_Body = GetJobTimeSeriesStatisticsData extends { body?: infer B } ? B : never;
@@ -935,7 +936,7 @@ type _getJobTimeSeriesStatistics_Body = GetJobTimeSeriesStatisticsData extends {
 export function getJobTimeSeriesStatistics(body: _getJobTimeSeriesStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getJobTimeSeriesStatistics>> }): CancelablePromise<_DataOf<typeof _getJobTimeSeriesStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getJobTimeSeriesStatistics({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getJobTimeSeriesStatistics', false, invoke, ec.consistency);
+  return eventualPoll('getJobTimeSeriesStatistics', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _getJobTypeStatistics_Body = GetJobTypeStatisticsData extends { body?: infer B } ? B : never;
@@ -965,7 +966,7 @@ type _getJobTypeStatistics_Body = GetJobTypeStatisticsData extends { body?: infe
 export function getJobTypeStatistics(body: _getJobTypeStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getJobTypeStatistics>> }): CancelablePromise<_DataOf<typeof _getJobTypeStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getJobTypeStatistics({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getJobTypeStatistics', false, invoke, ec.consistency);
+  return eventualPoll('getJobTypeStatistics', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _getJobWorkerStatistics_Body = GetJobWorkerStatisticsData extends { body?: infer B } ? B : never;
@@ -1004,7 +1005,7 @@ type _getJobWorkerStatistics_Body = GetJobWorkerStatisticsData extends { body?: 
 export function getJobWorkerStatistics(body: _getJobWorkerStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getJobWorkerStatistics>> }): CancelablePromise<_DataOf<typeof _getJobWorkerStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getJobWorkerStatistics({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getJobWorkerStatistics', false, invoke, ec.consistency);
+  return eventualPoll('getJobWorkerStatistics', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _getProcessDefinitionInstanceStatistics_Body = GetProcessDefinitionInstanceStatisticsData extends { body?: infer B } ? B : never;
@@ -1036,10 +1037,10 @@ type _getProcessDefinitionInstanceStatistics_Body = GetProcessDefinitionInstance
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function getProcessDefinitionInstanceStatistics(body: _getProcessDefinitionInstanceStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionInstanceStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionInstanceStatistics>> {
+export function getProcessDefinitionInstanceStatistics(body: _getProcessDefinitionInstanceStatistics_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionInstanceStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionInstanceStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _getProcessDefinitionInstanceStatistics({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessDefinitionInstanceStatistics', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _getProcessDefinitionInstanceStatistics({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('getProcessDefinitionInstanceStatistics', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _getProcessDefinitionInstanceVersionStatistics_Body = GetProcessDefinitionInstanceVersionStatisticsData extends { body?: infer B } ? B : never;
@@ -1081,7 +1082,7 @@ type _getProcessDefinitionInstanceVersionStatistics_Body = GetProcessDefinitionI
 export function getProcessDefinitionInstanceVersionStatistics(body: _getProcessDefinitionInstanceVersionStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionInstanceVersionStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionInstanceVersionStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessDefinitionInstanceVersionStatistics({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessDefinitionInstanceVersionStatistics', false, invoke, ec.consistency);
+  return eventualPoll('getProcessDefinitionInstanceVersionStatistics', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _getProcessDefinitionMessageSubscriptionStatistics_Body = GetProcessDefinitionMessageSubscriptionStatisticsData extends { body?: infer B } ? B : never;
@@ -1113,10 +1114,10 @@ type _getProcessDefinitionMessageSubscriptionStatistics_Body = GetProcessDefinit
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function getProcessDefinitionMessageSubscriptionStatistics(body: _getProcessDefinitionMessageSubscriptionStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionMessageSubscriptionStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionMessageSubscriptionStatistics>> {
+export function getProcessDefinitionMessageSubscriptionStatistics(body: _getProcessDefinitionMessageSubscriptionStatistics_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionMessageSubscriptionStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionMessageSubscriptionStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _getProcessDefinitionMessageSubscriptionStatistics({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessDefinitionMessageSubscriptionStatistics', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _getProcessDefinitionMessageSubscriptionStatistics({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('getProcessDefinitionMessageSubscriptionStatistics', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _getProcessInstanceStatisticsByDefinition_Body = GetProcessInstanceStatisticsByDefinitionData extends { body?: infer B } ? B : never;
@@ -1157,7 +1158,7 @@ type _getProcessInstanceStatisticsByDefinition_Body = GetProcessInstanceStatisti
 export function getProcessInstanceStatisticsByDefinition(body: _getProcessInstanceStatisticsByDefinition_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceStatisticsByDefinition>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceStatisticsByDefinition>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessInstanceStatisticsByDefinition({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessInstanceStatisticsByDefinition', false, invoke, ec.consistency);
+  return eventualPoll('getProcessInstanceStatisticsByDefinition', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _getProcessInstanceStatisticsByError_Body = GetProcessInstanceStatisticsByErrorData extends { body?: infer B } ? B : never;
@@ -1188,10 +1189,10 @@ type _getProcessInstanceStatisticsByError_Body = GetProcessInstanceStatisticsByE
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function getProcessInstanceStatisticsByError(body: _getProcessInstanceStatisticsByError_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceStatisticsByError>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceStatisticsByError>> {
+export function getProcessInstanceStatisticsByError(body: _getProcessInstanceStatisticsByError_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceStatisticsByError>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceStatisticsByError>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _getProcessInstanceStatisticsByError({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessInstanceStatisticsByError', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _getProcessInstanceStatisticsByError({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('getProcessInstanceStatisticsByError', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _listSecrets_Body = ListSecretsData extends { body?: infer B } ? B : never;
@@ -1240,8 +1241,8 @@ type _listSecrets_Body = ListSecretsData extends { body?: infer B } ? B : never;
  * @operationId listSecrets
  * @tags Secret
  */
-export function listSecrets(body: _listSecrets_Body): CancelablePromise<_DataOf<typeof _listSecrets>> {
-  return toCancelable(signal => _listSecrets({ body, signal }).then((r:any)=> (r as any).data));
+export function listSecrets(body?: _listSecrets_Body): CancelablePromise<_DataOf<typeof _listSecrets>> {
+  return toCancelable(signal => _listSecrets({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _migrateProcessInstancesBatchOperation_Body = MigrateProcessInstancesBatchOperationData extends { body?: infer B } ? B : never;
@@ -1571,10 +1572,10 @@ type _searchAgentDefinitions_Body = SearchAgentDefinitionsData extends { body?: 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchAgentDefinitions(body: _searchAgentDefinitions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentDefinitions>> }): CancelablePromise<_DataOf<typeof _searchAgentDefinitions>> {
+export function searchAgentDefinitions(body: _searchAgentDefinitions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentDefinitions>> }): CancelablePromise<_DataOf<typeof _searchAgentDefinitions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchAgentDefinitions({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchAgentDefinitions', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchAgentDefinitions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchAgentDefinitions', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchAgentInstances_Body = SearchAgentInstancesData extends { body?: infer B } ? B : never;
@@ -1608,10 +1609,10 @@ type _searchAgentInstances_Body = SearchAgentInstancesData extends { body?: infe
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchAgentInstances(body: _searchAgentInstances_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentInstances>> }): CancelablePromise<_DataOf<typeof _searchAgentInstances>> {
+export function searchAgentInstances(body: _searchAgentInstances_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentInstances>> }): CancelablePromise<_DataOf<typeof _searchAgentInstances>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchAgentInstances({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchAgentInstances', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchAgentInstances({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchAgentInstances', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchAuditLogs_Body = SearchAuditLogsData extends { body?: infer B } ? B : never;
@@ -1642,10 +1643,10 @@ type _searchAuditLogs_Body = SearchAuditLogsData extends { body?: infer B } ? B 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchAuditLogs(body: _searchAuditLogs_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAuditLogs>> }): CancelablePromise<_DataOf<typeof _searchAuditLogs>> {
+export function searchAuditLogs(body: _searchAuditLogs_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAuditLogs>> }): CancelablePromise<_DataOf<typeof _searchAuditLogs>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchAuditLogs({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchAuditLogs', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchAuditLogs({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchAuditLogs', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchAuthorizations_Body = SearchAuthorizationsData extends { body?: infer B } ? B : never;
@@ -1677,10 +1678,10 @@ type _searchAuthorizations_Body = SearchAuthorizationsData extends { body?: infe
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchAuthorizations(body: _searchAuthorizations_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAuthorizations>> }): CancelablePromise<_DataOf<typeof _searchAuthorizations>> {
+export function searchAuthorizations(body: _searchAuthorizations_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAuthorizations>> }): CancelablePromise<_DataOf<typeof _searchAuthorizations>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchAuthorizations({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchAuthorizations', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchAuthorizations({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchAuthorizations', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchBatchOperationItems_Body = SearchBatchOperationItemsData extends { body?: infer B } ? B : never;
@@ -1711,10 +1712,10 @@ type _searchBatchOperationItems_Body = SearchBatchOperationItemsData extends { b
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchBatchOperationItems(body: _searchBatchOperationItems_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchBatchOperationItems>> }): CancelablePromise<_DataOf<typeof _searchBatchOperationItems>> {
+export function searchBatchOperationItems(body: _searchBatchOperationItems_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchBatchOperationItems>> }): CancelablePromise<_DataOf<typeof _searchBatchOperationItems>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchBatchOperationItems({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchBatchOperationItems', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchBatchOperationItems({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchBatchOperationItems', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchBatchOperations_Body = SearchBatchOperationsData extends { body?: infer B } ? B : never;
@@ -1745,10 +1746,10 @@ type _searchBatchOperations_Body = SearchBatchOperationsData extends { body?: in
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchBatchOperations(body: _searchBatchOperations_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchBatchOperations>> }): CancelablePromise<_DataOf<typeof _searchBatchOperations>> {
+export function searchBatchOperations(body: _searchBatchOperations_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchBatchOperations>> }): CancelablePromise<_DataOf<typeof _searchBatchOperations>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchBatchOperations({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchBatchOperations', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchBatchOperations({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchBatchOperations', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchCases_Body = SearchCasesData extends { body?: infer B } ? B : never;
@@ -1782,10 +1783,10 @@ type _searchCases_Body = SearchCasesData extends { body?: infer B } ? B : never;
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchCases(body: _searchCases_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchCases>> }): CancelablePromise<_DataOf<typeof _searchCases>> {
+export function searchCases(body: _searchCases_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchCases>> }): CancelablePromise<_DataOf<typeof _searchCases>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchCases({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchCases', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchCases({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchCases', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchCorrelatedMessageSubscriptions_Body = SearchCorrelatedMessageSubscriptionsData extends { body?: infer B } ? B : never;
@@ -1816,10 +1817,10 @@ type _searchCorrelatedMessageSubscriptions_Body = SearchCorrelatedMessageSubscri
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchCorrelatedMessageSubscriptions(body: _searchCorrelatedMessageSubscriptions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchCorrelatedMessageSubscriptions>> }): CancelablePromise<_DataOf<typeof _searchCorrelatedMessageSubscriptions>> {
+export function searchCorrelatedMessageSubscriptions(body: _searchCorrelatedMessageSubscriptions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchCorrelatedMessageSubscriptions>> }): CancelablePromise<_DataOf<typeof _searchCorrelatedMessageSubscriptions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchCorrelatedMessageSubscriptions({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchCorrelatedMessageSubscriptions', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchCorrelatedMessageSubscriptions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchCorrelatedMessageSubscriptions', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchDecisionDefinitions_Body = SearchDecisionDefinitionsData extends { body?: infer B } ? B : never;
@@ -1850,10 +1851,10 @@ type _searchDecisionDefinitions_Body = SearchDecisionDefinitionsData extends { b
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchDecisionDefinitions(body: _searchDecisionDefinitions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionDefinitions>> }): CancelablePromise<_DataOf<typeof _searchDecisionDefinitions>> {
+export function searchDecisionDefinitions(body: _searchDecisionDefinitions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionDefinitions>> }): CancelablePromise<_DataOf<typeof _searchDecisionDefinitions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchDecisionDefinitions({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchDecisionDefinitions', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchDecisionDefinitions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchDecisionDefinitions', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchDecisionInstances_Body = SearchDecisionInstancesData extends { body?: infer B } ? B : never;
@@ -1884,10 +1885,10 @@ type _searchDecisionInstances_Body = SearchDecisionInstancesData extends { body?
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchDecisionInstances(body: _searchDecisionInstances_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionInstances>> }): CancelablePromise<_DataOf<typeof _searchDecisionInstances>> {
+export function searchDecisionInstances(body: _searchDecisionInstances_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionInstances>> }): CancelablePromise<_DataOf<typeof _searchDecisionInstances>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchDecisionInstances({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchDecisionInstances', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchDecisionInstances({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchDecisionInstances', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchDecisionRequirements_Body = SearchDecisionRequirementsData extends { body?: infer B } ? B : never;
@@ -1918,10 +1919,10 @@ type _searchDecisionRequirements_Body = SearchDecisionRequirementsData extends {
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchDecisionRequirements(body: _searchDecisionRequirements_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionRequirements>> }): CancelablePromise<_DataOf<typeof _searchDecisionRequirements>> {
+export function searchDecisionRequirements(body: _searchDecisionRequirements_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionRequirements>> }): CancelablePromise<_DataOf<typeof _searchDecisionRequirements>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchDecisionRequirements({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchDecisionRequirements', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchDecisionRequirements({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchDecisionRequirements', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchElementInstances_Body = SearchElementInstancesData extends { body?: infer B } ? B : never;
@@ -1955,10 +1956,10 @@ type _searchElementInstances_Body = SearchElementInstancesData extends { body?: 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchElementInstances(body: _searchElementInstances_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstances>> }): CancelablePromise<_DataOf<typeof _searchElementInstances>> {
+export function searchElementInstances(body: _searchElementInstances_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstances>> }): CancelablePromise<_DataOf<typeof _searchElementInstances>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchElementInstances({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchElementInstances', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchElementInstances({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchElementInstances', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchElementInstanceWaitStates_Body = SearchElementInstanceWaitStatesData extends { body?: infer B } ? B : never;
@@ -2002,10 +2003,10 @@ type _searchElementInstanceWaitStates_Body = SearchElementInstanceWaitStatesData
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchElementInstanceWaitStates(body: _searchElementInstanceWaitStates_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstanceWaitStates>> }): CancelablePromise<_DataOf<typeof _searchElementInstanceWaitStates>> {
+export function searchElementInstanceWaitStates(body: _searchElementInstanceWaitStates_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstanceWaitStates>> }): CancelablePromise<_DataOf<typeof _searchElementInstanceWaitStates>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchElementInstanceWaitStates({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchElementInstanceWaitStates', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchElementInstanceWaitStates({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchElementInstanceWaitStates', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchGlobalTaskListeners_Body = SearchGlobalTaskListenersData extends { body?: infer B } ? B : never;
@@ -2036,10 +2037,10 @@ type _searchGlobalTaskListeners_Body = SearchGlobalTaskListenersData extends { b
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchGlobalTaskListeners(body: _searchGlobalTaskListeners_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGlobalTaskListeners>> }): CancelablePromise<_DataOf<typeof _searchGlobalTaskListeners>> {
+export function searchGlobalTaskListeners(body: _searchGlobalTaskListeners_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGlobalTaskListeners>> }): CancelablePromise<_DataOf<typeof _searchGlobalTaskListeners>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchGlobalTaskListeners({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchGlobalTaskListeners', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchGlobalTaskListeners({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchGlobalTaskListeners', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchGroups_Body = SearchGroupsData extends { body?: infer B } ? B : never;
@@ -2070,10 +2071,10 @@ type _searchGroups_Body = SearchGroupsData extends { body?: infer B } ? B : neve
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchGroups(body: _searchGroups_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGroups>> }): CancelablePromise<_DataOf<typeof _searchGroups>> {
+export function searchGroups(body: _searchGroups_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGroups>> }): CancelablePromise<_DataOf<typeof _searchGroups>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchGroups({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchGroups', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchGroups({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchGroups', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchIncidents_Body = SearchIncidentsData extends { body?: infer B } ? B : never;
@@ -2108,10 +2109,10 @@ type _searchIncidents_Body = SearchIncidentsData extends { body?: infer B } ? B 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchIncidents(body: _searchIncidents_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchIncidents>> }): CancelablePromise<_DataOf<typeof _searchIncidents>> {
+export function searchIncidents(body: _searchIncidents_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchIncidents>> }): CancelablePromise<_DataOf<typeof _searchIncidents>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchIncidents({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchIncidents', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchIncidents({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchIncidents', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchJobs_Body = SearchJobsData extends { body?: infer B } ? B : never;
@@ -2143,10 +2144,10 @@ type _searchJobs_Body = SearchJobsData extends { body?: infer B } ? B : never;
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchJobs(body: _searchJobs_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchJobs>> }): CancelablePromise<_DataOf<typeof _searchJobs>> {
+export function searchJobs(body: _searchJobs_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchJobs>> }): CancelablePromise<_DataOf<typeof _searchJobs>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchJobs({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchJobs', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchJobs({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchJobs', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchMappingRule_Body = SearchMappingRuleData extends { body?: infer B } ? B : never;
@@ -2178,10 +2179,10 @@ type _searchMappingRule_Body = SearchMappingRuleData extends { body?: infer B } 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchMappingRule(body: _searchMappingRule_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMappingRule>> }): CancelablePromise<_DataOf<typeof _searchMappingRule>> {
+export function searchMappingRule(body: _searchMappingRule_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMappingRule>> }): CancelablePromise<_DataOf<typeof _searchMappingRule>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchMappingRule({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchMappingRule', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchMappingRule({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchMappingRule', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchMessageSubscriptions_Body = SearchMessageSubscriptionsData extends { body?: infer B } ? B : never;
@@ -2225,10 +2226,10 @@ type _searchMessageSubscriptions_Body = SearchMessageSubscriptionsData extends {
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchMessageSubscriptions(body: _searchMessageSubscriptions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMessageSubscriptions>> }): CancelablePromise<_DataOf<typeof _searchMessageSubscriptions>> {
+export function searchMessageSubscriptions(body: _searchMessageSubscriptions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMessageSubscriptions>> }): CancelablePromise<_DataOf<typeof _searchMessageSubscriptions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchMessageSubscriptions({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchMessageSubscriptions', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchMessageSubscriptions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchMessageSubscriptions', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchOwnAuthorizations_Body = SearchOwnAuthorizationsData extends { body?: infer B } ? B : never;
@@ -2260,10 +2261,10 @@ type _searchOwnAuthorizations_Body = SearchOwnAuthorizationsData extends { body?
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchOwnAuthorizations(body: _searchOwnAuthorizations_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchOwnAuthorizations>> }): CancelablePromise<_DataOf<typeof _searchOwnAuthorizations>> {
+export function searchOwnAuthorizations(body: _searchOwnAuthorizations_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchOwnAuthorizations>> }): CancelablePromise<_DataOf<typeof _searchOwnAuthorizations>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchOwnAuthorizations({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchOwnAuthorizations', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchOwnAuthorizations({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchOwnAuthorizations', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchProcessDefinitions_Body = SearchProcessDefinitionsData extends { body?: infer B } ? B : never;
@@ -2294,10 +2295,10 @@ type _searchProcessDefinitions_Body = SearchProcessDefinitionsData extends { bod
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchProcessDefinitions(body: _searchProcessDefinitions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessDefinitions>> }): CancelablePromise<_DataOf<typeof _searchProcessDefinitions>> {
+export function searchProcessDefinitions(body: _searchProcessDefinitions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessDefinitions>> }): CancelablePromise<_DataOf<typeof _searchProcessDefinitions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchProcessDefinitions({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchProcessDefinitions', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchProcessDefinitions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchProcessDefinitions', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchProcessInstances_Body = SearchProcessInstancesData extends { body?: infer B } ? B : never;
@@ -2331,10 +2332,10 @@ type _searchProcessInstances_Body = SearchProcessInstancesData extends { body?: 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchProcessInstances(body: _searchProcessInstances_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessInstances>> }): CancelablePromise<_DataOf<typeof _searchProcessInstances>> {
+export function searchProcessInstances(body: _searchProcessInstances_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessInstances>> }): CancelablePromise<_DataOf<typeof _searchProcessInstances>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchProcessInstances({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchProcessInstances', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchProcessInstances({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchProcessInstances', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchResources_Body = SearchResourcesData extends { body?: infer B } ? B : never;
@@ -2369,10 +2370,10 @@ type _searchResources_Body = SearchResourcesData extends { body?: infer B } ? B 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchResources(body: _searchResources_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchResources>> }): CancelablePromise<_DataOf<typeof _searchResources>> {
+export function searchResources(body: _searchResources_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchResources>> }): CancelablePromise<_DataOf<typeof _searchResources>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchResources({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchResources', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchResources({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchResources', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchRoles_Body = SearchRolesData extends { body?: infer B } ? B : never;
@@ -2403,10 +2404,10 @@ type _searchRoles_Body = SearchRolesData extends { body?: infer B } ? B : never;
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchRoles(body: _searchRoles_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchRoles>> }): CancelablePromise<_DataOf<typeof _searchRoles>> {
+export function searchRoles(body: _searchRoles_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchRoles>> }): CancelablePromise<_DataOf<typeof _searchRoles>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchRoles({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchRoles', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchRoles({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchRoles', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchTenants_Body = SearchTenantsData extends { body?: infer B } ? B : never;
@@ -2437,10 +2438,10 @@ type _searchTenants_Body = SearchTenantsData extends { body?: infer B } ? B : ne
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchTenants(body: _searchTenants_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchTenants>> }): CancelablePromise<_DataOf<typeof _searchTenants>> {
+export function searchTenants(body: _searchTenants_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchTenants>> }): CancelablePromise<_DataOf<typeof _searchTenants>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchTenants({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchTenants', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchTenants({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchTenants', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchUsers_Body = SearchUsersData extends { body?: infer B } ? B : never;
@@ -2472,10 +2473,10 @@ type _searchUsers_Body = SearchUsersData extends { body?: infer B } ? B : never;
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchUsers(body: _searchUsers_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUsers>> }): CancelablePromise<_DataOf<typeof _searchUsers>> {
+export function searchUsers(body: _searchUsers_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUsers>> }): CancelablePromise<_DataOf<typeof _searchUsers>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchUsers({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchUsers', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchUsers({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchUsers', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _searchUserTasks_Body = SearchUserTasksData extends { body?: infer B } ? B : never;
@@ -2508,10 +2509,10 @@ type _searchUserTasks_Body = SearchUserTasksData extends { body?: infer B } ? B 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchUserTasks(body: _searchUserTasks_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUserTasks>> }): CancelablePromise<_DataOf<typeof _searchUserTasks>> {
+export function searchUserTasks(body: _searchUserTasks_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUserTasks>> }): CancelablePromise<_DataOf<typeof _searchUserTasks>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchUserTasks({ body, signal }).then((r:any)=> (r as any).data));
-  return eventualPoll('searchUserTasks', false, invoke, ec.consistency);
+  const invoke = () => toCancelable(signal => _searchUserTasks({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
+  return eventualPoll('searchUserTasks', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 type _suspendProcessDefinitions_Body = SuspendProcessDefinitionsData extends { body?: infer B } ? B : never;
@@ -2646,8 +2647,8 @@ type _takeRuntimeBackup_Body = TakeRuntimeBackupData extends { body?: infer B } 
  * @operationId takeRuntimeBackup
  * @tags Backup
  */
-export function takeRuntimeBackup(body: _takeRuntimeBackup_Body): CancelablePromise<_DataOf<typeof _takeRuntimeBackup>> {
-  return toCancelable(signal => _takeRuntimeBackup({ body, signal }).then((r:any)=> (r as any).data));
+export function takeRuntimeBackup(body?: _takeRuntimeBackup_Body): CancelablePromise<_DataOf<typeof _takeRuntimeBackup>> {
+  return toCancelable(signal => _takeRuntimeBackup({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _updateJobsBatchOperation_Body = UpdateJobsBatchOperationData extends { body?: infer B } ? B : never;
@@ -3955,7 +3956,7 @@ export function failJob(options?: Parameters<typeof _failJob>[0]): CancelablePro
 export function getAgentDefinition(options: Parameters<typeof _getAgentDefinition>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getAgentDefinition>> }): CancelablePromise<_DataOf<typeof _getAgentDefinition>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getAgentDefinition({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getAgentDefinition', true, invoke, ec.consistency);
+  return eventualPoll('getAgentDefinition', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -3985,7 +3986,7 @@ export function getAgentDefinition(options: Parameters<typeof _getAgentDefinitio
 export function getAgentInstance(options: Parameters<typeof _getAgentInstance>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getAgentInstance>> }): CancelablePromise<_DataOf<typeof _getAgentInstance>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getAgentInstance({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getAgentInstance', true, invoke, ec.consistency);
+  return eventualPoll('getAgentInstance', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4011,7 +4012,7 @@ export function getAgentInstance(options: Parameters<typeof _getAgentInstance>[0
 export function getAuditLog(options: Parameters<typeof _getAuditLog>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getAuditLog>> }): CancelablePromise<_DataOf<typeof _getAuditLog>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getAuditLog({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getAuditLog', true, invoke, ec.consistency);
+  return eventualPoll('getAuditLog', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4062,7 +4063,7 @@ export function getAuthentication(options?: Parameters<typeof _getAuthentication
 export function getAuthorization(options: Parameters<typeof _getAuthorization>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getAuthorization>> }): CancelablePromise<_DataOf<typeof _getAuthorization>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getAuthorization({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getAuthorization', true, invoke, ec.consistency);
+  return eventualPoll('getAuthorization', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4091,7 +4092,7 @@ export function getAuthorization(options: Parameters<typeof _getAuthorization>[0
 export function getBatchOperation(options: Parameters<typeof _getBatchOperation>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getBatchOperation>> }): CancelablePromise<_DataOf<typeof _getBatchOperation>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getBatchOperation({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getBatchOperation', true, invoke, ec.consistency);
+  return eventualPoll('getBatchOperation', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4290,7 +4291,7 @@ export function getClusterUpgradeStatus(options?: Parameters<typeof _getClusterU
 export function getDecisionDefinition(options: Parameters<typeof _getDecisionDefinition>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getDecisionDefinition>> }): CancelablePromise<_DataOf<typeof _getDecisionDefinition>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getDecisionDefinition({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getDecisionDefinition', true, invoke, ec.consistency);
+  return eventualPoll('getDecisionDefinition', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4319,7 +4320,7 @@ export function getDecisionDefinition(options: Parameters<typeof _getDecisionDef
 export function getDecisionDefinitionXml(options: Parameters<typeof _getDecisionDefinitionXml>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getDecisionDefinitionXml>> }): CancelablePromise<_DataOf<typeof _getDecisionDefinitionXml>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getDecisionDefinitionXml({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getDecisionDefinitionXML', true, invoke, ec.consistency);
+  return eventualPoll('getDecisionDefinitionXML', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 /** @deprecated Use getDecisionDefinitionXml instead; legacy operationId retained for transitional compatibility. */
 export const getDecisionDefinitionXML = getDecisionDefinitionXml;
@@ -4352,7 +4353,7 @@ export const getDecisionDefinitionXML = getDecisionDefinitionXml;
 export function getDecisionInstance(options: Parameters<typeof _getDecisionInstance>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getDecisionInstance>> }): CancelablePromise<_DataOf<typeof _getDecisionInstance>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getDecisionInstance({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getDecisionInstance', true, invoke, ec.consistency);
+  return eventualPoll('getDecisionInstance', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4381,7 +4382,7 @@ export function getDecisionInstance(options: Parameters<typeof _getDecisionInsta
 export function getDecisionRequirements(options: Parameters<typeof _getDecisionRequirements>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getDecisionRequirements>> }): CancelablePromise<_DataOf<typeof _getDecisionRequirements>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getDecisionRequirements({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getDecisionRequirements', true, invoke, ec.consistency);
+  return eventualPoll('getDecisionRequirements', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4410,7 +4411,7 @@ export function getDecisionRequirements(options: Parameters<typeof _getDecisionR
 export function getDecisionRequirementsXml(options: Parameters<typeof _getDecisionRequirementsXml>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getDecisionRequirementsXml>> }): CancelablePromise<_DataOf<typeof _getDecisionRequirementsXml>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getDecisionRequirementsXml({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getDecisionRequirementsXML', true, invoke, ec.consistency);
+  return eventualPoll('getDecisionRequirementsXML', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 /** @deprecated Use getDecisionRequirementsXml instead; legacy operationId retained for transitional compatibility. */
 export const getDecisionRequirementsXML = getDecisionRequirementsXml;
@@ -4466,7 +4467,7 @@ export function getDocument(options?: Parameters<typeof _getDocument>[0]): Cance
 export function getElementInstance(options: Parameters<typeof _getElementInstance>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getElementInstance>> }): CancelablePromise<_DataOf<typeof _getElementInstance>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getElementInstance({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getElementInstance', true, invoke, ec.consistency);
+  return eventualPoll('getElementInstance', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4529,7 +4530,7 @@ export function getExportingStatus(options?: Parameters<typeof _getExportingStat
 export function getFormByKey(options: Parameters<typeof _getFormByKey>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getFormByKey>> }): CancelablePromise<_DataOf<typeof _getFormByKey>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getFormByKey({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getFormByKey', true, invoke, ec.consistency);
+  return eventualPoll('getFormByKey', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4558,7 +4559,7 @@ export function getFormByKey(options: Parameters<typeof _getFormByKey>[0] | unde
 export function getGlobalClusterVariable(options: Parameters<typeof _getGlobalClusterVariable>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getGlobalClusterVariable>> }): CancelablePromise<_DataOf<typeof _getGlobalClusterVariable>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getGlobalClusterVariable({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getGlobalClusterVariable', true, invoke, ec.consistency);
+  return eventualPoll('getGlobalClusterVariable', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4591,7 +4592,7 @@ export function getGlobalClusterVariable(options: Parameters<typeof _getGlobalCl
 export function getGlobalJobStatistics(options: Parameters<typeof _getGlobalJobStatistics>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getGlobalJobStatistics>> }): CancelablePromise<_DataOf<typeof _getGlobalJobStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getGlobalJobStatistics({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getGlobalJobStatistics', true, invoke, ec.consistency);
+  return eventualPoll('getGlobalJobStatistics', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4620,7 +4621,7 @@ export function getGlobalJobStatistics(options: Parameters<typeof _getGlobalJobS
 export function getGlobalTaskListener(options: Parameters<typeof _getGlobalTaskListener>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getGlobalTaskListener>> }): CancelablePromise<_DataOf<typeof _getGlobalTaskListener>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getGlobalTaskListener({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getGlobalTaskListener', true, invoke, ec.consistency);
+  return eventualPoll('getGlobalTaskListener', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4646,7 +4647,7 @@ export function getGlobalTaskListener(options: Parameters<typeof _getGlobalTaskL
 export function getGroup(options: Parameters<typeof _getGroup>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getGroup>> }): CancelablePromise<_DataOf<typeof _getGroup>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getGroup({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getGroup', true, invoke, ec.consistency);
+  return eventualPoll('getGroup', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4736,7 +4737,7 @@ export function getHistoryBackupAsClusterAdmin(options?: Parameters<typeof _getH
 export function getIncident(options: Parameters<typeof _getIncident>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getIncident>> }): CancelablePromise<_DataOf<typeof _getIncident>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getIncident({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getIncident', true, invoke, ec.consistency);
+  return eventualPoll('getIncident', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4788,7 +4789,7 @@ export function getLicense(options?: Parameters<typeof _getLicense>[0]): Cancela
 export function getMappingRule(options: Parameters<typeof _getMappingRule>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getMappingRule>> }): CancelablePromise<_DataOf<typeof _getMappingRule>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getMappingRule({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getMappingRule', true, invoke, ec.consistency);
+  return eventualPoll('getMappingRule', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4817,7 +4818,7 @@ export function getMappingRule(options: Parameters<typeof _getMappingRule>[0] | 
 export function getProcessDefinition(options: Parameters<typeof _getProcessDefinition>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinition>> }): CancelablePromise<_DataOf<typeof _getProcessDefinition>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessDefinition({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessDefinition', true, invoke, ec.consistency);
+  return eventualPoll('getProcessDefinition', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4848,7 +4849,7 @@ export function getProcessDefinition(options: Parameters<typeof _getProcessDefin
 export function getProcessDefinitionStatistics(options: Parameters<typeof _getProcessDefinitionStatistics>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessDefinitionStatistics({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessDefinitionStatistics', false, invoke, ec.consistency);
+  return eventualPoll('getProcessDefinitionStatistics', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4877,7 +4878,7 @@ export function getProcessDefinitionStatistics(options: Parameters<typeof _getPr
 export function getProcessDefinitionXml(options: Parameters<typeof _getProcessDefinitionXml>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionXml>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionXml>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessDefinitionXml({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessDefinitionXML', true, invoke, ec.consistency);
+  return eventualPoll('getProcessDefinitionXML', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 /** @deprecated Use getProcessDefinitionXml instead; legacy operationId retained for transitional compatibility. */
 export const getProcessDefinitionXML = getProcessDefinitionXml;
@@ -4909,7 +4910,7 @@ export const getProcessDefinitionXML = getProcessDefinitionXml;
 export function getProcessInstance(options: Parameters<typeof _getProcessInstance>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstance>> }): CancelablePromise<_DataOf<typeof _getProcessInstance>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessInstance({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessInstance', true, invoke, ec.consistency);
+  return eventualPoll('getProcessInstance', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4938,7 +4939,7 @@ export function getProcessInstance(options: Parameters<typeof _getProcessInstanc
 export function getProcessInstanceCallHierarchy(options: Parameters<typeof _getProcessInstanceCallHierarchy>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceCallHierarchy>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceCallHierarchy>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessInstanceCallHierarchy({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessInstanceCallHierarchy', true, invoke, ec.consistency);
+  return eventualPoll('getProcessInstanceCallHierarchy', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -4969,7 +4970,7 @@ export function getProcessInstanceCallHierarchy(options: Parameters<typeof _getP
 export function getProcessInstanceSequenceFlows(options: Parameters<typeof _getProcessInstanceSequenceFlows>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceSequenceFlows>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceSequenceFlows>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessInstanceSequenceFlows({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessInstanceSequenceFlows', true, invoke, ec.consistency);
+  return eventualPoll('getProcessInstanceSequenceFlows', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5000,7 +5001,7 @@ export function getProcessInstanceSequenceFlows(options: Parameters<typeof _getP
 export function getProcessInstanceStatistics(options: Parameters<typeof _getProcessInstanceStatistics>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessInstanceStatistics({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessInstanceStatistics', true, invoke, ec.consistency);
+  return eventualPoll('getProcessInstanceStatistics', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5033,7 +5034,7 @@ export function getProcessInstanceStatistics(options: Parameters<typeof _getProc
 export function getProcessInstanceWaitStateStatistics(options: Parameters<typeof _getProcessInstanceWaitStateStatistics>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceWaitStateStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceWaitStateStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getProcessInstanceWaitStateStatistics({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getProcessInstanceWaitStateStatistics', true, invoke, ec.consistency);
+  return eventualPoll('getProcessInstanceWaitStateStatistics', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5070,7 +5071,7 @@ export function getProcessInstanceWaitStateStatistics(options: Parameters<typeof
 export function getResource(options: Parameters<typeof _getResource>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getResource>> }): CancelablePromise<_DataOf<typeof _getResource>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getResource({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getResource', true, invoke, ec.consistency);
+  return eventualPoll('getResource', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5111,7 +5112,7 @@ export function getResource(options: Parameters<typeof _getResource>[0] | undefi
 export function getResourceContent(options: Parameters<typeof _getResourceContent>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getResourceContent>> }): CancelablePromise<_DataOf<typeof _getResourceContent>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getResourceContent({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getResourceContent', true, invoke, ec.consistency);
+  return eventualPoll('getResourceContent', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5148,7 +5149,7 @@ export function getResourceContent(options: Parameters<typeof _getResourceConten
 export function getResourceContentBinary(options: Parameters<typeof _getResourceContentBinary>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getResourceContentBinary>> }): CancelablePromise<_DataOf<typeof _getResourceContentBinary>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getResourceContentBinary({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getResourceContentBinary', true, invoke, ec.consistency);
+  return eventualPoll('getResourceContentBinary', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5201,7 +5202,7 @@ export function getRestoreStatus(options?: Parameters<typeof _getRestoreStatus>[
 export function getRole(options: Parameters<typeof _getRole>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getRole>> }): CancelablePromise<_DataOf<typeof _getRole>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getRole({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getRole', true, invoke, ec.consistency);
+  return eventualPoll('getRole', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5357,7 +5358,7 @@ export function getRuntimeBackupStateAsClusterAdmin(options?: Parameters<typeof 
 export function getStartProcessForm(options: Parameters<typeof _getStartProcessForm>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getStartProcessForm>> }): CancelablePromise<_DataOf<typeof _getStartProcessForm>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getStartProcessForm({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getStartProcessForm', true, invoke, ec.consistency);
+  return eventualPoll('getStartProcessForm', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5432,7 +5433,7 @@ export function getSystemConfiguration(options?: Parameters<typeof _getSystemCon
 export function getTenant(options: Parameters<typeof _getTenant>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getTenant>> }): CancelablePromise<_DataOf<typeof _getTenant>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getTenant({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getTenant', true, invoke, ec.consistency);
+  return eventualPoll('getTenant', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5464,7 +5465,7 @@ export function getTenant(options: Parameters<typeof _getTenant>[0] | undefined,
 export function getTenantClusterVariable(options: Parameters<typeof _getTenantClusterVariable>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getTenantClusterVariable>> }): CancelablePromise<_DataOf<typeof _getTenantClusterVariable>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getTenantClusterVariable({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getTenantClusterVariable', true, invoke, ec.consistency);
+  return eventualPoll('getTenantClusterVariable', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5522,7 +5523,7 @@ export function getTopology(options?: Parameters<typeof _getTopology>[0]): Cance
 export function getUsageMetrics(options: Parameters<typeof _getUsageMetrics>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getUsageMetrics>> }): CancelablePromise<_DataOf<typeof _getUsageMetrics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getUsageMetrics({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getUsageMetrics', true, invoke, ec.consistency);
+  return eventualPoll('getUsageMetrics', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5548,7 +5549,7 @@ export function getUsageMetrics(options: Parameters<typeof _getUsageMetrics>[0] 
 export function getUser(options: Parameters<typeof _getUser>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getUser>> }): CancelablePromise<_DataOf<typeof _getUser>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getUser({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getUser', true, invoke, ec.consistency);
+  return eventualPoll('getUser', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5574,7 +5575,7 @@ export function getUser(options: Parameters<typeof _getUser>[0] | undefined, ec:
 export function getUserTask(options: Parameters<typeof _getUserTask>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getUserTask>> }): CancelablePromise<_DataOf<typeof _getUserTask>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getUserTask({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getUserTask', true, invoke, ec.consistency);
+  return eventualPoll('getUserTask', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5607,7 +5608,7 @@ export function getUserTask(options: Parameters<typeof _getUserTask>[0] | undefi
 export function getUserTaskForm(options: Parameters<typeof _getUserTaskForm>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getUserTaskForm>> }): CancelablePromise<_DataOf<typeof _getUserTaskForm>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getUserTaskForm({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getUserTaskForm', true, invoke, ec.consistency);
+  return eventualPoll('getUserTaskForm', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5640,7 +5641,7 @@ export function getUserTaskForm(options: Parameters<typeof _getUserTaskForm>[0] 
 export function getVariable(options: Parameters<typeof _getVariable>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getVariable>> }): CancelablePromise<_DataOf<typeof _getVariable>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getVariable({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getVariable', true, invoke, ec.consistency);
+  return eventualPoll('getVariable', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -5673,7 +5674,7 @@ export function getVariable(options: Parameters<typeof _getVariable>[0] | undefi
 export function getVariableHistoryItem(options: Parameters<typeof _getVariableHistoryItem>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getVariableHistoryItem>> }): CancelablePromise<_DataOf<typeof _getVariableHistoryItem>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _getVariableHistoryItem({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('getVariableHistoryItem', true, invoke, ec.consistency);
+  return eventualPoll('getVariableHistoryItem', true, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6250,7 +6251,7 @@ export function resumeProcessInstance(options?: Parameters<typeof _resumeProcess
 export function searchAgentInstanceHistory(options: Parameters<typeof _searchAgentInstanceHistory>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentInstanceHistory>> }): CancelablePromise<_DataOf<typeof _searchAgentInstanceHistory>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchAgentInstanceHistory({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchAgentInstanceHistory', false, invoke, ec.consistency);
+  return eventualPoll('searchAgentInstanceHistory', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6281,7 +6282,7 @@ export function searchAgentInstanceHistory(options: Parameters<typeof _searchAge
 export function searchClientsForGroup(options: Parameters<typeof _searchClientsForGroup>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchClientsForGroup>> }): CancelablePromise<_DataOf<typeof _searchClientsForGroup>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchClientsForGroup({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchClientsForGroup', false, invoke, ec.consistency);
+  return eventualPoll('searchClientsForGroup', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6312,7 +6313,7 @@ export function searchClientsForGroup(options: Parameters<typeof _searchClientsF
 export function searchClientsForRole(options: Parameters<typeof _searchClientsForRole>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchClientsForRole>> }): CancelablePromise<_DataOf<typeof _searchClientsForRole>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchClientsForRole({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchClientsForRole', false, invoke, ec.consistency);
+  return eventualPoll('searchClientsForRole', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6343,7 +6344,7 @@ export function searchClientsForRole(options: Parameters<typeof _searchClientsFo
 export function searchClientsForTenant(options: Parameters<typeof _searchClientsForTenant>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchClientsForTenant>> }): CancelablePromise<_DataOf<typeof _searchClientsForTenant>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchClientsForTenant({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchClientsForTenant', false, invoke, ec.consistency);
+  return eventualPoll('searchClientsForTenant', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6374,7 +6375,7 @@ export function searchClientsForTenant(options: Parameters<typeof _searchClients
 export function searchClusterVariables(options: Parameters<typeof _searchClusterVariables>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchClusterVariables>> }): CancelablePromise<_DataOf<typeof _searchClusterVariables>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchClusterVariables({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchClusterVariables', false, invoke, ec.consistency);
+  return eventualPoll('searchClusterVariables', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6412,7 +6413,7 @@ export function searchClusterVariables(options: Parameters<typeof _searchCluster
 export function searchElementInstanceIncidents(options: Parameters<typeof _searchElementInstanceIncidents>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstanceIncidents>> }): CancelablePromise<_DataOf<typeof _searchElementInstanceIncidents>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchElementInstanceIncidents({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchElementInstanceIncidents', false, invoke, ec.consistency);
+  return eventualPoll('searchElementInstanceIncidents', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6443,7 +6444,7 @@ export function searchElementInstanceIncidents(options: Parameters<typeof _searc
 export function searchGroupIdsForTenant(options: Parameters<typeof _searchGroupIdsForTenant>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGroupIdsForTenant>> }): CancelablePromise<_DataOf<typeof _searchGroupIdsForTenant>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchGroupIdsForTenant({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchGroupIdsForTenant', false, invoke, ec.consistency);
+  return eventualPoll('searchGroupIdsForTenant', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6474,7 +6475,7 @@ export function searchGroupIdsForTenant(options: Parameters<typeof _searchGroupI
 export function searchGroupsForRole(options: Parameters<typeof _searchGroupsForRole>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGroupsForRole>> }): CancelablePromise<_DataOf<typeof _searchGroupsForRole>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchGroupsForRole({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchGroupsForRole', false, invoke, ec.consistency);
+  return eventualPoll('searchGroupsForRole', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6505,7 +6506,7 @@ export function searchGroupsForRole(options: Parameters<typeof _searchGroupsForR
 export function searchMappingRulesForGroup(options: Parameters<typeof _searchMappingRulesForGroup>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMappingRulesForGroup>> }): CancelablePromise<_DataOf<typeof _searchMappingRulesForGroup>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchMappingRulesForGroup({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchMappingRulesForGroup', false, invoke, ec.consistency);
+  return eventualPoll('searchMappingRulesForGroup', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6536,7 +6537,7 @@ export function searchMappingRulesForGroup(options: Parameters<typeof _searchMap
 export function searchMappingRulesForRole(options: Parameters<typeof _searchMappingRulesForRole>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMappingRulesForRole>> }): CancelablePromise<_DataOf<typeof _searchMappingRulesForRole>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchMappingRulesForRole({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchMappingRulesForRole', false, invoke, ec.consistency);
+  return eventualPoll('searchMappingRulesForRole', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6567,7 +6568,7 @@ export function searchMappingRulesForRole(options: Parameters<typeof _searchMapp
 export function searchMappingRulesForTenant(options: Parameters<typeof _searchMappingRulesForTenant>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMappingRulesForTenant>> }): CancelablePromise<_DataOf<typeof _searchMappingRulesForTenant>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchMappingRulesForTenant({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchMappingRulesForTenant', false, invoke, ec.consistency);
+  return eventualPoll('searchMappingRulesForTenant', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6600,7 +6601,7 @@ export function searchMappingRulesForTenant(options: Parameters<typeof _searchMa
 export function searchProcessDefinitionVariableNames(options: Parameters<typeof _searchProcessDefinitionVariableNames>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessDefinitionVariableNames>> }): CancelablePromise<_DataOf<typeof _searchProcessDefinitionVariableNames>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchProcessDefinitionVariableNames({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchProcessDefinitionVariableNames', false, invoke, ec.consistency);
+  return eventualPoll('searchProcessDefinitionVariableNames', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6639,7 +6640,7 @@ export function searchProcessDefinitionVariableNames(options: Parameters<typeof 
 export function searchProcessInstanceIncidents(options: Parameters<typeof _searchProcessInstanceIncidents>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessInstanceIncidents>> }): CancelablePromise<_DataOf<typeof _searchProcessInstanceIncidents>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchProcessInstanceIncidents({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchProcessInstanceIncidents', false, invoke, ec.consistency);
+  return eventualPoll('searchProcessInstanceIncidents', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6670,7 +6671,7 @@ export function searchProcessInstanceIncidents(options: Parameters<typeof _searc
 export function searchRolesForGroup(options: Parameters<typeof _searchRolesForGroup>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchRolesForGroup>> }): CancelablePromise<_DataOf<typeof _searchRolesForGroup>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchRolesForGroup({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchRolesForGroup', false, invoke, ec.consistency);
+  return eventualPoll('searchRolesForGroup', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6701,7 +6702,7 @@ export function searchRolesForGroup(options: Parameters<typeof _searchRolesForGr
 export function searchRolesForTenant(options: Parameters<typeof _searchRolesForTenant>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchRolesForTenant>> }): CancelablePromise<_DataOf<typeof _searchRolesForTenant>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchRolesForTenant({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchRolesForTenant', false, invoke, ec.consistency);
+  return eventualPoll('searchRolesForTenant', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6732,7 +6733,7 @@ export function searchRolesForTenant(options: Parameters<typeof _searchRolesForT
 export function searchUsersForGroup(options: Parameters<typeof _searchUsersForGroup>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUsersForGroup>> }): CancelablePromise<_DataOf<typeof _searchUsersForGroup>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchUsersForGroup({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchUsersForGroup', false, invoke, ec.consistency);
+  return eventualPoll('searchUsersForGroup', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6763,7 +6764,7 @@ export function searchUsersForGroup(options: Parameters<typeof _searchUsersForGr
 export function searchUsersForRole(options: Parameters<typeof _searchUsersForRole>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUsersForRole>> }): CancelablePromise<_DataOf<typeof _searchUsersForRole>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchUsersForRole({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchUsersForRole', false, invoke, ec.consistency);
+  return eventualPoll('searchUsersForRole', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6794,7 +6795,7 @@ export function searchUsersForRole(options: Parameters<typeof _searchUsersForRol
 export function searchUsersForTenant(options: Parameters<typeof _searchUsersForTenant>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUsersForTenant>> }): CancelablePromise<_DataOf<typeof _searchUsersForTenant>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchUsersForTenant({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchUsersForTenant', false, invoke, ec.consistency);
+  return eventualPoll('searchUsersForTenant', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6825,7 +6826,7 @@ export function searchUsersForTenant(options: Parameters<typeof _searchUsersForT
 export function searchUserTaskAuditLogs(options: Parameters<typeof _searchUserTaskAuditLogs>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUserTaskAuditLogs>> }): CancelablePromise<_DataOf<typeof _searchUserTaskAuditLogs>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchUserTaskAuditLogs({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchUserTaskAuditLogs', false, invoke, ec.consistency);
+  return eventualPoll('searchUserTaskAuditLogs', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6862,7 +6863,7 @@ export function searchUserTaskAuditLogs(options: Parameters<typeof _searchUserTa
 export function searchUserTaskEffectiveVariables(options: Parameters<typeof _searchUserTaskEffectiveVariables>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUserTaskEffectiveVariables>> }): CancelablePromise<_DataOf<typeof _searchUserTaskEffectiveVariables>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchUserTaskEffectiveVariables({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchUserTaskEffectiveVariables', false, invoke, ec.consistency);
+  return eventualPoll('searchUserTaskEffectiveVariables', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6900,7 +6901,7 @@ export function searchUserTaskEffectiveVariables(options: Parameters<typeof _sea
 export function searchUserTaskVariables(options: Parameters<typeof _searchUserTaskVariables>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUserTaskVariables>> }): CancelablePromise<_DataOf<typeof _searchUserTaskVariables>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchUserTaskVariables({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchUserTaskVariables', false, invoke, ec.consistency);
+  return eventualPoll('searchUserTaskVariables', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6949,7 +6950,7 @@ export function searchUserTaskVariables(options: Parameters<typeof _searchUserTa
 export function searchVariableHistory(options: Parameters<typeof _searchVariableHistory>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchVariableHistory>> }): CancelablePromise<_DataOf<typeof _searchVariableHistory>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchVariableHistory({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchVariableHistory', false, invoke, ec.consistency);
+  return eventualPoll('searchVariableHistory', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -6993,7 +6994,7 @@ export function searchVariableHistory(options: Parameters<typeof _searchVariable
 export function searchVariables(options: Parameters<typeof _searchVariables>[0] | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchVariables>> }): CancelablePromise<_DataOf<typeof _searchVariables>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
   const invoke = () => toCancelable(signal => _searchVariables({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
-  return eventualPoll('searchVariables', false, invoke, ec.consistency);
+  return eventualPoll('searchVariables', false, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });
 }
 
 /**
@@ -7862,4 +7863,4 @@ export function updateUserTask(options?: Parameters<typeof _updateUserTask>[0]):
   return toCancelable(signal => _updateUserTask({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
 }
 
-// SENTINEL_FACADE_PREWRITE hash=ebf59d08703f48ce totalWrappers=255 elements=1575 physicalLines=4164
+// SENTINEL_FACADE_PREWRITE hash=82ffb3d074e33be8 totalWrappers=255 elements=1576 physicalLines=4165

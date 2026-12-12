@@ -91,13 +91,13 @@ export type broadcastSignalInput = broadcastSignalBody;
 type cancelBatchOperationOptions = Parameters<typeof Sdk.cancelBatchOperation>[0];
 type cancelBatchOperationBody = (NonNullable<cancelBatchOperationOptions> extends { body?: infer B } ? B : never);
 type cancelBatchOperationPathParam_batchOperationKey = (NonNullable<cancelBatchOperationOptions> extends { path: { batchOperationKey: infer P } } ? P : any);
-export type cancelBatchOperationInput = cancelBatchOperationBody & { batchOperationKey: cancelBatchOperationPathParam_batchOperationKey };
+export type cancelBatchOperationInput = (cancelBatchOperationBody | { [K in keyof cancelBatchOperationBody]?: never }) & { batchOperationKey: cancelBatchOperationPathParam_batchOperationKey };
 type cancelClusterRebalanceOptions = Parameters<typeof Sdk.cancelClusterRebalance>[0];
 export type cancelClusterRebalanceInput = void;
 type cancelProcessInstanceOptions = Parameters<typeof Sdk.cancelProcessInstance>[0];
 type cancelProcessInstanceBody = (NonNullable<cancelProcessInstanceOptions> extends { body?: infer B } ? B : never);
 type cancelProcessInstancePathParam_processInstanceKey = (NonNullable<cancelProcessInstanceOptions> extends { path: { processInstanceKey: infer P } } ? P : any);
-export type cancelProcessInstanceInput = cancelProcessInstanceBody & { processInstanceKey: cancelProcessInstancePathParam_processInstanceKey };
+export type cancelProcessInstanceInput = (cancelProcessInstanceBody | { [K in keyof cancelProcessInstanceBody]?: never }) & { processInstanceKey: cancelProcessInstancePathParam_processInstanceKey };
 type cancelProcessInstancesBatchOperationOptions = Parameters<typeof Sdk.cancelProcessInstancesBatchOperation>[0];
 type cancelProcessInstancesBatchOperationBody = (NonNullable<cancelProcessInstancesBatchOperationOptions> extends { body?: infer B } ? B : never);
 export type cancelProcessInstancesBatchOperationInput = cancelProcessInstancesBatchOperationBody;
@@ -113,11 +113,11 @@ export type changeClusterModeAsClusterAdminInput = { mode: changeClusterModeAsCl
 type completeJobOptions = Parameters<typeof Sdk.completeJob>[0];
 type completeJobBody = (NonNullable<completeJobOptions> extends { body?: infer B } ? B : never);
 type completeJobPathParam_jobKey = (NonNullable<completeJobOptions> extends { path: { jobKey: infer P } } ? P : any);
-export type completeJobInput = completeJobBody & { jobKey: completeJobPathParam_jobKey };
+export type completeJobInput = (completeJobBody | { [K in keyof completeJobBody]?: never }) & { jobKey: completeJobPathParam_jobKey };
 type completeUserTaskOptions = Parameters<typeof Sdk.completeUserTask>[0];
 type completeUserTaskBody = (NonNullable<completeUserTaskOptions> extends { body?: infer B } ? B : never);
 type completeUserTaskPathParam_userTaskKey = (NonNullable<completeUserTaskOptions> extends { path: { userTaskKey: infer P } } ? P : any);
-export type completeUserTaskInput = completeUserTaskBody & { userTaskKey: completeUserTaskPathParam_userTaskKey };
+export type completeUserTaskInput = (completeUserTaskBody | { [K in keyof completeUserTaskBody]?: never }) & { userTaskKey: completeUserTaskPathParam_userTaskKey };
 type correlateMessageOptions = Parameters<typeof Sdk.correlateMessage>[0];
 type correlateMessageBody = (NonNullable<correlateMessageOptions> extends { body?: infer B } ? B : never);
 export type correlateMessageInput = correlateMessageBody;
@@ -189,7 +189,7 @@ export type deleteAuthorizationInput = { authorizationKey: deleteAuthorizationPa
 type deleteDecisionInstanceOptions = Parameters<typeof Sdk.deleteDecisionInstance>[0];
 type deleteDecisionInstanceBody = (NonNullable<deleteDecisionInstanceOptions> extends { body?: infer B } ? B : never);
 type deleteDecisionInstancePathParam_decisionEvaluationKey = (NonNullable<deleteDecisionInstanceOptions> extends { path: { decisionEvaluationKey: infer P } } ? P : any);
-export type deleteDecisionInstanceInput = deleteDecisionInstanceBody & { decisionEvaluationKey: deleteDecisionInstancePathParam_decisionEvaluationKey };
+export type deleteDecisionInstanceInput = (deleteDecisionInstanceBody | { [K in keyof deleteDecisionInstanceBody]?: never }) & { decisionEvaluationKey: deleteDecisionInstancePathParam_decisionEvaluationKey };
 type deleteDecisionInstancesBatchOperationOptions = Parameters<typeof Sdk.deleteDecisionInstancesBatchOperation>[0];
 type deleteDecisionInstancesBatchOperationBody = (NonNullable<deleteDecisionInstancesBatchOperationOptions> extends { body?: infer B } ? B : never);
 export type deleteDecisionInstancesBatchOperationInput = deleteDecisionInstancesBatchOperationBody;
@@ -219,14 +219,14 @@ export type deleteMappingRuleInput = { mappingRuleId: deleteMappingRulePathParam
 type deleteProcessInstanceOptions = Parameters<typeof Sdk.deleteProcessInstance>[0];
 type deleteProcessInstanceBody = (NonNullable<deleteProcessInstanceOptions> extends { body?: infer B } ? B : never);
 type deleteProcessInstancePathParam_processInstanceKey = (NonNullable<deleteProcessInstanceOptions> extends { path: { processInstanceKey: infer P } } ? P : any);
-export type deleteProcessInstanceInput = deleteProcessInstanceBody & { processInstanceKey: deleteProcessInstancePathParam_processInstanceKey };
+export type deleteProcessInstanceInput = (deleteProcessInstanceBody | { [K in keyof deleteProcessInstanceBody]?: never }) & { processInstanceKey: deleteProcessInstancePathParam_processInstanceKey };
 type deleteProcessInstancesBatchOperationOptions = Parameters<typeof Sdk.deleteProcessInstancesBatchOperation>[0];
 type deleteProcessInstancesBatchOperationBody = (NonNullable<deleteProcessInstancesBatchOperationOptions> extends { body?: infer B } ? B : never);
 export type deleteProcessInstancesBatchOperationInput = deleteProcessInstancesBatchOperationBody;
 type deleteResourceOptions = Parameters<typeof Sdk.deleteResource>[0];
 type deleteResourceBody = (NonNullable<deleteResourceOptions> extends { body?: infer B } ? B : never);
 type deleteResourcePathParam_resourceKey = (NonNullable<deleteResourceOptions> extends { path: { resourceKey: infer P } } ? P : any);
-export type deleteResourceInput = deleteResourceBody & { resourceKey: deleteResourcePathParam_resourceKey };
+export type deleteResourceInput = (deleteResourceBody | { [K in keyof deleteResourceBody]?: never }) & { resourceKey: deleteResourcePathParam_resourceKey };
 type deleteRoleOptions = Parameters<typeof Sdk.deleteRole>[0];
 type deleteRolePathParam_roleId = (NonNullable<deleteRoleOptions> extends { path: { roleId: infer P } } ? P : any);
 export type deleteRoleInput = { roleId: deleteRolePathParam_roleId };
@@ -264,7 +264,7 @@ export type evaluateExpressionInput = evaluateExpressionBody;
 type failJobOptions = Parameters<typeof Sdk.failJob>[0];
 type failJobBody = (NonNullable<failJobOptions> extends { body?: infer B } ? B : never);
 type failJobPathParam_jobKey = (NonNullable<failJobOptions> extends { path: { jobKey: infer P } } ? P : any);
-export type failJobInput = failJobBody & { jobKey: failJobPathParam_jobKey };
+export type failJobInput = (failJobBody | { [K in keyof failJobBody]?: never }) & { jobKey: failJobPathParam_jobKey };
 type getAgentDefinitionOptions = Parameters<typeof Sdk.getAgentDefinition>[0];
 type getAgentDefinitionPathParam_agentDefinitionKey = (NonNullable<getAgentDefinitionOptions> extends { path: { agentDefinitionKey: infer P } } ? P : any);
 export type getAgentDefinitionInput = { agentDefinitionKey: getAgentDefinitionPathParam_agentDefinitionKey };
@@ -508,7 +508,7 @@ export type getProcessDefinitionMessageSubscriptionStatisticsConsistency = {
 type getProcessDefinitionStatisticsOptions = Parameters<typeof Sdk.getProcessDefinitionStatistics>[0];
 type getProcessDefinitionStatisticsBody = (NonNullable<getProcessDefinitionStatisticsOptions> extends { body?: infer B } ? B : never);
 type getProcessDefinitionStatisticsPathParam_processDefinitionKey = (NonNullable<getProcessDefinitionStatisticsOptions> extends { path: { processDefinitionKey: infer P } } ? P : any);
-export type getProcessDefinitionStatisticsInput = getProcessDefinitionStatisticsBody & { processDefinitionKey: getProcessDefinitionStatisticsPathParam_processDefinitionKey };
+export type getProcessDefinitionStatisticsInput = (getProcessDefinitionStatisticsBody | { [K in keyof getProcessDefinitionStatisticsBody]?: never }) & { processDefinitionKey: getProcessDefinitionStatisticsPathParam_processDefinitionKey };
 /** Management of eventual consistency **/
 export type getProcessDefinitionStatisticsConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -728,7 +728,7 @@ export type listSecretsInput = listSecretsBody;
 type lookupUserTaskOptions = Parameters<typeof Sdk.lookupUserTask>[0];
 type lookupUserTaskBody = (NonNullable<lookupUserTaskOptions> extends { body?: infer B } ? B : never);
 type lookupUserTaskPathParam_userTaskKey = (NonNullable<lookupUserTaskOptions> extends { path: { userTaskKey: infer P } } ? P : any);
-export type lookupUserTaskInput = lookupUserTaskBody & { userTaskKey: lookupUserTaskPathParam_userTaskKey };
+export type lookupUserTaskInput = (lookupUserTaskBody | { [K in keyof lookupUserTaskBody]?: never }) & { userTaskKey: lookupUserTaskPathParam_userTaskKey };
 type migrateProcessInstanceOptions = Parameters<typeof Sdk.migrateProcessInstance>[0];
 type migrateProcessInstanceBody = (NonNullable<migrateProcessInstanceOptions> extends { body?: infer B } ? B : never);
 type migrateProcessInstancePathParam_processInstanceKey = (NonNullable<migrateProcessInstanceOptions> extends { path: { processInstanceKey: infer P } } ? P : any);
@@ -760,7 +760,7 @@ export type resetClockInput = void;
 type resolveIncidentOptions = Parameters<typeof Sdk.resolveIncident>[0];
 type resolveIncidentBody = (NonNullable<resolveIncidentOptions> extends { body?: infer B } ? B : never);
 type resolveIncidentPathParam_incidentKey = (NonNullable<resolveIncidentOptions> extends { path: { incidentKey: infer P } } ? P : any);
-export type resolveIncidentInput = resolveIncidentBody & { incidentKey: resolveIncidentPathParam_incidentKey };
+export type resolveIncidentInput = (resolveIncidentBody | { [K in keyof resolveIncidentBody]?: never }) & { incidentKey: resolveIncidentPathParam_incidentKey };
 type resolveIncidentsBatchOperationOptions = Parameters<typeof Sdk.resolveIncidentsBatchOperation>[0];
 type resolveIncidentsBatchOperationBody = (NonNullable<resolveIncidentsBatchOperationOptions> extends { body?: infer B } ? B : never);
 export type resolveIncidentsBatchOperationInput = resolveIncidentsBatchOperationBody;
@@ -782,7 +782,7 @@ export type restoreAsClusterAdminInput = restoreAsClusterAdminBody & { physicalT
 type resumeBatchOperationOptions = Parameters<typeof Sdk.resumeBatchOperation>[0];
 type resumeBatchOperationBody = (NonNullable<resumeBatchOperationOptions> extends { body?: infer B } ? B : never);
 type resumeBatchOperationPathParam_batchOperationKey = (NonNullable<resumeBatchOperationOptions> extends { path: { batchOperationKey: infer P } } ? P : any);
-export type resumeBatchOperationInput = resumeBatchOperationBody & { batchOperationKey: resumeBatchOperationPathParam_batchOperationKey };
+export type resumeBatchOperationInput = (resumeBatchOperationBody | { [K in keyof resumeBatchOperationBody]?: never }) & { batchOperationKey: resumeBatchOperationPathParam_batchOperationKey };
 type resumeClusterExportingOptions = Parameters<typeof Sdk.resumeClusterExporting>[0];
 export type resumeClusterExportingInput = void;
 type resumeExportingOptions = Parameters<typeof Sdk.resumeExporting>[0];
@@ -793,7 +793,7 @@ export type resumeProcessDefinitionsInput = resumeProcessDefinitionsBody;
 type resumeProcessInstanceOptions = Parameters<typeof Sdk.resumeProcessInstance>[0];
 type resumeProcessInstanceBody = (NonNullable<resumeProcessInstanceOptions> extends { body?: infer B } ? B : never);
 type resumeProcessInstancePathParam_processInstanceKey = (NonNullable<resumeProcessInstanceOptions> extends { path: { processInstanceKey: infer P } } ? P : any);
-export type resumeProcessInstanceInput = resumeProcessInstanceBody & { processInstanceKey: resumeProcessInstancePathParam_processInstanceKey };
+export type resumeProcessInstanceInput = (resumeProcessInstanceBody | { [K in keyof resumeProcessInstanceBody]?: never }) & { processInstanceKey: resumeProcessInstancePathParam_processInstanceKey };
 type resumeProcessInstancesBatchOperationOptions = Parameters<typeof Sdk.resumeProcessInstancesBatchOperation>[0];
 type resumeProcessInstancesBatchOperationBody = (NonNullable<resumeProcessInstancesBatchOperationOptions> extends { body?: infer B } ? B : never);
 export type resumeProcessInstancesBatchOperationInput = resumeProcessInstancesBatchOperationBody;
@@ -808,7 +808,7 @@ export type searchAgentDefinitionsConsistency = {
 type searchAgentInstanceHistoryOptions = Parameters<typeof Sdk.searchAgentInstanceHistory>[0];
 type searchAgentInstanceHistoryBody = (NonNullable<searchAgentInstanceHistoryOptions> extends { body?: infer B } ? B : never);
 type searchAgentInstanceHistoryPathParam_agentInstanceKey = (NonNullable<searchAgentInstanceHistoryOptions> extends { path: { agentInstanceKey: infer P } } ? P : any);
-export type searchAgentInstanceHistoryInput = searchAgentInstanceHistoryBody & { agentInstanceKey: searchAgentInstanceHistoryPathParam_agentInstanceKey };
+export type searchAgentInstanceHistoryInput = (searchAgentInstanceHistoryBody | { [K in keyof searchAgentInstanceHistoryBody]?: never }) & { agentInstanceKey: searchAgentInstanceHistoryPathParam_agentInstanceKey };
 /** Management of eventual consistency **/
 export type searchAgentInstanceHistoryConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -865,7 +865,7 @@ export type searchCasesConsistency = {
 type searchClientsForGroupOptions = Parameters<typeof Sdk.searchClientsForGroup>[0];
 type searchClientsForGroupBody = (NonNullable<searchClientsForGroupOptions> extends { body?: infer B } ? B : never);
 type searchClientsForGroupPathParam_groupId = (NonNullable<searchClientsForGroupOptions> extends { path: { groupId: infer P } } ? P : any);
-export type searchClientsForGroupInput = searchClientsForGroupBody & { groupId: searchClientsForGroupPathParam_groupId };
+export type searchClientsForGroupInput = (searchClientsForGroupBody | { [K in keyof searchClientsForGroupBody]?: never }) & { groupId: searchClientsForGroupPathParam_groupId };
 /** Management of eventual consistency **/
 export type searchClientsForGroupConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -874,7 +874,7 @@ export type searchClientsForGroupConsistency = {
 type searchClientsForRoleOptions = Parameters<typeof Sdk.searchClientsForRole>[0];
 type searchClientsForRoleBody = (NonNullable<searchClientsForRoleOptions> extends { body?: infer B } ? B : never);
 type searchClientsForRolePathParam_roleId = (NonNullable<searchClientsForRoleOptions> extends { path: { roleId: infer P } } ? P : any);
-export type searchClientsForRoleInput = searchClientsForRoleBody & { roleId: searchClientsForRolePathParam_roleId };
+export type searchClientsForRoleInput = (searchClientsForRoleBody | { [K in keyof searchClientsForRoleBody]?: never }) & { roleId: searchClientsForRolePathParam_roleId };
 /** Management of eventual consistency **/
 export type searchClientsForRoleConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -883,7 +883,7 @@ export type searchClientsForRoleConsistency = {
 type searchClientsForTenantOptions = Parameters<typeof Sdk.searchClientsForTenant>[0];
 type searchClientsForTenantBody = (NonNullable<searchClientsForTenantOptions> extends { body?: infer B } ? B : never);
 type searchClientsForTenantPathParam_tenantId = (NonNullable<searchClientsForTenantOptions> extends { path: { tenantId: infer P } } ? P : any);
-export type searchClientsForTenantInput = searchClientsForTenantBody & { tenantId: searchClientsForTenantPathParam_tenantId };
+export type searchClientsForTenantInput = (searchClientsForTenantBody | { [K in keyof searchClientsForTenantBody]?: never }) & { tenantId: searchClientsForTenantPathParam_tenantId };
 /** Management of eventual consistency **/
 export type searchClientsForTenantConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -892,7 +892,7 @@ export type searchClientsForTenantConsistency = {
 type searchClusterVariablesOptions = Parameters<typeof Sdk.searchClusterVariables>[0];
 type searchClusterVariablesBody = (NonNullable<searchClusterVariablesOptions> extends { body?: infer B } ? B : never);
 type searchClusterVariablesQueryParam_truncateValues = (NonNullable<searchClusterVariablesOptions> extends { query?: { truncateValues?: infer Q } } ? Q : any);
-export type searchClusterVariablesInput = searchClusterVariablesBody & { truncateValues?: searchClusterVariablesQueryParam_truncateValues };
+export type searchClusterVariablesInput = (searchClusterVariablesBody | { [K in keyof searchClusterVariablesBody]?: never }) & { truncateValues?: searchClusterVariablesQueryParam_truncateValues };
 /** Management of eventual consistency **/
 export type searchClusterVariablesConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -933,7 +933,7 @@ export type searchDecisionRequirementsConsistency = {
 type searchElementInstanceIncidentsOptions = Parameters<typeof Sdk.searchElementInstanceIncidents>[0];
 type searchElementInstanceIncidentsBody = (NonNullable<searchElementInstanceIncidentsOptions> extends { body?: infer B } ? B : never);
 type searchElementInstanceIncidentsPathParam_elementInstanceKey = (NonNullable<searchElementInstanceIncidentsOptions> extends { path: { elementInstanceKey: infer P } } ? P : any);
-export type searchElementInstanceIncidentsInput = searchElementInstanceIncidentsBody & { elementInstanceKey: searchElementInstanceIncidentsPathParam_elementInstanceKey };
+export type searchElementInstanceIncidentsInput = (searchElementInstanceIncidentsBody | { [K in keyof searchElementInstanceIncidentsBody]?: never }) & { elementInstanceKey: searchElementInstanceIncidentsPathParam_elementInstanceKey };
 /** Management of eventual consistency **/
 export type searchElementInstanceIncidentsConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -966,7 +966,7 @@ export type searchGlobalTaskListenersConsistency = {
 type searchGroupIdsForTenantOptions = Parameters<typeof Sdk.searchGroupIdsForTenant>[0];
 type searchGroupIdsForTenantBody = (NonNullable<searchGroupIdsForTenantOptions> extends { body?: infer B } ? B : never);
 type searchGroupIdsForTenantPathParam_tenantId = (NonNullable<searchGroupIdsForTenantOptions> extends { path: { tenantId: infer P } } ? P : any);
-export type searchGroupIdsForTenantInput = searchGroupIdsForTenantBody & { tenantId: searchGroupIdsForTenantPathParam_tenantId };
+export type searchGroupIdsForTenantInput = (searchGroupIdsForTenantBody | { [K in keyof searchGroupIdsForTenantBody]?: never }) & { tenantId: searchGroupIdsForTenantPathParam_tenantId };
 /** Management of eventual consistency **/
 export type searchGroupIdsForTenantConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -983,7 +983,7 @@ export type searchGroupsConsistency = {
 type searchGroupsForRoleOptions = Parameters<typeof Sdk.searchGroupsForRole>[0];
 type searchGroupsForRoleBody = (NonNullable<searchGroupsForRoleOptions> extends { body?: infer B } ? B : never);
 type searchGroupsForRolePathParam_roleId = (NonNullable<searchGroupsForRoleOptions> extends { path: { roleId: infer P } } ? P : any);
-export type searchGroupsForRoleInput = searchGroupsForRoleBody & { roleId: searchGroupsForRolePathParam_roleId };
+export type searchGroupsForRoleInput = (searchGroupsForRoleBody | { [K in keyof searchGroupsForRoleBody]?: never }) & { roleId: searchGroupsForRolePathParam_roleId };
 /** Management of eventual consistency **/
 export type searchGroupsForRoleConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1016,7 +1016,7 @@ export type searchMappingRuleConsistency = {
 type searchMappingRulesForGroupOptions = Parameters<typeof Sdk.searchMappingRulesForGroup>[0];
 type searchMappingRulesForGroupBody = (NonNullable<searchMappingRulesForGroupOptions> extends { body?: infer B } ? B : never);
 type searchMappingRulesForGroupPathParam_groupId = (NonNullable<searchMappingRulesForGroupOptions> extends { path: { groupId: infer P } } ? P : any);
-export type searchMappingRulesForGroupInput = searchMappingRulesForGroupBody & { groupId: searchMappingRulesForGroupPathParam_groupId };
+export type searchMappingRulesForGroupInput = (searchMappingRulesForGroupBody | { [K in keyof searchMappingRulesForGroupBody]?: never }) & { groupId: searchMappingRulesForGroupPathParam_groupId };
 /** Management of eventual consistency **/
 export type searchMappingRulesForGroupConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1025,7 +1025,7 @@ export type searchMappingRulesForGroupConsistency = {
 type searchMappingRulesForRoleOptions = Parameters<typeof Sdk.searchMappingRulesForRole>[0];
 type searchMappingRulesForRoleBody = (NonNullable<searchMappingRulesForRoleOptions> extends { body?: infer B } ? B : never);
 type searchMappingRulesForRolePathParam_roleId = (NonNullable<searchMappingRulesForRoleOptions> extends { path: { roleId: infer P } } ? P : any);
-export type searchMappingRulesForRoleInput = searchMappingRulesForRoleBody & { roleId: searchMappingRulesForRolePathParam_roleId };
+export type searchMappingRulesForRoleInput = (searchMappingRulesForRoleBody | { [K in keyof searchMappingRulesForRoleBody]?: never }) & { roleId: searchMappingRulesForRolePathParam_roleId };
 /** Management of eventual consistency **/
 export type searchMappingRulesForRoleConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1034,7 +1034,7 @@ export type searchMappingRulesForRoleConsistency = {
 type searchMappingRulesForTenantOptions = Parameters<typeof Sdk.searchMappingRulesForTenant>[0];
 type searchMappingRulesForTenantBody = (NonNullable<searchMappingRulesForTenantOptions> extends { body?: infer B } ? B : never);
 type searchMappingRulesForTenantPathParam_tenantId = (NonNullable<searchMappingRulesForTenantOptions> extends { path: { tenantId: infer P } } ? P : any);
-export type searchMappingRulesForTenantInput = searchMappingRulesForTenantBody & { tenantId: searchMappingRulesForTenantPathParam_tenantId };
+export type searchMappingRulesForTenantInput = (searchMappingRulesForTenantBody | { [K in keyof searchMappingRulesForTenantBody]?: never }) & { tenantId: searchMappingRulesForTenantPathParam_tenantId };
 /** Management of eventual consistency **/
 export type searchMappingRulesForTenantConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1067,7 +1067,7 @@ export type searchProcessDefinitionsConsistency = {
 type searchProcessDefinitionVariableNamesOptions = Parameters<typeof Sdk.searchProcessDefinitionVariableNames>[0];
 type searchProcessDefinitionVariableNamesBody = (NonNullable<searchProcessDefinitionVariableNamesOptions> extends { body?: infer B } ? B : never);
 type searchProcessDefinitionVariableNamesPathParam_processDefinitionKey = (NonNullable<searchProcessDefinitionVariableNamesOptions> extends { path: { processDefinitionKey: infer P } } ? P : any);
-export type searchProcessDefinitionVariableNamesInput = searchProcessDefinitionVariableNamesBody & { processDefinitionKey: searchProcessDefinitionVariableNamesPathParam_processDefinitionKey };
+export type searchProcessDefinitionVariableNamesInput = (searchProcessDefinitionVariableNamesBody | { [K in keyof searchProcessDefinitionVariableNamesBody]?: never }) & { processDefinitionKey: searchProcessDefinitionVariableNamesPathParam_processDefinitionKey };
 /** Management of eventual consistency **/
 export type searchProcessDefinitionVariableNamesConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1076,7 +1076,7 @@ export type searchProcessDefinitionVariableNamesConsistency = {
 type searchProcessInstanceIncidentsOptions = Parameters<typeof Sdk.searchProcessInstanceIncidents>[0];
 type searchProcessInstanceIncidentsBody = (NonNullable<searchProcessInstanceIncidentsOptions> extends { body?: infer B } ? B : never);
 type searchProcessInstanceIncidentsPathParam_processInstanceKey = (NonNullable<searchProcessInstanceIncidentsOptions> extends { path: { processInstanceKey: infer P } } ? P : any);
-export type searchProcessInstanceIncidentsInput = searchProcessInstanceIncidentsBody & { processInstanceKey: searchProcessInstanceIncidentsPathParam_processInstanceKey };
+export type searchProcessInstanceIncidentsInput = (searchProcessInstanceIncidentsBody | { [K in keyof searchProcessInstanceIncidentsBody]?: never }) & { processInstanceKey: searchProcessInstanceIncidentsPathParam_processInstanceKey };
 /** Management of eventual consistency **/
 export type searchProcessInstanceIncidentsConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1109,7 +1109,7 @@ export type searchRolesConsistency = {
 type searchRolesForGroupOptions = Parameters<typeof Sdk.searchRolesForGroup>[0];
 type searchRolesForGroupBody = (NonNullable<searchRolesForGroupOptions> extends { body?: infer B } ? B : never);
 type searchRolesForGroupPathParam_groupId = (NonNullable<searchRolesForGroupOptions> extends { path: { groupId: infer P } } ? P : any);
-export type searchRolesForGroupInput = searchRolesForGroupBody & { groupId: searchRolesForGroupPathParam_groupId };
+export type searchRolesForGroupInput = (searchRolesForGroupBody | { [K in keyof searchRolesForGroupBody]?: never }) & { groupId: searchRolesForGroupPathParam_groupId };
 /** Management of eventual consistency **/
 export type searchRolesForGroupConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1118,7 +1118,7 @@ export type searchRolesForGroupConsistency = {
 type searchRolesForTenantOptions = Parameters<typeof Sdk.searchRolesForTenant>[0];
 type searchRolesForTenantBody = (NonNullable<searchRolesForTenantOptions> extends { body?: infer B } ? B : never);
 type searchRolesForTenantPathParam_tenantId = (NonNullable<searchRolesForTenantOptions> extends { path: { tenantId: infer P } } ? P : any);
-export type searchRolesForTenantInput = searchRolesForTenantBody & { tenantId: searchRolesForTenantPathParam_tenantId };
+export type searchRolesForTenantInput = (searchRolesForTenantBody | { [K in keyof searchRolesForTenantBody]?: never }) & { tenantId: searchRolesForTenantPathParam_tenantId };
 /** Management of eventual consistency **/
 export type searchRolesForTenantConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1143,7 +1143,7 @@ export type searchUsersConsistency = {
 type searchUsersForGroupOptions = Parameters<typeof Sdk.searchUsersForGroup>[0];
 type searchUsersForGroupBody = (NonNullable<searchUsersForGroupOptions> extends { body?: infer B } ? B : never);
 type searchUsersForGroupPathParam_groupId = (NonNullable<searchUsersForGroupOptions> extends { path: { groupId: infer P } } ? P : any);
-export type searchUsersForGroupInput = searchUsersForGroupBody & { groupId: searchUsersForGroupPathParam_groupId };
+export type searchUsersForGroupInput = (searchUsersForGroupBody | { [K in keyof searchUsersForGroupBody]?: never }) & { groupId: searchUsersForGroupPathParam_groupId };
 /** Management of eventual consistency **/
 export type searchUsersForGroupConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1152,7 +1152,7 @@ export type searchUsersForGroupConsistency = {
 type searchUsersForRoleOptions = Parameters<typeof Sdk.searchUsersForRole>[0];
 type searchUsersForRoleBody = (NonNullable<searchUsersForRoleOptions> extends { body?: infer B } ? B : never);
 type searchUsersForRolePathParam_roleId = (NonNullable<searchUsersForRoleOptions> extends { path: { roleId: infer P } } ? P : any);
-export type searchUsersForRoleInput = searchUsersForRoleBody & { roleId: searchUsersForRolePathParam_roleId };
+export type searchUsersForRoleInput = (searchUsersForRoleBody | { [K in keyof searchUsersForRoleBody]?: never }) & { roleId: searchUsersForRolePathParam_roleId };
 /** Management of eventual consistency **/
 export type searchUsersForRoleConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1161,7 +1161,7 @@ export type searchUsersForRoleConsistency = {
 type searchUsersForTenantOptions = Parameters<typeof Sdk.searchUsersForTenant>[0];
 type searchUsersForTenantBody = (NonNullable<searchUsersForTenantOptions> extends { body?: infer B } ? B : never);
 type searchUsersForTenantPathParam_tenantId = (NonNullable<searchUsersForTenantOptions> extends { path: { tenantId: infer P } } ? P : any);
-export type searchUsersForTenantInput = searchUsersForTenantBody & { tenantId: searchUsersForTenantPathParam_tenantId };
+export type searchUsersForTenantInput = (searchUsersForTenantBody | { [K in keyof searchUsersForTenantBody]?: never }) & { tenantId: searchUsersForTenantPathParam_tenantId };
 /** Management of eventual consistency **/
 export type searchUsersForTenantConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1170,7 +1170,7 @@ export type searchUsersForTenantConsistency = {
 type searchUserTaskAuditLogsOptions = Parameters<typeof Sdk.searchUserTaskAuditLogs>[0];
 type searchUserTaskAuditLogsBody = (NonNullable<searchUserTaskAuditLogsOptions> extends { body?: infer B } ? B : never);
 type searchUserTaskAuditLogsPathParam_userTaskKey = (NonNullable<searchUserTaskAuditLogsOptions> extends { path: { userTaskKey: infer P } } ? P : any);
-export type searchUserTaskAuditLogsInput = searchUserTaskAuditLogsBody & { userTaskKey: searchUserTaskAuditLogsPathParam_userTaskKey };
+export type searchUserTaskAuditLogsInput = (searchUserTaskAuditLogsBody | { [K in keyof searchUserTaskAuditLogsBody]?: never }) & { userTaskKey: searchUserTaskAuditLogsPathParam_userTaskKey };
 /** Management of eventual consistency **/
 export type searchUserTaskAuditLogsConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1180,7 +1180,7 @@ type searchUserTaskEffectiveVariablesOptions = Parameters<typeof Sdk.searchUserT
 type searchUserTaskEffectiveVariablesBody = (NonNullable<searchUserTaskEffectiveVariablesOptions> extends { body?: infer B } ? B : never);
 type searchUserTaskEffectiveVariablesPathParam_userTaskKey = (NonNullable<searchUserTaskEffectiveVariablesOptions> extends { path: { userTaskKey: infer P } } ? P : any);
 type searchUserTaskEffectiveVariablesQueryParam_truncateValues = (NonNullable<searchUserTaskEffectiveVariablesOptions> extends { query?: { truncateValues?: infer Q } } ? Q : any);
-export type searchUserTaskEffectiveVariablesInput = searchUserTaskEffectiveVariablesBody & { userTaskKey: searchUserTaskEffectiveVariablesPathParam_userTaskKey; truncateValues?: searchUserTaskEffectiveVariablesQueryParam_truncateValues };
+export type searchUserTaskEffectiveVariablesInput = (searchUserTaskEffectiveVariablesBody | { [K in keyof searchUserTaskEffectiveVariablesBody]?: never }) & { userTaskKey: searchUserTaskEffectiveVariablesPathParam_userTaskKey; truncateValues?: searchUserTaskEffectiveVariablesQueryParam_truncateValues };
 /** Management of eventual consistency **/
 export type searchUserTaskEffectiveVariablesConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1198,7 +1198,7 @@ type searchUserTaskVariablesOptions = Parameters<typeof Sdk.searchUserTaskVariab
 type searchUserTaskVariablesBody = (NonNullable<searchUserTaskVariablesOptions> extends { body?: infer B } ? B : never);
 type searchUserTaskVariablesPathParam_userTaskKey = (NonNullable<searchUserTaskVariablesOptions> extends { path: { userTaskKey: infer P } } ? P : any);
 type searchUserTaskVariablesQueryParam_truncateValues = (NonNullable<searchUserTaskVariablesOptions> extends { query?: { truncateValues?: infer Q } } ? Q : any);
-export type searchUserTaskVariablesInput = searchUserTaskVariablesBody & { userTaskKey: searchUserTaskVariablesPathParam_userTaskKey; truncateValues?: searchUserTaskVariablesQueryParam_truncateValues };
+export type searchUserTaskVariablesInput = (searchUserTaskVariablesBody | { [K in keyof searchUserTaskVariablesBody]?: never }) & { userTaskKey: searchUserTaskVariablesPathParam_userTaskKey; truncateValues?: searchUserTaskVariablesQueryParam_truncateValues };
 /** Management of eventual consistency **/
 export type searchUserTaskVariablesConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1207,7 +1207,7 @@ export type searchUserTaskVariablesConsistency = {
 type searchVariableHistoryOptions = Parameters<typeof Sdk.searchVariableHistory>[0];
 type searchVariableHistoryBody = (NonNullable<searchVariableHistoryOptions> extends { body?: infer B } ? B : never);
 type searchVariableHistoryQueryParam_truncateValues = (NonNullable<searchVariableHistoryOptions> extends { query?: { truncateValues?: infer Q } } ? Q : any);
-export type searchVariableHistoryInput = searchVariableHistoryBody & { truncateValues?: searchVariableHistoryQueryParam_truncateValues };
+export type searchVariableHistoryInput = (searchVariableHistoryBody | { [K in keyof searchVariableHistoryBody]?: never }) & { truncateValues?: searchVariableHistoryQueryParam_truncateValues };
 /** Management of eventual consistency **/
 export type searchVariableHistoryConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1216,7 +1216,7 @@ export type searchVariableHistoryConsistency = {
 type searchVariablesOptions = Parameters<typeof Sdk.searchVariables>[0];
 type searchVariablesBody = (NonNullable<searchVariablesOptions> extends { body?: infer B } ? B : never);
 type searchVariablesQueryParam_truncateValues = (NonNullable<searchVariablesOptions> extends { query?: { truncateValues?: infer Q } } ? Q : any);
-export type searchVariablesInput = searchVariablesBody & { truncateValues?: searchVariablesQueryParam_truncateValues };
+export type searchVariablesInput = (searchVariablesBody | { [K in keyof searchVariablesBody]?: never }) & { truncateValues?: searchVariablesQueryParam_truncateValues };
 /** Management of eventual consistency **/
 export type searchVariablesConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
@@ -1225,14 +1225,14 @@ export type searchVariablesConsistency = {
 type suspendBatchOperationOptions = Parameters<typeof Sdk.suspendBatchOperation>[0];
 type suspendBatchOperationBody = (NonNullable<suspendBatchOperationOptions> extends { body?: infer B } ? B : never);
 type suspendBatchOperationPathParam_batchOperationKey = (NonNullable<suspendBatchOperationOptions> extends { path: { batchOperationKey: infer P } } ? P : any);
-export type suspendBatchOperationInput = suspendBatchOperationBody & { batchOperationKey: suspendBatchOperationPathParam_batchOperationKey };
+export type suspendBatchOperationInput = (suspendBatchOperationBody | { [K in keyof suspendBatchOperationBody]?: never }) & { batchOperationKey: suspendBatchOperationPathParam_batchOperationKey };
 type suspendProcessDefinitionsOptions = Parameters<typeof Sdk.suspendProcessDefinitions>[0];
 type suspendProcessDefinitionsBody = (NonNullable<suspendProcessDefinitionsOptions> extends { body?: infer B } ? B : never);
 export type suspendProcessDefinitionsInput = suspendProcessDefinitionsBody;
 type suspendProcessInstanceOptions = Parameters<typeof Sdk.suspendProcessInstance>[0];
 type suspendProcessInstanceBody = (NonNullable<suspendProcessInstanceOptions> extends { body?: infer B } ? B : never);
 type suspendProcessInstancePathParam_processInstanceKey = (NonNullable<suspendProcessInstanceOptions> extends { path: { processInstanceKey: infer P } } ? P : any);
-export type suspendProcessInstanceInput = suspendProcessInstanceBody & { processInstanceKey: suspendProcessInstancePathParam_processInstanceKey };
+export type suspendProcessInstanceInput = (suspendProcessInstanceBody | { [K in keyof suspendProcessInstanceBody]?: never }) & { processInstanceKey: suspendProcessInstancePathParam_processInstanceKey };
 type suspendProcessInstancesBatchOperationOptions = Parameters<typeof Sdk.suspendProcessInstancesBatchOperation>[0];
 type suspendProcessInstancesBatchOperationBody = (NonNullable<suspendProcessInstancesBatchOperationOptions> extends { body?: infer B } ? B : never);
 export type suspendProcessInstancesBatchOperationInput = suspendProcessInstancesBatchOperationBody;
@@ -1254,7 +1254,7 @@ export type takeRuntimeBackupInput = takeRuntimeBackupBody;
 type takeRuntimeBackupAsClusterAdminOptions = Parameters<typeof Sdk.takeRuntimeBackupAsClusterAdmin>[0];
 type takeRuntimeBackupAsClusterAdminBody = (NonNullable<takeRuntimeBackupAsClusterAdminOptions> extends { body?: infer B } ? B : never);
 type takeRuntimeBackupAsClusterAdminQueryParam_physicalTenantId = (NonNullable<takeRuntimeBackupAsClusterAdminOptions> extends { query?: { physicalTenantId?: infer Q } } ? Q : any);
-export type takeRuntimeBackupAsClusterAdminInput = takeRuntimeBackupAsClusterAdminBody & { physicalTenantId?: takeRuntimeBackupAsClusterAdminQueryParam_physicalTenantId };
+export type takeRuntimeBackupAsClusterAdminInput = (takeRuntimeBackupAsClusterAdminBody | { [K in keyof takeRuntimeBackupAsClusterAdminBody]?: never }) & { physicalTenantId?: takeRuntimeBackupAsClusterAdminQueryParam_physicalTenantId };
 type throwJobErrorOptions = Parameters<typeof Sdk.throwJobError>[0];
 type throwJobErrorBody = (NonNullable<throwJobErrorOptions> extends { body?: infer B } ? B : never);
 type throwJobErrorPathParam_jobKey = (NonNullable<throwJobErrorOptions> extends { path: { jobKey: infer P } } ? P : any);
@@ -1262,7 +1262,7 @@ export type throwJobErrorInput = throwJobErrorBody & { jobKey: throwJobErrorPath
 type triggerClusterRebalanceOptions = Parameters<typeof Sdk.triggerClusterRebalance>[0];
 type triggerClusterRebalanceBody = (NonNullable<triggerClusterRebalanceOptions> extends { body?: infer B } ? B : never);
 type triggerClusterRebalanceQueryParam_dryRun = (NonNullable<triggerClusterRebalanceOptions> extends { query?: { dryRun?: infer Q } } ? Q : any);
-export type triggerClusterRebalanceInput = triggerClusterRebalanceBody & { dryRun?: triggerClusterRebalanceQueryParam_dryRun };
+export type triggerClusterRebalanceInput = (triggerClusterRebalanceBody | { [K in keyof triggerClusterRebalanceBody]?: never }) & { dryRun?: triggerClusterRebalanceQueryParam_dryRun };
 type unassignClientFromGroupOptions = Parameters<typeof Sdk.unassignClientFromGroup>[0];
 type unassignClientFromGroupPathParam_groupId = (NonNullable<unassignClientFromGroupOptions> extends { path: { groupId: infer P } } ? P : any);
 type unassignClientFromGroupPathParam_clientId = (NonNullable<unassignClientFromGroupOptions> extends { path: { clientId: infer P } } ? P : any);
@@ -1344,7 +1344,7 @@ export type updateJobsBatchOperationInput = updateJobsBatchOperationBody;
 type updateMappingRuleOptions = Parameters<typeof Sdk.updateMappingRule>[0];
 type updateMappingRuleBody = (NonNullable<updateMappingRuleOptions> extends { body?: infer B } ? B : never);
 type updateMappingRulePathParam_mappingRuleId = (NonNullable<updateMappingRuleOptions> extends { path: { mappingRuleId: infer P } } ? P : any);
-export type updateMappingRuleInput = updateMappingRuleBody & { mappingRuleId: updateMappingRulePathParam_mappingRuleId };
+export type updateMappingRuleInput = (updateMappingRuleBody | { [K in keyof updateMappingRuleBody]?: never }) & { mappingRuleId: updateMappingRulePathParam_mappingRuleId };
 type updateRoleOptions = Parameters<typeof Sdk.updateRole>[0];
 type updateRoleBody = (NonNullable<updateRoleOptions> extends { body?: infer B } ? B : never);
 type updateRolePathParam_roleId = (NonNullable<updateRoleOptions> extends { path: { roleId: infer P } } ? P : any);
@@ -1365,7 +1365,7 @@ export type updateUserInput = updateUserBody & { username: updateUserPathParam_u
 type updateUserTaskOptions = Parameters<typeof Sdk.updateUserTask>[0];
 type updateUserTaskBody = (NonNullable<updateUserTaskOptions> extends { body?: infer B } ? B : never);
 type updateUserTaskPathParam_userTaskKey = (NonNullable<updateUserTaskOptions> extends { path: { userTaskKey: infer P } } ? P : any);
-export type updateUserTaskInput = updateUserTaskBody & { userTaskKey: updateUserTaskPathParam_userTaskKey };
+export type updateUserTaskInput = (updateUserTaskBody | { [K in keyof updateUserTaskBody]?: never }) & { userTaskKey: updateUserTaskPathParam_userTaskKey };
 const VOID_RESPONSES = new Set(['zDeleteAuthorizationResponse', 'zUpdateAuthorizationResponse', 'zDeleteRuntimeBackupStateResponse', 'zDeleteRuntimeBackupResponse', 'zDeleteHistoryBackupResponse', 'zCancelBatchOperationResponse', 'zResumeBatchOperationResponse', 'zSuspendBatchOperationResponse', 'zPinClockResponse', 'zResetClockResponse', 'zDeleteGlobalClusterVariableResponse', 'zDeleteTenantClusterVariableResponse', 'zDeleteDecisionInstanceResponse', 'zDeleteDocumentResponse', 'zActivateAdHocSubProcessActivitiesResponse', 'zCreateElementInstanceVariablesResponse', 'zPauseExportingResponse', 'zResumeExportingResponse', 'zDeleteGlobalTaskListenerResponse', 'zDeleteGroupResponse', 'zUnassignClientFromGroupResponse', 'zAssignClientToGroupResponse', 'zUnassignMappingRuleFromGroupResponse', 'zAssignMappingRuleToGroupResponse', 'zUnassignUserFromGroupResponse', 'zAssignUserToGroupResponse', 'zResolveIncidentResponse', 'zUpdateJobResponse', 'zCompleteJobResponse', 'zThrowJobErrorResponse', 'zFailJobResponse', 'zDeleteMappingRuleResponse', 'zAnswerProbeResponse', 'zAssignProcessInstanceBusinessIdResponse', 'zCancelProcessInstanceResponse', 'zDeleteProcessInstanceResponse', 'zMigrateProcessInstanceResponse', 'zModifyProcessInstanceResponse', 'zResumeProcessInstanceResponse', 'zSuspendProcessInstanceResponse', 'zDeleteRoleResponse', 'zUnassignRoleFromClientResponse', 'zAssignRoleToClientResponse', 'zUnassignRoleFromGroupResponse', 'zAssignRoleToGroupResponse', 'zUnassignRoleFromMappingRuleResponse', 'zAssignRoleToMappingRuleResponse', 'zUnassignRoleFromUserResponse', 'zAssignRoleToUserResponse', 'zGetStatusResponse', 'zDeleteTenantResponse', 'zUnassignClientFromTenantResponse', 'zAssignClientToTenantResponse', 'zUnassignGroupFromTenantResponse', 'zAssignGroupToTenantResponse', 'zUnassignMappingRuleFromTenantResponse', 'zAssignMappingRuleToTenantResponse', 'zUnassignRoleFromTenantResponse', 'zAssignRoleToTenantResponse', 'zUnassignUserFromTenantResponse', 'zAssignUserToTenantResponse', 'zPauseClusterExportingResponse', 'zResumeClusterExportingResponse', 'zDeleteRuntimeBackupStateAsClusterAdminResponse', 'zDeleteRuntimeBackupAsClusterAdminResponse', 'zDeleteHistoryBackupAsClusterAdminResponse', 'zDeleteUserResponse', 'zUpdateUserTaskResponse', 'zUnassignUserTaskResponse', 'zAssignUserTaskResponse', 'zCompleteUserTaskResponse']);
 /** Extended deployment result with typed buckets for direct access to deployed artifacts. */
 export interface ExtendedDeploymentResult extends _DataOf<typeof Sdk.createDeployment> {
@@ -1469,7 +1469,7 @@ export function activateJobs(core: CamundaCore, arg: any, options?: OperationOpt
     const _body = arg;
     let envelope: any = {};
     envelope.body = _body;
-    if (envelope.body && envelope.body.tenantFilter !== 'ASSIGNED' && rt._config.defaultTenantId !== undefined && rt._config.defaultTenantId !== null && (!Array.isArray(envelope.body.tenantIds) || envelope.body.tenantIds.length === 0)) {
+    if (envelope.body && envelope.body?.tenantFilter !== 'ASSIGNED' && rt._config.defaultTenantId !== undefined && rt._config.defaultTenantId !== null && (!Array.isArray(envelope.body?.tenantIds) || envelope.body.tenantIds.length === 0)) {
       envelope.body = { ...envelope.body, tenantIds: [rt._config.defaultTenantId] };
       rt._log.trace(() => ['tenant.default.inject', { op: 'activateJobs', tenantIds: [rt._config.defaultTenantId] }]);
     }
@@ -1547,7 +1547,7 @@ export function activateProbes(core: CamundaCore, arg: any, options?: OperationO
     const _body = arg;
     let envelope: any = {};
     envelope.body = _body;
-    if (envelope.body && envelope.body.tenantFilter !== 'ASSIGNED' && rt._config.defaultTenantId !== undefined && rt._config.defaultTenantId !== null && (!Array.isArray(envelope.body.tenantIds) || envelope.body.tenantIds.length === 0)) {
+    if (envelope.body && envelope.body?.tenantFilter !== 'ASSIGNED' && rt._config.defaultTenantId !== undefined && rt._config.defaultTenantId !== null && (!Array.isArray(envelope.body?.tenantIds) || envelope.body.tenantIds.length === 0)) {
       envelope.body = { ...envelope.body, tenantIds: [rt._config.defaultTenantId] };
       rt._log.trace(() => ['tenant.default.inject', { op: 'activateProbes', tenantIds: [rt._config.defaultTenantId] }]);
     }
@@ -2747,7 +2747,7 @@ export function cancelBatchOperation(core: CamundaCore, arg: any, options?: Oper
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/cancelBatchOperation.gen');
       if (envelope.body !== undefined) {
@@ -2872,7 +2872,7 @@ export function cancelProcessInstance(core: CamundaCore, arg: any, options?: Ope
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/cancelProcessInstance.gen');
       if (envelope.body !== undefined) {
@@ -3141,7 +3141,7 @@ export function completeJob(core: CamundaCore, arg: any, options?: OperationOpti
     const { jobKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { jobKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/completeJob.gen');
       if (envelope.body !== undefined) {
@@ -3211,7 +3211,7 @@ export function completeUserTask(core: CamundaCore, arg: any, options?: Operatio
     const { userTaskKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { userTaskKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/completeUserTask.gen');
       if (envelope.body !== undefined) {
@@ -4072,7 +4072,7 @@ export function createGlobalTaskListener(core: CamundaCore, arg: any, options?: 
  * @operationId createGroup
  * @tags Group
  */
-export function createGroup(core: CamundaCore, input: createGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createGroup>>;
+export function createGroup(core: CamundaCore, input?: createGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createGroup>>;
 export function createGroup(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -4136,7 +4136,7 @@ export function createGroup(core: CamundaCore, arg: any, options?: OperationOpti
  * @operationId createMappingRule
  * @tags Mapping rule
  */
-export function createMappingRule(core: CamundaCore, input: createMappingRuleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createMappingRule>>;
+export function createMappingRule(core: CamundaCore, input?: createMappingRuleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createMappingRule>>;
 export function createMappingRule(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -4355,7 +4355,7 @@ export function createProcessInstance(core: CamundaCore, arg: any, options?: Ope
  * @operationId createRole
  * @tags Role
  */
-export function createRole(core: CamundaCore, input: createRoleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createRole>>;
+export function createRole(core: CamundaCore, input?: createRoleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createRole>>;
 export function createRole(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -4683,7 +4683,7 @@ export function deleteDecisionInstance(core: CamundaCore, arg: any, options?: Op
     const { decisionEvaluationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { decisionEvaluationKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/deleteDecisionInstance.gen');
       if (envelope.body !== undefined) {
@@ -5282,7 +5282,7 @@ export function deleteProcessInstance(core: CamundaCore, arg: any, options?: Ope
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/deleteProcessInstance.gen');
       if (envelope.body !== undefined) {
@@ -5442,7 +5442,7 @@ export function deleteResource(core: CamundaCore, arg: any, options?: OperationO
     const { resourceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { resourceKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/deleteResource.gen');
       if (envelope.body !== undefined) {
@@ -6233,7 +6233,7 @@ export function failJob(core: CamundaCore, arg: any, options?: OperationOptions)
     const { jobKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { jobKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/failJob.gen');
       if (envelope.body !== undefined) {
@@ -6350,7 +6350,7 @@ export function getAgentDefinition(core: CamundaCore, arg: any, /** Management o
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getAgentDefinition', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getAgentDefinition', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -6418,7 +6418,7 @@ export function getAgentInstance(core: CamundaCore, arg: any, /** Management of 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getAgentInstance', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getAgentInstance', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -6486,7 +6486,7 @@ export function getAuditLog(core: CamundaCore, arg: any, /** Management of event
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getAuditLog', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getAuditLog', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -6605,7 +6605,7 @@ export function getAuthorization(core: CamundaCore, arg: any, /** Management of 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getAuthorization', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getAuthorization', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -6673,7 +6673,7 @@ export function getBatchOperation(core: CamundaCore, arg: any, /** Management of
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getBatchOperation', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getBatchOperation', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7063,7 +7063,7 @@ export function getDecisionDefinition(core: CamundaCore, arg: any, /** Managemen
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getDecisionDefinition', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getDecisionDefinition', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7131,7 +7131,7 @@ export function getDecisionDefinitionXml(core: CamundaCore, arg: any, /** Manage
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getDecisionDefinitionXML', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getDecisionDefinitionXML', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7199,7 +7199,7 @@ export function getDecisionInstance(core: CamundaCore, arg: any, /** Management 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getDecisionInstance', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getDecisionInstance', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7267,7 +7267,7 @@ export function getDecisionRequirements(core: CamundaCore, arg: any, /** Managem
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getDecisionRequirements', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getDecisionRequirements', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7335,7 +7335,7 @@ export function getDecisionRequirementsXml(core: CamundaCore, arg: any, /** Mana
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getDecisionRequirementsXML', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getDecisionRequirementsXML', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7475,7 +7475,7 @@ export function getElementInstance(core: CamundaCore, arg: any, /** Management o
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getElementInstance', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getElementInstance', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7602,7 +7602,7 @@ export function getFormByKey(core: CamundaCore, arg: any, /** Management of even
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getFormByKey', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getFormByKey', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7670,7 +7670,7 @@ export function getGlobalClusterVariable(core: CamundaCore, arg: any, /** Manage
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getGlobalClusterVariable', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getGlobalClusterVariable', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7739,7 +7739,7 @@ export function getGlobalJobStatistics(core: CamundaCore, arg: any, /** Manageme
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getGlobalJobStatistics', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getGlobalJobStatistics', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7807,7 +7807,7 @@ export function getGlobalTaskListener(core: CamundaCore, arg: any, /** Managemen
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getGlobalTaskListener', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getGlobalTaskListener', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -7875,7 +7875,7 @@ export function getGroup(core: CamundaCore, arg: any, /** Management of eventual
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getGroup', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getGroup', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8083,7 +8083,7 @@ export function getIncident(core: CamundaCore, arg: any, /** Management of event
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getIncident', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getIncident', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8152,7 +8152,7 @@ export function getJobErrorStatistics(core: CamundaCore, arg: any, /** Managemen
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getJobErrorStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getJobErrorStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8223,7 +8223,7 @@ export function getJobTimeSeriesStatistics(core: CamundaCore, arg: any, /** Mana
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getJobTimeSeriesStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getJobTimeSeriesStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8292,7 +8292,7 @@ export function getJobTypeStatistics(core: CamundaCore, arg: any, /** Management
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getJobTypeStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getJobTypeStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8361,7 +8361,7 @@ export function getJobWorkerStatistics(core: CamundaCore, arg: any, /** Manageme
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getJobWorkerStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getJobWorkerStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8481,7 +8481,7 @@ export function getMappingRule(core: CamundaCore, arg: any, /** Management of ev
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getMappingRule', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getMappingRule', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8549,7 +8549,7 @@ export function getProcessDefinition(core: CamundaCore, arg: any, /** Management
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessDefinition', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessDefinition', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8564,7 +8564,7 @@ export function getProcessDefinition(core: CamundaCore, arg: any, /** Management
  * @tags Process definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function getProcessDefinitionInstanceStatistics(core: CamundaCore, input: getProcessDefinitionInstanceStatisticsInput, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionInstanceStatistics>>;
+export function getProcessDefinitionInstanceStatistics(core: CamundaCore, input: getProcessDefinitionInstanceStatisticsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionInstanceStatistics>>;
 export function getProcessDefinitionInstanceStatistics(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -8618,7 +8618,7 @@ export function getProcessDefinitionInstanceStatistics(core: CamundaCore, arg: a
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessDefinitionInstanceStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessDefinitionInstanceStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8688,7 +8688,7 @@ export function getProcessDefinitionInstanceVersionStatistics(core: CamundaCore,
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessDefinitionInstanceVersionStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessDefinitionInstanceVersionStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8703,7 +8703,7 @@ export function getProcessDefinitionInstanceVersionStatistics(core: CamundaCore,
  * @tags Process definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function getProcessDefinitionMessageSubscriptionStatistics(core: CamundaCore, input: getProcessDefinitionMessageSubscriptionStatisticsInput, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionMessageSubscriptionStatistics>>;
+export function getProcessDefinitionMessageSubscriptionStatistics(core: CamundaCore, input: getProcessDefinitionMessageSubscriptionStatisticsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionMessageSubscriptionStatistics>>;
 export function getProcessDefinitionMessageSubscriptionStatistics(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -8757,7 +8757,7 @@ export function getProcessDefinitionMessageSubscriptionStatistics(core: CamundaC
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessDefinitionMessageSubscriptionStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessDefinitionMessageSubscriptionStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8780,7 +8780,7 @@ export function getProcessDefinitionStatistics(core: CamundaCore, arg: any, /** 
     const { processDefinitionKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processDefinitionKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/getProcessDefinitionStatistics.gen');
       if (envelope.body !== undefined) {
@@ -8831,7 +8831,7 @@ export function getProcessDefinitionStatistics(core: CamundaCore, arg: any, /** 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessDefinitionStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessDefinitionStatistics', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8899,7 +8899,7 @@ export function getProcessDefinitionXml(core: CamundaCore, arg: any, /** Managem
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessDefinitionXML', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessDefinitionXML', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -8967,7 +8967,7 @@ export function getProcessInstance(core: CamundaCore, arg: any, /** Management o
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessInstance', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessInstance', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9035,7 +9035,7 @@ export function getProcessInstanceCallHierarchy(core: CamundaCore, arg: any, /**
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessInstanceCallHierarchy', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessInstanceCallHierarchy', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9103,7 +9103,7 @@ export function getProcessInstanceSequenceFlows(core: CamundaCore, arg: any, /**
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessInstanceSequenceFlows', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessInstanceSequenceFlows', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9171,7 +9171,7 @@ export function getProcessInstanceStatistics(core: CamundaCore, arg: any, /** Ma
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessInstanceStatistics', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessInstanceStatistics', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9242,7 +9242,7 @@ export function getProcessInstanceStatisticsByDefinition(core: CamundaCore, arg:
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessInstanceStatisticsByDefinition', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessInstanceStatisticsByDefinition', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9258,7 +9258,7 @@ export function getProcessInstanceStatisticsByDefinition(core: CamundaCore, arg:
  * @tags Incident
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function getProcessInstanceStatisticsByError(core: CamundaCore, input: getProcessInstanceStatisticsByErrorInput, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessInstanceStatisticsByError>>;
+export function getProcessInstanceStatisticsByError(core: CamundaCore, input: getProcessInstanceStatisticsByErrorInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessInstanceStatisticsByError>>;
 export function getProcessInstanceStatisticsByError(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -9312,7 +9312,7 @@ export function getProcessInstanceStatisticsByError(core: CamundaCore, arg: any,
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessInstanceStatisticsByError', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessInstanceStatisticsByError', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9380,7 +9380,7 @@ export function getProcessInstanceWaitStateStatistics(core: CamundaCore, arg: an
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getProcessInstanceWaitStateStatistics', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getProcessInstanceWaitStateStatistics', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9454,7 +9454,7 @@ export function getResource(core: CamundaCore, arg: any, /** Management of event
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getResource', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getResource', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9532,7 +9532,7 @@ export function getResourceContent(core: CamundaCore, arg: any, /** Management o
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getResourceContent', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getResourceContent', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9606,7 +9606,7 @@ export function getResourceContentBinary(core: CamundaCore, arg: any, /** Manage
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getResourceContentBinary', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getResourceContentBinary', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -9725,7 +9725,7 @@ export function getRole(core: CamundaCore, arg: any, /** Management of eventual 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getRole', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getRole', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10053,7 +10053,7 @@ export function getStartProcessForm(core: CamundaCore, arg: any, /** Management 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getStartProcessForm', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getStartProcessForm', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10228,7 +10228,7 @@ export function getTenant(core: CamundaCore, arg: any, /** Management of eventua
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getTenant', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getTenant', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10296,7 +10296,7 @@ export function getTenantClusterVariable(core: CamundaCore, arg: any, /** Manage
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getTenantClusterVariable', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getTenantClusterVariable', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10415,7 +10415,7 @@ export function getUsageMetrics(core: CamundaCore, arg: any, /** Management of e
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getUsageMetrics', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getUsageMetrics', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10483,7 +10483,7 @@ export function getUser(core: CamundaCore, arg: any, /** Management of eventual 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getUser', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getUser', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10551,7 +10551,7 @@ export function getUserTask(core: CamundaCore, arg: any, /** Management of event
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getUserTask', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getUserTask', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10621,7 +10621,7 @@ export function getUserTaskForm(core: CamundaCore, arg: any, /** Management of e
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getUserTaskForm', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getUserTaskForm', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10693,7 +10693,7 @@ export function getVariable(core: CamundaCore, arg: any, /** Management of event
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getVariable', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getVariable', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -10765,7 +10765,7 @@ export function getVariableHistoryItem(core: CamundaCore, arg: any, /** Manageme
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('getVariableHistoryItem', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('getVariableHistoryItem', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -11065,7 +11065,7 @@ export function listRuntimeBackupsAsClusterAdmin(core: CamundaCore, arg: any, op
  * @operationId listSecrets
  * @tags Secret
  */
-export function listSecrets(core: CamundaCore, input: listSecretsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.listSecrets>>;
+export function listSecrets(core: CamundaCore, input?: listSecretsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.listSecrets>>;
 export function listSecrets(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -11153,7 +11153,7 @@ export function lookupUserTask(core: CamundaCore, arg: any, options?: OperationO
     const { userTaskKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { userTaskKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/lookupUserTask.gen');
       if (envelope.body !== undefined) {
@@ -11846,7 +11846,7 @@ export function resolveIncident(core: CamundaCore, arg: any, options?: Operation
     const { incidentKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { incidentKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/resolveIncident.gen');
       if (envelope.body !== undefined) {
@@ -12266,7 +12266,7 @@ export function resumeBatchOperation(core: CamundaCore, arg: any, options?: Oper
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/resumeBatchOperation.gen');
       if (envelope.body !== undefined) {
@@ -12517,7 +12517,7 @@ export function resumeProcessInstance(core: CamundaCore, arg: any, options?: Ope
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/resumeProcessInstance.gen');
       if (envelope.body !== undefined) {
@@ -12649,7 +12649,7 @@ export function resumeProcessInstancesBatchOperation(core: CamundaCore, arg: any
  * @tags Agent definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchAgentDefinitions(core: CamundaCore, input: searchAgentDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentDefinitions>>;
+export function searchAgentDefinitions(core: CamundaCore, input: searchAgentDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentDefinitions>>;
 export function searchAgentDefinitions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -12703,7 +12703,7 @@ export function searchAgentDefinitions(core: CamundaCore, arg: any, /** Manageme
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchAgentDefinitions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchAgentDefinitions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -12728,7 +12728,7 @@ export function searchAgentInstanceHistory(core: CamundaCore, arg: any, /** Mana
     const { agentInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { agentInstanceKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchAgentInstanceHistory.gen');
       if (envelope.body !== undefined) {
@@ -12779,7 +12779,7 @@ export function searchAgentInstanceHistory(core: CamundaCore, arg: any, /** Mana
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchAgentInstanceHistory', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchAgentInstanceHistory', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -12793,7 +12793,7 @@ export function searchAgentInstanceHistory(core: CamundaCore, arg: any, /** Mana
  * @tags Agent instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchAgentInstances(core: CamundaCore, input: searchAgentInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentInstances>>;
+export function searchAgentInstances(core: CamundaCore, input: searchAgentInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentInstances>>;
 export function searchAgentInstances(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -12847,7 +12847,7 @@ export function searchAgentInstances(core: CamundaCore, arg: any, /** Management
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchAgentInstances', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchAgentInstances', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -12861,7 +12861,7 @@ export function searchAgentInstances(core: CamundaCore, arg: any, /** Management
  * @tags Audit Log
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchAuditLogs(core: CamundaCore, input: searchAuditLogsInput, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuditLogs>>;
+export function searchAuditLogs(core: CamundaCore, input: searchAuditLogsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuditLogs>>;
 export function searchAuditLogs(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -12915,7 +12915,7 @@ export function searchAuditLogs(core: CamundaCore, arg: any, /** Management of e
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchAuditLogs', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchAuditLogs', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -12929,7 +12929,7 @@ export function searchAuditLogs(core: CamundaCore, arg: any, /** Management of e
  * @tags Authorization
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchAuthorizations(core: CamundaCore, input: searchAuthorizationsInput, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuthorizations>>;
+export function searchAuthorizations(core: CamundaCore, input: searchAuthorizationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuthorizations>>;
 export function searchAuthorizations(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -12983,7 +12983,7 @@ export function searchAuthorizations(core: CamundaCore, arg: any, /** Management
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchAuthorizations', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchAuthorizations', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -12997,7 +12997,7 @@ export function searchAuthorizations(core: CamundaCore, arg: any, /** Management
  * @tags Batch operation
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchBatchOperationItems(core: CamundaCore, input: searchBatchOperationItemsInput, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperationItems>>;
+export function searchBatchOperationItems(core: CamundaCore, input: searchBatchOperationItemsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperationItems>>;
 export function searchBatchOperationItems(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13051,7 +13051,7 @@ export function searchBatchOperationItems(core: CamundaCore, arg: any, /** Manag
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchBatchOperationItems', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchBatchOperationItems', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13065,7 +13065,7 @@ export function searchBatchOperationItems(core: CamundaCore, arg: any, /** Manag
  * @tags Batch operation
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchBatchOperations(core: CamundaCore, input: searchBatchOperationsInput, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperations>>;
+export function searchBatchOperations(core: CamundaCore, input: searchBatchOperationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperations>>;
 export function searchBatchOperations(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13119,7 +13119,7 @@ export function searchBatchOperations(core: CamundaCore, arg: any, /** Managemen
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchBatchOperations', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchBatchOperations', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13134,7 +13134,7 @@ export function searchBatchOperations(core: CamundaCore, arg: any, /** Managemen
  * @tags Case
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchCases(core: CamundaCore, input: searchCasesInput, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCases>>;
+export function searchCases(core: CamundaCore, input: searchCasesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCases>>;
 export function searchCases(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13188,7 +13188,7 @@ export function searchCases(core: CamundaCore, arg: any, /** Management of event
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchCases', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchCases', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13211,7 +13211,7 @@ export function searchClientsForGroup(core: CamundaCore, arg: any, /** Managemen
     const { groupId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { groupId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchClientsForGroup.gen');
       if (envelope.body !== undefined) {
@@ -13262,7 +13262,7 @@ export function searchClientsForGroup(core: CamundaCore, arg: any, /** Managemen
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchClientsForGroup', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchClientsForGroup', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13285,7 +13285,7 @@ export function searchClientsForRole(core: CamundaCore, arg: any, /** Management
     const { roleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { roleId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchClientsForRole.gen');
       if (envelope.body !== undefined) {
@@ -13336,7 +13336,7 @@ export function searchClientsForRole(core: CamundaCore, arg: any, /** Management
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchClientsForRole', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchClientsForRole', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13359,7 +13359,7 @@ export function searchClientsForTenant(core: CamundaCore, arg: any, /** Manageme
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchClientsForTenant.gen');
       if (envelope.body !== undefined) {
@@ -13410,7 +13410,7 @@ export function searchClientsForTenant(core: CamundaCore, arg: any, /** Manageme
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchClientsForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchClientsForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13422,7 +13422,7 @@ export function searchClientsForTenant(core: CamundaCore, arg: any, /** Manageme
  * @tags Cluster Variable
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchClusterVariables(core: CamundaCore, input: searchClusterVariablesInput, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchClusterVariables>>;
+export function searchClusterVariables(core: CamundaCore, input: searchClusterVariablesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchClusterVariables>>;
 export function searchClusterVariables(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13431,7 +13431,7 @@ export function searchClusterVariables(core: CamundaCore, arg: any, /** Manageme
     const { truncateValues, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { truncateValues };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchClusterVariables.gen');
       if (envelope.body !== undefined) {
@@ -13482,7 +13482,7 @@ export function searchClusterVariables(core: CamundaCore, arg: any, /** Manageme
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchClusterVariables', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchClusterVariables', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13496,7 +13496,7 @@ export function searchClusterVariables(core: CamundaCore, arg: any, /** Manageme
  * @tags Message subscription
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchCorrelatedMessageSubscriptions(core: CamundaCore, input: searchCorrelatedMessageSubscriptionsInput, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCorrelatedMessageSubscriptions>>;
+export function searchCorrelatedMessageSubscriptions(core: CamundaCore, input: searchCorrelatedMessageSubscriptionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCorrelatedMessageSubscriptions>>;
 export function searchCorrelatedMessageSubscriptions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13550,7 +13550,7 @@ export function searchCorrelatedMessageSubscriptions(core: CamundaCore, arg: any
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchCorrelatedMessageSubscriptions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchCorrelatedMessageSubscriptions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13564,7 +13564,7 @@ export function searchCorrelatedMessageSubscriptions(core: CamundaCore, arg: any
  * @tags Decision definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchDecisionDefinitions(core: CamundaCore, input: searchDecisionDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionDefinitions>>;
+export function searchDecisionDefinitions(core: CamundaCore, input: searchDecisionDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionDefinitions>>;
 export function searchDecisionDefinitions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13618,7 +13618,7 @@ export function searchDecisionDefinitions(core: CamundaCore, arg: any, /** Manag
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchDecisionDefinitions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchDecisionDefinitions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13632,7 +13632,7 @@ export function searchDecisionDefinitions(core: CamundaCore, arg: any, /** Manag
  * @tags Decision instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchDecisionInstances(core: CamundaCore, input: searchDecisionInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionInstances>>;
+export function searchDecisionInstances(core: CamundaCore, input: searchDecisionInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionInstances>>;
 export function searchDecisionInstances(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13686,7 +13686,7 @@ export function searchDecisionInstances(core: CamundaCore, arg: any, /** Managem
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchDecisionInstances', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchDecisionInstances', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13700,7 +13700,7 @@ export function searchDecisionInstances(core: CamundaCore, arg: any, /** Managem
  * @tags Decision requirements
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchDecisionRequirements(core: CamundaCore, input: searchDecisionRequirementsInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionRequirements>>;
+export function searchDecisionRequirements(core: CamundaCore, input: searchDecisionRequirementsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionRequirements>>;
 export function searchDecisionRequirements(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13754,7 +13754,7 @@ export function searchDecisionRequirements(core: CamundaCore, arg: any, /** Mana
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchDecisionRequirements', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchDecisionRequirements', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13784,7 +13784,7 @@ export function searchElementInstanceIncidents(core: CamundaCore, arg: any, /** 
     const { elementInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { elementInstanceKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchElementInstanceIncidents.gen');
       if (envelope.body !== undefined) {
@@ -13835,7 +13835,7 @@ export function searchElementInstanceIncidents(core: CamundaCore, arg: any, /** 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchElementInstanceIncidents', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchElementInstanceIncidents', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13849,7 +13849,7 @@ export function searchElementInstanceIncidents(core: CamundaCore, arg: any, /** 
  * @tags Element instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchElementInstances(core: CamundaCore, input: searchElementInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstances>>;
+export function searchElementInstances(core: CamundaCore, input: searchElementInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstances>>;
 export function searchElementInstances(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13903,7 +13903,7 @@ export function searchElementInstances(core: CamundaCore, arg: any, /** Manageme
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchElementInstances', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchElementInstances', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13918,7 +13918,7 @@ export function searchElementInstances(core: CamundaCore, arg: any, /** Manageme
  * @tags Element instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchElementInstanceWaitStates(core: CamundaCore, input: searchElementInstanceWaitStatesInput, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstanceWaitStates>>;
+export function searchElementInstanceWaitStates(core: CamundaCore, input: searchElementInstanceWaitStatesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstanceWaitStates>>;
 export function searchElementInstanceWaitStates(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13972,7 +13972,7 @@ export function searchElementInstanceWaitStates(core: CamundaCore, arg: any, /**
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchElementInstanceWaitStates', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchElementInstanceWaitStates', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -13986,7 +13986,7 @@ export function searchElementInstanceWaitStates(core: CamundaCore, arg: any, /**
  * @tags Global listener
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchGlobalTaskListeners(core: CamundaCore, input: searchGlobalTaskListenersInput, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGlobalTaskListeners>>;
+export function searchGlobalTaskListeners(core: CamundaCore, input: searchGlobalTaskListenersInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGlobalTaskListeners>>;
 export function searchGlobalTaskListeners(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14040,7 +14040,7 @@ export function searchGlobalTaskListeners(core: CamundaCore, arg: any, /** Manag
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchGlobalTaskListeners', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchGlobalTaskListeners', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14063,7 +14063,7 @@ export function searchGroupIdsForTenant(core: CamundaCore, arg: any, /** Managem
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchGroupIdsForTenant.gen');
       if (envelope.body !== undefined) {
@@ -14114,7 +14114,7 @@ export function searchGroupIdsForTenant(core: CamundaCore, arg: any, /** Managem
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchGroupIdsForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchGroupIdsForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14128,7 +14128,7 @@ export function searchGroupIdsForTenant(core: CamundaCore, arg: any, /** Managem
  * @tags Group
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchGroups(core: CamundaCore, input: searchGroupsInput, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGroups>>;
+export function searchGroups(core: CamundaCore, input: searchGroupsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGroups>>;
 export function searchGroups(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14182,7 +14182,7 @@ export function searchGroups(core: CamundaCore, arg: any, /** Management of even
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchGroups', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchGroups', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14205,7 +14205,7 @@ export function searchGroupsForRole(core: CamundaCore, arg: any, /** Management 
     const { roleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { roleId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchGroupsForRole.gen');
       if (envelope.body !== undefined) {
@@ -14256,7 +14256,7 @@ export function searchGroupsForRole(core: CamundaCore, arg: any, /** Management 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchGroupsForRole', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchGroupsForRole', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14271,7 +14271,7 @@ export function searchGroupsForRole(core: CamundaCore, arg: any, /** Management 
  * @tags Incident
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchIncidents(core: CamundaCore, input: searchIncidentsInput, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchIncidents>>;
+export function searchIncidents(core: CamundaCore, input: searchIncidentsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchIncidents>>;
 export function searchIncidents(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14325,7 +14325,7 @@ export function searchIncidents(core: CamundaCore, arg: any, /** Management of e
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchIncidents', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchIncidents', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14339,7 +14339,7 @@ export function searchIncidents(core: CamundaCore, arg: any, /** Management of e
  * @tags Job
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchJobs(core: CamundaCore, input: searchJobsInput, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchJobs>>;
+export function searchJobs(core: CamundaCore, input: searchJobsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchJobs>>;
 export function searchJobs(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14393,7 +14393,7 @@ export function searchJobs(core: CamundaCore, arg: any, /** Management of eventu
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchJobs', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchJobs', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14408,7 +14408,7 @@ export function searchJobs(core: CamundaCore, arg: any, /** Management of eventu
  * @tags Mapping rule
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchMappingRule(core: CamundaCore, input: searchMappingRuleInput, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMappingRule>>;
+export function searchMappingRule(core: CamundaCore, input: searchMappingRuleInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMappingRule>>;
 export function searchMappingRule(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14462,7 +14462,7 @@ export function searchMappingRule(core: CamundaCore, arg: any, /** Management of
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchMappingRule', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchMappingRule', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14485,7 +14485,7 @@ export function searchMappingRulesForGroup(core: CamundaCore, arg: any, /** Mana
     const { groupId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { groupId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchMappingRulesForGroup.gen');
       if (envelope.body !== undefined) {
@@ -14536,7 +14536,7 @@ export function searchMappingRulesForGroup(core: CamundaCore, arg: any, /** Mana
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchMappingRulesForGroup', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchMappingRulesForGroup', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14559,7 +14559,7 @@ export function searchMappingRulesForRole(core: CamundaCore, arg: any, /** Manag
     const { roleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { roleId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchMappingRulesForRole.gen');
       if (envelope.body !== undefined) {
@@ -14610,7 +14610,7 @@ export function searchMappingRulesForRole(core: CamundaCore, arg: any, /** Manag
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchMappingRulesForRole', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchMappingRulesForRole', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14633,7 +14633,7 @@ export function searchMappingRulesForTenant(core: CamundaCore, arg: any, /** Man
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchMappingRulesForTenant.gen');
       if (envelope.body !== undefined) {
@@ -14684,7 +14684,7 @@ export function searchMappingRulesForTenant(core: CamundaCore, arg: any, /** Man
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchMappingRulesForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchMappingRulesForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14711,7 +14711,7 @@ export function searchMappingRulesForTenant(core: CamundaCore, arg: any, /** Man
  * @tags Message subscription
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchMessageSubscriptions(core: CamundaCore, input: searchMessageSubscriptionsInput, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMessageSubscriptions>>;
+export function searchMessageSubscriptions(core: CamundaCore, input: searchMessageSubscriptionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMessageSubscriptions>>;
 export function searchMessageSubscriptions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14765,7 +14765,7 @@ export function searchMessageSubscriptions(core: CamundaCore, arg: any, /** Mana
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchMessageSubscriptions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchMessageSubscriptions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14779,7 +14779,7 @@ export function searchMessageSubscriptions(core: CamundaCore, arg: any, /** Mana
  * @tags Authentication
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchOwnAuthorizations(core: CamundaCore, input: searchOwnAuthorizationsInput, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchOwnAuthorizations>>;
+export function searchOwnAuthorizations(core: CamundaCore, input: searchOwnAuthorizationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchOwnAuthorizations>>;
 export function searchOwnAuthorizations(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14833,7 +14833,7 @@ export function searchOwnAuthorizations(core: CamundaCore, arg: any, /** Managem
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchOwnAuthorizations', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchOwnAuthorizations', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14847,7 +14847,7 @@ export function searchOwnAuthorizations(core: CamundaCore, arg: any, /** Managem
  * @tags Process definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchProcessDefinitions(core: CamundaCore, input: searchProcessDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessDefinitions>>;
+export function searchProcessDefinitions(core: CamundaCore, input: searchProcessDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessDefinitions>>;
 export function searchProcessDefinitions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14901,7 +14901,7 @@ export function searchProcessDefinitions(core: CamundaCore, arg: any, /** Manage
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchProcessDefinitions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchProcessDefinitions', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -14924,7 +14924,7 @@ export function searchProcessDefinitionVariableNames(core: CamundaCore, arg: any
     const { processDefinitionKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processDefinitionKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchProcessDefinitionVariableNames.gen');
       if (envelope.body !== undefined) {
@@ -14975,7 +14975,7 @@ export function searchProcessDefinitionVariableNames(core: CamundaCore, arg: any
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchProcessDefinitionVariableNames', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchProcessDefinitionVariableNames', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15004,7 +15004,7 @@ export function searchProcessInstanceIncidents(core: CamundaCore, arg: any, /** 
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchProcessInstanceIncidents.gen');
       if (envelope.body !== undefined) {
@@ -15055,7 +15055,7 @@ export function searchProcessInstanceIncidents(core: CamundaCore, arg: any, /** 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchProcessInstanceIncidents', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchProcessInstanceIncidents', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15069,7 +15069,7 @@ export function searchProcessInstanceIncidents(core: CamundaCore, arg: any, /** 
  * @tags Process instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchProcessInstances(core: CamundaCore, input: searchProcessInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessInstances>>;
+export function searchProcessInstances(core: CamundaCore, input: searchProcessInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessInstances>>;
 export function searchProcessInstances(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15123,7 +15123,7 @@ export function searchProcessInstances(core: CamundaCore, arg: any, /** Manageme
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchProcessInstances', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchProcessInstances', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15143,7 +15143,7 @@ export function searchProcessInstances(core: CamundaCore, arg: any, /** Manageme
  * @tags Resource
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchResources(core: CamundaCore, input: searchResourcesInput, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchResources>>;
+export function searchResources(core: CamundaCore, input: searchResourcesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchResources>>;
 export function searchResources(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15197,7 +15197,7 @@ export function searchResources(core: CamundaCore, arg: any, /** Management of e
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchResources', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchResources', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15211,7 +15211,7 @@ export function searchResources(core: CamundaCore, arg: any, /** Management of e
  * @tags Role
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchRoles(core: CamundaCore, input: searchRolesInput, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchRoles>>;
+export function searchRoles(core: CamundaCore, input: searchRolesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchRoles>>;
 export function searchRoles(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15265,7 +15265,7 @@ export function searchRoles(core: CamundaCore, arg: any, /** Management of event
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchRoles', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchRoles', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15288,7 +15288,7 @@ export function searchRolesForGroup(core: CamundaCore, arg: any, /** Management 
     const { groupId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { groupId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchRolesForGroup.gen');
       if (envelope.body !== undefined) {
@@ -15339,7 +15339,7 @@ export function searchRolesForGroup(core: CamundaCore, arg: any, /** Management 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchRolesForGroup', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchRolesForGroup', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15362,7 +15362,7 @@ export function searchRolesForTenant(core: CamundaCore, arg: any, /** Management
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchRolesForTenant.gen');
       if (envelope.body !== undefined) {
@@ -15413,7 +15413,7 @@ export function searchRolesForTenant(core: CamundaCore, arg: any, /** Management
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchRolesForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchRolesForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15427,7 +15427,7 @@ export function searchRolesForTenant(core: CamundaCore, arg: any, /** Management
  * @tags Tenant
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchTenants(core: CamundaCore, input: searchTenantsInput, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchTenants>>;
+export function searchTenants(core: CamundaCore, input: searchTenantsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchTenants>>;
 export function searchTenants(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15481,7 +15481,7 @@ export function searchTenants(core: CamundaCore, arg: any, /** Management of eve
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchTenants', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchTenants', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15495,7 +15495,7 @@ export function searchTenants(core: CamundaCore, arg: any, /** Management of eve
  * @tags User
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchUsers(core: CamundaCore, input: searchUsersInput, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUsers>>;
+export function searchUsers(core: CamundaCore, input: searchUsersInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUsers>>;
 export function searchUsers(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15549,7 +15549,7 @@ export function searchUsers(core: CamundaCore, arg: any, /** Management of event
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchUsers', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchUsers', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15572,7 +15572,7 @@ export function searchUsersForGroup(core: CamundaCore, arg: any, /** Management 
     const { groupId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { groupId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUsersForGroup.gen');
       if (envelope.body !== undefined) {
@@ -15623,7 +15623,7 @@ export function searchUsersForGroup(core: CamundaCore, arg: any, /** Management 
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchUsersForGroup', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchUsersForGroup', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15646,7 +15646,7 @@ export function searchUsersForRole(core: CamundaCore, arg: any, /** Management o
     const { roleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { roleId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUsersForRole.gen');
       if (envelope.body !== undefined) {
@@ -15697,7 +15697,7 @@ export function searchUsersForRole(core: CamundaCore, arg: any, /** Management o
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchUsersForRole', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchUsersForRole', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15720,7 +15720,7 @@ export function searchUsersForTenant(core: CamundaCore, arg: any, /** Management
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUsersForTenant.gen');
       if (envelope.body !== undefined) {
@@ -15771,7 +15771,7 @@ export function searchUsersForTenant(core: CamundaCore, arg: any, /** Management
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchUsersForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchUsersForTenant', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15794,7 +15794,7 @@ export function searchUserTaskAuditLogs(core: CamundaCore, arg: any, /** Managem
     const { userTaskKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { userTaskKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUserTaskAuditLogs.gen');
       if (envelope.body !== undefined) {
@@ -15845,7 +15845,7 @@ export function searchUserTaskAuditLogs(core: CamundaCore, arg: any, /** Managem
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchUserTaskAuditLogs', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchUserTaskAuditLogs', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15875,7 +15875,7 @@ export function searchUserTaskEffectiveVariables(core: CamundaCore, arg: any, /*
     let envelope: any = {};
     envelope.path = { userTaskKey };
     envelope.query = { truncateValues };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUserTaskEffectiveVariables.gen');
       if (envelope.body !== undefined) {
@@ -15931,7 +15931,7 @@ export function searchUserTaskEffectiveVariables(core: CamundaCore, arg: any, /*
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchUserTaskEffectiveVariables', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchUserTaskEffectiveVariables', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -15945,7 +15945,7 @@ export function searchUserTaskEffectiveVariables(core: CamundaCore, arg: any, /*
  * @tags User task
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchUserTasks(core: CamundaCore, input: searchUserTasksInput, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUserTasks>>;
+export function searchUserTasks(core: CamundaCore, input: searchUserTasksInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUserTasks>>;
 export function searchUserTasks(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15999,7 +15999,7 @@ export function searchUserTasks(core: CamundaCore, arg: any, /** Management of e
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchUserTasks', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchUserTasks', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -16030,7 +16030,7 @@ export function searchUserTaskVariables(core: CamundaCore, arg: any, /** Managem
     let envelope: any = {};
     envelope.path = { userTaskKey };
     envelope.query = { truncateValues };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUserTaskVariables.gen');
       if (envelope.body !== undefined) {
@@ -16086,7 +16086,7 @@ export function searchUserTaskVariables(core: CamundaCore, arg: any, /** Managem
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchUserTaskVariables', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchUserTaskVariables', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -16112,7 +16112,7 @@ export function searchUserTaskVariables(core: CamundaCore, arg: any, /** Managem
  * @tags Variable
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchVariableHistory(core: CamundaCore, input: searchVariableHistoryInput, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariableHistory>>;
+export function searchVariableHistory(core: CamundaCore, input: searchVariableHistoryInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariableHistory>>;
 export function searchVariableHistory(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -16121,7 +16121,7 @@ export function searchVariableHistory(core: CamundaCore, arg: any, /** Managemen
     const { truncateValues, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { truncateValues };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchVariableHistory.gen');
       if (envelope.body !== undefined) {
@@ -16172,7 +16172,7 @@ export function searchVariableHistory(core: CamundaCore, arg: any, /** Managemen
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchVariableHistory', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchVariableHistory', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -16194,7 +16194,7 @@ export function searchVariableHistory(core: CamundaCore, arg: any, /** Managemen
  * @tags Variable
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchVariables(core: CamundaCore, input: searchVariablesInput, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariables>>;
+export function searchVariables(core: CamundaCore, input: searchVariablesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariables>>;
 export function searchVariables(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -16203,7 +16203,7 @@ export function searchVariables(core: CamundaCore, arg: any, /** Management of e
     const { truncateValues, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { truncateValues };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchVariables.gen');
       if (envelope.body !== undefined) {
@@ -16254,7 +16254,7 @@ export function searchVariables(core: CamundaCore, arg: any, /** Management of e
       }
     };
     const invoke = () => toCancelable(()=>call());
-    if (useConsistency) return eventualPoll('searchVariables', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random });
+    if (useConsistency) return eventualPoll('searchVariables', false, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
@@ -16276,7 +16276,7 @@ export function suspendBatchOperation(core: CamundaCore, arg: any, options?: Ope
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/suspendBatchOperation.gen');
       if (envelope.body !== undefined) {
@@ -16422,7 +16422,7 @@ export function suspendProcessInstance(core: CamundaCore, arg: any, options?: Op
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/suspendProcessInstance.gen');
       if (envelope.body !== undefined) {
@@ -16823,7 +16823,7 @@ export function takeHistoryBackupAsClusterAdmin(core: CamundaCore, arg: any, opt
  * @operationId takeRuntimeBackup
  * @tags Backup
  */
-export function takeRuntimeBackup(core: CamundaCore, input: takeRuntimeBackupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackup>>;
+export function takeRuntimeBackup(core: CamundaCore, input?: takeRuntimeBackupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackup>>;
 export function takeRuntimeBackup(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -16892,14 +16892,14 @@ export function takeRuntimeBackup(core: CamundaCore, arg: any, options?: Operati
  * @operationId takeRuntimeBackupAsClusterAdmin
  * @tags Backup
  */
-export function takeRuntimeBackupAsClusterAdmin(core: CamundaCore, input: takeRuntimeBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackupAsClusterAdmin>>;
+export function takeRuntimeBackupAsClusterAdmin(core: CamundaCore, input?: takeRuntimeBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackupAsClusterAdmin>>;
 export function takeRuntimeBackupAsClusterAdmin(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const { physicalTenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { physicalTenantId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/takeRuntimeBackupAsClusterAdmin.gen');
       if (envelope.body !== undefined) {
@@ -17035,14 +17035,14 @@ export function throwJobError(core: CamundaCore, arg: any, options?: OperationOp
  * @operationId triggerClusterRebalance
  * @tags Cluster
  */
-export function triggerClusterRebalance(core: CamundaCore, input: triggerClusterRebalanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.triggerClusterRebalance>>;
+export function triggerClusterRebalance(core: CamundaCore, input?: triggerClusterRebalanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.triggerClusterRebalance>>;
 export function triggerClusterRebalance(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const { dryRun, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { dryRun };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/triggerClusterRebalance.gen');
       if (envelope.body !== undefined) {
@@ -18428,7 +18428,7 @@ export function updateMappingRule(core: CamundaCore, arg: any, options?: Operati
     const { mappingRuleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { mappingRuleId };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/updateMappingRule.gen');
       if (envelope.body !== undefined) {
@@ -18776,7 +18776,7 @@ export function updateUserTask(core: CamundaCore, arg: any, options?: OperationO
     const { userTaskKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { userTaskKey };
-    envelope.body = _body;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/updateUserTask.gen');
       if (envelope.body !== undefined) {

@@ -170,3 +170,6 @@ external-spec/upstream/**/.tmp*
 
 # API Extractor check-mode scratch dir (scripts/api-report.ts)
 etc/temp/
+
+# editor backups
+*.bak
