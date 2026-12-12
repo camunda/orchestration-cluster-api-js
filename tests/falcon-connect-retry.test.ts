@@ -296,16 +296,23 @@ describe('Falcon connect timeout and retry (#860)', () => {
       CAMUNDA_AUTH_STRATEGY: 'NONE',
       CAMUNDA_WORKER_TRANSPORT: 'falcon',
     };
-    const { c } = client('falcon', { CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '1000' });
+    // Pin the full-jitter retry backoff near its 500 ms ceiling and reconfigure as soon as
+    // attempt 1 has timed out. With a live random source the backoff can be ~0 ms, so attempt 2
+    // could start (reading the old 1000 ms bound) inside the same timer advance, before
+    // configure() ran — a race, not a product defect.
+    const { c } = client(
+      'falcon',
+      { CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '1000' },
+      { next: () => 0.99 }
+    );
     c.createJobWorker({ jobType: 'a', jobHandler: (j) => j.complete() });
     const first = await socketAt(0, 1);
-    // Reconfigure while the first attempt is still pending: the retry backoff can be short and
-    // shouldAdvanceTime lets real time move the fake clock, so reconfiguring after the first
-    // timeout raced the second attempt (it could open with the old 1000ms timeout under load).
-    // Reconfiguring here is deterministic and still proves a running loop picks it up next attempt.
-    (c as any).configure({ config: { ...base, CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '30000' } });
-    await vi.advanceTimersByTimeAsync(1000);
+    for (let t = 0; t < 2000 && first.closedWith === undefined; t++) {
+      await vi.advanceTimersByTimeAsync(1);
+    }
     expect(first.closedWith).toBe(4408);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    (c as any).configure({ config: { ...base, CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '30000' } });
     const second = await socketAt(1, 1);
     await vi.advanceTimersByTimeAsync(5000);
     expect(second.closedWith).toBeUndefined();
