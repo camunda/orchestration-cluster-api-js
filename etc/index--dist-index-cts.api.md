@@ -19351,7 +19351,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:063a0fa3320d861278098132e0dc88a8abaae5b8cdeaf7de3be4d0c41aea2b8a";
+export const SPEC_HASH: "sha256:1eb0a3621cd85bd48d18d687c684d19926d6501ff61ab64a962255dfdb2b2d0f";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //
@@ -22304,12 +22304,14 @@ export type UserTaskResult = {
     businessId: BusinessId | null;
     formKey: FormKey | null;
     tags: TagSet;
+    variables: Array<VariableSearchResult>;
 };
 
 // @public
 export type UserTaskSearchQuery = SearchQueryRequest & {
     sort?: Array<UserTaskSearchQuerySortRequest>;
     filter?: UserTaskFilter;
+    includeVariables?: Array<string>;
 };
 
 // @public

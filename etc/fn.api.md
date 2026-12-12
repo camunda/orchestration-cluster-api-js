@@ -22278,12 +22278,14 @@ type UserTaskResult = {
     businessId: BusinessId | null;
     formKey: FormKey | null;
     tags: TagSet;
+    variables: Array<VariableSearchResult>;
 };
 
 // @public
 type UserTaskSearchQuery = SearchQueryRequest & {
     sort?: Array<UserTaskSearchQuerySortRequest>;
     filter?: UserTaskFilter;
+    includeVariables?: Array<string>;
 };
 
 // @public
@@ -23152,6 +23154,7 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "UserTaskSearchQuerySortRequest" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "UserTaskFilter" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "UserTaskStateFilterProperty" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "VariableSearchResult" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "Changeset" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ClearableDateTime" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "UserTaskVariableSearchQuerySortRequest" needs to be exported by the entry point index.d.ts
@@ -23165,7 +23168,6 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "VariableFilter" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "VariableKeyFilterProperty" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ScopeKeyFilterProperty" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "VariableSearchResult" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "VariableHistoryItemSearchQuerySortRequest" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "VariableHistoryItemFilter" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "VariableHistoryItemKeyFilterProperty" needs to be exported by the entry point index.d.ts
