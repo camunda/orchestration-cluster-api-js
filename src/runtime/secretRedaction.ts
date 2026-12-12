@@ -327,14 +327,6 @@ function maxChainOwners(ac: AhoCorasick, owners: number[][]): number {
 }
 
 /**
- * ONE forward pass over the text. Per text position at most one state per (value, character
- * index) is kept: the earliest start that matched that prefix ending there, in a ring buffer as
- * deep as the longest form. Each form occurrence (reported by the automata) advances only the
- * states that accept it, so work is O(text length x {@link EscapeMatcher.costPerChar}) in the
- * worst case for any input, near misses included. Nothing is decoded, so malformed escapes are
- * simply non-matches.
- */
-/**
  * Test-only instrumentation of the escape matcher's work (state updates per scan). Internal
  * module (not re-exported by any entry point); used to assert the documented work bound.
  */
@@ -374,6 +366,14 @@ export function createInstrumentedRedactor(
   };
 }
 
+/**
+ * ONE forward pass over the text. Per text position at most one state per (value, character
+ * index) is kept: the earliest start that matched that prefix ending there, in a ring buffer as
+ * deep as the longest form. Each form occurrence (reported by the automata) advances only the
+ * states that accept it, so work is O(text length x {@link EscapeMatcher.costPerChar}) in the
+ * worst case for any input, near misses included. Nothing is decoded, so malformed escapes are
+ * simply non-matches.
+ */
 function escapeSpans(text: string, em: EscapeMatcher): Scan {
   const spans: Array<[number, number]> = [];
   const nv = em.sizes.length;
