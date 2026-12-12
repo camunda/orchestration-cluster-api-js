@@ -479,6 +479,13 @@ function processJob<A extends CompleteVars, R>(
         const cached = bound.get(k);
         if (cached && cached.fn === v) return cached.bound;
         const b = (v as (...a: unknown[]) => unknown).bind(camunda);
+        // `bind` drops the method's own properties; carry them over so attached helpers
+        // (e.g. `.paginate` on every `search*` method) keep working inside handlers.
+        for (const p of Reflect.ownKeys(v)) {
+          if (p === 'name' || p === 'length' || p === 'prototype') continue;
+          const d = Reflect.getOwnPropertyDescriptor(v, p);
+          if (d) Reflect.defineProperty(b, p, d);
+        }
         bound.set(k, { fn: v, bound: b });
         return b;
       },

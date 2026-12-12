@@ -481,3 +481,39 @@ describe('the update wrapper forwards to the real client', () => {
     expect((inst as unknown as Record<string, unknown>).extra).toBe(42);
   });
 });
+
+describe('pass-through methods keep their attached helpers', () => {
+  it('own properties of client methods (e.g. search*.paginate) survive binding', async () => {
+    let seen: Record<string, unknown> = {};
+    await capturedOptions(
+      () =>
+        Effect.gen(function* () {
+          const c = (yield* CamundaEffect) as unknown as Record<
+            string,
+            ((...a: unknown[]) => unknown) & { paginate?: () => unknown; tag?: string }
+          >;
+          seen = {
+            page: c.searchThings.paginate?.(),
+            tag: c.searchThings.tag,
+            self: c.searchThings(),
+          };
+        }),
+      ['1'],
+      1,
+      (m) => {
+        const search = Object.assign(
+          function (this: unknown) {
+            return this === client;
+          },
+          {
+            paginate: () => 'pages',
+            tag: 't',
+          }
+        );
+        const client: Record<string, unknown> = { ...m, searchThings: search };
+        return client as unknown as CamundaEffectClient;
+      }
+    );
+    expect(seen).toEqual({ page: 'pages', tag: 't', self: true });
+  });
+});
