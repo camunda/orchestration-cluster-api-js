@@ -129,12 +129,15 @@ interface AhoCorasick {
   /** Longest pattern ending at this node (own or via the fail chain), 0 if none. */
   longest: number[];
   lengths: number[];
+  /** Trie depth of each node (length of the pattern prefix it represents). */
+  nodeDepth: number[];
 }
 
 function buildAhoCorasick(patterns: readonly string[]): AhoCorasick {
   const next: Array<Map<number, number>> = [new Map()];
   const own: number[][] = [[]];
   const longest: number[] = [0];
+  const nodeDepth: number[] = [0];
   const lengths = patterns.map((x) => x.length);
   for (let id = 0; id < patterns.length; id++) {
     const pat = patterns[id];
@@ -148,6 +151,7 @@ function buildAhoCorasick(patterns: readonly string[]): AhoCorasick {
         next.push(new Map());
         own.push([]);
         longest.push(0);
+        nodeDepth.push(k + 1);
         next[s].set(c, t);
       }
       s = t;
@@ -173,7 +177,7 @@ function buildAhoCorasick(patterns: readonly string[]): AhoCorasick {
       queue.push(t);
     }
   }
-  return { next, fail, own, dict, longest, lengths };
+  return { next, fail, own, dict, longest, lengths, nodeDepth };
 }
 
 function acStep(ac: AhoCorasick, s: number, c: number): number {
@@ -186,16 +190,36 @@ function acStep(ac: AhoCorasick, s: number, c: number): number {
 }
 
 /** Literal needles: the longest match ending at each position (shorter ones lie inside it). */
-function literalSpans(text: string, ac: AhoCorasick): Array<[number, number]> {
+function literalSpans(text: string, ac: AhoCorasick): Scan {
   const spans: Array<[number, number]> = [];
-  if (ac.next.length === 1) return spans;
+  if (ac.next.length === 1) return { spans, partial: text.length };
   let s = 0;
   for (let p = 0; p < text.length; p++) {
     s = acStep(ac, s, text.charCodeAt(p));
     const len = ac.longest[s];
     if (len) spans.push([p + 1 - len, p + 1]);
   }
-  return spans;
+  // The automaton state is the longest text suffix that is a prefix of some needle.
+  return { spans, partial: text.length - openDepth(ac, s) };
+}
+
+/**
+ * Length of the longest text suffix (ending in automaton state `s`) that a LONGER pattern could
+ * still extend: a completed pattern with no continuation is already reported, not in progress.
+ */
+function openDepth(ac: AhoCorasick, s: number): number {
+  while (s !== 0 && ac.next[s].size === 0) s = ac.fail[s];
+  return ac.nodeDepth[s];
+}
+
+/**
+ * Matches found in a text, and `partial`: the earliest start of an occurrence still in
+ * progress at the end of the text (text.length if none). Text before `partial` (outside the
+ * spans) cannot be the beginning of an occurrence that continues past the end.
+ */
+interface Scan {
+  spans: Array<[number, number]>;
+  partial: number;
 }
 
 /**
@@ -225,7 +249,6 @@ function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
   const exactOwners: number[][] = [];
   const ciOwners: number[][] = [];
   let depth = 1;
-  let cost = 0;
   const add = (idx: Map<string, number>, owners: number[][], f: string, v: number, i: number) => {
     let k = idx.get(f);
     if (k === undefined) {
@@ -235,7 +258,6 @@ function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
     }
     owners[k].push(v, i);
     depth = Math.max(depth, f.length + 1);
-    cost++;
   };
   values.forEach((chars, v) => {
     chars.forEach((c, i) => {
@@ -243,15 +265,38 @@ function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
       for (const f of new Set(c.ci)) add(ciIdx, ciOwners, f, v, i);
     });
   });
-  return {
-    exact: buildAhoCorasick([...exactIdx.keys()]),
-    ci: buildAhoCorasick([...ciIdx.keys()]),
-    exactOwners,
-    ciOwners,
-    sizes: values.map((c) => c.length),
-    depth,
-    costPerChar: cost,
-  };
+  const exact = buildAhoCorasick([...exactIdx.keys()]);
+  const ci = buildAhoCorasick([...ciIdx.keys()]);
+  const sizes = values.map((c) => c.length);
+  // Per text position escapeSpans visits every value, recycles one ring row (only the cells
+  // written into it, each paid for by a write counted here), and advances the owners of every form ending there. Forms ending at
+  // one position are exactly those on one automaton node's dict chain, so the owner work is
+  // bounded by the heaviest chain, NOT by the total number of (value, char, form) triples
+  // (which grows with secret length and made the budget cap collapse for a PEM key, #853).
+  const costPerChar =
+    sizes.length + maxChainOwners(exact, exactOwners) + maxChainOwners(ci, ciOwners);
+  return { exact, ci, exactOwners, ciOwners, sizes, depth, costPerChar };
+}
+
+/**
+ * Largest number of (value, character index) owners advanced at one text position: the sum over
+ * one node's dict chain (the node itself if it ends a pattern, then its pattern-ending suffixes).
+ * Nodes are visited in BFS order, so a dict target is always computed before its referrers.
+ */
+function maxChainOwners(ac: AhoCorasick, owners: number[][]): number {
+  const chain = new Array<number>(ac.next.length).fill(0);
+  const order: number[] = [0];
+  for (let q = 0; q < order.length; q++) for (const t of ac.next[order[q]].values()) order.push(t);
+  let max = 0;
+  for (const n of order) {
+    if (n === 0) continue;
+    let own = 0;
+    for (const id of ac.own[n]) own += owners[id].length / 2;
+    const d = ac.dict[n];
+    chain[n] = own + (d > 0 ? chain[d] : 0);
+    if (chain[n] > max) max = chain[n];
+  }
+  return max;
 }
 
 /**
@@ -262,10 +307,10 @@ function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
  * worst case for any input, near misses included. Nothing is decoded, so malformed escapes are
  * simply non-matches.
  */
-function escapeSpans(text: string, em: EscapeMatcher): Array<[number, number]> {
+function escapeSpans(text: string, em: EscapeMatcher): Scan {
   const spans: Array<[number, number]> = [];
   const nv = em.sizes.length;
-  if (!nv) return spans;
+  if (!nv) return { spans, partial: text.length };
   // No form is longer than the text, so a shorter ring suffices for short inputs.
   const depth = Math.min(em.depth, text.length + 1);
   // Flat ring: row r, value v, prefix length i at r * width + offsets[v] + i (-1: no state).
@@ -276,6 +321,9 @@ function escapeSpans(text: string, em: EscapeMatcher): Array<[number, number]> {
     width += m + 1;
   }
   const ring = new Int32Array(depth * width).fill(-1);
+  // Ring cells written per row, so recycling a row costs only what was written into it (not
+  // the full width, which grows with secret length).
+  const touched: number[][] = Array.from({ length: depth }, () => []);
   let se = 0;
   let sc = 0;
   const advance = (owners: number[], len: number, end: number) => {
@@ -286,6 +334,7 @@ function escapeSpans(text: string, em: EscapeMatcher): Array<[number, number]> {
       const start = ring[from + o];
       if (start === -1) continue;
       const cur = ring[to + o + 1];
+      if (cur === -1) touched[end % depth].push(to + o + 1);
       if (cur === -1 || start < cur) ring[to + o + 1] = start;
     }
   };
@@ -295,11 +344,15 @@ function escapeSpans(text: string, em: EscapeMatcher): Array<[number, number]> {
       const base = row + offsets[v];
       const done = ring[base + em.sizes[v]];
       if (done !== -1) spans.push([done, p]);
-      if (p < text.length && ring[base] === -1) ring[base] = p;
+      if (p < text.length && ring[base] === -1) {
+        ring[base] = p;
+        touched[p % depth].push(base);
+      }
     }
     if (p === text.length) break;
-    const nextRow = ((p + 1) % depth) * width;
-    ring.fill(-1, nextRow, nextRow + width);
+    const t = touched[(p + 1) % depth];
+    for (const idx of t) ring[idx] = -1;
+    t.length = 0;
     const c = text.charCodeAt(p);
     se = acStep(em.exact, se, c);
     for (let n = se; n > 0; n = em.exact.dict[n])
@@ -308,7 +361,18 @@ function escapeSpans(text: string, em: EscapeMatcher): Array<[number, number]> {
     for (let n = sc; n > 0; n = em.ci.dict[n])
       for (const id of em.ci.own[n]) advance(em.ciOwners[id], em.ci.lengths[id], p + 1);
   }
-  return spans;
+  // In progress at the end: a form being written (automaton suffix), or a value prefix of at
+  // least one character in any live ring row (a row holds prefixes ending at its position).
+  let partial = text.length - Math.max(openDepth(em.exact, se), openDepth(em.ci, sc));
+  for (let q = Math.max(0, text.length - depth + 1); q <= text.length; q++) {
+    const row = (q % depth) * width;
+    for (let v = 0; v < nv; v++)
+      for (let i = 1; i < em.sizes[v]; i++) {
+        const st = ring[row + offsets[v] + i];
+        if (st !== -1 && st < partial) partial = st;
+      }
+  }
+  return { spans, partial };
 }
 
 /** `f` with every percent escape in lower and in upper hex (mixed case is caught per character). */
@@ -375,7 +439,7 @@ export const MAX_REDACT_INPUT = 64 * 1024;
  * cap is lowered so input length x per-character variant cost stays within it, keeping the
  * worst-case synchronous time small (auth retries, browser main thread) for any secret set.
  */
-export const REDACT_WORK_BUDGET = 64 * 1024 * 1024;
+export const REDACT_WORK_BUDGET = 16 * 1024 * 1024;
 
 /** The input cap is never lowered below this many characters (error messages fit easily). */
 export const MIN_REDACT_INPUT = 4 * 1024;
@@ -473,10 +537,13 @@ function prepare(
 }
 
 function findSpans(text: string, p: Prepared): Array<[number, number]> {
-  const spans: Array<[number, number]> = [];
-  for (const sp of literalSpans(text, p.literals)) spans.push(sp);
-  for (const sp of escapeSpans(text, p.escape)) spans.push(sp);
-  return spans;
+  return scan(text, p).spans;
+}
+
+function scan(text: string, p: Prepared): Scan {
+  const a = literalSpans(text, p.literals);
+  const b = escapeSpans(text, p.escape);
+  return { spans: [...a.spans, ...b.spans], partial: Math.min(a.partial, b.partial) };
 }
 
 /** Bound on the marker-collision cleanup passes (each pass is linear). */
@@ -484,9 +551,12 @@ const MAX_CLEANUP_PASSES = 2;
 
 function redactPrepared(text: string, prep: Prepared): string {
   let truncated = false;
+  // Characters to drop from the end of the output when truncated (see below).
+  let trim = 0;
   if (text.length > prep.inputCap) {
     truncated = true;
     text = text.slice(0, prep.inputCap);
+    trim = text.length - scan(text, prep).partial;
   }
   const collides = (m: string) => findSpans(m, prep).length > 0;
   // A marker that contains a configured form would itself leak it; fall back to removal.
@@ -531,9 +601,12 @@ function redactPrepared(text: string, prep: Prepared): string {
   }
   if (truncated) {
     // The cut may have split an occurrence, leaving an unmatched prefix of a secret at the end.
-    // Such a fragment is shorter than the longest possible occurrence, and redaction never
-    // moves text after the last match, so dropping that many trailing characters removes it.
-    const head = out.slice(0, Math.max(0, out.length - prep.maxSpan));
+    // The scan of the cut text located the earliest start of any occurrence still in progress
+    // there; redaction only replaces or removes matched spans and never moves text after the
+    // last one, so dropping that many trailing characters removes the fragment (or more, if it
+    // overlapped a replaced span). Without a partial occurrence nothing is dropped, so a large
+    // secret does not blank ordinary truncated text (#853).
+    const head = out.slice(0, Math.max(0, out.length - trim));
     // The suffix itself (or the suffix joined to the head) could form a secret: try the
     // standard suffix, then the collision-free marker, then nothing.
     // `head` is a prefix of collision-free output and so contains no form; a form in

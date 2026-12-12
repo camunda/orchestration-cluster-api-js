@@ -1,0 +1,86 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { createRedactor, REDACTED, TRUNCATED } from '../src/runtime/secretRedaction';
+
+/**
+ * #853: configuring a large secret (an mTLS private key) must not make ordinary log output
+ * unreadable. The redactor's input cap is derived from the matcher's per-character work; it
+ * must reflect the real work (not the secret's total size), and truncation must only drop a
+ * tail that could be the start of a secret, not a whole secret's length.
+ */
+const keys: Array<[string, string]> = [
+  ...[2048, 3072, 4096].map(
+    (bits) =>
+      [
+        `RSA-${bits}`,
+        generateKeyPairSync('rsa', {
+          modulusLength: bits,
+          privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+          publicKeyEncoding: { type: 'spki', format: 'pem' },
+        }).privateKey,
+      ] as [string, string]
+  ),
+  [
+    'EC P-384',
+    generateKeyPairSync('ec', {
+      namedCurve: 'P-384',
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    }).privateKey,
+  ],
+];
+
+/** Largest input length returned unchanged (the effective cap). */
+function capOf(redact: (s: string) => string): number {
+  let lo = 0;
+  let hi = 70_000;
+  while (lo < hi) {
+    const m = (lo + hi + 1) >> 1;
+    if (!redact('a'.repeat(m)).endsWith(TRUNCATED)) lo = m;
+    else hi = m - 1;
+  }
+  return lo;
+}
+
+// Key generation and the cap search are CPU-bound; the timeout is a safety net for loaded
+// runners, not a correctness signal (time bounds are asserted in the linear-time tests).
+describe('redaction with a large configured secret (#853)', { timeout: 120_000 }, () => {
+  const caps = new Map<string, number>();
+  const cap = (pem: string, redact: (s: string) => string) => {
+    let c = caps.get(pem);
+    if (c === undefined) caps.set(pem, (c = capOf(redact)));
+    return c;
+  };
+
+  it.each(keys)('%s: ordinary log lines up to 2 KiB pass through unchanged', (_, pem) => {
+    const redact = createRedactor([pem]);
+    expect(cap(pem, redact)).toBeGreaterThanOrEqual(2048);
+    const line = `HTTP 503 from POST /v2/jobs/activation: ${'detail '.repeat(290)}`;
+    expect(line.length).toBeGreaterThan(2000);
+    expect(redact(line)).toBe(line);
+  });
+
+  it.each(keys)('%s: over-cap ordinary text keeps its head', (_, pem) => {
+    const redact = createRedactor([pem]);
+    const n = cap(pem, redact);
+    const out = redact('z'.repeat(n + 1000));
+    expect(out).toBe(`${'z'.repeat(n)}${TRUNCATED}`);
+  });
+
+  it.each(keys)('%s: a secret cut by truncation leaves no fragment', (_, pem) => {
+    const redact = createRedactor([pem]);
+    const n = cap(pem, redact);
+    const body = pem.split('\n')[1];
+    for (const keep of [1, 8, 40, 64, 65, 200]) {
+      const text = `${'q'.repeat(n - keep)}${pem}${'q'.repeat(100)}`;
+      const out = redact(text);
+      expect(out.endsWith(TRUNCATED) || out === '').toBe(true);
+      // No visible piece of the secret's prefix survives at the cut.
+      const tail = out.slice(0, out.length - TRUNCATED.length).replace(/q+$/, '');
+      expect(tail).toBe('');
+      expect(out.includes(body.slice(0, 8))).toBe(false);
+    }
+    // A key that fits under the cap is replaced whole.
+    if (pem.length + 4 <= n) expect(redact(`x ${pem} y`)).toBe(`x ${REDACTED} y`);
+  });
+});
