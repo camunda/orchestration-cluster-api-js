@@ -309,3 +309,32 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
     expect(worker.activeJobs, 'a dispatched job keeps its permit until it completes').toBe(1);
   });
 });
+
+/**
+ * #791: a handler that settled (with an error) must free its concurrency permit even while
+ * the automatic failure (or a terminal command it queues behind) is still in flight over HTTP.
+ * A stalled request must not block subsequent jobs at `maxParallelJobs: 1`.
+ */
+describe('ThreadedJobWorker releases the permit before terminal HTTP settles', () => {
+  it('frees capacity while the automatic failJob is still pending', async () => {
+    const { log } = captureLog();
+    const { client } = stubClient(log);
+    let calls = 0;
+    client.failJob = () => {
+      calls++;
+      return new Promise(() => {});
+    };
+    const { pool } = stubPool();
+    const worker = makeWorker(pool, client);
+    worker._activation.reserve(1);
+    worker._failJobAndRelease(
+      { jobKey: '91', retries: 3, variables: {}, customHeaders: {} },
+      'boom'
+    );
+    await vi.waitFor(() => expect(calls).toBe(1));
+    expect(worker.activeJobs, 'a pending HTTP request must not hold the permit').toBe(0);
+    expect(worker._backgroundSettlements.size, 'graceful stop still waits for it').toBeGreaterThan(
+      0
+    );
+  });
+});

@@ -55,6 +55,9 @@ describe('in-process helpers snapshot uncloneable payloads deeply', () => {
         expect(m).toBe(method);
         const body = method === 'completeJob' ? req.variables : req;
         expect(body.nested.v).toBe(1);
+        // An own toJSON must not strip the injected activation identity.
+        expect(req.jobKey).toBe('j1');
+        expect(req.jobLeaseToken).toBe('L1');
       });
     }
   }
