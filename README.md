@@ -241,7 +241,15 @@ const camunda = createCamundaClient({
 
 ### Advanced: Custom Fetch Implementation
 
-Inject a custom `fetch` to add tracing, mock responses, instrumentation, circuit breakers, etc.
+Inject a custom `fetch` to add tracing, mock responses, instrumentation, circuit breakers, or to redirect the SDK to an in-process transport (for example a test kit that serves the REST API from an embedded engine).
+
+`fetch` is a public, stable transport-injection seam:
+
+- **Signature:** `(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>` — the standard WHATWG `fetch` shape.
+- **Fully replaces the network.** Every outbound HTTP request the client makes goes through it: generated operations, job-worker activation and job commands, and the OAuth token exchange performed by the auth interceptor. The global `fetch` is not called. This covers HTTP traffic only: with `CAMUNDA_WORKER_TRANSPORT=auto` (when the cluster advertises it) or `falcon`, job workers open a WebSocket that does not go through `fetch`. Set `CAMUNDA_WORKER_TRANSPORT=rest` to keep all worker traffic on the injected transport.
+- **Composes with the SDK's own layers.** User-Agent, mTLS dispatcher and telemetry wrappers are applied _over_ your function; your function is always the innermost call.
+- **Survives reconfiguration.** `client.configure({...})` keeps the injected `fetch` unless you pass a new `fetch`, which then replaces it.
+- Omitting it uses the global `fetch`, as before.
 
 <!-- snippet-source: examples/readme.ts | regions: ReadmeCustomFetch -->
 
