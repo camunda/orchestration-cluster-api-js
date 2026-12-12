@@ -1,3 +1,6 @@
+// TODO: temporary shim for an upstream openapi-ts multipart serialization
+// defect (https://github.com/hey-api/hey-api/issues/4523). Remove together with
+// hooks/post/180-multipart-json-parts.ts when upstream ships the fix.
 /**
  * Multipart/form-data body serializer that honours the OpenAPI `encoding`
  * of JSON parts (camunda/orchestration-cluster-api-js#818).

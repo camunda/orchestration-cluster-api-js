@@ -10,6 +10,10 @@ import path from 'node:path';
 // JSON parts — properties whose `encoding.contentType` is application/json, or
 // whose schema is an object / an array of non-binary items — and replace the
 // operation's serializer with `createMultipartBodySerializer([...parts])`.
+//
+// TODO: temporary shim for an upstream openapi-ts defect
+// (https://github.com/hey-api/hey-api/issues/4523). Remove this hook and
+// src/runtime/multipartBodySerializer.ts when upstream ships the fix.
 
 const root = process.cwd();
 const specPath = path.join(root, 'external-spec/bundled/rest-api.bundle.json');
