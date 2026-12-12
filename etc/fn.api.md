@@ -2736,8 +2736,10 @@ type BackupType = 'MANUAL_BACKUP' | 'SCHEDULED_BACKUP';
 interface BaseEvt {
     // (undocumented)
     correlationId?: string;
+    operationKey?: string;
     // (undocumented)
     requestId: string;
+    traceparent?: string;
     // (undocumented)
     ts: number;
 }
@@ -3794,6 +3796,8 @@ export class CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "SupportLogger" needs to be exported by the entry point index.d.ts
     protected _supportLogger: SupportLogger;
     protected readonly _supportLogSink: SupportLogger;
+    // Warning: (ae-forgotten-export) The symbol "TelemetryHooks" needs to be exported by the entry point index.d.ts
+    protected _telemetryHooks?: TelemetryHooks;
     // Warning: (ae-forgotten-export) The symbol "ValidationManager" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
@@ -13787,6 +13791,7 @@ type OmitKeys<T, K> = Pick<T, Exclude<keyof T, K>>;
 
 // @public
 export interface OperationOptions {
+    headers?: Record<string, string>;
     jobCommandRetry?: JobCommandRetryOptions;
     retry?: Partial<HttpRetryPolicy> | false;
 }
@@ -20099,10 +20104,10 @@ interface TelemetryRetryEvent {
     attempt: number;
     // (undocumented)
     correlationId?: string;
-    // (undocumented)
-    domain: 'auth';
+    domain: 'auth' | 'http';
     // (undocumented)
     nextDelayMs: number;
+    operationId?: string;
     // (undocumented)
     reason: string;
     // (undocumented)
@@ -22790,6 +22795,9 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 
 // Warnings were encountered during analysis:
 //
+// (ae-forgotten-export) The symbol "Secret" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "AuthStrategy" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "ValidationMode$1" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "SerializerOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ArrayStyle" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ObjectStyle" needs to be exported by the entry point index.d.ts
@@ -23459,12 +23467,8 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "VariableResult" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ClientMeta" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "BackpressureSeverity" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "Secret" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "AuthStrategy" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "ValidationMode$1" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "TelemetryHooks" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "HttpRetryPolicy" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.ts

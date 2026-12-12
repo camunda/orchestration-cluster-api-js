@@ -41,7 +41,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // #820 redaction hardening: the effect client measured ~616.5 KB.
 // Raised to 632 KB for the handler/settle contract machines (#875): the effect client
 // measured ~625 KB.
-const CLIENT_BUDGET = 632 * 1024;
+// Raised to 640 KB when #470 (HTTP retry telemetry, traceparent, /effect observability)
+// merged with #469 (Config-based effect layer): together the effect client measured ~638 KB.
+const CLIENT_BUDGET = 640 * 1024;
 const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
@@ -117,6 +119,9 @@ const FN = {
   // took the core to ~186.4 KB.
   // 188 KB: #853 redaction safety boundary — the frontier walk that keeps truncated output free
   // of secret fragments, and the documented output-length work bound — took the core to ~187.1 KB.
+  // 188 KB: HTTP retry telemetry events, traceparent on HTTP events and caller-supplied
+  // OperationOptions.headers (#470), framework-neutral hooks the /effect metrics and
+  // tracing consume, took the core to ~185 KB.
   coreBudget: 188 * 1024,
   opBudget: 96 * 1024,
 };

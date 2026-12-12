@@ -95,6 +95,11 @@ export function installSearchPagination(client: object): void {
         paginate?: (body: SearchBody, opts?: SearchPaginateOptions<unknown>) => Paginator<unknown>;
       };
 
+      // Keep the original arity: callers (the Effect client's trace-context injection)
+      // locate the trailing `OperationOptions` slot from `fn.length`, which a rest
+      // wrapper would report as 0.
+      Object.defineProperty(wrapper, 'length', { value: method.length });
+
       wrapper.paginate = (body: SearchBody, opts: SearchPaginateOptions<unknown> = {}) => {
         const { consistency, ...pageOpts } = opts;
         const fetchPage = (b: SearchBody, signal?: AbortSignal, isFirstPage = false) => {
