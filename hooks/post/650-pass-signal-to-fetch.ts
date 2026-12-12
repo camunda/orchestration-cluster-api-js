@@ -187,12 +187,14 @@ const PATCHES: { target: string; edits: { from: string; to: string }[] }[] = [
       // (A read or piped body is locked; one forwarded as-is via
       // \`new Response(res.body)\` is shared and unlocked until the caller
       // reads it, so keep it. track() detaches when the body ends.)
+      // A partially read body whose reader was released is disturbed
+      // (\`bodyUsed\`) but still unlocked and open: cancel it too (#896).
       if (
         __tracked879 &&
         (__failed879 || (response !== __tracked879 && response?.body !== __tracked879.body))
       ) {
         if (__failed879) __sig879?.dispose();
-        if (__tracked879.body && !__tracked879.body.locked && !__tracked879.bodyUsed) {
+        if (__tracked879.body && !__tracked879.body.locked) {
           __sig879?.dispose();
           __tracked879.body.cancel().catch(() => {});
         }

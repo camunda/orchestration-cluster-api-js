@@ -164,6 +164,35 @@ describe('paginate (spike)', () => {
   });
 });
 
+describe('omitted search body (issue #393)', () => {
+  it('paginate() treats an undefined body as an empty request across cursor pages', async () => {
+    const fetch = cursorFetcher(23, 10);
+    const seen: number[] = [];
+    for await (const item of paginate(fetch, undefined as unknown as SearchBody).items())
+      seen.push(item.id);
+    expect(seen).toHaveLength(23);
+    expect(fetch.mock.calls[0]?.[0]).toEqual({});
+  });
+
+  it('paginate() treats an undefined body as an empty request on offset endpoints', async () => {
+    const fetch = offsetFetcher(5, 10);
+    expect(await paginate(fetch, undefined as unknown as SearchBody).toArray()).toHaveLength(5);
+  });
+
+  it('nextPageRequest() accepts an undefined body (empty, full and cursor responses)', () => {
+    const page = { totalItems: 0, hasMoreTotalItems: false, startCursor: null };
+    expect(
+      nextPageRequest(undefined, { items: [], page: { ...page, endCursor: null } })
+    ).toBeNull();
+    expect(
+      nextPageRequest(undefined, { items: [{ id: 1 }], page: { ...page, endCursor: 'c' } })
+    ).toEqual({ page: { after: 'c' } });
+    expect(
+      nextPageRequest(undefined, { items: [{ id: 1 }], page: { ...page, endCursor: null } })
+    ).toEqual({ page: { from: 1 } });
+  });
+});
+
 describe('nextPageRequest (spike)', () => {
   const full: SearchResponse<Item> = {
     items: [{ id: 0 }, { id: 1 }],

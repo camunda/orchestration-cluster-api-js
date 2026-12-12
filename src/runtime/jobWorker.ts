@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
-import type { ActivateJobsResponses } from '../gen/types.gen';
+import type { ActivateJobsResponses, TenantFilterEnum, TenantId } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
   type FalconWorkerTransportSelection,
@@ -33,6 +33,7 @@ import { classifyDispatchError, projectValidationFailure } from './validationLog
 import { WorkerActivation, workerActivationObserveOnly } from './workerActivation';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
+import { resolveWorkerTenantScope, type WorkerTenantScope } from './workerTenants';
 
 type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 
@@ -120,6 +121,17 @@ export interface JobWorkerConfig<
   /** Optional list of variable names to fetch during activation */
   fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
   /**
+   * Tenants this worker activates jobs for. Precedence: this field (when non-empty) →
+   * `CAMUNDA_TENANT_IDS` (comma-separated) → `[CAMUNDA_DEFAULT_TENANT_ID]`.
+   */
+  tenantIds?: Array<TenantId | string>;
+  /**
+   * Tenant filtering strategy for activation. `PROVIDED` (server default) activates for
+   * `tenantIds`; `ASSIGNED` activates for the tenants assigned to the authenticated
+   * principal, and no `tenantIds` are sent.
+   */
+  tenantFilter?: TenantFilterEnum;
+  /**
    * Activate jobs with a lease — default `false`.
    *
    * When `true`, each activated job is assigned a distinct, opaque lease token
@@ -178,6 +190,8 @@ type ResolvedJobWorkerConfig = JobWorkerConfig & {
   maxParallelJobs: number;
   jobTimeoutMs: number;
   withLease: boolean;
+  /** Explicit tenants; empty means fall back to the client configuration at activation. */
+  tenantIds: Array<TenantId | string>;
 };
 
 type InferOrUnknown<T extends z.ZodTypeAny | undefined> = T extends z.ZodTypeAny
@@ -257,6 +271,7 @@ export class JobWorker {
       maxParallelJobs: cfg.maxParallelJobs ?? 10,
       jobTimeoutMs: cfg.jobTimeoutMs ?? 60_000,
       withLease: cfg.withLease ?? false,
+      tenantIds: cfg.tenantIds ? [...cfg.tenantIds] : [],
     };
     this._maxParallelJobs = this._cfg.maxParallelJobs;
     this._activation = new WorkerActivation({
@@ -450,20 +465,28 @@ export class JobWorker {
     void this._beginFalcon(this._remainingStartDelayMs());
   }
 
+  /** The activation tenant scope, read from the current client configuration. */
+  private _tenantScope(): WorkerTenantScope {
+    return resolveWorkerTenantScope(this._cfg, (this._client as any).getConfig?.());
+  }
+
   /**
    * Settings that keep this worker on REST. Returns the reason (and logs it) for `auto`,
    * throws for forced `falcon`, or returns undefined when Falcon is allowed.
    */
   private _restOnlyReason(): string | undefined {
     // Falcon subscriptions carry no tenant filter: they receive the server's default-tenant
-    // jobs only. REST activation scopes to CAMUNDA_DEFAULT_TENANT_ID, so a worker configured for
-    // another tenant stays on REST (auto) or fails to start (forced falcon) rather than losing
-    // its tenant scope.
-    const tenant = (this._client as any).getConfig?.()?.defaultTenantId;
-    if (tenant != null && tenant !== FALCON_TENANT_ID) {
+    // jobs only. REST activation scopes to the resolved tenant set (tenantIds →
+    // CAMUNDA_TENANT_IDS → CAMUNDA_DEFAULT_TENANT_ID), so a worker configured for any other
+    // tenant scope stays on REST (auto) or fails to start (forced falcon) rather than losing it.
+    const scope = this._tenantScope();
+    const tenants = scope.tenantIds ?? [];
+    if (scope.tenantFilter === 'ASSIGNED' || tenants.some((t) => t !== FALCON_TENANT_ID)) {
+      const tenant =
+        scope.tenantFilter === 'ASSIGNED' ? 'tenantFilter=ASSIGNED' : tenants.join(',');
       if (workerTransportMode(this._client) === 'falcon') {
         throw new Error(
-          `CAMUNDA_DEFAULT_TENANT_ID=${tenant} is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which only serves the '${FALCON_TENANT_ID}' tenant; use auto or rest`
+          `tenant scope ${tenant} is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which only serves the '${FALCON_TENANT_ID}' tenant; use auto or rest`
         );
       }
       this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'tenant' }]);
@@ -811,6 +834,8 @@ export class JobWorker {
       // Request a lease only when explicitly enabled; omitting the field keeps
       // the activation identical to a non-leasing worker.
       ...(this._cfg.withLease ? { withLease: true } : {}),
+      // Tenant scope: explicit tenantIds → CAMUNDA_TENANT_IDS → [CAMUNDA_DEFAULT_TENANT_ID].
+      ...this._tenantScope(),
     };
     this._log.debug(() => ['activation.request', { batchSize }]);
     let result: ActivatedJobResult[] = [];

@@ -1,3 +1,32 @@
+# [11.0.0-alpha.37](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.36...v11.0.0-alpha.37) (2026-12-12)
+
+
+### Bug Fixes
+
+* resolve eventual poll default from client config, not process.env ([#925](https://github.com/camunda/orchestration-cluster-api-js/issues/925)) ([958989b](https://github.com/camunda/orchestration-cluster-api-js/commit/958989bf10a23c4aeb3f74a51bd2b4fc60140657)), closes [#821](https://github.com/camunda/orchestration-cluster-api-js/issues/821)
+
+
+### Features
+
+* camunda/orchestration-cluster-api-js[#740](https://github.com/camunda/orchestration-cluster-api-js/issues/740) issue-740 (recovered delivery) ([#930](https://github.com/camunda/orchestration-cluster-api-js/issues/930)) ([43e6352](https://github.com/camunda/orchestration-cluster-api-js/commit/43e6352152682fcf4bc5f547ae85dbe0d98ffc80))
+
+# [11.0.0-alpha.36](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.35...v11.0.0-alpha.36) (2026-12-12)
+
+
+### Bug Fixes
+
+* accept RFC 3339 offsets in generated zod date-time schemas ([#919](https://github.com/camunda/orchestration-cluster-api-js/issues/919)) ([a39e5e9](https://github.com/camunda/orchestration-cluster-api-js/commit/a39e5e9b40320ef4f23569feeaeb5d7fd923c59a)), closes [#595](https://github.com/camunda/orchestration-cluster-api-js/issues/595)
+* cancel abandoned response bodies that an interceptor partially read ([#924](https://github.com/camunda/orchestration-cluster-api-js/issues/924)) ([8e1094e](https://github.com/camunda/orchestration-cluster-api-js/commit/8e1094e1e3ad9e98fb07b1166cfa6049c21f2e73)), closes [#896](https://github.com/camunda/orchestration-cluster-api-js/issues/896) [#896](https://github.com/camunda/orchestration-cluster-api-js/issues/896) [#896](https://github.com/camunda/orchestration-cluster-api-js/issues/896)
+* **falcon:** bound stalled transport selection and test rotation cleanup ([#923](https://github.com/camunda/orchestration-cluster-api-js/issues/923)) ([6f782e6](https://github.com/camunda/orchestration-cluster-api-js/commit/6f782e670c009890767568f5ed011169a02b10d8)), closes [#846](https://github.com/camunda/orchestration-cluster-api-js/issues/846) [#846](https://github.com/camunda/orchestration-cluster-api-js/issues/846)
+* **falcon:** treat 504 and other non-503 5xx job-command acks as outcome-unknown ([#926](https://github.com/camunda/orchestration-cluster-api-js/issues/926)) ([53fdbbb](https://github.com/camunda/orchestration-cluster-api-js/commit/53fdbbb988415f2e4736ce0bc005e99895e44188)), closes [#916](https://github.com/camunda/orchestration-cluster-api-js/issues/916)
+* **gen:** honour optional requestBody in client and facade signatures ([#920](https://github.com/camunda/orchestration-cluster-api-js/issues/920)) ([b026c0e](https://github.com/camunda/orchestration-cluster-api-js/commit/b026c0ef95cf2b9af601973cbb3b141c3e86e425)), closes [#393](https://github.com/camunda/orchestration-cluster-api-js/issues/393)
+
+
+### Features
+
+* camunda/orchestration-cluster-api-js[#818](https://github.com/camunda/orchestration-cluster-api-js/issues/818) issue-818 (recovered delivery) ([#922](https://github.com/camunda/orchestration-cluster-api-js/issues/922)) ([8f20569](https://github.com/camunda/orchestration-cluster-api-js/commit/8f20569dff4f95a9f395da41a85d46025f5f2890))
+* **worker:** support multiple tenant ids for job activation ([#918](https://github.com/camunda/orchestration-cluster-api-js/issues/918)) ([71995e4](https://github.com/camunda/orchestration-cluster-api-js/commit/71995e4470b1951ede088a31109d1d6325a9a496)), closes [#180](https://github.com/camunda/orchestration-cluster-api-js/issues/180) [#180](https://github.com/camunda/orchestration-cluster-api-js/issues/180)
+
 # [11.0.0-alpha.35](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.34...v11.0.0-alpha.35) (2026-12-10)
 
 

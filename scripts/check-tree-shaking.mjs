@@ -102,7 +102,12 @@ const FN = {
   // REST dispatcher and the socket, and the selection's ws-availability check — took the
   // core to ~180.3 KB.
   // 184 KB: job-command no-ack reporting for the settle machine (#875): ~180 KB.
-  coreBudget: 184 * 1024,
+  // 185 KB: CAMUNDA_TENANT_IDS for multi-tenant job activation (#180). The core only carries
+  // the schema entry and a raw comma split (~120 B); trimming and resolution live in the
+  // worker modules. That left the core ~26 B over 184 KB (~188.44 KB).
+  // 186 KB: OAuth token cache compatibility (#740) — validating/upgrading cached entries
+  // and disabling the disk cache after a write/remove failure — took the core to ~185.2 KB.
+  coreBudget: 186 * 1024,
   opBudget: 96 * 1024,
 };
 
