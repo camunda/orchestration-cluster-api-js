@@ -79,8 +79,8 @@ const UNSIGNED_INT = /^[0-9]+$/;
 /** Signed integers hydrateConfig accepts (`parseSignedInteger`'s `/^-?[0-9]+$/`). */
 const SIGNED_INT = /^-?[0-9]+$/;
 /** Boolean spellings hydrateConfig's `parseBoolean` accepts (case-insensitive, trimmed). */
-const BOOLEAN_TRUE = new Set(['true', 'yes', '1', 'on']);
-const BOOLEAN_FALSE = new Set(['false', 'no', '0', 'off']);
+const BOOLEAN_TRUE = /* @__PURE__ */ new Set(['true', 'yes', '1', 'on']);
+const BOOLEAN_FALSE = /* @__PURE__ */ new Set(['false', 'no', '0', 'off']);
 
 /** A typed `Config.ConfigError` for a present-but-malformed value, in the error channel. */
 function invalidValue(message: string): Config.ConfigError {
@@ -221,7 +221,8 @@ function toOverride(value: unknown): unknown {
  * Fails with `Config.ConfigError` when a required value is missing or malformed. Secrets
  * remain `Redacted` in `effective`.
  */
-const resolveConfig = Effect.gen(function* () {
+// `@__PURE__` keeps these module-level Effect values tree-shakeable (scripts/check-tree-shaking.mjs).
+const resolveConfig = /* @__PURE__ */ Effect.gen(function* () {
   const effective: Record<string, unknown> = {};
   const present = new Set<EnvVarKey>();
 
@@ -266,13 +267,12 @@ const resolveConfig = Effect.gen(function* () {
  * Fails with `Config.ConfigError` when a required value is missing or malformed.
  *
  * Secrets remain `Redacted` in the result; {@link layerFromConfig} unwraps them when
- * constructing the client. Keys with a `SCHEMA` default always resolve; keys without
+ * constructing the client (as the SDK's own `Secret`). Keys with a `SCHEMA` default always resolve; keys without
  * one are omitted when unset, unless a `requiredWhen` controller makes them required —
  * in which case a missing value is a typed config failure, not a runtime throw.
  */
-export const camundaConfig: Effect.Effect<CamundaConfig, Config.ConfigError> = resolveConfig.pipe(
-  Effect.map(({ effective }) => effective)
-);
+export const camundaConfig: Effect.Effect<CamundaConfig, Config.ConfigError> =
+  /* @__PURE__ */ resolveConfig.pipe(/* @__PURE__ */ Effect.map(({ effective }) => effective));
 
 // --- Layer ----------------------------------------------------------------------
 

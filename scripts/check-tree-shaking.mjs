@@ -56,6 +56,11 @@ const HEAVY = {
   '. createCamundaResultClient': CLIENT_BUDGET,
   './effect layer': CLIENT_BUDGET,
   './effect createCamundaEffectClient': CLIENT_BUDGET,
+  // Builds the full effect client from a Config-resolved configuration (#469).
+  './effect layerFromConfig': CLIENT_BUDGET,
+  // Resolves every SCHEMA key through Effect `Config`, so it carries the full config
+  // schema table: measured ~11.7 KB on introduction (#469).
+  './effect camundaConfig': 16 * 1024,
   // The operation metadata map (issue #777) is one object literal with an entry
   // per REST operation (~254); it is the payload of `./operations`, so it cannot
   // shrink below its own size. Measured ~48 KB min on introduction.
