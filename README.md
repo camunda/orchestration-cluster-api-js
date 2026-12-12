@@ -1761,6 +1761,66 @@ Options: `maxPages` (safety cap), `mode` (`auto` | `cursor` | `offset`), and `co
 (forwarded to the first page only — once paging is under way an empty page is
 end-of-results, not a stale read).
 
+### Effect Metrics, Tracing and Logging
+
+The Effect client and worker report into Effect's own observability services, so a single
+exporter (e.g. `@effect/opentelemetry`) sees SDK and application telemetry together. The
+Promise runtime stays Effect-free: the `/effect` adapters consume the SDK's framework-neutral
+instrumentation (telemetry hooks, `getBackpressureState()`, the log transport).
+
+- **Tracing** — every operation runs in `Effect.withSpan('camunda.<operationId>')` (kind
+  `client`), a child of the caller's current span. HTTP attempts (`http.start` / `http.end` /
+  `http.error`) are recorded as span events, so retries show up as repeated attempts. The span's context is
+  sent as a W3C `traceparent` header, so server-side traces join yours. Each worker job runs in
+  a `camunda.job <type>` span (kind `consumer`) that parents the handler and its
+  acknowledgement call.
+- **Metrics** — `CamundaMetrics` holds the `Metric`s the SDK updates:
+  `camunda_http_requests_total` (by `method`, `status_class`), `camunda_http_retries_total`
+  (by `operation`, `reason`), `camunda_http_request_duration_ms`,
+  `camunda_operation_duration_ms` (by `operation`, `outcome`), the backpressure gauges
+  `camunda_backpressure_{permits_max,permits_current,waiters,severity,backoff_ms}`, and the
+  worker's `camunda_jobs_{activated,completed,failed,terminal,defect}_total` and
+  `camunda_job_handler_duration_ms` (by `job_type`). Backpressure gauges are sampled after each
+  operation; `sampleBackpressure(client)` samples on demand.
+- **Logging** — SDK log events go to the Effect `Logger` (level mapped, `scope` and data as
+  log annotations), so the worker's own `Effect.log*` calls and the SDK's logs share one
+  pipeline. Passing your own `log.transport` keeps it in charge instead.
+
+Use `layer(options)` (rather than `createCamundaEffectClient`) so events raised outside a
+fiber — logs, retry timers — use the services of the program that provides the layer. Switch
+parts off with `observability: { metrics, tracing, propagateTraceContext, logs: 'sdk' }`.
+
+<!-- snippet-source: examples/effect.ts,examples/readme-imports.txt | regions: ReadmeEffectObservabilityImport+ReadmeEffectObservability -->
+```ts
+import { Effect, Metric, Schedule } from 'effect';
+import {
+  CamundaEffect,
+  CamundaMetrics,
+  layer,
+  sampleBackpressure,
+} from '@camunda8/orchestration-cluster-api/effect';
+
+const program = Effect.gen(function* () {
+  const camunda = yield* CamundaEffect;
+  // Runs in a `camunda.getTopology` client span (child of `startup` below); the span's
+  // context goes out as a W3C `traceparent` header. SDK logs go to the Effect Logger.
+  yield* camunda.getTopology();
+
+  // Keep the backpressure gauges current while the client is otherwise idle.
+  yield* Effect.forkChild(
+    Effect.repeat(sampleBackpressure(camunda), Schedule.spaced('5 seconds'))
+  );
+
+  // Every SDK metric is a plain Effect `Metric`: read it, or export the registry.
+  const attempts = yield* Metric.value(
+    Metric.withAttributes(CamundaMetrics.httpRequests, { method: 'GET', status_class: '2xx' })
+  );
+  yield* Effect.logInfo(`successful GETs: ${attempts.count}`);
+}).pipe(Effect.withSpan('startup'), Effect.provide(layer()));
+
+await Effect.runPromise(program);
+```
+
 ### Effect Job Workers
 
 The same subpath also exposes an **Effect-native job worker** — the long-running

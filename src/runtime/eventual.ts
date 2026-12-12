@@ -8,7 +8,6 @@ import { type Clock, liveClock } from './clock';
 import { EventualConsistencyTimeoutError } from './errors';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
-import { hydrateConfig } from './unifiedConfiguration';
 
 export interface CancelablePromise<T> extends Promise<T> {
   cancel(): void;
@@ -69,6 +68,12 @@ type EventualInternals = {
   logger?: Logger;
   clock?: Clock;
   random?: RandomSource;
+  /**
+   * Default poll interval (ms) from the calling client's resolved configuration
+   * (`CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS`). Supplied by the client so polling never
+   * reads or validates `process.env` itself. Falls back to 500ms when absent.
+   */
+  pollDefaultMs?: number;
 };
 
 // errorMode: 'throw' returns CancelablePromise<T> rejecting on errors; 'result' resolves with Result<T> never throwing.
@@ -97,7 +102,7 @@ export function eventualPoll<T>(
   const clock = options.clock ?? liveClock;
   const random = options.random ?? liveRandom;
   const elog = options.logger?.scope('eventual');
-  const pollDefaultMs = hydrateConfig().config.eventual?.pollDefaultMs || 500;
+  const pollDefaultMs = options.pollDefaultMs || 500;
   const userInterval = options.pollIntervalMs;
   const baseInterval = userInterval != null ? userInterval : pollDefaultMs;
   const pollInterval = Math.max(10, baseInterval);

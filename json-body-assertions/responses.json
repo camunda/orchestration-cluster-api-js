@@ -3,7 +3,7 @@
     "sourceRepo": "https://github.com/camunda/camunda",
     "commit": "local",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "ce7e02d2f953ea73efde30506cbb7ed8c0f07fa1fc0215a05b801a16d9a32a79"
+    "specSha256": "65b3556acb1c1611a695383db6648819a2082bc37e8b469369fc576dcf2b14cd"
   },
   "responses": [
     {
@@ -12011,6 +12011,48 @@
                 {
                   "name": "userTaskKey",
                   "type": "string"
+                },
+                {
+                  "name": "variables",
+                  "type": "array<0>",
+                  "children": {
+                    "required": [
+                      {
+                        "name": "isTruncated",
+                        "type": "boolean"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "processInstanceKey",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rootProcessInstanceKey",
+                        "type": "string",
+                        "nullable": true
+                      },
+                      {
+                        "name": "scopeKey",
+                        "type": "string"
+                      },
+                      {
+                        "name": "tenantId",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "string"
+                      },
+                      {
+                        "name": "variableKey",
+                        "type": "string"
+                      }
+                    ],
+                    "optional": []
+                  }
                 }
               ],
               "optional": []
@@ -12186,6 +12228,48 @@
           {
             "name": "userTaskKey",
             "type": "string"
+          },
+          {
+            "name": "variables",
+            "type": "array<0>",
+            "children": {
+              "required": [
+                {
+                  "name": "isTruncated",
+                  "type": "boolean"
+                },
+                {
+                  "name": "name",
+                  "type": "string"
+                },
+                {
+                  "name": "processInstanceKey",
+                  "type": "string"
+                },
+                {
+                  "name": "rootProcessInstanceKey",
+                  "type": "string",
+                  "nullable": true
+                },
+                {
+                  "name": "scopeKey",
+                  "type": "string"
+                },
+                {
+                  "name": "tenantId",
+                  "type": "string"
+                },
+                {
+                  "name": "value",
+                  "type": "string"
+                },
+                {
+                  "name": "variableKey",
+                  "type": "string"
+                }
+              ],
+              "optional": []
+            }
           }
         ],
         "optional": []

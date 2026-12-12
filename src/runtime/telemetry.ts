@@ -2,6 +2,7 @@
 
 import { liveClock } from './clock';
 import type { Logger } from './logger';
+import { OPERATION_KEY_HEADER } from './operationKeyHeader';
 import { redactProbeSecrets } from './probeSecrets';
 import { createRedactor } from './secretRedaction';
 import { recheckSendGuard } from './sendTracking';
@@ -31,7 +32,19 @@ interface BaseEvt {
   ts: number;
   correlationId?: string;
   requestId: string;
+  /**
+   * The W3C `traceparent` header the request carried, if any (HTTP events only). Lets a
+   * tracing bridge — e.g. the `/effect` client — attach the event to the span that sent it.
+   */
+  traceparent?: string;
+  /**
+   * The SDK-internal operation key (`x-camunda-sdk-operation-key` header) the request carried, if
+   * any (HTTP events only). Set by the `/effect` client to tie HTTP events to the operation
+   * that sent them independently of tracing; it is removed before the request is sent.
+   */
+  operationKey?: string;
 }
+
 export interface TelemetryHttpStartEvent extends BaseEvt {
   type: 'http.start';
   method: string;
@@ -91,7 +104,10 @@ export interface TelemetryRetryEvent {
   attempt: number;
   nextDelayMs: number;
   reason: string;
-  domain: 'auth';
+  /** `auth`: OAuth token fetch. `http`: an SDK operation's HTTP retry. */
+  domain: 'auth' | 'http';
+  /** The retried SDK operation (`domain: 'http'` only). */
+  operationId?: string;
 }
 
 export type TelemetryHttpEvent =
@@ -700,6 +716,45 @@ function urlSecrets(u: string): string[] {
   return out;
 }
 
+/**
+ * A header of an outbound request, as `fetch` would send it: when `init.headers` is given it
+ * replaces the `Request`'s headers entirely, so the `Request` is consulted only without it.
+ * Never throws.
+ */
+function readRequestHeader(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  name: string
+): string | undefined {
+  try {
+    const h = init?.headers;
+    if (h !== undefined && h !== null) {
+      if (typeof Headers !== 'undefined' && h instanceof Headers) {
+        return h.get(name) ?? undefined;
+      }
+      if (Array.isArray(h)) {
+        const hit = h.find(([k]) => k.toLowerCase() === name);
+        return hit ? hit[1] : undefined;
+      }
+      for (const [k, v] of Object.entries(h)) {
+        if (k.toLowerCase() === name && typeof v === 'string') return v;
+      }
+      return undefined;
+    }
+    if (typeof Request !== 'undefined' && input instanceof Request) {
+      return input.headers.get(name) ?? undefined;
+    }
+  } catch {
+    /* unreadable headers */
+  }
+  return undefined;
+}
+
+/** The W3C `traceparent` header of an outbound request, if present. Never throws. */
+function readTraceparent(input: RequestInfo | URL, init?: RequestInit): string | undefined {
+  return readRequestHeader(input, init, 'traceparent');
+}
+
 // No-op fast path wrapper
 export function wrapFetch(
   orig: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
@@ -768,6 +823,8 @@ export function wrapFetch(
     const redactedUrl = configured(redactUrl(origUrl));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
+    const traceparent = readTraceparent(input, init);
+    const operationKey = readRequestHeader(input, init, OPERATION_KEY_HEADER);
     // biome-ignore lint/plugin: HTTP span start: duration must report real elapsed time; paired with the same source at both ends so the span stays internally consistent
     const start = Date.now();
     // Unsafe deep diagnostics: capture body when log level 'silly'. Only handles readily serializable bodies.
@@ -858,6 +915,8 @@ export function wrapFetch(
       attempt,
       requestId,
       correlationId,
+      ...(traceparent ? { traceparent } : {}),
+      ...(operationKey ? { operationKey } : {}),
     };
     try {
       hooks?.beforeRequest?.(startEvt);
@@ -918,6 +977,8 @@ export function wrapFetch(
         durationMs: end - start,
         requestId,
         correlationId,
+        ...(traceparent ? { traceparent } : {}),
+        ...(operationKey ? { operationKey } : {}),
       };
       try {
         hooks?.afterResponse?.(endEvt);
@@ -996,6 +1057,8 @@ export function wrapFetch(
         durationMs: end - start,
         requestId,
         correlationId,
+        ...(traceparent ? { traceparent } : {}),
+        ...(operationKey ? { operationKey } : {}),
       };
       try {
         hooks?.requestError?.(errEvt);

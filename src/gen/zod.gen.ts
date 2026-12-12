@@ -8295,61 +8295,6 @@ export const zUserTaskStateEnum = /*#__PURE__*/ (() => z.enum([
     description: 'The state of the user task.\nNote: FAILED state is only for legacy job-worker-based tasks.\n'
 }))();
 
-export const zUserTaskResult = /*#__PURE__*/ (() => z.object({
-    name: z.string().nullable(),
-    displayName: z.string().max(256).nullable(),
-    state: zUserTaskStateEnum,
-    assignee: z.string().nullable(),
-    elementId: zElementId,
-    candidateGroups: z.array(z.string()).register(z.globalRegistry, {
-        description: 'The candidate groups for this user task.'
-    }),
-    candidateUsers: z.array(z.string()).register(z.globalRegistry, {
-        description: 'The candidate users for this user task.'
-    }),
-    processDefinitionId: zProcessDefinitionId,
-    creationDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
-        description: 'The creation date of a user task.'
-    }),
-    completionDate: z.iso.datetime({ offset: true }).nullable(),
-    followUpDate: z.iso.datetime({ offset: true }).nullable(),
-    dueDate: z.iso.datetime({ offset: true }).nullable(),
-    tenantId: zTenantId,
-    externalFormReference: z.string().nullable(),
-    processDefinitionVersion: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).register(z.globalRegistry, {
-        description: 'The version of the process definition.'
-    }),
-    customHeaders: z.record(z.string(), z.string()).register(z.globalRegistry, {
-        description: 'Custom headers for the user task.'
-    }),
-    priority: z.int().gte(0).lte(100).register(z.globalRegistry, {
-        description: 'The priority of a user task. The higher the value the higher the priority.'
-    }).default(50),
-    isSuspended: z.boolean().register(z.globalRegistry, {
-        description: 'Whether the user task is suspended because its owning process instance is suspended.\n'
-    }),
-    userTaskKey: zUserTaskKey,
-    elementInstanceKey: zElementInstanceKey,
-    processName: z.string().nullable(),
-    processDefinitionKey: zProcessDefinitionKey,
-    processInstanceKey: zProcessInstanceKey,
-    rootProcessInstanceKey: zProcessInstanceKey.nullable(),
-    businessId: zBusinessId.nullable(),
-    formKey: zFormKey.nullable(),
-    tags: zTagSet
-}))();
-
-/**
- * User task search query response.
- */
-export const zUserTaskSearchQueryResult = /*#__PURE__*/ (() => zSearchQueryResponse.and(z.object({
-    items: z.array(zUserTaskResult).register(z.globalRegistry, {
-        description: 'The matching user tasks.'
-    })
-})).register(z.globalRegistry, {
-    description: 'User task search query response.'
-}))();
-
 export const zUserTaskLookupRequest = /*#__PURE__*/ (() => z.object({
     fetchVariables: z.array(z.string()).register(z.globalRegistry, {
         description: 'The names of the variables to return. If absent or empty, all variables visible to the user task are returned. A name without a matching variable is left out of the response.\n'
@@ -8596,6 +8541,64 @@ export const zVariableSearchResult = /*#__PURE__*/ (() => zVariableResultBase.an
     })
 })).register(z.globalRegistry, {
     description: 'Variable search response item.'
+}))();
+
+export const zUserTaskResult = /*#__PURE__*/ (() => z.object({
+    name: z.string().nullable(),
+    displayName: z.string().max(256).nullable(),
+    state: zUserTaskStateEnum,
+    assignee: z.string().nullable(),
+    elementId: zElementId,
+    candidateGroups: z.array(z.string()).register(z.globalRegistry, {
+        description: 'The candidate groups for this user task.'
+    }),
+    candidateUsers: z.array(z.string()).register(z.globalRegistry, {
+        description: 'The candidate users for this user task.'
+    }),
+    processDefinitionId: zProcessDefinitionId,
+    creationDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
+        description: 'The creation date of a user task.'
+    }),
+    completionDate: z.iso.datetime({ offset: true }).nullable(),
+    followUpDate: z.iso.datetime({ offset: true }).nullable(),
+    dueDate: z.iso.datetime({ offset: true }).nullable(),
+    tenantId: zTenantId,
+    externalFormReference: z.string().nullable(),
+    processDefinitionVersion: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).register(z.globalRegistry, {
+        description: 'The version of the process definition.'
+    }),
+    customHeaders: z.record(z.string(), z.string()).register(z.globalRegistry, {
+        description: 'Custom headers for the user task.'
+    }),
+    priority: z.int().gte(0).lte(100).register(z.globalRegistry, {
+        description: 'The priority of a user task. The higher the value the higher the priority.'
+    }).default(50),
+    isSuspended: z.boolean().register(z.globalRegistry, {
+        description: 'Whether the user task is suspended because its owning process instance is suspended.\n'
+    }),
+    userTaskKey: zUserTaskKey,
+    elementInstanceKey: zElementInstanceKey,
+    processName: z.string().nullable(),
+    processDefinitionKey: zProcessDefinitionKey,
+    processInstanceKey: zProcessInstanceKey,
+    rootProcessInstanceKey: zProcessInstanceKey.nullable(),
+    businessId: zBusinessId.nullable(),
+    formKey: zFormKey.nullable(),
+    tags: zTagSet,
+    variables: z.array(zVariableSearchResult).register(z.globalRegistry, {
+        description: 'The variables of this user task named in `includeVariables`, one entry per name\nthe user task has, with the value visible to the user task (the innermost scope wins).\nAn empty array when `includeVariables` is not set or is empty, or when the user task\nhas none of the named variables. Only Search user tasks reads `includeVariables`:\nGet user task always returns an empty array.\n\nEach `value` is the stored preview of the variable, at most 8,191 characters (4,000 on\nOracle), and `isTruncated` is `true` when the full value is longer. There is no\n`truncateValues` parameter. A truncated object or array is not valid JSON, so do not\nparse it; to get the full value, call Get variable (`GET /v2/variables/{variableKey}`)\nwith the `variableKey` of the entry.\n'
+    })
+}))();
+
+/**
+ * User task search query response.
+ */
+export const zUserTaskSearchQueryResult = /*#__PURE__*/ (() => zSearchQueryResponse.and(z.object({
+    items: z.array(zUserTaskResult).register(z.globalRegistry, {
+        description: 'The matching user tasks.'
+    })
+})).register(z.globalRegistry, {
+    description: 'User task search query response.'
 }))();
 
 /**
@@ -10560,7 +10563,10 @@ export const zUserTaskSearchQuery = /*#__PURE__*/ (() => zSearchQueryRequest.and
     sort: z.array(zUserTaskSearchQuerySortRequest).register(z.globalRegistry, {
         description: 'Sort field criteria.'
     }).optional(),
-    filter: zUserTaskFilter.optional()
+    filter: zUserTaskFilter.optional(),
+    includeVariables: z.array(z.string()).max(10).register(z.globalRegistry, {
+        description: 'The names of the variables to return with each user task. It never filters\nuser tasks: every user task that matches the filter is returned, each with the named\nvariables it has, so a user task that has only some or none of them is still returned.\nAn empty array returns an empty `variables` array for every user task. A name repeated\nin the array still counts toward the limit, and its variable is returned once.\n\nWhen this is set, the request is rejected with a 400 `INVALID_ARGUMENT` if it names\nmore than 10 variables or if `page.limit` is greater than 100.\n'
+    }).optional()
 })).register(z.globalRegistry, {
     description: 'User task search query request.'
 }))();

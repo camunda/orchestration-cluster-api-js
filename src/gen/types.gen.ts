@@ -12485,6 +12485,18 @@ export type UserTaskSearchQuery = SearchQueryRequest & {
      * The user task search filters.
      */
     filter?: UserTaskFilter;
+    /**
+     * The names of the variables to return with each user task. It never filters
+     * user tasks: every user task that matches the filter is returned, each with the named
+     * variables it has, so a user task that has only some or none of them is still returned.
+     * An empty array returns an empty `variables` array for every user task. A name repeated
+     * in the array still counts toward the limit, and its variable is returned once.
+     *
+     * When this is set, the request is rejected with a 400 `INVALID_ARGUMENT` if it names
+     * more than 10 variables or if `page.limit` is greater than 100.
+     *
+     */
+    includeVariables?: Array<string>;
 };
 
 /**
@@ -12754,6 +12766,21 @@ export type UserTaskResult = {
      */
     formKey: FormKey | null;
     tags: TagSet;
+    /**
+     * The variables of this user task named in `includeVariables`, one entry per name
+     * the user task has, with the value visible to the user task (the innermost scope wins).
+     * An empty array when `includeVariables` is not set or is empty, or when the user task
+     * has none of the named variables. Only Search user tasks reads `includeVariables`:
+     * Get user task always returns an empty array.
+     *
+     * Each `value` is the stored preview of the variable, at most 8,191 characters (4,000 on
+     * Oracle), and `isTruncated` is `true` when the full value is longer. There is no
+     * `truncateValues` parameter. A truncated object or array is not valid JSON, so do not
+     * parse it; to get the full value, call Get variable (`GET /v2/variables/{variableKey}`)
+     * with the `variableKey` of the entry.
+     *
+     */
+    variables: Array<VariableSearchResult>;
 };
 
 export type UserTaskCompletionRequest = {
@@ -26102,7 +26129,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.1.0
-// specHash=sha256:063a0fa3320d861278098132e0dc88a8abaae5b8cdeaf7de3be4d0c41aea2b8a
+// specHash=sha256:1eb0a3621cd85bd48d18d687c684d19926d6501ff61ab64a962255dfdb2b2d0f
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

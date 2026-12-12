@@ -411,10 +411,17 @@ export type ${o.opId}Consistency = {
     // so `op(core, { retry })` applies the options. The class forwards its own
     // `options` parameter, preserving its existing behaviour exactly.
     const fnImplParams = hasInput ? implParams : publicParams;
+    // A no-input method called with its public shape `(options)` binds them to `arg`.
+    // Its `retry` setting stays ignored (historical behaviour), but caller headers
+    // (e.g. a W3C `traceparent`) must still be sent, so forward them.
+    const noInputOptions =
+      !hasInput && !o.eventual
+        ? "options ?? (arg && typeof arg === 'object' && arg.headers ? { headers: arg.headers } : undefined)"
+        : 'options';
     const forwardArgs = [
       ...(hasInput ? ['arg'] : []),
       ...(o.eventual ? ['consistencyManagement'] : []),
-      'options',
+      noInputOptions,
     ].join(', ');
     methods.push(`  ${o.opId}(${publicParams}): CancelablePromise<${returnType}>;`);
     methods.push(`  ${o.opId}(${implParams}): CancelablePromise<any> {`);
@@ -549,6 +556,8 @@ export type ${o.opId}Consistency = {
       methods.push(
         '      const opts: any = { client: this._client, signal, throwOnError: false };'
       );
+      // Per-call extra headers (e.g. W3C `traceparent` from the /effect tracing bridge).
+      methods.push('      if (options?.headers) opts.headers = { ...options.headers };');
       if (o.pathParams.length) methods.push('      if (envelope.path) opts.path = envelope.path;');
       if (o.queryParams.length)
         methods.push('      if (envelope.query) opts.query = envelope.query;');
@@ -637,7 +646,7 @@ export type ${o.opId}Consistency = {
       if (o.eventual) {
         methods.push('      const invoke = () => toCancelable(()=>call());');
         methods.push(
-          `      if (useConsistency) return eventualPoll('${o.originalOpId}', ${o.verb === 'get'}, invoke, { ...useConsistency, logger: this._log, clock: this._clock, random: this._random });`
+          `      if (useConsistency) return eventualPoll('${o.originalOpId}', ${o.verb === 'get'}, invoke, { ...useConsistency, logger: this._log, clock: this._clock, random: this._random, pollDefaultMs: this._config.eventual?.pollDefaultMs });`
         );
         methods.push('      return invoke();');
       } else {
@@ -651,6 +660,8 @@ export type ${o.opId}Consistency = {
       methods.push(
         '      const opts: any = { client: this._client, signal, throwOnError: false };'
       );
+      // Per-call extra headers (e.g. W3C `traceparent` from the /effect tracing bridge).
+      methods.push('      if (options?.headers) opts.headers = { ...options.headers };');
       methods.push('      const call = async () => {');
       methods.push('        try {');
       methods.push(`        const _raw = await Sdk.${o.opId}(opts as any);`);
@@ -705,7 +716,7 @@ export type ${o.opId}Consistency = {
       if (o.eventual) {
         methods.push('      const invoke = () => toCancelable(()=>call());');
         methods.push(
-          `      if (useConsistency) return eventualPoll('${o.originalOpId}', true, invoke, { ...useConsistency, logger: (this as any)._log, clock: (this as any)._clock, random: (this as any)._random });`
+          `      if (useConsistency) return eventualPoll('${o.originalOpId}', true, invoke, { ...useConsistency, logger: (this as any)._log, clock: (this as any)._clock, random: (this as any)._random, pollDefaultMs: (this as any)._config?.eventual?.pollDefaultMs });`
         );
         methods.push('      return invoke();');
       } else {

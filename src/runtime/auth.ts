@@ -232,7 +232,50 @@ class OAuthManager {
     return this.diskDir;
   }
   private cacheFileName() {
+    // Always `camunda_oauth_token_cache_<64 hex>.json`: client id, audience and
+    // scope are hashed, so the name is fixed-length (< 255 bytes) and portable (#740).
     return `${this.storageKey}.json`;
+  }
+  private diskDisabledWarned = false;
+  /**
+   * Turn the disk cache off for the life of this manager after a write or
+   * remove failure, warning once; tokens are then kept in memory only (#740).
+   */
+  private disableDisk(what: string, e: unknown) {
+    this.diskDir = null;
+    if (this.diskDisabledWarned) return;
+    this.diskDisabledWarned = true;
+    this.logger.warn(
+      `OAuth token disk cache disabled: ${what} (${(e as any)?.code || 'error'}); using the in-memory cache only`
+    );
+  }
+  /**
+   * Accept a cached entry only if it has the shape this SDK needs. An entry
+   * written by an older SDK version with a numeric `expiry` (epoch ms) is
+   * upgraded; anything else is rejected (#740).
+   */
+  private static normalizeEntry(raw: unknown): AuthTokenCacheEntry | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const r = raw as Record<string, unknown>;
+    if (typeof r.access_token !== 'string' || !r.access_token) return null;
+    const expires =
+      typeof r.expires_at_epoch_ms === 'number'
+        ? r.expires_at_epoch_ms
+        : typeof r.expiry === 'number'
+          ? r.expiry
+          : undefined;
+    if (expires === undefined || !Number.isFinite(expires)) return null;
+    const obtained =
+      typeof r.obtained_at_epoch_ms === 'number' && Number.isFinite(r.obtained_at_epoch_ms)
+        ? r.obtained_at_epoch_ms
+        : 0;
+    return {
+      ...(r as object),
+      access_token: r.access_token,
+      expires_at_epoch_ms: expires,
+      obtained_at_epoch_ms: obtained,
+      oauth_url: typeof r.oauth_url === 'string' ? r.oauth_url : '',
+    } as AuthTokenCacheEntry;
   }
   private log(...args: any[]) {
     this.logger.debug(...args);
@@ -245,7 +288,8 @@ class OAuthManager {
       try {
         const raw = this.session.getItem(this.storageKey);
         if (raw) {
-          this.token = JSON.parse(raw);
+          this.token = OAuthManager.normalizeEntry(JSON.parse(raw));
+          if (!this.token) this.session.removeItem(this.storageKey);
         }
       } catch {
         /* ignore */
@@ -254,15 +298,38 @@ class OAuthManager {
     const dir = this.cacheDir();
     if (dir && node) {
       const file = node.path.join(dir, this.cacheFileName());
+      let discard = false;
       try {
         const res = readSecureFile(node, file);
-        if (res.ok) this.token = JSON.parse(res.data);
-        else if (!res.missing)
+        if (res.ok) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(res.data);
+          } catch {
+            parsed = undefined;
+          }
+          this.token = OAuthManager.normalizeEntry(parsed);
+          if (!this.token) {
+            discard = true;
+            this.logger.warn(
+              `OAuth token cache file ${file} discarded: unreadable or unknown format (written by another SDK version?)`
+            );
+          }
+        } else if (!res.missing)
           this.logger.warn(`OAuth token cache file ${file} ignored because ${res.reason}`);
       } catch (e) {
         this.logger.warn(
           `OAuth token cache file ${file} could not be read (${(e as any)?.code || (e as any)?.name || 'error'})`
         );
+      }
+      if (discard) {
+        try {
+          // unlink removes a link itself, never its target.
+          node.fs.unlinkSync(file);
+        } catch (e) {
+          if ((e as any)?.code !== 'ENOENT')
+            this.disableDisk(`stale cache file ${file} could not be removed`, e);
+        }
       }
     }
   }
@@ -280,9 +347,7 @@ class OAuthManager {
           try {
             writeSecureFile(node, dir, this.cacheFileName(), JSON.stringify(this.token));
           } catch (e) {
-            this.logger.warn(
-              `OAuth token could not be written to the disk cache in ${dir} (${(e as any)?.code || 'error'})`
-            );
+            this.disableDisk(`token could not be written to ${dir}`, e);
           }
         }
       }
@@ -339,8 +404,9 @@ class OAuthManager {
         try {
           // unlink removes a link itself, never its target.
           if (dir && node) node.fs.unlinkSync(node.path.join(dir, this.cacheFileName()));
-        } catch {
-          /*ignore*/
+        } catch (e) {
+          if ((e as any)?.code !== 'ENOENT')
+            this.disableDisk(`cache entry in ${dir} could not be removed`, e);
         }
       }
     }
