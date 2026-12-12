@@ -109,4 +109,25 @@ describe('truncation boundary (#853 review)', () => {
     const kept = 'z'.repeat(c - 9);
     expect(redact(`${kept}abcdefghi${'j'.repeat(100)}`)).toBe(kept + TRUNCATED);
   });
+
+  it('an encoded near miss that cannot encode the next character is not held open', () => {
+    const redact = createRedactor(['abcX']);
+    const c = capOf(redact);
+    // `X` is `%58` / `\u0058`: these escape prefixes can never become it.
+    // `%6` / `\\u006` may still start an escaped `a` (`%61`), so only that tail is dropped.
+    for (const [lead, keep] of [
+      ['abc%6', 'abc'],
+      ['abc\\u006', 'abc'],
+      ['abc%x', 'abc%x'],
+      ['abc\\u1', 'abc\\u1'],
+    ]) {
+      const head = 'z'.repeat(c - lead.length);
+      expect(redact(`${head}${lead}${'y'.repeat(100)}`)).toBe(head + keep + TRUNCATED);
+    }
+    // ...while escape prefixes that can still encode it drop the whole occurrence.
+    for (const lead of ['abc%5', 'abc\\u005', 'abc\\U00', 'abc%']) {
+      const kept = 'z'.repeat(c - lead.length);
+      expect(redact(`${kept}${lead}${'y'.repeat(100)}`)).toBe(kept + TRUNCATED);
+    }
+  });
 });

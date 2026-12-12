@@ -241,6 +241,8 @@ interface EscapeMatcher {
   depth: number;
   /** Upper bound on state updates per text position (for the work budget). */
   costPerChar: number;
+  /** The character forms of each value, to check that a trailing near miss can still continue. */
+  chars: readonly CharForms[][];
 }
 
 function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
@@ -275,7 +277,7 @@ function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
   // (which grows with secret length and made the budget cap collapse for a PEM key, #853).
   const costPerChar =
     sizes.length + maxChainOwners(exact, exactOwners) + maxChainOwners(ci, ciOwners);
-  return { exact, ci, exactOwners, ciOwners, sizes, depth, costPerChar };
+  return { exact, ci, exactOwners, ciOwners, sizes, depth, costPerChar, chars: values };
 }
 
 /**
@@ -373,10 +375,25 @@ function escapeSpans(text: string, em: EscapeMatcher): Scan {
     for (let v = 0; v < nv; v++)
       for (let i = 1; i < em.sizes[v]; i++) {
         const st = ring[row + offsets[v] + i];
-        if (st !== -1 && st < partial) partial = st;
+        if (st !== -1 && st < partial && canContinue(text, q, em.chars[v][i])) partial = st;
       }
   }
   return { spans, partial };
+}
+
+/**
+ * Whether the text after `q` (to the end) is a prefix of some form of the next required
+ * character, i.e. the prefix ending at `q` is still in progress rather than broken off by a near
+ * miss that cannot encode that character (e.g. `%6` when `X` = `%58` is needed, #853).
+ */
+function canContinue(text: string, q: number, next: CharForms): boolean {
+  const rest = text.slice(q);
+  if (!rest) return true;
+  if (next.exact.some((f) => f.startsWith(rest))) return true;
+  let folded = '';
+  for (let k = 0; k < rest.length; k++)
+    folded += String.fromCharCode(foldAscii(rest.charCodeAt(k)));
+  return next.ci.some((f) => f.startsWith(folded));
 }
 
 /** `f` with every percent escape in lower and in upper hex (mixed case is caught per character). */
