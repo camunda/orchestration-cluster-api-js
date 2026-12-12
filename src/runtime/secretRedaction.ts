@@ -13,6 +13,31 @@ import { stripTrailingEquals } from './linearText';
  *
  * Platform-neutral (`TextEncoder`, `btoa`/`Buffer`, `URLSearchParams`, `JSON`), so the browser
  * build gives the same guarantee as Node. Never throws for any input string.
+ *
+ * INVARIANTS (security boundary; checked by tests/redact-differential.test.ts against a naive
+ * indexOf reference, and by the worst-case work test there):
+ *
+ * 1. No leak. For every configured secret and every supported whole-string form (raw,
+ *    form/percent-encoded in either hex case, JSON-escaped up to MAX_JSON_ESCAPE_DEPTH layers,
+ *    base64/base64url padded or not), no occurrence survives in the output, and the output never
+ *    ENDS (before the truncation suffix) in a prefix of 4 or more characters of a form that the
+ *    cap cut through. Per-character mixed encodings are recognised as well (escape matcher).
+ * 2. Never less than the reference. Every character the reference masks (union of all
+ *    occurrences of all forms, overlapping and nested ones merged) is masked here too. Extra
+ *    masking is allowed only (a) for per-character mixed encodings the reference does not
+ *    model, (b) at the cap: text from the earliest occurrence still in progress at the cut (a
+ *    prefix of some form that continues to the end of the kept input) is dropped, and (c) the
+ *    fail-closed fallbacks (marker collision cleanup, `client_secret` field cuts, internal error
+ *    -> REDACTED). Kept text is always a contiguous run of input outside every masked span.
+ * 3. Truncation boundary. An input longer than the redactor's cap is cut at the cap, then
+ *    further cut before any occurrence that crosses the cut and before the earliest in-progress
+ *    occurrence (ring frontier / automaton suffix); TRUNCATED is appended only if it cannot form
+ *    a secret with the kept head.
+ * 4. Bounded work. Each scan performs at most (cap + 1) x costPerChar matcher state updates,
+ *    and cap x costPerChar <= REDACT_WORK_BUDGET (cap = min(MAX_REDACT_INPUT, budget/cost)), for
+ *    any input, including adversarial near misses and many overlapping needles. A redaction runs
+ *    a bounded number of scans (truncation, one pass, <= MAX_CLEANUP_PASSES cleanups, collision
+ *    checks on short strings).
  */
 
 export const REDACTED = '[REDACTED]';
@@ -309,6 +334,46 @@ function maxChainOwners(ac: AhoCorasick, owners: number[][]): number {
  * worst case for any input, near misses included. Nothing is decoded, so malformed escapes are
  * simply non-matches.
  */
+/**
+ * Test-only instrumentation of the escape matcher's work (state updates per scan). Internal
+ * module (not re-exported by any entry point); used to assert the documented work bound.
+ */
+let workProbe: { maxScanWork: number } | undefined;
+
+/**
+ * @internal Test hook: a redactor for `secrets` with its input cap optionally lowered (to test
+ * the truncation boundary on short inputs), plus the work counter of its escape scans.
+ */
+export function createInstrumentedRedactor(
+  secrets: readonly string[],
+  inputCap?: number
+): {
+  redact: (text: string) => string;
+  inputCap: number;
+  costPerChar: number;
+  /** Largest single-scan work (state updates) since creation. */
+  maxScanWork: () => number;
+} {
+  const prep = prepare(secrets, []);
+  if (inputCap !== undefined) prep.inputCap = Math.min(prep.inputCap, Math.max(0, inputCap));
+  const probe = { maxScanWork: 0 };
+  return {
+    redact: (text) => {
+      workProbe = probe;
+      try {
+        return redactPrepared(text, prep);
+      } catch {
+        return REDACTED;
+      } finally {
+        workProbe = undefined;
+      }
+    },
+    inputCap: prep.inputCap,
+    costPerChar: prep.escape.costPerChar,
+    maxScanWork: () => probe.maxScanWork,
+  };
+}
+
 function escapeSpans(text: string, em: EscapeMatcher): Scan {
   const spans: Array<[number, number]> = [];
   const nv = em.sizes.length;
@@ -328,7 +393,9 @@ function escapeSpans(text: string, em: EscapeMatcher): Scan {
   const touched: number[][] = Array.from({ length: depth }, () => []);
   let se = 0;
   let sc = 0;
+  let work = 0;
   const advance = (owners: number[], len: number, end: number) => {
+    work += owners.length / 2;
     const from = ((end - len) % depth) * width;
     const to = (end % depth) * width;
     for (let k = 0; k < owners.length; k += 2) {
@@ -342,6 +409,7 @@ function escapeSpans(text: string, em: EscapeMatcher): Scan {
   };
   for (let p = 0; p <= text.length; p++) {
     const row = (p % depth) * width;
+    work += nv;
     for (let v = 0; v < nv; v++) {
       const base = row + offsets[v];
       const done = ring[base + em.sizes[v]];
@@ -368,6 +436,7 @@ function escapeSpans(text: string, em: EscapeMatcher): Scan {
   // A row's prefix is still in progress only if the text after it is a prefix of some form
   // (the next one it needs): that text is a suffix of the input that the automata hold open, so
   // it is at most `open` long. Older rows were already broken off by a near miss (#853).
+  if (workProbe) workProbe.maxScanWork = Math.max(workProbe.maxScanWork, work);
   const open = Math.max(openDepth(em.exact, se), openDepth(em.ci, sc));
   // The open suffix may only prefix an internal character's form (e.g. `%4` for `D` in `aD`),
   // which cannot begin a secret: only a suffix that prefixes a FIRST-character form starts a new
