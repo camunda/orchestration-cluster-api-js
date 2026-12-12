@@ -386,7 +386,8 @@ function failJobOnDefect(
 
 function processJob<A extends CompleteVars, R>(
   config: EffectWorkerConfig<A, R>,
-  job: Job
+  job: Job,
+  activeJobs: Map<string, Job> = new Map()
 ): Effect.Effect<void, DomainError, CamundaEffect | R> {
   const retried: Effect.Effect<A, JobError, R> = config.handlerRetrySchedule
     ? Effect.retry(config.handler(job), {
@@ -394,22 +395,23 @@ function processJob<A extends CompleteVars, R>(
         while: (e: JobError) => e._tag === 'RetryableJobError',
       })
     : config.handler(job);
-  // A handler that changes this job's timeout through `camunda.updateJob` makes the
+  // A handler that changes a job's timeout through `camunda.updateJob` makes that job's
   // activation deadline stale (as `job.modifyJobTimeout` does for the Promise worker).
-  // Mark it before the update is sent, so an unknown outcome — or an ack command already
-  // backing off — stops using the old deadline for `within-lease` retries.
+  // The target may be this job or another job active in the same worker, so look it up
+  // in the worker's active-job registry. Mark it before the update is sent, so an
+  // unknown outcome — or an ack command already backing off — stops using the old
+  // deadline for `within-lease` retries. A `null`/absent timeout means "unchanged".
   const handled = Effect.updateService(retried, CamundaEffect, (camunda) => {
     // The real client is a Proxy whose methods come only from its `get` trap, so an
     // object spread would drop them; delegate everything except `updateJob`.
     const updateJob = ((body: Parameters<typeof camunda.updateJob>[0], ...rest: unknown[]) =>
       Effect.suspend(() => {
         const b = body as { jobKey?: unknown; changeset?: { timeout?: unknown } } | undefined;
-        if (
-          b?.jobKey != null &&
-          String(b.jobKey) === String(job.jobKey) &&
-          b.changeset?.timeout !== undefined
-        ) {
-          markJobDeadlineStale(job);
+        if (b?.jobKey != null && b.changeset?.timeout != null) {
+          const key = String(b.jobKey);
+          if (key === String(job.jobKey)) markJobDeadlineStale(job);
+          const target = activeJobs.get(key);
+          if (target) markJobDeadlineStale(target);
         }
         return (camunda.updateJob as (...a: unknown[]) => ReturnType<typeof camunda.updateJob>)(
           body,
@@ -421,14 +423,24 @@ function processJob<A extends CompleteVars, R>(
     });
   }) as Effect.Effect<A, JobError, R>;
 
-  return handled.pipe(
-    Effect.flatMap((vars) => completeJob(job, vars)),
-    Effect.catchTag('RetryableJobError', (e) => failJobRetryable(job, e)),
-    Effect.catchTag('TerminalJobError', (e) => raiseIncident(job, e)),
-    // Interruption is re-raised (not a defect) by `onInterrupt` below; only genuine
-    // handler defects reach here and are converted to a best-effort failJob.
-    Effect.catchDefect((defect) => failJobOnDefect(job, defect)),
-    Effect.onInterrupt(() => releaseLease(job))
+  const jobKey = String(job.jobKey);
+  return Effect.suspend(() => {
+    activeJobs.set(jobKey, job);
+    return handled.pipe(
+      Effect.flatMap((vars) => completeJob(job, vars)),
+      Effect.catchTag('RetryableJobError', (e) => failJobRetryable(job, e)),
+      Effect.catchTag('TerminalJobError', (e) => raiseIncident(job, e)),
+      // Interruption is re-raised (not a defect) by `onInterrupt` below; only genuine
+      // handler defects reach here and are converted to a best-effort failJob.
+      Effect.catchDefect((defect) => failJobOnDefect(job, defect)),
+      Effect.onInterrupt(() => releaseLease(job))
+    );
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        if (activeJobs.get(jobKey) === job) activeJobs.delete(jobKey);
+      })
+    )
   );
 }
 
@@ -451,6 +463,9 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
     typeof concurrency === 'number'
       ? Math.min(config.maxJobsToActivate ?? DEFAULT_MAX_JOBS, concurrency)
       : config.maxJobsToActivate;
+  // Jobs currently being handled by this worker, so a handler's timeout change on any of
+  // them (not only its own job) invalidates that activation's lease deadline.
+  const activeJobs = new Map<string, Job>();
   return activateJobsStream<R>(config.type, { ...config, maxJobsToActivate }).pipe(
     Stream.mapEffect(
       (job) =>
@@ -467,7 +482,7 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
         // NOTE: `Effect.catchAll` is avoided deliberately — under the effect 4.0.0-rc it
         // suppresses `Stream.mapEffect` emission even on the success path; `catchCause`
         // does not.
-        processJob(config, job).pipe(
+        processJob(config, job, activeJobs).pipe(
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause) || Cause.hasDies(cause)
               ? Effect.failCause(cause)

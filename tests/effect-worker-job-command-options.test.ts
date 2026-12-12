@@ -16,13 +16,19 @@ type Path = 'complete' | 'fail' | 'incident';
 async function capturedOptions(
   // Handlers may use the client (CamundaEffect) and surface its DomainError; the loop
   // provides CamundaEffect below, so the test accepts any error/requirement shape.
-  handler: () => Effect.Effect<void, any, any>
+  handler: (job: Job) => Effect.Effect<void, any, any>,
+  jobKeys: string[] = ['1']
 ): Promise<Record<string, unknown[]>> {
   const calls: Record<string, unknown[]> = {};
   let served = false;
-  const record = (name: string) => (_body: unknown, opts?: unknown) =>
+  const record = (name: string) => (body: unknown, opts?: unknown) =>
     Effect.sync(() => {
       calls[name] = [...(calls[name] ?? []), opts];
+      const key = (body as { jobKey?: unknown } | undefined)?.jobKey;
+      if (key != null) {
+        const k = `${name}:${String(key)}`;
+        calls[k] = [...(calls[k] ?? []), opts];
+      }
     });
   const methods: Record<string, unknown> = {
     publishMessage: record('publishMessage'),
@@ -31,18 +37,19 @@ async function capturedOptions(
         if (served) return { jobs: [] };
         served = true;
         return {
-          jobs: [
-            {
-              jobKey: '1',
-              type: 'test-job',
-              retries: 3,
-              deadline: DEADLINE,
-              jobLeaseToken: null,
-              variables: {},
-              customHeaders: {},
-              processInstanceKey: '10',
-            } as unknown as Job,
-          ],
+          jobs: jobKeys.map(
+            (jobKey) =>
+              ({
+                jobKey,
+                type: 'test-job',
+                retries: 3,
+                deadline: DEADLINE,
+                jobLeaseToken: null,
+                variables: {},
+                customHeaders: {},
+                processInstanceKey: '10',
+              }) as unknown as Job
+          ),
         };
       }),
     completeJob: record('completeJob'),
@@ -58,18 +65,20 @@ async function capturedOptions(
       const fiber = yield* Effect.forkChild(
         runWorkerLoop<void>({
           type: 'test-job',
-          concurrency: 1,
-          handler: handler as () => Effect.Effect<void, RetryableJobError | TerminalJobError>,
+          concurrency: jobKeys.length,
+          handler: handler as (
+            job: Job
+          ) => Effect.Effect<void, RetryableJobError | TerminalJobError>,
         })
       );
-      yield* TestClock.adjust('1 milli');
+      yield* TestClock.adjust('10 millis');
       yield* Fiber.interrupt(fiber);
     }).pipe(Effect.provide(Layer.succeed(CamundaEffect, client)), Effect.provide(TestClock.layer()))
   );
   return calls;
 }
 
-const cases: Array<[Path, string, () => Effect.Effect<void, any>]> = [
+const cases: Array<[Path | 'defect' | 'interrupt', string, () => Effect.Effect<void, any>]> = [
   ['complete', 'completeJob', () => Effect.void],
   ['fail', 'failJob', () => Effect.fail(new RetryableJobError({ message: 'retry' }))],
   [
@@ -77,6 +86,10 @@ const cases: Array<[Path, string, () => Effect.Effect<void, any>]> = [
     'throwJobError',
     () => Effect.fail(new TerminalJobError({ code: 'BOOM', message: 'terminal' })),
   ],
+  // failJobOnDefect: an untyped handler defect.
+  ['defect', 'failJob', () => Effect.die(new Error('bug'))],
+  // releaseLease: the handler is still running when the worker is interrupted.
+  ['interrupt', 'failJob', () => Effect.never],
 ];
 
 describe('Effect worker passes the job deadline to every job command', () => {
@@ -120,12 +133,40 @@ describe('Effect worker drops the deadline after a handler timeout change', () =
         const camunda = yield* CamundaEffect;
         yield* changeTimeout('2');
         yield* camunda.updateJob({ jobKey: '1', changeset: { retries: 2 } } as any);
+        yield* camunda.updateJob({ jobKey: '1', changeset: { retries: 2, timeout: null } } as any);
       })
     );
-    expect(calls.updateJob?.length).toBe(2);
+    expect(calls.updateJob?.length).toBe(3);
     expect(calls.completeJob?.length).toBe(1);
     const opts = calls.completeJob?.[0] as { jobCommandRetry?: { deadline?: unknown } };
     expect(opts?.jobCommandRetry?.deadline).toBe(DEADLINE);
+  });
+});
+
+describe('a timeout change on another active job invalidates that job only', () => {
+  it("job 1's handler shortening job 2's timeout drops job 2's deadline", async () => {
+    const calls = await capturedOptions(
+      (job) =>
+        Effect.gen(function* () {
+          const camunda = yield* CamundaEffect;
+          if (String(job.jobKey) === '1') {
+            // Both jobs are active (registered) by the time the clock reaches 1ms.
+            yield* Effect.sleep('1 milli');
+            yield* camunda.updateJob({ jobKey: '2', changeset: { timeout: 1000 } } as any);
+            return;
+          }
+          // Job 2 acknowledges only after job 1 changed its timeout.
+          yield* Effect.sleep('2 millis');
+          return yield* Effect.fail(new RetryableJobError({ message: 'retry' }));
+        }),
+      ['1', '2']
+    );
+    expect(calls['completeJob:1']?.length).toBe(1);
+    expect((calls['completeJob:1']?.[0] as any)?.jobCommandRetry?.deadline).toBe(DEADLINE);
+    expect(calls['failJob:2']?.length).toBe(1);
+    const opts = calls['failJob:2']?.[0] as { jobCommandRetry?: { deadline?: unknown } };
+    expect(opts?.jobCommandRetry).toBeDefined();
+    expect(opts?.jobCommandRetry).not.toHaveProperty('deadline');
   });
 });
 
