@@ -320,9 +320,11 @@ jobs:
           echo "Prepared $OUT"
 
       - name: Commit version bump & regenerated artifacts
+        id: bump
         if: steps.next_version.outputs.publish_needed == 'true'
         env:
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          REF: ${{ github.ref_name }}
         run: |
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
@@ -330,21 +332,48 @@ jobs:
           # [skip ci] is required: unlike GITHUB_TOKEN, a GitHub App token re-triggers
           # workflows, so without it this push would start another release run.
           git commit -m "chore(release): v${{ steps.next_version.outputs.version }} [skip ci]"
-          git push origin "HEAD:${{ github.ref_name }}"
+          if git push origin "HEAD:${REF}" 2> "$RUNNER_TEMP/push.err"; then cat "$RUNNER_TEMP/push.err" >&2; exit 0; fi
+          cat "$RUNNER_TEMP/push.err" >&2
+          # First check whether the push landed despite the error (e.g. a network drop
+          # after the server accepted it). If so this run is not superseded and must
+          # publish. A failed fetch stays fatal (set -e in the default bash shell).
+          git fetch --quiet origin "refs/heads/${REF}"
+          REMOTE=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor HEAD "$REMOTE"; then
+            echo "Release commit $(git rev-parse --short HEAD) is already on ${REF}; continuing."
+            exit 0
+          fi
+          # Only a non-fast-forward rejection can mean "superseded". Any other failure
+          # (permissions, branch protection, hooks, network) stays fatal.
+          if ! grep -Eq '\[rejected\].*\((fetch first|non-fast-forward)\)' "$RUNNER_TEMP/push.err"; then
+            echo "::error::Push to ${REF} failed for a reason other than a non-fast-forward rejection."
+            exit 1
+          fi
+          # Superseded: PRs merged while this run built and tested. The release must be
+          # exactly the commit this run tested and scanned, so never rebase onto the newer
+          # commits. Their push started a newer run (queued behind this one by the
+          # concurrency group), which releases everything, so stand down.
+          if [ "$REMOTE" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
+            echo "::notice title=Release superseded::${REF} moved from ${GITHUB_SHA:0:10} to ${REMOTE:0:10} during this run. Nothing was published; the run for the newer commit releases these changes."
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::Push to ${REF} failed and ${REF} has not moved past ${GITHUB_SHA:0:10} (remote ${REMOTE:0:10})."
+          exit 1
 
       - name: Publish (semantic-release)
-        if: steps.next_version.outputs.publish_needed == 'true'
+        if: steps.next_version.outputs.publish_needed == 'true' && steps.bump.outputs.superseded != 'true'
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           NPM_CONFIG_PROVENANCE: true
         run: NODE_AUTH_TOKEN="" npx semantic-release
 
       - name: Build Docs
-        if: github.ref_name == 'main'
+        if: github.ref_name == 'main' && steps.bump.outputs.superseded != 'true'
         run: npm run docs:api
 
       - name: Deploy Docs
-        if: github.ref_name == 'main'
+        if: github.ref_name == 'main' && steps.bump.outputs.superseded != 'true'
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           folder: docs
