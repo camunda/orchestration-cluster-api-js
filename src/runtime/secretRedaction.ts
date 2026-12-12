@@ -363,8 +363,12 @@ function escapeSpans(text: string, em: EscapeMatcher): Scan {
   }
   // In progress at the end: a form being written (automaton suffix), or a value prefix of at
   // least one character in any live ring row (a row holds prefixes ending at its position).
-  let partial = text.length - Math.max(openDepth(em.exact, se), openDepth(em.ci, sc));
-  for (let q = Math.max(0, text.length - depth + 1); q <= text.length; q++) {
+  // A row's prefix is still in progress only if the text after it is a prefix of some form
+  // (the next one it needs): that text is a suffix of the input that the automata hold open, so
+  // it is at most `open` long. Older rows were already broken off by a near miss (#853).
+  const open = Math.max(openDepth(em.exact, se), openDepth(em.ci, sc));
+  let partial = text.length - open;
+  for (let q = Math.max(0, text.length - depth + 1, text.length - open); q <= text.length; q++) {
     const row = (q % depth) * width;
     for (let v = 0; v < nv; v++)
       for (let i = 1; i < em.sizes[v]; i++) {
@@ -551,12 +555,17 @@ const MAX_CLEANUP_PASSES = 2;
 
 function redactPrepared(text: string, prep: Prepared): string {
   let truncated = false;
-  // Characters to drop from the end of the output when truncated (see below).
-  let trim = 0;
   if (text.length > prep.inputCap) {
     truncated = true;
     text = text.slice(0, prep.inputCap);
-    trim = text.length - scan(text, prep).partial;
+    // Cut before the earliest occurrence still in progress at the cap, and before any complete
+    // occurrence that crosses that cut, so the kept text holds no fragment of a secret. Cutting
+    // the input (not trimming the output) keeps the boundary exact even when replacements change
+    // lengths. Spans by descending start: lowering the cut only exposes spans that start earlier.
+    const sc = scan(text, prep);
+    let cut = sc.partial;
+    for (const [s, e] of sc.spans.sort((a, b) => b[0] - a[0])) if (s < cut && e > cut) cut = s;
+    text = text.slice(0, cut);
   }
   const collides = (m: string) => findSpans(m, prep).length > 0;
   // A marker that contains a configured form would itself leak it; fall back to removal.
@@ -600,13 +609,10 @@ function redactPrepared(text: string, prep: Prepared): string {
     out = next;
   }
   if (truncated) {
-    // The cut may have split an occurrence, leaving an unmatched prefix of a secret at the end.
-    // The scan of the cut text located the earliest start of any occurrence still in progress
-    // there; redaction only replaces or removes matched spans and never moves text after the
-    // last one, so dropping that many trailing characters removes the fragment (or more, if it
-    // overlapped a replaced span). Without a partial occurrence nothing is dropped, so a large
-    // secret does not blank ordinary truncated text (#853).
-    const head = out.slice(0, Math.max(0, out.length - trim));
+    // The input was cut before any fragment of a secret (above), so the output needs no
+    // trimming; without a partial occurrence nothing is dropped, so a large secret does not
+    // blank ordinary truncated text (#853).
+    const head = out;
     // The suffix itself (or the suffix joined to the head) could form a secret: try the
     // standard suffix, then the collision-free marker, then nothing.
     // `head` is a prefix of collision-free output and so contains no form; a form in

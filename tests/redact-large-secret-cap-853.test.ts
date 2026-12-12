@@ -84,3 +84,29 @@ describe('redaction with a large configured secret (#853)', { timeout: 120_000 }
     if (pem.length + 4 <= n) expect(redact(`x ${pem} y`)).toBe(`x ${REDACTED} y`);
   });
 });
+
+describe('truncation boundary (#853 review)', () => {
+  it('a short secret replaced inside the partial tail does not expose the long secret prefix', () => {
+    const redact = createRedactor(['private-X-tail', 'X']);
+    const c = capOf(redact);
+    for (const lead of ['private-X', 'private-', 'private-X-ta', 'pX', 'private-XX']) {
+      const out = redact(`${'a'.repeat(c - lead.length)}${lead}${'z'.repeat(100)}`);
+      expect(out.endsWith(TRUNCATED)).toBe(true);
+      expect(out).not.toContain('X');
+      expect(out).not.toMatch(/p(r(i(v(a(t(e-?)?)?)?)?)?)?…/);
+    }
+  });
+
+  it('a near miss at the cut keeps the text the secret can no longer continue', () => {
+    const redact = createRedactor(['abcdefghij']);
+    const c = capOf(redact);
+    for (const lead of ['abcdefghi!', 'abc!', 'abcdefghi-', 'a!']) {
+      const kept = `${'z'.repeat(c - lead.length)}${lead}`;
+      const out = redact(`${kept}${'y'.repeat(100)}`);
+      expect(out).toBe(kept + TRUNCATED);
+    }
+    // ...while a prefix genuinely in progress is still dropped.
+    const kept = 'z'.repeat(c - 9);
+    expect(redact(`${kept}abcdefghi${'j'.repeat(100)}`)).toBe(kept + TRUNCATED);
+  });
+});
