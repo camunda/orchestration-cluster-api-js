@@ -5,6 +5,7 @@
 ```ts
 
 import { Cause } from 'effect';
+import { Config as Config_2 } from 'effect';
 import { Context } from 'effect';
 import { Duration } from 'effect';
 import { Effect } from 'effect';
@@ -12,6 +13,7 @@ import * as effect_Cause from 'effect/Cause';
 import * as effect_Types from 'effect/Types';
 import { Layer } from 'effect';
 import { Metric } from 'effect';
+import { Redacted } from 'effect';
 import { Schedule } from 'effect';
 import { Scope } from 'effect';
 import { Stream } from 'effect';
@@ -3893,8 +3895,20 @@ class CamundaClientBase extends CamundaCore {
     updateUserTask(input: updateUserTaskInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof updateUserTask$1>>;
 }
 
+// Warning: (ae-forgotten-export) The symbol "EnvVarKey" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "SecretEnvVarKey" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "EnvVarValue" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type CamundaConfig = Partial<{
+    [K in EnvVarKey]: K extends SecretEnvVarKey ? Redacted.Redacted<string> : EnvVarValue<K>;
+}>;
+
+// @public
+export const camundaConfig: Effect.Effect<CamundaConfig, Config_2.ConfigError>;
+
 // @public (undocumented)
-interface CamundaConfig {
+interface CamundaConfig_2 {
     // (undocumented)
     __raw: Record<string, string | Secret | undefined>;
     // (undocumented)
@@ -4006,6 +4020,9 @@ interface CamundaConfig {
 }
 
 // @public
+export type CamundaConfigLayerOptions = Omit<CamundaOptions, 'config' | 'env'>;
+
+// @public
 class CamundaCore {
     constructor(opts?: CamundaOptions);
     // Warning: (ae-forgotten-export) The symbol "createAuthFacade" needs to be exported by the entry point index.d.ts
@@ -4033,11 +4050,11 @@ class CamundaCore {
     // (undocumented)
     protected _clock: Clock;
     // (undocumented)
-    get config(): Readonly<CamundaConfig>;
-    // Warning: (ae-forgotten-export) The symbol "CamundaConfig" needs to be exported by the entry point index.d.ts
+    get config(): Readonly<CamundaConfig_2>;
+    // Warning: (ae-forgotten-export) The symbol "CamundaConfig_2" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
-    protected _config: Readonly<CamundaConfig>;
+    protected _config: Readonly<CamundaConfig_2>;
     // (undocumented)
     configure(next: CamundaOptions): void;
     emitSupportLogPreamble(): void;
@@ -4064,7 +4081,7 @@ class CamundaCore {
         consecutive: number;
         waiters: number;
     };
-    getConfig(): Readonly<CamundaConfig>;
+    getConfig(): Readonly<CamundaConfig_2>;
     getErrorMode(): 'throw' | 'result';
     // Warning: (ae-forgotten-export) The symbol "EnvOverrides" needs to be exported by the entry point index.d.ts
     protected _getOverrides(): EnvOverrides;
@@ -5560,7 +5577,7 @@ type CreateAgentInstanceResponses = {
 // Warning: (ae-forgotten-export) The symbol "AuthFacade" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-function createAuthFacade(config: CamundaConfig, opts?: {
+function createAuthFacade(config: CamundaConfig_2, opts?: {
     fetch?: (input: RequestInfo, init?: RequestInit) => Promise<Response>;
     logger?: Logger;
     telemetryHooks?: TelemetryHooks;
@@ -8262,9 +8279,6 @@ type EntityTypeExactMatch = AuditLogEntityTypeEnum;
 // @public
 type EntityTypeFilterProperty = EntityTypeExactMatch | AdvancedEntityTypeFilter;
 
-// Warning: (ae-forgotten-export) The symbol "EnvVarKey" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "SecretEnvVarKey" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "EnvVarValue" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "SecretLike" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
@@ -12947,6 +12961,9 @@ type JobWorkerStatisticsQueryResult = SearchQueryResponse & {
 
 // @public
 export function layer(options?: CamundaEffectOptions): Layer.Layer<CamundaEffect>;
+
+// @public
+export function layerFromConfig(options?: CamundaConfigLayerOptions): Layer.Layer<CamundaEffect, Config_2.ConfigError>;
 
 // @public
 type LicenseResponse = {

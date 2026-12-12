@@ -24,6 +24,12 @@ export interface ClientCallMessage {
   args: unknown[];
 }
 
+/** Sent by the main thread as soon as it has taken a client call into its ledger. */
+export interface ClientCallAccepted {
+  type: 'client-call-accepted';
+  callId: string;
+}
+
 export interface ClientCallResult {
   type: 'client-call-result';
   callId: string;
@@ -38,6 +44,77 @@ let _counter = 0;
 function fallbackUUID(): string {
   // biome-ignore lint/plugin: correlation-id entropy, not cadence
   return `${Date.now().toString(36)}-${(++_counter).toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+interface PendingCall {
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+  markAccepted: () => void;
+}
+
+/**
+ * One reply router per port: a single 'message' listener (attached while any call is pending,
+ * detached when none is) dispatches replies by callId. A per-call listener would grow the
+ * port's listener list with every call that never gets a result (e.g. the port closed).
+ */
+interface ReplyRouter {
+  pending: Map<string, PendingCall>;
+  attached: boolean;
+  onMessage: (reply: ClientCallResult | ClientCallAccepted) => void;
+  onClose: () => void;
+}
+
+const routers = new WeakMap<MessagePort, ReplyRouter>();
+
+function routerFor(port: MessagePort): ReplyRouter {
+  const r = routers.get(port);
+  if (r) return r;
+  const router: ReplyRouter = {
+    pending: new Map(),
+    attached: false,
+    onMessage: (reply) => {
+      const call = router.pending.get(reply?.callId);
+      if (!call) return;
+      if (reply.type === 'client-call-accepted') {
+        call.markAccepted();
+        return;
+      }
+      if (reply.type !== 'client-call-result') return;
+      router.pending.delete(reply.callId);
+      call.markAccepted();
+      detachIfIdle(port, router);
+      if (reply.error !== undefined) {
+        call.reject(errorWithJobCommandMeta(reply.error, reply.errorMeta));
+      } else {
+        call.resolve(reply.result);
+      }
+    },
+    onClose: () => {
+      // The channel is gone: no reply can arrive. Settle every pending call so nothing waits
+      // forever, and release the listeners.
+      const calls = [...router.pending.values()];
+      router.pending.clear();
+      detachIfIdle(port, router);
+      for (const call of calls) {
+        call.markAccepted();
+        call.reject(new Error('Client channel closed before the call completed'));
+      }
+    },
+  };
+  routers.set(port, router);
+  return router;
+}
+
+function detachIfIdle(port: MessagePort, router: ReplyRouter): void {
+  if (router.pending.size > 0 || !router.attached) return;
+  router.attached = false;
+  port.off('message', router.onMessage);
+  port.off('close', router.onClose);
+}
+
+/** Number of reply listeners this module holds on a port (for leak tests). */
+export function clientProxyListenerCount(port: MessagePort): number {
+  return routers.get(port)?.attached ? 1 : 0;
 }
 
 /**
@@ -57,19 +134,34 @@ export function createClientProxy(port: MessagePort): CamundaClient {
           ? globalThis.crypto.randomUUID()
           : fallbackUUID();
         const msg: ClientCallMessage = { type: 'client-call', callId, method, args };
-        port.postMessage(msg);
-        return new Promise<unknown>((resolve, reject) => {
-          const handler = (reply: ClientCallResult) => {
-            if (reply.type !== 'client-call-result' || reply.callId !== callId) return;
-            port.off('message', handler);
-            if (reply.error !== undefined) {
-              reject(errorWithJobCommandMeta(reply.error, reply.errorMeta));
-            } else {
-              resolve(reply.result);
-            }
-          };
-          port.on('message', handler);
+        let markAccepted!: () => void;
+        const accepted = new Promise<void>((r) => {
+          markAccepted = r;
         });
+        const router = routerFor(port);
+        const call = new Promise<unknown>((resolve, reject) => {
+          router.pending.set(callId, { resolve, reject, markAccepted });
+        });
+        if (!router.attached) {
+          router.attached = true;
+          port.on('message', router.onMessage);
+          port.on('close', router.onClose);
+        }
+        try {
+          port.postMessage(msg);
+        } catch (err) {
+          router.pending.delete(callId);
+          detachIfIdle(port, router);
+          markAccepted();
+          throw err;
+        }
+        // Observe the rejection internally: a handler may fire-and-forget a call
+        // (`void client.publishMessage(...)`), and a rejection on port close must not become an
+        // unhandled rejection that terminates the thread. Callers awaiting `call` still see it.
+        call.catch(() => {});
+        // Resolves once the main thread has received the call (not when it completes).
+        Object.defineProperty(call, 'accepted', { value: accepted, enumerable: false });
+        return call;
       };
     },
   });
@@ -135,6 +227,10 @@ export function installClientCallHandler(
       ? { operationId: msg.method, outcomeUnknown: true, ...(jobKey ? { jobKey } : {}) }
       : undefined;
     if (cmdMeta) inFlight.set(msg.callId, cmdMeta);
+    // The call is now tracked here (and, below, synchronously entered into the terminal
+    // ledger): the thread need not wait for its outcome before reporting the handler's.
+    const ack: ClientCallAccepted = { type: 'client-call-accepted', callId: msg.callId };
+    port.postMessage(ack);
     try {
       const fn = (client as any)[msg.method];
       if (typeof fn !== 'function') {

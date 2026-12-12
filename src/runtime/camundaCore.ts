@@ -291,7 +291,29 @@ export class CamundaCore {
     CamundaCore.#overridesByInstance.set(this, wrapSecretOverrides(value));
   }
 
+  /**
+   * Whether the env source this client hydrates from (the injected `env`, else `process.env`)
+   * permits trace-level telemetry auto-enablement: CAMUNDA_SDK_TELEMETRY_LOG absent or truthy.
+   * Reading the same source as hydration keeps an injected `env` isolated from `process.env`.
+   */
+  private _telemetryLogEnvAllowsAuto(): boolean {
+    return this._telemetryLogAllowsAuto;
+  }
+  /**
+   * Only the derived flag is retained — never the injected env itself, which may hold raw
+   * credentials that would otherwise surface via util.inspect(client) / console.log(client).
+   */
+  private _telemetryLogAllowsAuto = true;
+  private static _computeTelemetryLogAllowsAuto(
+    injected: Record<string, string | undefined> | undefined
+  ): boolean {
+    const env = injected ?? (typeof process === 'undefined' ? undefined : process.env);
+    const v = env?.['CAMUNDA_SDK_TELEMETRY_LOG'];
+    return v === undefined || /^(1|true|yes|on)$/i.test(v);
+  }
+
   constructor(opts: CamundaOptions = {}) {
+    this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(opts.env);
     this._setOverrides({ ...(opts.config ?? {}), ...jobCommandRetryOverrides(opts) });
     this._clock = opts.clock ?? createLiveClock();
     this._random = opts.random ?? liveRandom;
@@ -457,6 +479,8 @@ export class CamundaCore {
       : this._getOverrides();
     const { config } = hydrateConfig({ overrides: candidate, env: next.env });
     if (merged) this._setOverrides(candidate);
+    // Track the env source this hydration used so telemetry auto-enable reads the same one.
+    this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
     if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;
@@ -767,11 +791,8 @@ export class CamundaCore {
     if (this._config.telemetry?.log) return true;
     if (!/^(trace|silly)$/.test(this._log.level())) return false;
     if ((this._getOverrides() as any)['CAMUNDA_SDK_TELEMETRY_LOG'] !== undefined) return false;
-    return (
-      typeof process === 'undefined' ||
-      process.env['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined ||
-      /^(1|true|yes|on)$/i.test(process.env['CAMUNDA_SDK_TELEMETRY_LOG'] || '')
-    );
+    // Read the env source the last hydration used (constructor or configure()), not process.env.
+    return this._telemetryLogEnvAllowsAuto();
   }
 
   /** Report one scheduled HTTP retry to the user's `telemetry.hooks.retry`. Never throws. */

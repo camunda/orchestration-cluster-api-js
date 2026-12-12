@@ -244,9 +244,13 @@ export function createOrderedClient(job: any, client: any): any {
   // The identity is fixed when the activation starts, not read from the (handler-mutable) job.
   const id = job._identity ?? identityOf(job);
   let chain: Promise<unknown> = Promise.resolve();
+  let dispatched: Promise<unknown> = Promise.resolve();
   // The entry point awaits this before reporting the result and closing the client channel,
   // so an un-awaited direct terminal call is still delivered after the handler exits.
   job._orderedCallsSettled = () => chain;
+  // Resolves once every ordered call has reached the main thread (not once it completes):
+  // a handler error can be reported then without waiting on the calls' HTTP requests.
+  job._orderedCallsDispatched = () => dispatched;
   return new Proxy(client, {
     get(target, method) {
       const fn = target[method];
@@ -261,16 +265,28 @@ export function createOrderedClient(job: any, client: any): any {
         // after it (while the flush is pending) must follow it, not overtake it.
         const batch: Array<{ method: string; args: unknown[] }> = job._terminalActions.splice(0);
         if (batch.length > 0) job._flushed = true;
-        const run = chain.then(async () => {
+        const posted = dispatched.then(async () => {
           for (const queued of batch) {
             // Outcome is the main thread's ledger's concern; the handler did not await it.
-            await Promise.resolve(target[queued.method](...queued.args)).catch(() => undefined);
+            // The main thread enters calls into the ledger in arrival order, so waiting for
+            // acceptance (not completion) keeps the order.
+            const p = Promise.resolve(target[queued.method](...queued.args));
+            p.catch(() => undefined);
+            await acceptedOf(p);
           }
-          return fn.apply(target, callArgs);
+          return { call: Promise.resolve(fn.apply(target, callArgs)) };
         });
-        chain = run.catch(() => undefined);
+        const run = posted.then((x) => x.call);
+        dispatched = posted.then((x) => acceptedOf(x.call)).catch(() => undefined);
+        chain = Promise.all([chain, run.catch(() => undefined)]).then(() => undefined);
         return run;
       };
     },
   });
+}
+
+/** Resolves (never rejects) once the main thread received the call; else once it settled. */
+function acceptedOf(p: Promise<unknown>): Promise<unknown> {
+  const accepted = (p as any)?.accepted;
+  return Promise.resolve(accepted ?? p).catch(() => undefined);
 }

@@ -41,7 +41,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // #820 redaction hardening: the effect client measured ~616.5 KB.
 // Raised to 632 KB for the handler/settle contract machines (#875): the effect client
 // measured ~625 KB.
-const CLIENT_BUDGET = 632 * 1024;
+// Raised to 640 KB when #470 (HTTP retry telemetry, traceparent, /effect observability)
+// merged with #469 (Config-based effect layer): together the effect client measured ~638 KB.
+const CLIENT_BUDGET = 640 * 1024;
 const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
@@ -56,6 +58,11 @@ const HEAVY = {
   '. createCamundaResultClient': CLIENT_BUDGET,
   './effect layer': CLIENT_BUDGET,
   './effect createCamundaEffectClient': CLIENT_BUDGET,
+  // Builds the full effect client from a Config-resolved configuration (#469).
+  './effect layerFromConfig': CLIENT_BUDGET,
+  // Resolves every SCHEMA key through Effect `Config`, so it carries the full config
+  // schema table: measured ~11.7 KB on introduction (#469).
+  './effect camundaConfig': 16 * 1024,
   // The operation metadata map (issue #777) is one object literal with an entry
   // per REST operation (~254); it is the payload of `./operations`, so it cannot
   // shrink below its own size. Measured ~48 KB min on introduction.
@@ -105,6 +112,8 @@ const FN = {
   // 185 KB: CAMUNDA_TENANT_IDS for multi-tenant job activation (#180). The core only carries
   // the schema entry and a raw comma split (~120 B); trimming and resolution live in the
   // worker modules. That left the core ~26 B over 184 KB (~188.44 KB).
+  // 186 KB: OAuth token cache compatibility (#740) — validating/upgrading cached entries
+  // and disabling the disk cache after a write/remove failure — took the core to ~185.2 KB.
   // 188 KB: HTTP retry telemetry events, traceparent on HTTP events and caller-supplied
   // OperationOptions.headers (#470), framework-neutral hooks the /effect metrics and
   // tracing consume, took the core to ~185 KB.

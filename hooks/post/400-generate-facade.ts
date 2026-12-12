@@ -127,6 +127,11 @@ async function main() {
   const anyEventual = allOps.some((o) => o.eventual);
   if (anyEventual) {
     lines.push("import { eventualPoll, ConsistencyOptions } from '../runtime/eventual';");
+    // The facade has no client config: read only the poll-default env var (no full
+    // hydrate/validation, so an incomplete auth env cannot break polling).
+    lines.push(
+      'function facadePollDefaultMs(): number | undefined { const raw = typeof process !== "undefined" ? process.env?.CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS : undefined; const n = raw ? Number(raw) : NaN; return Number.isFinite(n) && n > 0 ? n : undefined; }'
+    );
   }
   lines.push('');
   lines.push('// Lightweight CancelablePromise implementation (local to facade)');
@@ -185,7 +190,7 @@ async function main() {
         `  const invoke = () => toCancelable(signal => _${op.opId}({ ${bodyArg}, signal }).then((r:any)=> (r as any).data));`
       );
       lines.push(
-        `  return eventualPoll('${(op as any).originalOpId}', ${op.verb === 'get'}, invoke, ec.consistency);`
+        `  return eventualPoll('${(op as any).originalOpId}', ${op.verb === 'get'}, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });`
       );
       lines.push('}');
     } else {
@@ -233,7 +238,7 @@ async function main() {
         `  const invoke = () => toCancelable(signal => _${op.opId}({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));`
       );
       lines.push(
-        `  return eventualPoll('${(op as any).originalOpId}', ${op.verb === 'get'}, invoke, ec.consistency);`
+        `  return eventualPoll('${(op as any).originalOpId}', ${op.verb === 'get'}, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });`
       );
       lines.push('}');
     } else {

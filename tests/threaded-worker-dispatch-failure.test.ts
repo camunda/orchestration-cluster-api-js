@@ -84,11 +84,11 @@ function stubPool(dispatchImpl?: () => void) {
   };
 }
 
-function makeWorker(pool: any, client: any) {
+function makeWorker(pool: any, client: any, maxParallelJobs = 2) {
   return new ThreadedJobWorker(client, pool, {
     jobType: 'dispatch-failure-test',
     handlerModule: '/dev/null',
-    maxParallelJobs: 2,
+    maxParallelJobs,
     pollIntervalMs: 10_000,
     autoStart: false,
   } as any) as any;
@@ -308,4 +308,78 @@ describe('ThreadedJobWorker dispatch failure handling', () => {
     expect(failed.length).toBe(0);
     expect(worker.activeJobs, 'a dispatched job keeps its permit until it completes').toBe(1);
   });
+});
+
+/**
+ * #791: a handler that settled (with an error) must free its concurrency permit even while
+ * the automatic failure (or a terminal command it queues behind) is still in flight over HTTP.
+ * A stalled request must not block subsequent jobs at `maxParallelJobs: 1`.
+ */
+describe('ThreadedJobWorker releases the permit before terminal HTTP settles', () => {
+  it('frees capacity while the automatic failJob is still pending', async () => {
+    const { log } = captureLog();
+    const { client } = stubClient(log);
+    let calls = 0;
+    let entered!: () => void;
+    const reached = new Promise<void>((r) => {
+      entered = r;
+    });
+    client.failJob = () => {
+      calls++;
+      entered();
+      return new Promise(() => {});
+    };
+    const { pool } = stubPool();
+    const worker = makeWorker(pool, client);
+    worker._activation.reserve(1);
+    worker._failJobAndRelease(
+      { jobKey: '91', retries: 3, variables: {}, customHeaders: {} },
+      'boom'
+    );
+    await reached;
+    expect(calls).toBe(1);
+    expect(worker.activeJobs, 'a pending HTTP request must not hold the permit').toBe(0);
+    expect(worker._backgroundSettlements.size, 'graceful stop still waits for it').toBeGreaterThan(
+      0
+    );
+  });
+});
+
+/**
+ * A dispatch that fails synchronously releases its permit and re-enters the queue drain.
+ * Recursing once per queued job overflowed the stack on a large batch of undispatchable
+ * jobs, leaving later jobs unfailed with their permits reserved.
+ */
+describe('ThreadedJobWorker drains a large undispatchable queue without recursion', () => {
+  it('fails every queued job and releases every permit', async () => {
+    const { log } = captureLog();
+    // Quiet logger: the assertion is about recursion depth, not log content.
+    for (const k of ['silly', 'trace', 'debug', 'info', 'warn', 'error']) log[k] = () => {};
+    const { client, failed } = stubClient(log);
+    const { pool } = stubPool();
+    // Each recursive level spans several frames, so 5k queued jobs overflowed the stack before the fix.
+    const n = 5_000;
+    // Capacity n, so every queued job holds a real permit and the final count proves each was released.
+    const worker = makeWorker(pool, client, n);
+    expect(worker._activation.reserve(n)).toBe(n);
+    expect(worker.activeJobs).toBe(n);
+    const bad = {
+      toJSON() {
+        throw new TypeError('nope');
+      },
+    };
+    for (let i = 0; i < n; i++) {
+      worker._jobQueue.push({
+        raw: { jobKey: String(i), retries: 1, variables: bad, customHeaders: {} },
+      });
+    }
+    expect(() => worker._drainQueue()).not.toThrow();
+    expect(worker._jobQueue.length).toBe(0);
+    expect(worker.activeJobs).toBe(0);
+    // Every automatic failJob is tracked as background work: wait for exactly that.
+    while (worker._backgroundSettlements.size > 0) {
+      await Promise.all([...worker._backgroundSettlements]);
+    }
+    expect(failed.length).toBe(n);
+  }, 30_000);
 });
