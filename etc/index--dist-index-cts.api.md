@@ -3105,16 +3105,16 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "createGlobalTaskListener$1" needs to be exported by the entry point index.d.cts
     createGlobalTaskListener(input: createGlobalTaskListenerInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createGlobalTaskListener$1>>;
     // Warning: (ae-forgotten-export) The symbol "createGroup$1" needs to be exported by the entry point index.d.cts
-    createGroup(input: createGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createGroup$1>>;
+    createGroup(input?: createGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createGroup$1>>;
     createJobWorker<In extends zod.ZodTypeAny = any, Out extends zod.ZodTypeAny = any, Headers extends zod.ZodTypeAny = any>(cfg: JobWorkerConfig<In, Out, Headers>): JobWorker;
     // Warning: (ae-forgotten-export) The symbol "createMappingRule$1" needs to be exported by the entry point index.d.cts
-    createMappingRule(input: createMappingRuleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createMappingRule$1>>;
+    createMappingRule(input?: createMappingRuleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createMappingRule$1>>;
     // Warning: (ae-forgotten-export) The symbol "createProbe$1" needs to be exported by the entry point index.d.cts
     createProbe(input: createProbeInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createProbe$1>>;
     // Warning: (ae-forgotten-export) The symbol "createProcessInstance$1" needs to be exported by the entry point index.d.cts
     createProcessInstance(input: createProcessInstanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createProcessInstance$1>>;
     // Warning: (ae-forgotten-export) The symbol "createRole$1" needs to be exported by the entry point index.d.cts
-    createRole(input: createRoleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createRole$1>>;
+    createRole(input?: createRoleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createRole$1>>;
     // Warning: (ae-forgotten-export) The symbol "createTenant$1" needs to be exported by the entry point index.d.cts
     createTenant(input: createTenantInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof createTenant$1>>;
     // Warning: (ae-forgotten-export) The symbol "createTenantClusterVariable$1" needs to be exported by the entry point index.d.cts
@@ -3246,11 +3246,11 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "getProcessDefinition$1" needs to be exported by the entry point index.d.cts
     getProcessDefinition(input: getProcessDefinitionInput, consistencyManagement: getProcessDefinitionConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessDefinition$1>>;
     // Warning: (ae-forgotten-export) The symbol "getProcessDefinitionInstanceStatistics$1" needs to be exported by the entry point index.d.cts
-    getProcessDefinitionInstanceStatistics(input: getProcessDefinitionInstanceStatisticsInput, consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessDefinitionInstanceStatistics$1>>;
+    getProcessDefinitionInstanceStatistics(input: getProcessDefinitionInstanceStatisticsInput | undefined, consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessDefinitionInstanceStatistics$1>>;
     // Warning: (ae-forgotten-export) The symbol "getProcessDefinitionInstanceVersionStatistics$1" needs to be exported by the entry point index.d.cts
     getProcessDefinitionInstanceVersionStatistics(input: getProcessDefinitionInstanceVersionStatisticsInput, consistencyManagement: getProcessDefinitionInstanceVersionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessDefinitionInstanceVersionStatistics$1>>;
     // Warning: (ae-forgotten-export) The symbol "getProcessDefinitionMessageSubscriptionStatistics$1" needs to be exported by the entry point index.d.cts
-    getProcessDefinitionMessageSubscriptionStatistics(input: getProcessDefinitionMessageSubscriptionStatisticsInput, consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessDefinitionMessageSubscriptionStatistics$1>>;
+    getProcessDefinitionMessageSubscriptionStatistics(input: getProcessDefinitionMessageSubscriptionStatisticsInput | undefined, consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessDefinitionMessageSubscriptionStatistics$1>>;
     // Warning: (ae-forgotten-export) The symbol "getProcessDefinitionStatistics$1" needs to be exported by the entry point index.d.cts
     getProcessDefinitionStatistics(input: getProcessDefinitionStatisticsInput, consistencyManagement: getProcessDefinitionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessDefinitionStatistics$1>>;
     // Warning: (ae-forgotten-export) The symbol "getProcessDefinitionXml$1" needs to be exported by the entry point index.d.cts
@@ -3266,7 +3266,7 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "getProcessInstanceStatisticsByDefinition$1" needs to be exported by the entry point index.d.cts
     getProcessInstanceStatisticsByDefinition(input: getProcessInstanceStatisticsByDefinitionInput, consistencyManagement: getProcessInstanceStatisticsByDefinitionConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessInstanceStatisticsByDefinition$1>>;
     // Warning: (ae-forgotten-export) The symbol "getProcessInstanceStatisticsByError$1" needs to be exported by the entry point index.d.cts
-    getProcessInstanceStatisticsByError(input: getProcessInstanceStatisticsByErrorInput, consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessInstanceStatisticsByError$1>>;
+    getProcessInstanceStatisticsByError(input: getProcessInstanceStatisticsByErrorInput | undefined, consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessInstanceStatisticsByError$1>>;
     // Warning: (ae-forgotten-export) The symbol "getProcessInstanceWaitStateStatistics$1" needs to be exported by the entry point index.d.cts
     getProcessInstanceWaitStateStatistics(input: getProcessInstanceWaitStateStatisticsInput, consistencyManagement: getProcessInstanceWaitStateStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getProcessInstanceWaitStateStatistics$1>>;
     // Warning: (ae-forgotten-export) The symbol "getResource$1" needs to be exported by the entry point index.d.cts
@@ -3323,7 +3323,7 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "listRuntimeBackupsAsClusterAdmin$1" needs to be exported by the entry point index.d.cts
     listRuntimeBackupsAsClusterAdmin(input: listRuntimeBackupsAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof listRuntimeBackupsAsClusterAdmin$1>>;
     // Warning: (ae-forgotten-export) The symbol "listSecrets$1" needs to be exported by the entry point index.d.cts
-    listSecrets(input: listSecretsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof listSecrets$1>>;
+    listSecrets(input?: listSecretsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof listSecrets$1>>;
     // Warning: (ae-forgotten-export) The symbol "lookupUserTask$1" needs to be exported by the entry point index.d.cts
     lookupUserTask(input: lookupUserTaskInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof lookupUserTask$1>>;
     // Warning: (ae-forgotten-export) The symbol "migrateProcessInstance$1" needs to be exported by the entry point index.d.cts
@@ -3369,21 +3369,21 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "resumeProcessInstancesBatchOperation$1" needs to be exported by the entry point index.d.cts
     resumeProcessInstancesBatchOperation(input: resumeProcessInstancesBatchOperationInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof resumeProcessInstancesBatchOperation$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchAgentDefinitions$1" needs to be exported by the entry point index.d.cts
-    searchAgentDefinitions(input: searchAgentDefinitionsInput, consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAgentDefinitions$1>>;
+    searchAgentDefinitions(input: searchAgentDefinitionsInput | undefined, consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAgentDefinitions$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchAgentInstanceHistory$1" needs to be exported by the entry point index.d.cts
     searchAgentInstanceHistory(input: searchAgentInstanceHistoryInput, consistencyManagement: searchAgentInstanceHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAgentInstanceHistory$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchAgentInstances$1" needs to be exported by the entry point index.d.cts
-    searchAgentInstances(input: searchAgentInstancesInput, consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAgentInstances$1>>;
+    searchAgentInstances(input: searchAgentInstancesInput | undefined, consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAgentInstances$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchAuditLogs$1" needs to be exported by the entry point index.d.cts
-    searchAuditLogs(input: searchAuditLogsInput, consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAuditLogs$1>>;
+    searchAuditLogs(input: searchAuditLogsInput | undefined, consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAuditLogs$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchAuthorizations$1" needs to be exported by the entry point index.d.cts
-    searchAuthorizations(input: searchAuthorizationsInput, consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAuthorizations$1>>;
+    searchAuthorizations(input: searchAuthorizationsInput | undefined, consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchAuthorizations$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchBatchOperationItems$1" needs to be exported by the entry point index.d.cts
-    searchBatchOperationItems(input: searchBatchOperationItemsInput, consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchBatchOperationItems$1>>;
+    searchBatchOperationItems(input: searchBatchOperationItemsInput | undefined, consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchBatchOperationItems$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchBatchOperations$1" needs to be exported by the entry point index.d.cts
-    searchBatchOperations(input: searchBatchOperationsInput, consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchBatchOperations$1>>;
+    searchBatchOperations(input: searchBatchOperationsInput | undefined, consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchBatchOperations$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchCases$1" needs to be exported by the entry point index.d.cts
-    searchCases(input: searchCasesInput, consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchCases$1>>;
+    searchCases(input: searchCasesInput | undefined, consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchCases$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchClientsForGroup$1" needs to be exported by the entry point index.d.cts
     searchClientsForGroup(input: searchClientsForGroupInput, consistencyManagement: searchClientsForGroupConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchClientsForGroup$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchClientsForRole$1" needs to be exported by the entry point index.d.cts
@@ -3391,35 +3391,35 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "searchClientsForTenant$1" needs to be exported by the entry point index.d.cts
     searchClientsForTenant(input: searchClientsForTenantInput, consistencyManagement: searchClientsForTenantConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchClientsForTenant$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchClusterVariables$1" needs to be exported by the entry point index.d.cts
-    searchClusterVariables(input: searchClusterVariablesInput, consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchClusterVariables$1>>;
+    searchClusterVariables(input: searchClusterVariablesInput | undefined, consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchClusterVariables$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchCorrelatedMessageSubscriptions$1" needs to be exported by the entry point index.d.cts
-    searchCorrelatedMessageSubscriptions(input: searchCorrelatedMessageSubscriptionsInput, consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchCorrelatedMessageSubscriptions$1>>;
+    searchCorrelatedMessageSubscriptions(input: searchCorrelatedMessageSubscriptionsInput | undefined, consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchCorrelatedMessageSubscriptions$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchDecisionDefinitions$1" needs to be exported by the entry point index.d.cts
-    searchDecisionDefinitions(input: searchDecisionDefinitionsInput, consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchDecisionDefinitions$1>>;
+    searchDecisionDefinitions(input: searchDecisionDefinitionsInput | undefined, consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchDecisionDefinitions$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchDecisionInstances$1" needs to be exported by the entry point index.d.cts
-    searchDecisionInstances(input: searchDecisionInstancesInput, consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchDecisionInstances$1>>;
+    searchDecisionInstances(input: searchDecisionInstancesInput | undefined, consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchDecisionInstances$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchDecisionRequirements$1" needs to be exported by the entry point index.d.cts
-    searchDecisionRequirements(input: searchDecisionRequirementsInput, consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchDecisionRequirements$1>>;
+    searchDecisionRequirements(input: searchDecisionRequirementsInput | undefined, consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchDecisionRequirements$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchElementInstanceIncidents$1" needs to be exported by the entry point index.d.cts
     searchElementInstanceIncidents(input: searchElementInstanceIncidentsInput, consistencyManagement: searchElementInstanceIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchElementInstanceIncidents$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchElementInstances$1" needs to be exported by the entry point index.d.cts
-    searchElementInstances(input: searchElementInstancesInput, consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchElementInstances$1>>;
+    searchElementInstances(input: searchElementInstancesInput | undefined, consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchElementInstances$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchElementInstanceWaitStates$1" needs to be exported by the entry point index.d.cts
-    searchElementInstanceWaitStates(input: searchElementInstanceWaitStatesInput, consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchElementInstanceWaitStates$1>>;
+    searchElementInstanceWaitStates(input: searchElementInstanceWaitStatesInput | undefined, consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchElementInstanceWaitStates$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchGlobalTaskListeners$1" needs to be exported by the entry point index.d.cts
-    searchGlobalTaskListeners(input: searchGlobalTaskListenersInput, consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchGlobalTaskListeners$1>>;
+    searchGlobalTaskListeners(input: searchGlobalTaskListenersInput | undefined, consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchGlobalTaskListeners$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchGroupIdsForTenant$1" needs to be exported by the entry point index.d.cts
     searchGroupIdsForTenant(input: searchGroupIdsForTenantInput, consistencyManagement: searchGroupIdsForTenantConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchGroupIdsForTenant$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchGroups$1" needs to be exported by the entry point index.d.cts
-    searchGroups(input: searchGroupsInput, consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchGroups$1>>;
+    searchGroups(input: searchGroupsInput | undefined, consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchGroups$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchGroupsForRole$1" needs to be exported by the entry point index.d.cts
     searchGroupsForRole(input: searchGroupsForRoleInput, consistencyManagement: searchGroupsForRoleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchGroupsForRole$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchIncidents$1" needs to be exported by the entry point index.d.cts
-    searchIncidents(input: searchIncidentsInput, consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchIncidents$1>>;
+    searchIncidents(input: searchIncidentsInput | undefined, consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchIncidents$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchJobs$1" needs to be exported by the entry point index.d.cts
-    searchJobs(input: searchJobsInput, consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchJobs$1>>;
+    searchJobs(input: searchJobsInput | undefined, consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchJobs$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchMappingRule$1" needs to be exported by the entry point index.d.cts
-    searchMappingRule(input: searchMappingRuleInput, consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchMappingRule$1>>;
+    searchMappingRule(input: searchMappingRuleInput | undefined, consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchMappingRule$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchMappingRulesForGroup$1" needs to be exported by the entry point index.d.cts
     searchMappingRulesForGroup(input: searchMappingRulesForGroupInput, consistencyManagement: searchMappingRulesForGroupConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchMappingRulesForGroup$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchMappingRulesForRole$1" needs to be exported by the entry point index.d.cts
@@ -3427,29 +3427,29 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "searchMappingRulesForTenant$1" needs to be exported by the entry point index.d.cts
     searchMappingRulesForTenant(input: searchMappingRulesForTenantInput, consistencyManagement: searchMappingRulesForTenantConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchMappingRulesForTenant$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchMessageSubscriptions$1" needs to be exported by the entry point index.d.cts
-    searchMessageSubscriptions(input: searchMessageSubscriptionsInput, consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchMessageSubscriptions$1>>;
+    searchMessageSubscriptions(input: searchMessageSubscriptionsInput | undefined, consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchMessageSubscriptions$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchOwnAuthorizations$1" needs to be exported by the entry point index.d.cts
-    searchOwnAuthorizations(input: searchOwnAuthorizationsInput, consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchOwnAuthorizations$1>>;
+    searchOwnAuthorizations(input: searchOwnAuthorizationsInput | undefined, consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchOwnAuthorizations$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchProcessDefinitions$1" needs to be exported by the entry point index.d.cts
-    searchProcessDefinitions(input: searchProcessDefinitionsInput, consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchProcessDefinitions$1>>;
+    searchProcessDefinitions(input: searchProcessDefinitionsInput | undefined, consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchProcessDefinitions$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchProcessDefinitionVariableNames$1" needs to be exported by the entry point index.d.cts
     searchProcessDefinitionVariableNames(input: searchProcessDefinitionVariableNamesInput, consistencyManagement: searchProcessDefinitionVariableNamesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchProcessDefinitionVariableNames$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchProcessInstanceIncidents$1" needs to be exported by the entry point index.d.cts
     searchProcessInstanceIncidents(input: searchProcessInstanceIncidentsInput, consistencyManagement: searchProcessInstanceIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchProcessInstanceIncidents$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchProcessInstances$1" needs to be exported by the entry point index.d.cts
-    searchProcessInstances(input: searchProcessInstancesInput, consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchProcessInstances$1>>;
+    searchProcessInstances(input: searchProcessInstancesInput | undefined, consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchProcessInstances$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchResources$1" needs to be exported by the entry point index.d.cts
-    searchResources(input: searchResourcesInput, consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchResources$1>>;
+    searchResources(input: searchResourcesInput | undefined, consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchResources$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchRoles$1" needs to be exported by the entry point index.d.cts
-    searchRoles(input: searchRolesInput, consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchRoles$1>>;
+    searchRoles(input: searchRolesInput | undefined, consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchRoles$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchRolesForGroup$1" needs to be exported by the entry point index.d.cts
     searchRolesForGroup(input: searchRolesForGroupInput, consistencyManagement: searchRolesForGroupConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchRolesForGroup$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchRolesForTenant$1" needs to be exported by the entry point index.d.cts
     searchRolesForTenant(input: searchRolesForTenantInput, consistencyManagement: searchRolesForTenantConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchRolesForTenant$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchTenants$1" needs to be exported by the entry point index.d.cts
-    searchTenants(input: searchTenantsInput, consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchTenants$1>>;
+    searchTenants(input: searchTenantsInput | undefined, consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchTenants$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchUsers$1" needs to be exported by the entry point index.d.cts
-    searchUsers(input: searchUsersInput, consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchUsers$1>>;
+    searchUsers(input: searchUsersInput | undefined, consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchUsers$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchUsersForGroup$1" needs to be exported by the entry point index.d.cts
     searchUsersForGroup(input: searchUsersForGroupInput, consistencyManagement: searchUsersForGroupConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchUsersForGroup$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchUsersForRole$1" needs to be exported by the entry point index.d.cts
@@ -3461,13 +3461,13 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "searchUserTaskEffectiveVariables$1" needs to be exported by the entry point index.d.cts
     searchUserTaskEffectiveVariables(input: searchUserTaskEffectiveVariablesInput, consistencyManagement: searchUserTaskEffectiveVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchUserTaskEffectiveVariables$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchUserTasks$1" needs to be exported by the entry point index.d.cts
-    searchUserTasks(input: searchUserTasksInput, consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchUserTasks$1>>;
+    searchUserTasks(input: searchUserTasksInput | undefined, consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchUserTasks$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchUserTaskVariables$1" needs to be exported by the entry point index.d.cts
     searchUserTaskVariables(input: searchUserTaskVariablesInput, consistencyManagement: searchUserTaskVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchUserTaskVariables$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchVariableHistory$1" needs to be exported by the entry point index.d.cts
-    searchVariableHistory(input: searchVariableHistoryInput, consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchVariableHistory$1>>;
+    searchVariableHistory(input: searchVariableHistoryInput | undefined, consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchVariableHistory$1>>;
     // Warning: (ae-forgotten-export) The symbol "searchVariables$1" needs to be exported by the entry point index.d.cts
-    searchVariables(input: searchVariablesInput, consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchVariables$1>>;
+    searchVariables(input: searchVariablesInput | undefined, consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof searchVariables$1>>;
     searchVariablesAsDto<TSchema extends AnyVariableSchema>(schema: TSchema, options: {
         processInstanceKey: ProcessInstanceKey;
         scopeKey?: ScopeKey;
@@ -3496,13 +3496,13 @@ export class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "takeHistoryBackupAsClusterAdmin$1" needs to be exported by the entry point index.d.cts
     takeHistoryBackupAsClusterAdmin(input: takeHistoryBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof takeHistoryBackupAsClusterAdmin$1>>;
     // Warning: (ae-forgotten-export) The symbol "takeRuntimeBackup$1" needs to be exported by the entry point index.d.cts
-    takeRuntimeBackup(input: takeRuntimeBackupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof takeRuntimeBackup$1>>;
+    takeRuntimeBackup(input?: takeRuntimeBackupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof takeRuntimeBackup$1>>;
     // Warning: (ae-forgotten-export) The symbol "takeRuntimeBackupAsClusterAdmin$1" needs to be exported by the entry point index.d.cts
-    takeRuntimeBackupAsClusterAdmin(input: takeRuntimeBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof takeRuntimeBackupAsClusterAdmin$1>>;
+    takeRuntimeBackupAsClusterAdmin(input?: takeRuntimeBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof takeRuntimeBackupAsClusterAdmin$1>>;
     // Warning: (ae-forgotten-export) The symbol "throwJobError$1" needs to be exported by the entry point index.d.cts
     throwJobError(input: throwJobErrorInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof throwJobError$1>>;
     // Warning: (ae-forgotten-export) The symbol "triggerClusterRebalance$1" needs to be exported by the entry point index.d.cts
-    triggerClusterRebalance(input: triggerClusterRebalanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof triggerClusterRebalance$1>>;
+    triggerClusterRebalance(input?: triggerClusterRebalanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof triggerClusterRebalance$1>>;
     // Warning: (ae-forgotten-export) The symbol "unassignClientFromGroup$1" needs to be exported by the entry point index.d.cts
     unassignClientFromGroup(input: unassignClientFromGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof unassignClientFromGroup$1>>;
     // Warning: (ae-forgotten-export) The symbol "unassignClientFromTenant$1" needs to be exported by the entry point index.d.cts

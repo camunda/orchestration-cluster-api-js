@@ -1469,7 +1469,7 @@ export function activateJobs(core: CamundaCore, arg: any, options?: OperationOpt
     const _body = arg;
     let envelope: any = {};
     envelope.body = _body;
-    if (envelope.body && envelope.body.tenantFilter !== 'ASSIGNED' && rt._config.defaultTenantId !== undefined && rt._config.defaultTenantId !== null && (!Array.isArray(envelope.body.tenantIds) || envelope.body.tenantIds.length === 0)) {
+    if (envelope.body && envelope.body?.tenantFilter !== 'ASSIGNED' && rt._config.defaultTenantId !== undefined && rt._config.defaultTenantId !== null && (!Array.isArray(envelope.body?.tenantIds) || envelope.body.tenantIds.length === 0)) {
       envelope.body = { ...envelope.body, tenantIds: [rt._config.defaultTenantId] };
       rt._log.trace(() => ['tenant.default.inject', { op: 'activateJobs', tenantIds: [rt._config.defaultTenantId] }]);
     }
@@ -1547,7 +1547,7 @@ export function activateProbes(core: CamundaCore, arg: any, options?: OperationO
     const _body = arg;
     let envelope: any = {};
     envelope.body = _body;
-    if (envelope.body && envelope.body.tenantFilter !== 'ASSIGNED' && rt._config.defaultTenantId !== undefined && rt._config.defaultTenantId !== null && (!Array.isArray(envelope.body.tenantIds) || envelope.body.tenantIds.length === 0)) {
+    if (envelope.body && envelope.body?.tenantFilter !== 'ASSIGNED' && rt._config.defaultTenantId !== undefined && rt._config.defaultTenantId !== null && (!Array.isArray(envelope.body?.tenantIds) || envelope.body.tenantIds.length === 0)) {
       envelope.body = { ...envelope.body, tenantIds: [rt._config.defaultTenantId] };
       rt._log.trace(() => ['tenant.default.inject', { op: 'activateProbes', tenantIds: [rt._config.defaultTenantId] }]);
     }
@@ -4072,7 +4072,7 @@ export function createGlobalTaskListener(core: CamundaCore, arg: any, options?: 
  * @operationId createGroup
  * @tags Group
  */
-export function createGroup(core: CamundaCore, input: createGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createGroup>>;
+export function createGroup(core: CamundaCore, input?: createGroupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createGroup>>;
 export function createGroup(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -4136,7 +4136,7 @@ export function createGroup(core: CamundaCore, arg: any, options?: OperationOpti
  * @operationId createMappingRule
  * @tags Mapping rule
  */
-export function createMappingRule(core: CamundaCore, input: createMappingRuleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createMappingRule>>;
+export function createMappingRule(core: CamundaCore, input?: createMappingRuleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createMappingRule>>;
 export function createMappingRule(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -4355,7 +4355,7 @@ export function createProcessInstance(core: CamundaCore, arg: any, options?: Ope
  * @operationId createRole
  * @tags Role
  */
-export function createRole(core: CamundaCore, input: createRoleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createRole>>;
+export function createRole(core: CamundaCore, input?: createRoleInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.createRole>>;
 export function createRole(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -8564,7 +8564,7 @@ export function getProcessDefinition(core: CamundaCore, arg: any, /** Management
  * @tags Process definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function getProcessDefinitionInstanceStatistics(core: CamundaCore, input: getProcessDefinitionInstanceStatisticsInput, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionInstanceStatistics>>;
+export function getProcessDefinitionInstanceStatistics(core: CamundaCore, input: getProcessDefinitionInstanceStatisticsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionInstanceStatistics>>;
 export function getProcessDefinitionInstanceStatistics(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionInstanceStatisticsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -8703,7 +8703,7 @@ export function getProcessDefinitionInstanceVersionStatistics(core: CamundaCore,
  * @tags Process definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function getProcessDefinitionMessageSubscriptionStatistics(core: CamundaCore, input: getProcessDefinitionMessageSubscriptionStatisticsInput, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionMessageSubscriptionStatistics>>;
+export function getProcessDefinitionMessageSubscriptionStatistics(core: CamundaCore, input: getProcessDefinitionMessageSubscriptionStatisticsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessDefinitionMessageSubscriptionStatistics>>;
 export function getProcessDefinitionMessageSubscriptionStatistics(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessDefinitionMessageSubscriptionStatisticsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -9258,7 +9258,7 @@ export function getProcessInstanceStatisticsByDefinition(core: CamundaCore, arg:
  * @tags Incident
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function getProcessInstanceStatisticsByError(core: CamundaCore, input: getProcessInstanceStatisticsByErrorInput, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessInstanceStatisticsByError>>;
+export function getProcessInstanceStatisticsByError(core: CamundaCore, input: getProcessInstanceStatisticsByErrorInput | undefined, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getProcessInstanceStatisticsByError>>;
 export function getProcessInstanceStatisticsByError(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: getProcessInstanceStatisticsByErrorConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -11065,7 +11065,7 @@ export function listRuntimeBackupsAsClusterAdmin(core: CamundaCore, arg: any, op
  * @operationId listSecrets
  * @tags Secret
  */
-export function listSecrets(core: CamundaCore, input: listSecretsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.listSecrets>>;
+export function listSecrets(core: CamundaCore, input?: listSecretsInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.listSecrets>>;
 export function listSecrets(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -12649,7 +12649,7 @@ export function resumeProcessInstancesBatchOperation(core: CamundaCore, arg: any
  * @tags Agent definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchAgentDefinitions(core: CamundaCore, input: searchAgentDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentDefinitions>>;
+export function searchAgentDefinitions(core: CamundaCore, input: searchAgentDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentDefinitions>>;
 export function searchAgentDefinitions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAgentDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -12793,7 +12793,7 @@ export function searchAgentInstanceHistory(core: CamundaCore, arg: any, /** Mana
  * @tags Agent instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchAgentInstances(core: CamundaCore, input: searchAgentInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentInstances>>;
+export function searchAgentInstances(core: CamundaCore, input: searchAgentInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAgentInstances>>;
 export function searchAgentInstances(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAgentInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -12861,7 +12861,7 @@ export function searchAgentInstances(core: CamundaCore, arg: any, /** Management
  * @tags Audit Log
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchAuditLogs(core: CamundaCore, input: searchAuditLogsInput, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuditLogs>>;
+export function searchAuditLogs(core: CamundaCore, input: searchAuditLogsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuditLogs>>;
 export function searchAuditLogs(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAuditLogsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -12929,7 +12929,7 @@ export function searchAuditLogs(core: CamundaCore, arg: any, /** Management of e
  * @tags Authorization
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchAuthorizations(core: CamundaCore, input: searchAuthorizationsInput, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuthorizations>>;
+export function searchAuthorizations(core: CamundaCore, input: searchAuthorizationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchAuthorizations>>;
 export function searchAuthorizations(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -12997,7 +12997,7 @@ export function searchAuthorizations(core: CamundaCore, arg: any, /** Management
  * @tags Batch operation
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchBatchOperationItems(core: CamundaCore, input: searchBatchOperationItemsInput, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperationItems>>;
+export function searchBatchOperationItems(core: CamundaCore, input: searchBatchOperationItemsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperationItems>>;
 export function searchBatchOperationItems(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationItemsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13065,7 +13065,7 @@ export function searchBatchOperationItems(core: CamundaCore, arg: any, /** Manag
  * @tags Batch operation
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchBatchOperations(core: CamundaCore, input: searchBatchOperationsInput, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperations>>;
+export function searchBatchOperations(core: CamundaCore, input: searchBatchOperationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchBatchOperations>>;
 export function searchBatchOperations(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchBatchOperationsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13134,7 +13134,7 @@ export function searchBatchOperations(core: CamundaCore, arg: any, /** Managemen
  * @tags Case
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchCases(core: CamundaCore, input: searchCasesInput, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCases>>;
+export function searchCases(core: CamundaCore, input: searchCasesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCases>>;
 export function searchCases(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchCasesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13422,7 +13422,7 @@ export function searchClientsForTenant(core: CamundaCore, arg: any, /** Manageme
  * @tags Cluster Variable
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchClusterVariables(core: CamundaCore, input: searchClusterVariablesInput, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchClusterVariables>>;
+export function searchClusterVariables(core: CamundaCore, input: searchClusterVariablesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchClusterVariables>>;
 export function searchClusterVariables(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchClusterVariablesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13496,7 +13496,7 @@ export function searchClusterVariables(core: CamundaCore, arg: any, /** Manageme
  * @tags Message subscription
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchCorrelatedMessageSubscriptions(core: CamundaCore, input: searchCorrelatedMessageSubscriptionsInput, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCorrelatedMessageSubscriptions>>;
+export function searchCorrelatedMessageSubscriptions(core: CamundaCore, input: searchCorrelatedMessageSubscriptionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchCorrelatedMessageSubscriptions>>;
 export function searchCorrelatedMessageSubscriptions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchCorrelatedMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13564,7 +13564,7 @@ export function searchCorrelatedMessageSubscriptions(core: CamundaCore, arg: any
  * @tags Decision definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchDecisionDefinitions(core: CamundaCore, input: searchDecisionDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionDefinitions>>;
+export function searchDecisionDefinitions(core: CamundaCore, input: searchDecisionDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionDefinitions>>;
 export function searchDecisionDefinitions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13632,7 +13632,7 @@ export function searchDecisionDefinitions(core: CamundaCore, arg: any, /** Manag
  * @tags Decision instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchDecisionInstances(core: CamundaCore, input: searchDecisionInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionInstances>>;
+export function searchDecisionInstances(core: CamundaCore, input: searchDecisionInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionInstances>>;
 export function searchDecisionInstances(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13700,7 +13700,7 @@ export function searchDecisionInstances(core: CamundaCore, arg: any, /** Managem
  * @tags Decision requirements
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchDecisionRequirements(core: CamundaCore, input: searchDecisionRequirementsInput, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionRequirements>>;
+export function searchDecisionRequirements(core: CamundaCore, input: searchDecisionRequirementsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchDecisionRequirements>>;
 export function searchDecisionRequirements(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchDecisionRequirementsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13849,7 +13849,7 @@ export function searchElementInstanceIncidents(core: CamundaCore, arg: any, /** 
  * @tags Element instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchElementInstances(core: CamundaCore, input: searchElementInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstances>>;
+export function searchElementInstances(core: CamundaCore, input: searchElementInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstances>>;
 export function searchElementInstances(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchElementInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13918,7 +13918,7 @@ export function searchElementInstances(core: CamundaCore, arg: any, /** Manageme
  * @tags Element instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchElementInstanceWaitStates(core: CamundaCore, input: searchElementInstanceWaitStatesInput, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstanceWaitStates>>;
+export function searchElementInstanceWaitStates(core: CamundaCore, input: searchElementInstanceWaitStatesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchElementInstanceWaitStates>>;
 export function searchElementInstanceWaitStates(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchElementInstanceWaitStatesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -13986,7 +13986,7 @@ export function searchElementInstanceWaitStates(core: CamundaCore, arg: any, /**
  * @tags Global listener
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchGlobalTaskListeners(core: CamundaCore, input: searchGlobalTaskListenersInput, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGlobalTaskListeners>>;
+export function searchGlobalTaskListeners(core: CamundaCore, input: searchGlobalTaskListenersInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGlobalTaskListeners>>;
 export function searchGlobalTaskListeners(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchGlobalTaskListenersConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14128,7 +14128,7 @@ export function searchGroupIdsForTenant(core: CamundaCore, arg: any, /** Managem
  * @tags Group
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchGroups(core: CamundaCore, input: searchGroupsInput, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGroups>>;
+export function searchGroups(core: CamundaCore, input: searchGroupsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchGroups>>;
 export function searchGroups(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchGroupsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14271,7 +14271,7 @@ export function searchGroupsForRole(core: CamundaCore, arg: any, /** Management 
  * @tags Incident
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchIncidents(core: CamundaCore, input: searchIncidentsInput, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchIncidents>>;
+export function searchIncidents(core: CamundaCore, input: searchIncidentsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchIncidents>>;
 export function searchIncidents(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchIncidentsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14339,7 +14339,7 @@ export function searchIncidents(core: CamundaCore, arg: any, /** Management of e
  * @tags Job
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchJobs(core: CamundaCore, input: searchJobsInput, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchJobs>>;
+export function searchJobs(core: CamundaCore, input: searchJobsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchJobs>>;
 export function searchJobs(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchJobsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14408,7 +14408,7 @@ export function searchJobs(core: CamundaCore, arg: any, /** Management of eventu
  * @tags Mapping rule
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchMappingRule(core: CamundaCore, input: searchMappingRuleInput, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMappingRule>>;
+export function searchMappingRule(core: CamundaCore, input: searchMappingRuleInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMappingRule>>;
 export function searchMappingRule(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchMappingRuleConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14711,7 +14711,7 @@ export function searchMappingRulesForTenant(core: CamundaCore, arg: any, /** Man
  * @tags Message subscription
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchMessageSubscriptions(core: CamundaCore, input: searchMessageSubscriptionsInput, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMessageSubscriptions>>;
+export function searchMessageSubscriptions(core: CamundaCore, input: searchMessageSubscriptionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchMessageSubscriptions>>;
 export function searchMessageSubscriptions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchMessageSubscriptionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14779,7 +14779,7 @@ export function searchMessageSubscriptions(core: CamundaCore, arg: any, /** Mana
  * @tags Authentication
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchOwnAuthorizations(core: CamundaCore, input: searchOwnAuthorizationsInput, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchOwnAuthorizations>>;
+export function searchOwnAuthorizations(core: CamundaCore, input: searchOwnAuthorizationsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchOwnAuthorizations>>;
 export function searchOwnAuthorizations(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchOwnAuthorizationsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -14847,7 +14847,7 @@ export function searchOwnAuthorizations(core: CamundaCore, arg: any, /** Managem
  * @tags Process definition
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchProcessDefinitions(core: CamundaCore, input: searchProcessDefinitionsInput, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessDefinitions>>;
+export function searchProcessDefinitions(core: CamundaCore, input: searchProcessDefinitionsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessDefinitions>>;
 export function searchProcessDefinitions(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchProcessDefinitionsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15069,7 +15069,7 @@ export function searchProcessInstanceIncidents(core: CamundaCore, arg: any, /** 
  * @tags Process instance
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchProcessInstances(core: CamundaCore, input: searchProcessInstancesInput, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessInstances>>;
+export function searchProcessInstances(core: CamundaCore, input: searchProcessInstancesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchProcessInstances>>;
 export function searchProcessInstances(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchProcessInstancesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15143,7 +15143,7 @@ export function searchProcessInstances(core: CamundaCore, arg: any, /** Manageme
  * @tags Resource
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchResources(core: CamundaCore, input: searchResourcesInput, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchResources>>;
+export function searchResources(core: CamundaCore, input: searchResourcesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchResources>>;
 export function searchResources(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchResourcesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15211,7 +15211,7 @@ export function searchResources(core: CamundaCore, arg: any, /** Management of e
  * @tags Role
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchRoles(core: CamundaCore, input: searchRolesInput, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchRoles>>;
+export function searchRoles(core: CamundaCore, input: searchRolesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchRoles>>;
 export function searchRoles(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchRolesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15427,7 +15427,7 @@ export function searchRolesForTenant(core: CamundaCore, arg: any, /** Management
  * @tags Tenant
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchTenants(core: CamundaCore, input: searchTenantsInput, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchTenants>>;
+export function searchTenants(core: CamundaCore, input: searchTenantsInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchTenants>>;
 export function searchTenants(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchTenantsConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15495,7 +15495,7 @@ export function searchTenants(core: CamundaCore, arg: any, /** Management of eve
  * @tags User
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchUsers(core: CamundaCore, input: searchUsersInput, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUsers>>;
+export function searchUsers(core: CamundaCore, input: searchUsersInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUsers>>;
 export function searchUsers(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchUsersConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -15945,7 +15945,7 @@ export function searchUserTaskEffectiveVariables(core: CamundaCore, arg: any, /*
  * @tags User task
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchUserTasks(core: CamundaCore, input: searchUserTasksInput, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUserTasks>>;
+export function searchUserTasks(core: CamundaCore, input: searchUserTasksInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchUserTasks>>;
 export function searchUserTasks(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchUserTasksConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -16112,7 +16112,7 @@ export function searchUserTaskVariables(core: CamundaCore, arg: any, /** Managem
  * @tags Variable
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchVariableHistory(core: CamundaCore, input: searchVariableHistoryInput, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariableHistory>>;
+export function searchVariableHistory(core: CamundaCore, input: searchVariableHistoryInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariableHistory>>;
 export function searchVariableHistory(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchVariableHistoryConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -16194,7 +16194,7 @@ export function searchVariableHistory(core: CamundaCore, arg: any, /** Managemen
  * @tags Variable
  * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
  */
-export function searchVariables(core: CamundaCore, input: searchVariablesInput, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariables>>;
+export function searchVariables(core: CamundaCore, input: searchVariablesInput | undefined, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.searchVariables>>;
 export function searchVariables(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: searchVariablesConsistency, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
@@ -16823,7 +16823,7 @@ export function takeHistoryBackupAsClusterAdmin(core: CamundaCore, arg: any, opt
  * @operationId takeRuntimeBackup
  * @tags Backup
  */
-export function takeRuntimeBackup(core: CamundaCore, input: takeRuntimeBackupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackup>>;
+export function takeRuntimeBackup(core: CamundaCore, input?: takeRuntimeBackupInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackup>>;
 export function takeRuntimeBackup(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -16892,7 +16892,7 @@ export function takeRuntimeBackup(core: CamundaCore, arg: any, options?: Operati
  * @operationId takeRuntimeBackupAsClusterAdmin
  * @tags Backup
  */
-export function takeRuntimeBackupAsClusterAdmin(core: CamundaCore, input: takeRuntimeBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackupAsClusterAdmin>>;
+export function takeRuntimeBackupAsClusterAdmin(core: CamundaCore, input?: takeRuntimeBackupAsClusterAdminInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.takeRuntimeBackupAsClusterAdmin>>;
 export function takeRuntimeBackupAsClusterAdmin(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
@@ -17035,7 +17035,7 @@ export function throwJobError(core: CamundaCore, arg: any, options?: OperationOp
  * @operationId triggerClusterRebalance
  * @tags Cluster
  */
-export function triggerClusterRebalance(core: CamundaCore, input: triggerClusterRebalanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.triggerClusterRebalance>>;
+export function triggerClusterRebalance(core: CamundaCore, input?: triggerClusterRebalanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.triggerClusterRebalance>>;
 export function triggerClusterRebalance(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
