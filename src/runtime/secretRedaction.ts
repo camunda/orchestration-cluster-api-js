@@ -715,7 +715,10 @@ function redactPrepared(text: string, prep: Prepared): string {
   // A marker that contains a configured form would itself leak it; fall back to removal.
   const marker = MARKERS.find((m) => !collides(m)) ?? '';
   const pass = (text: string, marker: string): string => {
-    const spans = findSpans(text, prep);
+    // Field values are located on the text BEFORE configured values are replaced: a configured
+    // value overlapping a field name (e.g. `client_`) would otherwise erase the name and hide
+    // the value from the field fallbacks below.
+    const spans = findSpans(text, prep).concat(secretFieldSpans(text));
     let out = text;
     if (spans.length) {
       spans.sort((a, b) => a[0] - b[0]);
@@ -772,6 +775,27 @@ function redactPrepared(text: string, prep: Prepared): string {
     out = sfx === undefined ? '' : head + sfx;
   }
   return out;
+}
+
+/**
+ * Value spans of `client_secret` fields in `text` (query/form values, JSON string values
+ * including one cut off at the end, and everything after an escaped key). Linear regexes.
+ */
+function secretFieldSpans(text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const m of text.matchAll(/client_secret=([^&\s]*)/gi)) {
+    const s = (m.index ?? 0) + m[0].length - m[1].length;
+    if (m[1].length) spans.push([s, s + m[1].length]);
+  }
+  for (const m of text.matchAll(/"client_?secret"\s*:\s*"((?:[^"\\]|\\.)*\\?)(?="|$)/gi)) {
+    const s = (m.index ?? 0) + m[0].length - m[1].length;
+    if (m[1].length) spans.push([s, s + m[1].length]);
+  }
+  for (const m of text.matchAll(/\\"client_?secret/gi)) {
+    const s = (m.index ?? 0) + m[0].length;
+    if (s < text.length) spans.push([s, text.length]);
+  }
+  return spans;
 }
 
 /**
