@@ -204,6 +204,34 @@ function spanIdOf(traceparent: string | undefined): string | undefined {
 interface InFlight {
   readonly span: Tracer.Span;
   readonly context: Context.Context<never>;
+  /** The `traceparent` the SDK put on this operation's requests (for correlation). */
+  readonly traceparent: string | undefined;
+  /** HTTP attempts seen so far for this operation (1-based once the first starts). */
+  attempts: number;
+}
+
+/**
+ * Key under which the Effect client exposes its resolved observability switches to the
+ * other `/effect` modules (the worker reads `metrics`). Not part of the public API.
+ * @internal
+ */
+export const OBSERVABILITY_SETTINGS: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/effect-observability-settings'
+);
+
+/** Resolved observability switches of an Effect client. @internal */
+export interface ObservabilitySettings {
+  readonly metrics: boolean;
+  readonly tracing: boolean;
+  readonly propagate: boolean;
+}
+
+/** Whether the given Effect client records metrics (default on when unknown). @internal */
+export function metricsEnabled(client: unknown): boolean {
+  const s = (client as { [OBSERVABILITY_SETTINGS]?: ObservabilitySettings } | undefined)?.[
+    OBSERVABILITY_SETTINGS
+  ];
+  return s ? s.metrics : true;
 }
 
 /**
@@ -229,9 +257,14 @@ export class ObservabilityBridge {
     this.fallback = context;
   }
 
-  /** Register an operation's span so HTTP events carrying its `traceparent` find it. */
-  track(span: Tracer.Span, context: Context.Context<never>): () => void {
-    this.inFlight.set(span.spanId, { span, context });
+  /**
+   * Register an operation's span so HTTP events carrying its `traceparent` find it.
+   * `traceparent` is the value the SDK attaches to the operation's requests; it is used
+   * for correlation even when propagation is off (then {@link stripFetch} removes it
+   * before the request reaches the wire).
+   */
+  track(span: Tracer.Span, context: Context.Context<never>, traceparent?: string): () => void {
+    this.inFlight.set(span.spanId, { span, context, traceparent, attempts: 0 });
     return () => {
       if (this.inFlight.get(span.spanId)?.span === span) this.inFlight.delete(span.spanId);
     };
@@ -240,6 +273,45 @@ export class ObservabilityBridge {
   private lookup(traceparent: string | undefined): InFlight | undefined {
     const id = spanIdOf(traceparent);
     return id ? this.inFlight.get(id) : undefined;
+  }
+
+  /**
+   * When propagation is off, wrap the transport `fetch` so the correlation-only
+   * `traceparent` the client attached is removed before the request is sent. Only a
+   * value belonging to a tracked in-flight operation is removed; a `traceparent` the
+   * caller set themselves passes through. Returns `base` unchanged when propagating.
+   */
+  stripFetch(base: typeof fetch | undefined): typeof fetch | undefined {
+    if (this.propagate || !this.tracing) return base;
+    const isOurs = (v: string | null | undefined) => {
+      if (!v) return false;
+      const hit = this.lookup(v);
+      return !!hit && hit.traceparent === v;
+    };
+    return (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const f = base ?? globalThis.fetch;
+      let nextInput = input;
+      let nextInit = init;
+      try {
+        if (init?.headers !== undefined) {
+          const h = new Headers(init.headers);
+          if (isOurs(h.get('traceparent'))) {
+            h.delete('traceparent');
+            nextInit = { ...init, headers: h };
+          }
+        }
+        if (typeof Request !== 'undefined' && input instanceof Request) {
+          if (isOurs(input.headers.get('traceparent'))) {
+            const h = new Headers(input.headers);
+            h.delete('traceparent');
+            nextInput = new Request(input, { headers: h });
+          }
+        }
+      } catch {
+        /* unreadable headers: send as-is */
+      }
+      return f(nextInput, nextInit);
+    }) as typeof fetch;
   }
 
   /** Run a synchronous Effect against the given services; never throws. */
@@ -256,9 +328,12 @@ export class ObservabilityBridge {
     const onStart = (e: TelemetryHttpStartEvent) => {
       const hit = this.lookup(e.traceparent);
       if (hit) {
+        // The runtime's own per-request `attempt` is not tied to the retry loop, so the
+        // ordinal is counted here: each HTTP start of a tracked operation is one attempt.
+        hit.attempts += 1;
         hit.span.event('http.start', BigInt(e.ts) * 1_000_000n, {
           'http.request.method': e.method,
-          'http.request.attempt': e.attempt,
+          'http.request.attempt': hit.attempts,
           'url.full': e.url,
         });
       }
@@ -267,9 +342,10 @@ export class ObservabilityBridge {
       const hit = this.lookup(e.traceparent);
       const cls = e.type === 'http.end' ? statusClass(e.status) : e.errorKind;
       if (hit) {
+        const attempt = Math.max(hit.attempts, 1);
         const attrs: Record<string, unknown> = {
           'http.request.method': e.method,
-          'http.request.attempt': e.attempt,
+          'http.request.attempt': attempt,
           'camunda.http.duration_ms': e.durationMs,
           'camunda.request_id': e.requestId,
         };
@@ -282,7 +358,7 @@ export class ObservabilityBridge {
         }
         hit.span.attribute('http.request.method', e.method);
         hit.span.attribute('url.full', e.url);
-        hit.span.attribute('camunda.http.attempts', e.attempt);
+        hit.span.attribute('camunda.http.attempts', attempt);
         if (e.correlationId) hit.span.attribute('camunda.correlation_id', e.correlationId);
         hit.span.event(e.type, BigInt(e.ts) * 1_000_000n, attrs);
       }

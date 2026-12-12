@@ -365,3 +365,174 @@ describe('framework-neutral runtime instrumentation', () => {
     expect(tps).toEqual([tp]);
   });
 });
+
+// Review round 2 (PR 936): local observability must not depend on wire propagation,
+// attempt ordinals, search arity, configure(), and the worker metrics opt-out.
+describe('Effect observability invariants', () => {
+  function recordingTracer() {
+    const spans: Tracer.Span[] = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+        return span;
+      },
+    });
+    return { spans, tracer };
+  }
+  const eventsOf = (span: any) =>
+    (span.events as Array<[string, bigint, Record<string, unknown>]>).map((e) => [
+      e[0],
+      e[2]['http.request.attempt'],
+      e[2]['http.response.status_code'],
+    ]);
+
+  it('keeps HTTP span events and caller-registry metrics when propagation is off, without sending traceparent', async () => {
+    const { fetchImpl, seen } = recordingFetch([200]);
+    const { spans, tracer } = recordingTracer();
+    const registry = new Map();
+    const client = effectClient(fetchImpl, { observability: { propagateTraceContext: false } });
+    await Effect.runPromise(
+      client
+        .getTopology()
+        .pipe(Effect.withTracer(tracer), Effect.provideService(Metric.MetricRegistry, registry))
+    );
+    expect(seen[0].traceparent).toBeNull();
+    const span = spans.find((s) => s.name === 'camunda.getTopology') as any;
+    expect(span.attributes.get('http.response.status_code')).toBe(200);
+    expect(eventsOf(span)).toEqual([
+      ['http.start', 1, undefined],
+      ['http.end', 1, 200],
+    ]);
+    const ok = await Effect.runPromise(
+      Metric.value(
+        Metric.withAttributes(CamundaMetrics.httpRequests, { method: 'GET', status_class: '2xx' })
+      ).pipe(Effect.provideService(Metric.MetricRegistry, registry))
+    );
+    expect(ok.count).toBe(1);
+  });
+
+  it('passes a caller-supplied traceparent through when propagation is off', async () => {
+    const { fetchImpl, seen } = recordingFetch([200]);
+    const client = effectClient(fetchImpl, { observability: { propagateTraceContext: false } });
+    const mine = `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01`;
+    // No-input operations read OperationOptions from the second slot at runtime.
+    await Effect.runPromise(
+      (client.getTopology as any)(undefined, { headers: { traceparent: mine } })
+    );
+    expect(seen[0].traceparent).toBe(mine);
+  });
+
+  it('reports the real retry ordinal on every HTTP event and the attempts attribute', async () => {
+    const { fetchImpl } = recordingFetch([429, 429, 200]);
+    const { spans, tracer } = recordingTracer();
+    const client = effectClient(fetchImpl);
+    await Effect.runPromise(client.getTopology().pipe(Effect.withTracer(tracer)));
+    const span = spans.find((s) => s.name === 'camunda.getTopology') as any;
+    expect(eventsOf(span)).toEqual([
+      ['http.start', 1, undefined],
+      ['http.end', 1, 429],
+      ['http.start', 2, undefined],
+      ['http.end', 2, 429],
+      ['http.start', 3, undefined],
+      ['http.end', 3, 200],
+    ]);
+    expect(span.attributes.get('camunda.http.attempts')).toBe(3);
+  });
+
+  it('every client method keeps the arity of its prototype method (traceparent slot)', () => {
+    const inner = createCamundaClient({ config: BASE_CONFIG as any }) as any;
+    const wrong: string[] = [];
+    for (
+      let p = Object.getPrototypeOf(inner);
+      p && p !== Object.prototype;
+      p = Object.getPrototypeOf(p)
+    )
+      for (const n of Object.getOwnPropertyNames(p)) {
+        const own = Object.getOwnPropertyDescriptor(inner, n)?.value;
+        if (typeof own === 'function' && typeof p[n] === 'function' && own.length !== p[n].length)
+          wrong.push(`${n}: ${own.length} != ${p[n].length}`);
+      }
+    expect(wrong).toEqual([]);
+  });
+
+  it('every paginated search (call and .paginate) sends its span traceparent', async () => {
+    const { fetchImpl, seen } = recordingFetch();
+    const client = effectClient(fetchImpl) as any;
+    const names = Object.keys(operations).filter(
+      (n) => typeof client.inner[n]?.paginate === 'function'
+    );
+    expect(names.length).toBeGreaterThan(10);
+    const missing: string[] = [];
+    for (const name of names) {
+      for (const run of [
+        () => client[name]({}, { consistency: { waitUpToMs: 0 } }),
+        () => client[name].paginate({}).toArray(),
+      ]) {
+        const before = seen.length;
+        const eff = run();
+        if (!Effect.isEffect(eff)) continue;
+        await Effect.runPromise(Effect.exit(eff as Effect.Effect<unknown, unknown>));
+        for (const r of seen.slice(before)) if (!r.traceparent) missing.push(`${name}: ${r.url}`);
+      }
+    }
+    // Both shapes must actually reach the wire for the check to mean anything.
+    expect(seen.length).toBeGreaterThanOrEqual(names.length * 2);
+    expect(missing).toEqual([]);
+  }, 120_000);
+
+  it('keeps HTTP span events after client.configure()', async () => {
+    const { fetchImpl } = recordingFetch([200]);
+    const { spans, tracer } = recordingTracer();
+    const client = effectClient(fetchImpl);
+    await Effect.runPromise(
+      (client.configure as any)({ config: { ...BASE_CONFIG, CAMUNDA_SDK_LOG_LEVEL: 'error' } })
+    );
+    await Effect.runPromise(client.getTopology().pipe(Effect.withTracer(tracer)));
+    const span = spans.find((s) => s.name === 'camunda.getTopology') as any;
+    expect(eventsOf(span)).toEqual([
+      ['http.start', 1, undefined],
+      ['http.end', 1, 200],
+    ]);
+  });
+
+  it('records no worker job metrics when the client has metrics switched off', async () => {
+    const { fetchImpl } = recordingFetch([200]);
+    const real = effectClient(fetchImpl, { observability: { metrics: false } }) as any;
+    let polled = false;
+    const client = new Proxy(real, {
+      get(t, p) {
+        if (p === 'activateJobs')
+          return () =>
+            Effect.sync(() => {
+              if (polled) return { jobs: [] };
+              polled = true;
+              return { jobs: [job('1'), job('2')] };
+            });
+        if (p === 'completeJob' || p === 'failJob') return () => Effect.void;
+        return t[p];
+      },
+    }) as CamundaEffectClient;
+    const handler = (j: Job) =>
+      (j.jobKey as unknown as string) === '1'
+        ? Effect.succeed({ ok: true })
+        : Effect.fail(new RetryableJobError({ message: 'later' }));
+    const program = Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        runWorkerLoop({ type: 'quiet-job', concurrency: 1, handler })
+      );
+      yield* TestClock.adjust('1 milli');
+      yield* Effect.yieldNow;
+      const snap = yield* Metric.snapshot;
+      yield* Fiber.interrupt(fiber);
+      return snap;
+    }).pipe(
+      Effect.provide(Layer.succeed(CamundaEffect, client)),
+      Effect.provide(TestClock.layer()),
+      Effect.provide(Logger.layer([])),
+      Effect.provideService(Metric.MetricRegistry, new Map())
+    );
+    const snap = await Effect.runPromise(program);
+    expect(snap.filter((m) => m.id.startsWith('camunda_'))).toEqual([]);
+  });
+});
