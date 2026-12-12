@@ -130,7 +130,8 @@
     "README.md",
     "CHANGELOG.md",
     "package.json",
-    "LICENSE"
+    "LICENSE",
+    "src/vendor/typed-env/LICENSE"
   ],
   "sideEffects": false,
   "publishConfig": {
