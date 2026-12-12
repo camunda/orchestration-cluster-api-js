@@ -24,7 +24,6 @@ import { type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
 import { normalizeError } from './errors';
 import { installAuthInterceptor } from './installAuthInterceptor';
-import { installJobTimeoutTracking } from './jobLeaseRegistry';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
 import { liveRandom, type RandomSource } from './random';
 import { evaluateSdkResponse } from './responseEvaluation';
@@ -75,6 +74,10 @@ export interface CamundaOptions {
    *   (`CAMUNDA_JOB_COMMAND_RETRY_UNFENCED`).
    * - `leaseMarginMs`: stop `within-lease` retries this long before the job deadline
    *   (default 2000; `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`).
+   *
+   * `within-lease` is bounded by the activation's original deadline only. A timeout
+   * shortened through `updateJob` / `updateJobsBatchOperation` is not tracked (see
+   * https://github.com/camunda/orchestration-cluster-api-js/issues/940).
    */
   jobCommandRetry?: Partial<JobCommandRetryConfig>;
   /**
@@ -374,7 +377,6 @@ export class CamundaCore {
     );
     // After the auth interceptor: it replaces the request (see installSendTracking).
     installSendTracking(this._client);
-    installJobTimeoutTracking(this._client);
     this._auth = createAuthFacade(this._config, {
       fetch: this._fetch,
       logger: this._log,
@@ -539,7 +541,6 @@ export class CamundaCore {
       () => this._client === authedClient
     );
     installSendTracking(this._client);
-    installJobTimeoutTracking(this._client);
     this._auth = createAuthFacade(this._config, {
       fetch: this._fetch,
       logger: this._log,

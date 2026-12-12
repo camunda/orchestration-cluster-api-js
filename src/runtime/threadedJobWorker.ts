@@ -7,8 +7,6 @@ import {
   type EnrichedActivatedJob,
   jobCommandCallOptions,
   markJobDeadlineStale,
-  registerJobActivation,
-  releaseJobActivation,
   runTerminalAction,
   terminalActionsSettled,
   terminalCommandSent,
@@ -417,19 +415,9 @@ export class ThreadedJobWorker {
     // dispatch failure — releases the permit; later arrivals are ignored, so a failure that
     // races a callback cannot release the same permit twice.
     let settled = false;
-    // Process-wide: supersedes any older activation of this job key, and lets a timeout
-    // change sent through any client surface reach this one. Released once the job has
-    // settled and its terminal commands are done.
-    registerJobActivation(raw);
-    const release = () => {
-      void terminalActionsSettled(raw)
-        .catch(() => undefined)
-        .finally(() => releaseJobActivation(raw));
-    };
     const settleComplete = () => {
       if (settled) return;
       settled = true;
-      release();
       // Direct terminal calls the handler left in flight still hold the activation's
       // ledger: track them before the permit goes, so a graceful stop waits for them.
       this._trackBackground(terminalActionsSettled(raw));
@@ -440,7 +428,6 @@ export class ThreadedJobWorker {
       if (settled) return;
       settled = true;
       this._failJobAndRelease(raw, errorMessage, failOptions);
-      release();
     };
     const onDispatchFailure = (err: unknown) => {
       // `_serializeJob` throws RangeError on a variable payload nested deeper than

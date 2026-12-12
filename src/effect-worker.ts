@@ -35,12 +35,7 @@ import {
 import { CamundaEffect, type DomainError } from './effect';
 import type { ActivatedJobResult, TenantFilterEnum, TenantId } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
-import {
-  jobCommandCallOptions,
-  markJobDeadlineStale,
-  registerJobActivation,
-  releaseJobActivation,
-} from './runtime/jobActions';
+import { jobCommandCallOptions } from './runtime/jobActions';
 import { resolveWorkerTenantScope } from './runtime/workerTenants';
 
 /**
@@ -304,7 +299,7 @@ function completeJob<A extends CompleteVars>(
         variables: (vars ?? {}) as { [key: string]: unknown },
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job)
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
     );
   });
 }
@@ -324,7 +319,7 @@ function failJobRetryable(
         ...(error.variables ? { variables: { ...error.variables } } : {}),
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job)
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
     );
   });
 }
@@ -343,7 +338,7 @@ function raiseIncident(
         ...(error.variables ? { variables: { ...error.variables } } : {}),
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job)
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
     );
   });
 }
@@ -362,7 +357,7 @@ function releaseLease(job: Job): Effect.Effect<void, never, CamundaEffect> {
         retries: job.retries ?? 1,
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job)
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
     );
   }).pipe(Effect.ignore);
 }
@@ -392,138 +387,66 @@ function failJobOnDefect(
         retries: Math.max(0, (job.retries ?? 1) - 1),
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job)
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
     );
   });
 }
 
 /**
- * Per-execution flag: set once a handler submits a timeout-changing batch update. The
- * batch runs asynchronously server-side and may match jobs activated afterwards, so
- * from then on every activation in this execution is treated as having a stale deadline.
+ * Per-execution activation generations. Unfenced fail/error retries are bounded by the
+ * activation's ORIGINAL `deadline` only; a timeout change made with `updateJob` is not
+ * tracked (see https://github.com/camunda/orchestration-cluster-api-js/issues/940). One
+ * cheap guard remains: once this worker receives a newer activation of the same job key,
+ * commands for the older activation stop retrying.
  */
-interface TimeoutFence {
-  timeoutBatchSubmitted: boolean;
+interface ActivationGenerations {
+  counter: number;
+  latest: Map<string, number>;
+}
+
+const jobGenerations = new WeakMap<object, { gens: ActivationGenerations; gen: number }>();
+
+function recordActivation(gens: ActivationGenerations, job: Job): void {
+  const gen = ++gens.counter;
+  gens.latest.set(String(job.jobKey), gen);
+  jobGenerations.set(job, { gens, gen });
+}
+
+function supersededProbe(job: Job): (() => boolean) | undefined {
+  const entry = jobGenerations.get(job);
+  if (!entry) return undefined;
+  const key = String(job.jobKey);
+  return () => entry.gens.latest.get(key) !== entry.gen;
 }
 
 function processJob<A extends CompleteVars, R>(
   config: EffectWorkerConfig<A, R>,
   job: Job,
-  activeJobs: Map<string, Job> = new Map(),
-  fence: TimeoutFence = { timeoutBatchSubmitted: false }
+  gens?: ActivationGenerations
 ): Effect.Effect<void, DomainError, CamundaEffect | R> {
-  const retried: Effect.Effect<A, JobError, R> = config.handlerRetrySchedule
+  const handled: Effect.Effect<A, JobError, R> = config.handlerRetrySchedule
     ? Effect.retry(config.handler(job), {
         schedule: config.handlerRetrySchedule,
         while: (e: JobError) => e._tag === 'RetryableJobError',
       })
     : config.handler(job);
-  // A handler that changes a job's timeout through `camunda.updateJob` makes that job's
-  // activation deadline stale (as `job.modifyJobTimeout` does for the Promise worker).
-  // The target may be this job or another job active in the same worker, so look it up
-  // in the worker's active-job registry. Mark it before the update is sent, so an
-  // unknown outcome — or an ack command already backing off — stops using the old
-  // deadline for `within-lease` retries. A `null`/absent timeout means "unchanged".
-  const handled = Effect.updateService(retried, CamundaEffect, (camunda) => {
-    // The real client is a Proxy whose methods come only from its `get` trap, so an
-    // object spread would drop them; delegate everything except `updateJob`.
-    const updateJob = ((body: Parameters<typeof camunda.updateJob>[0], ...rest: unknown[]) =>
-      Effect.suspend(() => {
-        const b = body as { jobKey?: unknown; changeset?: { timeout?: unknown } } | undefined;
-        if (b?.jobKey != null && b.changeset?.timeout != null) {
-          const key = String(b.jobKey);
-          if (key === String(job.jobKey)) markJobDeadlineStale(job);
-          const target = activeJobs.get(key);
-          if (target) markJobDeadlineStale(target);
-        }
-        return (camunda.updateJob as (...a: unknown[]) => ReturnType<typeof camunda.updateJob>)(
-          body,
-          ...rest
-        );
-      })) as typeof camunda.updateJob;
-    // `updateJobsBatchOperation` changes the leases of every job its filter matches; the
-    // filter can't be evaluated client-side, so a timeout-changing batch update
-    // conservatively invalidates every job active in this worker execution.
-    const updateJobsBatchOperation = ((
-      body: Parameters<typeof camunda.updateJobsBatchOperation>[0],
-      ...rest: unknown[]
-    ) =>
-      Effect.suspend(() => {
-        const b = body as { changeset?: { timeout?: unknown } } | undefined;
-        if (b?.changeset?.timeout != null) {
-          // Batch operations execute asynchronously and their completion is not tracked
-          // here, so a job activated by a later poll may still be matched by this batch
-          // after it is leased. Fence every later activation of this execution too.
-          fence.timeoutBatchSubmitted = true;
-          markJobDeadlineStale(job);
-          for (const target of activeJobs.values()) markJobDeadlineStale(target);
-        }
-        return (
-          camunda.updateJobsBatchOperation as (
-            ...a: unknown[]
-          ) => ReturnType<typeof camunda.updateJobsBatchOperation>
-        )(body, ...rest);
-      })) as typeof camunda.updateJobsBatchOperation;
-    // Proxy an empty, extensible target rather than the client itself: Proxy invariants
-    // forbid a `get` trap returning a different value for a non-configurable,
-    // non-writable own property of the target, so wrapping a frozen client (or one
-    // with non-configurable methods) would throw a TypeError inside the handler and
-    // mark a correct handler as defective. The empty target has no such properties.
-    // Every other operation forwards to the real client, and pass-through methods are
-    // bound to it, so `this`-mutations, `#private` fields and prototype checks keep
-    // working against the client rather than the throwaway target.
-    const bound = new Map<PropertyKey, { fn: unknown; bound: unknown }>();
-    const asConfigurable = (d: PropertyDescriptor | undefined) =>
-      d ? { ...d, configurable: true } : undefined;
-    return new Proxy({} as typeof camunda, {
-      get: (_t, k) => {
-        if (k === 'updateJob') return updateJob;
-        if (k === 'updateJobsBatchOperation') return updateJobsBatchOperation;
-        const v = Reflect.get(camunda, k, camunda);
-        if (typeof v !== 'function') return v;
-        const cached = bound.get(k);
-        if (cached && cached.fn === v) return cached.bound;
-        const b = (v as (...a: unknown[]) => unknown).bind(camunda);
-        // `bind` drops the method's own properties; carry them over so attached helpers
-        // (e.g. `.paginate` on every `search*` method) keep working inside handlers.
-        for (const p of Reflect.ownKeys(v)) {
-          if (p === 'name' || p === 'length' || p === 'prototype') continue;
-          const d = Reflect.getOwnPropertyDescriptor(v, p);
-          if (d) Reflect.defineProperty(b, p, d);
-        }
-        bound.set(k, { fn: v, bound: b });
-        return b;
-      },
-      set: (_t, k, v) => Reflect.set(camunda, k, v, camunda),
-      has: (_t, k) => Reflect.has(camunda, k),
-      deleteProperty: (_t, k) => Reflect.deleteProperty(camunda, k),
-      defineProperty: (_t, k, d) => Reflect.defineProperty(camunda, k, d),
-      getPrototypeOf: () => Reflect.getPrototypeOf(camunda),
-      ownKeys: () => Reflect.ownKeys(camunda),
-      getOwnPropertyDescriptor: (_t, k) =>
-        asConfigurable(Reflect.getOwnPropertyDescriptor(camunda, k)),
-    });
-  }) as Effect.Effect<A, JobError, R>;
 
-  const jobKey = String(job.jobKey);
-  return Effect.suspend(() => {
-    if (fence.timeoutBatchSubmitted) markJobDeadlineStale(job);
-    activeJobs.set(jobKey, job);
-    registerJobActivation(job);
-    return handled.pipe(
-      Effect.flatMap((vars) => completeJob(job, vars)),
-      Effect.catchTag('RetryableJobError', (e) => failJobRetryable(job, e)),
-      Effect.catchTag('TerminalJobError', (e) => raiseIncident(job, e)),
-      // Interruption is re-raised (not a defect) by `onInterrupt` below; only genuine
-      // handler defects reach here and are converted to a best-effort failJob.
-      Effect.catchDefect((defect) => failJobOnDefect(job, defect)),
-      Effect.onInterrupt(() => releaseLease(job))
-    );
-  }).pipe(
+  const processed = handled.pipe(
+    Effect.flatMap((vars) => completeJob(job, vars)),
+    Effect.catchTag('RetryableJobError', (e) => failJobRetryable(job, e)),
+    Effect.catchTag('TerminalJobError', (e) => raiseIncident(job, e)),
+    // Interruption is re-raised (not a defect) by `onInterrupt` below; only genuine
+    // handler defects reach here and are converted to a best-effort failJob.
+    Effect.catchDefect((defect) => failJobOnDefect(job, defect)),
+    Effect.onInterrupt(() => releaseLease(job))
+  );
+  if (!gens) return processed;
+  const entry = jobGenerations.get(job);
+  return processed.pipe(
     Effect.ensuring(
       Effect.sync(() => {
-        if (activeJobs.get(jobKey) === job) activeJobs.delete(jobKey);
-        releaseJobActivation(job);
+        const key = String(job.jobKey);
+        if (entry && gens.latest.get(key) === entry.gen) gens.latest.delete(key);
       })
     )
   );
@@ -548,25 +471,14 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
     typeof concurrency === 'number'
       ? Math.min(config.maxJobsToActivate ?? DEFAULT_MAX_JOBS, concurrency)
       : config.maxJobsToActivate;
-  // Jobs currently leased by this worker execution, so a handler's timeout change on any
-  // of them (not only its own job) invalidates that activation's lease deadline. The
-  // registry is allocated per execution (inside `suspend`), so concurrent runs of the
-  // same loop Effect — possibly against different clusters — never share entries. A
-  // whole activation batch is registered before any of its handlers is dispatched, so
-  // an immediate cross-job update cannot miss a job that has not started yet.
+  // Generations are allocated per execution (inside `suspend`), so concurrent runs of
+  // the same loop Effect never share them.
   return Effect.suspend(() => {
-    const activeJobs = new Map<string, Job>();
-    const fence: TimeoutFence = { timeoutBatchSubmitted: false };
+    const gens: ActivationGenerations = { counter: 0, latest: new Map() };
     const activation = activationEffect<R>(config.type, { ...config, maxJobsToActivate }).pipe(
       Effect.tap((jobs) =>
         Effect.sync(() => {
-          for (const job of jobs) {
-            if (fence.timeoutBatchSubmitted) markJobDeadlineStale(job);
-            activeJobs.set(String(job.jobKey), job);
-            // Process-wide: makes any older activation of this job key superseded, and
-            // lets a timeout change sent through any client surface reach this one.
-            registerJobActivation(job);
-          }
+          for (const job of jobs) recordActivation(gens, job);
         })
       )
     );
@@ -586,7 +498,7 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
           // NOTE: `Effect.catchAll` is avoided deliberately — under the effect 4.0.0-rc it
           // suppresses `Stream.mapEffect` emission even on the success path; `catchCause`
           // does not.
-          processJob(config, job, activeJobs, fence).pipe(
+          processJob(config, job, gens).pipe(
             Effect.catchCause((cause) =>
               Cause.hasInterruptsOnly(cause) || Cause.hasDies(cause)
                 ? Effect.failCause(cause)

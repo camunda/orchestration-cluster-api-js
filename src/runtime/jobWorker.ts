@@ -16,8 +16,6 @@ import {
   finishCommandSettle,
   JOB_COMMAND_RETRY_OVERRIDE,
   jobCommandCallOptions,
-  registerJobActivation,
-  releaseJobActivation,
   runTerminalAction,
   terminalActionIssued,
   terminalActionsSettled,
@@ -917,21 +915,6 @@ export class JobWorker {
       return;
     }
     this._trackSettle(raw);
-    // Process-wide: supersedes any older activation of this job key, and lets a timeout
-    // change sent through any client surface (e.g. client.updateJob) reach this one.
-    registerJobActivation(raw);
-    try {
-      return await this._handleRegisteredJob(raw);
-    } finally {
-      // Released once every terminal command of this activation has settled, so an
-      // in-flight command keeps its lease bookkeeping until it is done.
-      void terminalActionsSettled(raw)
-        .catch(() => undefined)
-        .finally(() => releaseJobActivation(raw));
-    }
-  }
-
-  private async _handleRegisteredJob(raw: ActivatedJobResult & Partial<EnrichedActivatedJob>) {
     // Validation of input/custom headers
     let job: Job<any, any>;
     // Preparing the job (schema validation, enrichment) must never strand its permit:

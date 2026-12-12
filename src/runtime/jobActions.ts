@@ -11,7 +11,6 @@ import {
   settleStep,
 } from './contractKernel';
 import type { JobCompletionOptions } from './jobFailure';
-import { isJobDeadlineStale, JOB_DEADLINE_STALE, markJobDeadlineStale } from './jobLeaseRegistry';
 import { JobActionReceipt } from './jobWorker';
 import {
   JOB_COMMAND_NO_ACK_PROBE,
@@ -30,15 +29,26 @@ export const JOB_COMMAND_RETRY_OVERRIDE: unique symbol = Symbol.for(
   '@camunda8/orchestration-cluster-api/jobCommandRetry'
 );
 
-export {
-  isJobDeadlineStale,
-  JOB_DEADLINE_STALE,
-  markJobDeadlineStale,
-  noteBatchTimeoutChanged,
-  noteJobTimeoutChanged,
-  registerJobActivation,
-  releaseJobActivation,
-} from './jobLeaseRegistry';
+/**
+ * Marker set on an activated job once its timeout was changed (`modifyJobTimeout`): the
+ * `deadline` from activation is then stale, so it is no longer passed to job commands and
+ * an unfenced fail/error is not retried after an unknown outcome.
+ * @internal
+ */
+export const JOB_DEADLINE_STALE: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobDeadlineStale'
+);
+
+/** Mark a job's activation deadline as stale (its timeout was changed). @internal */
+export function markJobDeadlineStale(job: unknown): void {
+  if (job && typeof job === 'object') {
+    try {
+      (job as any)[JOB_DEADLINE_STALE] = true;
+    } catch {
+      /* frozen job object */
+    }
+  }
+}
 
 /**
  * Per-call options for a job command on an activated job: the job's lease `deadline`
@@ -51,17 +61,21 @@ export function jobCommandCallOptions(
     [JOB_COMMAND_RETRY_OVERRIDE]?: Partial<JobCommandRetryConfig>;
     [JOB_DEADLINE_STALE]?: boolean;
   },
-  override?: Partial<JobCommandRetryConfig>
+  override?: Partial<JobCommandRetryConfig>,
+  superseded?: () => boolean
 ): OperationOptions {
-  const d = isJobDeadlineStale(job) ? undefined : job?.deadline;
+  // Stale when the timeout was changed through the job's own helper, or when the worker
+  // has since received a newer activation of the same job key (`superseded`).
+  const stale = () => !!job?.[JOB_DEADLINE_STALE] || (superseded?.() ?? false);
+  const d = stale() ? undefined : job?.deadline;
   return {
     jobCommandRetry: {
       ...(job?.[JOB_COMMAND_RETRY_OVERRIDE] ?? {}),
       ...(override ?? {}),
       ...(typeof d === 'number' || typeof d === 'string' ? { deadline: d } : {}),
-      // Live: a timeout change or a re-activation while this command backs off stops its
-      // within-lease retries (checked after each backoff and right before each send).
-      [JOB_DEADLINE_STALE_PROBE]: () => isJobDeadlineStale(job),
+      // Live: a timeout change or a newer activation while this command backs off stops
+      // its within-lease retries.
+      [JOB_DEADLINE_STALE_PROBE]: stale,
       // A resolved send that got no successful ack (retry answered 404/409) is not confirmed.
       [JOB_COMMAND_NO_ACK_PROBE]: () => {
         if (job && typeof job === 'object') noAckJobs.add(job);
