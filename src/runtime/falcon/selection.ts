@@ -276,6 +276,24 @@ export async function detectNano(
   }
 }
 
+/**
+ * Settle with `p`, or with `fallback()` after `ms`. A liveness bound on a selection step
+ * (credential lookup, module load) that might never settle: it fires even when the client's
+ * clock is pinned.
+ */
+async function within<T>(p: Promise<T>, ms: number, fallback: () => T | Promise<T>): Promise<T> {
+  const deadline = liveClock.deadline(ms);
+  const timedOut = new Promise<'timeout'>((resolve) =>
+    deadline.signal.addEventListener('abort', () => resolve('timeout'))
+  );
+  try {
+    const r = await Promise.race([p, timedOut]);
+    return r === 'timeout' ? await fallback() : (r as T);
+  } finally {
+    deadline.dispose();
+  }
+}
+
 /** The fetch the client sends requests with (user agent, mTLS), or the global one. */
 function clientFetch(client: FalconSelectionClient): typeof fetch {
   const f = (client as any)._fetch;
@@ -286,6 +304,12 @@ function clientFetch(client: FalconSelectionClient): typeof fetch {
 let loadTransportModule: () => Promise<typeof import('./transport')> = () => import('./transport');
 export function _setTransportLoader(loader?: () => Promise<typeof import('./transport')>): void {
   loadTransportModule = loader ?? (() => import('./transport'));
+}
+
+/** The current Falcon connect bound (`CAMUNDA_FALCON_CONNECT_TIMEOUT_MS`), or the default. */
+function connectTimeoutOrDefault(client: FalconSelectionClient): number {
+  const t = client.getConfig().falcon?.connectTimeoutMs;
+  return t !== undefined && t > 0 ? t : DEFAULT_FALCON_CONNECT_TIMEOUT_MS;
 }
 
 async function select(
@@ -346,7 +370,11 @@ async function select(
     if (!tls) return unsupported('cannot be applied to the Falcon socket in this runtime');
     let available = false;
     try {
-      available = await (await loadTransportModule()).isWsAvailable();
+      available = await within(
+        loadTransportModule().then((m) => m.isWsAvailable()),
+        connectTimeoutOrDefault(client),
+        () => false
+      );
     } catch {
       available = false;
     }
@@ -361,11 +389,14 @@ async function select(
     // configure() may have run during the asynchronous `ws` check: the probe would pair this
     // selection's endpoint with the client's new fetch (and its new mTLS identity).
     if (entry.closed || endpointChanged() || ineligible()) return { kind: 'rest' };
-    const nano = await detectNano(
-      cfg.restAddress,
-      clientFetch(client),
-      await boundHeaders().catch(() => ({}))
+    // The probe's credential lookup shares its bound: a token request that never answers
+    // must not keep the selection (and every worker awaiting it) pending forever.
+    const probeHeaders = await within(
+      boundHeaders().catch(() => ({})),
+      PROBE_TIMEOUT_MS,
+      () => ({})
     );
+    const nano = await detectNano(cfg.restAddress, clientFetch(client), probeHeaders);
     // The probe answered for the endpoint this selection started with; a reconfigure
     // since then means this result (and any socket to that endpoint) no longer applies.
     if (endpointChanged()) return { kind: 'rest' };
@@ -381,10 +412,7 @@ async function select(
     mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), path);
   // Read per attempt: a configure() that only changes the timeout keeps this selection (the
   // timeout is not part of its key), so later attempts must use the current value.
-  const connectTimeoutMs = () => {
-    const t = client.getConfig().falcon?.connectTimeoutMs;
-    return t !== undefined && t > 0 ? t : DEFAULT_FALCON_CONNECT_TIMEOUT_MS;
-  };
+  const connectTimeoutMs = () => connectTimeoutOrDefault(client);
   // Credential lookup / reconfiguration failures are not transient connect failures.
   const headers = async () => {
     try {
@@ -396,7 +424,11 @@ async function select(
   const attempt = async (): Promise<FalconWorkerTransportSelection> => {
     let transport: FalconTransport | undefined;
     try {
-      const mod = await loadTransportModule();
+      const mod = await within(loadTransportModule(), connectTimeoutMs(), () => {
+        throw new Error(
+          `falcon: loading the transport module did not complete within ${connectTimeoutMs()}ms`
+        );
+      });
       if (entry.closed || entry.retired) throw markFatal(new Error('falcon: selection abandoned'));
       transport = new mod.FalconTransport({
         url: url(mod),

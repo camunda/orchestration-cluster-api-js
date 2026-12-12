@@ -363,35 +363,43 @@ export class FalconTransport {
           reject(e);
         }
       };
+      // The bound covers the whole attempt: loading the WebSocket implementation and the
+      // credential lookup as well as the upgrade and `welcome`. A token request that never
+      // answers must fail the attempt like a blackholed upgrade, not stall selection forever.
+      const timeoutMs = this.connectTimeoutMs;
+      let attemptWs: WebSocket | undefined;
+      if (timeoutMs !== undefined) {
+        // A liveness bound: it must fire even when the client's clock is pinned.
+        const deadline = liveClock.deadline(timeoutMs);
+        connectTimer = deadline;
+        deadline.signal.addEventListener('abort', () => {
+          if (settled) return;
+          settleReject(new ConnectTimeoutError(timeoutMs));
+          const ws = attemptWs;
+          if (!ws || this.ws !== ws) return;
+          // De-select before closing so a late `welcome` is ignored.
+          this.ws = null;
+          try {
+            ws.close(4408, 'handshake timeout');
+          } catch {
+            /* ignore */
+          }
+        });
+      }
       void this.createSocket()
         .then((ws) => {
-          if (this.closed) {
+          if (this.closed || settled) {
+            // Shut down, or the attempt already timed out while the socket was being created.
             settleReject(new Error(`falcon closed: ${this.url}`));
             try {
-              ws.close(1000, 'shutdown');
+              ws.close(this.closed ? 1000 : 4408, this.closed ? 'shutdown' : 'handshake timeout');
             } catch {
               /* ignore */
             }
             return;
           }
+          attemptWs = ws;
           this.ws = ws;
-          const timeoutMs = this.connectTimeoutMs;
-          if (timeoutMs !== undefined) {
-            // A liveness bound: it must fire even when the client's clock is pinned.
-            const deadline = liveClock.deadline(timeoutMs);
-            connectTimer = deadline;
-            deadline.signal.addEventListener('abort', () => {
-              if (this.ws !== ws || settled) return;
-              settleReject(new ConnectTimeoutError(timeoutMs));
-              // De-select before closing so a late `welcome` is ignored.
-              this.ws = null;
-              try {
-                ws.close(4408, 'handshake timeout');
-              } catch {
-                /* ignore */
-              }
-            });
-          }
           ws.onmessage = (ev: MessageEvent) => {
             if (this.ws !== ws) return;
             const f = decodeFrame(ev.data);
