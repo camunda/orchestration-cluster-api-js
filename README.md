@@ -1094,6 +1094,27 @@ client.createJobWorker({
 
 A value of `0` (the default) means no delay.
 
+### Multi-tenant Workers
+
+A worker activates jobs for a tenant set resolved in this order:
+
+1. `tenantIds` on the worker config (when non-empty);
+2. `CAMUNDA_TENANT_IDS` — a comma-separated list, e.g. `CAMUNDA_TENANT_IDS=tenant-a,tenant-b`;
+3. `[CAMUNDA_DEFAULT_TENANT_ID]`.
+
+Set `tenantFilter: 'ASSIGNED'` to activate for the tenants assigned to the authenticated principal instead; no `tenantIds` are sent then. The same `tenantIds` / `tenantFilter` options exist on `createThreadedJobWorker` and the Effect worker.
+
+<!-- snippet-source: examples/readme.ts | regions: ReadmeJobWorkerTenants -->
+
+```ts
+client.createJobWorker({
+  jobType: 'process-order',
+  // Activate jobs for these tenants. Overrides CAMUNDA_TENANT_IDS / CAMUNDA_DEFAULT_TENANT_ID.
+  tenantIds: ['tenant-a', 'tenant-b'],
+  jobHandler: async (job) => job.complete(),
+});
+```
+
 ### Heritable Worker Defaults
 
 When running many workers with the same base configuration, you can set global defaults via environment variables (or equivalent keys in `CamundaOptions.config`). These apply to every worker created by the client (both `createJobWorker` and `createThreadedJobWorker`) unless the individual worker config explicitly overrides them.
@@ -1167,7 +1188,7 @@ Select the transport with `CAMUNDA_WORKER_TRANSPORT`:
 Some workers cannot use Falcon and always use REST in `auto`, even when the probe succeeds. With `falcon` they fail to start instead of silently losing these settings:
 
 - workers created with `withLease: true` (Falcon has no leased activation);
-- clients whose `CAMUNDA_DEFAULT_TENANT_ID` is not `<default>` (Falcon serves the default tenant only);
+- workers whose resolved tenant set (`tenantIds`, `CAMUNDA_TENANT_IDS` or `CAMUNDA_DEFAULT_TENANT_ID`) is anything other than `<default>`, or that set `tenantFilter: 'ASSIGNED'` (Falcon serves the default tenant only);
 - clients with custom TLS settings (mTLS certificates or a custom CA) when the optional `ws` package is not installed, or in a browser (the client logs why once);
 - clients with response validation enabled (`CAMUNDA_SDK_VALIDATION` with `res:` other than `none`), because pushed jobs do not pass through the REST response validation.
 
