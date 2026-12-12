@@ -23,16 +23,20 @@
 
 import {
   Cause,
+  Clock,
   Data,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
+  Metric,
   type Schedule,
   type Scope,
   Stream,
 } from 'effect';
 import { CamundaEffect, type DomainError } from './effect';
+import { CamundaMetrics } from './effect-observability';
 import type { ActivatedJobResult, TenantFilterEnum, TenantId } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
 import { resolveWorkerTenantScope } from './runtime/workerTenants';
@@ -250,6 +254,12 @@ export function activateJobsStream<R = never>(
     );
     const result = yield* camunda.activateJobs({ ...body, ...tenantScope });
     const jobs = (result?.jobs ?? []) as Job[];
+    if (jobs.length > 0) {
+      yield* Metric.update(
+        Metric.withAttributes(CamundaMetrics.jobsActivated, { job_type: type }),
+        jobs.length
+      );
+    }
     // Empty poll → wait on the Effect Clock before the next activation (virtual under
     // TestClock). A non-empty poll proceeds immediately; downstream `concurrency`
     // provides the backpressure.
@@ -379,14 +389,57 @@ function processJob<A extends CompleteVars, R>(
       })
     : config.handler(job);
 
-  return handled.pipe(
-    Effect.flatMap((vars) => completeJob(job, vars)),
-    Effect.catchTag('RetryableJobError', (e) => failJobRetryable(job, e)),
-    Effect.catchTag('TerminalJobError', (e) => raiseIncident(job, e)),
+  const attrs = { job_type: config.type };
+  const count = (metric: Metric.Counter<number>) =>
+    Metric.update(Metric.withAttributes(metric, attrs), 1);
+  // Handler duration on the Effect `Clock` (virtual under `TestClock`), recorded for
+  // every outcome the handler reaches (success, typed failure, defect).
+  const timed: Effect.Effect<A, JobError, R> = Effect.gen(function* () {
+    const start = yield* Clock.currentTimeMillis;
+    return yield* handled.pipe(
+      Effect.onExit((exit) =>
+        Exit.hasInterrupts(exit)
+          ? Effect.void
+          : Clock.currentTimeMillis.pipe(
+              Effect.flatMap((end) =>
+                Metric.update(
+                  Metric.withAttributes(CamundaMetrics.jobHandlerDuration, attrs),
+                  end - start
+                )
+              )
+            )
+      )
+    );
+  });
+
+  // Outcome counters fall out of the existing branches: one per acknowledgement sent.
+  return timed.pipe(
+    Effect.flatMap((vars) =>
+      completeJob(job, vars).pipe(Effect.tap(() => count(CamundaMetrics.jobsCompleted)))
+    ),
+    Effect.catchTag('RetryableJobError', (e) =>
+      failJobRetryable(job, e).pipe(Effect.tap(() => count(CamundaMetrics.jobsFailed)))
+    ),
+    Effect.catchTag('TerminalJobError', (e) =>
+      raiseIncident(job, e).pipe(Effect.tap(() => count(CamundaMetrics.jobsTerminal)))
+    ),
     // Interruption is re-raised (not a defect) by `onInterrupt` below; only genuine
     // handler defects reach here and are converted to a best-effort failJob.
-    Effect.catchDefect((defect) => failJobOnDefect(job, defect)),
-    Effect.onInterrupt(() => releaseLease(job))
+    Effect.catchDefect((defect) =>
+      count(CamundaMetrics.jobsDefect).pipe(Effect.andThen(failJobOnDefect(job, defect)))
+    ),
+    Effect.onInterrupt(() => releaseLease(job)),
+    // One span per job: the handler's own spans and the acknowledgement call's span
+    // (`camunda.completeJob`, …) nest under it.
+    Effect.withSpan(`camunda.job ${config.type}`, {
+      kind: 'consumer',
+      attributes: {
+        'camunda.job.type': config.type,
+        'camunda.job.key': String(job.jobKey),
+        'camunda.process_instance.key': String(job.processInstanceKey),
+        'camunda.element.id': String(job.elementId),
+      },
+    })
   );
 }
 

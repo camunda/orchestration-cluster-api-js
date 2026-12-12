@@ -46,6 +46,13 @@ export interface OperationOptions {
    * needs. Job workers and enriched job actions set this for you.
    */
   jobCommandRetry?: JobCommandRetryOptions;
+  /**
+   * Extra HTTP headers sent with this call (every attempt). Intended for request-scoped
+   * metadata such as a W3C `traceparent`; the `/effect` client uses it to propagate the
+   * active span. Do not use it to set `Authorization` or `Content-Type`: the SDK
+   * manages those itself.
+   */
+  headers?: Record<string, string>;
 }
 
 export interface CreateRetryOptions {
@@ -425,6 +432,8 @@ export async function executeJobCommandWithRetry<T>(
     clock?: Clock;
     random?: RandomSource;
     onRetryable?: (reason: string) => void;
+    /** Called once per scheduled retry, with the attempt that failed and the delay before the next. */
+    onRetry?: (info: { attempt: number; nextDelayMs: number; reason: string }) => void;
   } = {}
 ): Promise<T | undefined> {
   const clock = opts.clock ?? liveClock;
@@ -602,6 +611,7 @@ export async function executeJobCommandWithRetry<T>(
           'http.retry.scheduled',
           { attempt: attempt + 1, max: policy.maxAttempts, delayMs: delay, reason: cls },
         ]);
+        opts.onRetry?.({ attempt, nextDelayMs: delay, reason: cls });
         await clock.sleep(delay);
         // A cancel that landed during the backoff: the retry must never be sent.
         if (exec.signal?.aborted) {

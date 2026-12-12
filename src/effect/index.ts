@@ -3,6 +3,7 @@
 export {
   CamundaEffect,
   type CamundaEffectClient,
+  type CamundaEffectOptions,
   CamundaGenericError,
   CamundaValidationError,
   createCamundaEffectClient,
@@ -17,6 +18,7 @@ export {
   HttpError,
   layer,
   retryWithBackoff,
+  sampleBackpressure,
   withTimeout,
 } from '../effect';
 export {
@@ -25,6 +27,13 @@ export {
   camundaConfig,
   layerFromConfig,
 } from '../effect-config';
+export {
+  type BackpressureStateLike,
+  type CamundaEffectObservabilityOptions,
+  CamundaMetrics,
+  recordBackpressureState,
+  toTraceparent,
+} from '../effect-observability';
 export {
   type ActivateJobsStreamOptions,
   activateJobsStream,
