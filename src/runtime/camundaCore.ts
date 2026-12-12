@@ -286,14 +286,23 @@ export class CamundaCore {
    * Reading the same source as hydration keeps an injected `env` isolated from `process.env`.
    */
   private _telemetryLogEnvAllowsAuto(): boolean {
-    const env = this._envSource ?? (typeof process === 'undefined' ? undefined : process.env);
+    return this._telemetryLogAllowsAuto;
+  }
+  /**
+   * Only the derived flag is retained — never the injected env itself, which may hold raw
+   * credentials that would otherwise surface via util.inspect(client) / console.log(client).
+   */
+  private _telemetryLogAllowsAuto = true;
+  private static _computeTelemetryLogAllowsAuto(
+    injected: Record<string, string | undefined> | undefined
+  ): boolean {
+    const env = injected ?? (typeof process === 'undefined' ? undefined : process.env);
     const v = env?.['CAMUNDA_SDK_TELEMETRY_LOG'];
     return v === undefined || /^(1|true|yes|on)$/i.test(v);
   }
-  private _envSource: Record<string, string | undefined> | undefined;
 
   constructor(opts: CamundaOptions = {}) {
-    this._envSource = opts.env;
+    this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(opts.env);
     this._setOverrides({ ...(opts.config ?? {}), ...jobCommandRetryOverrides(opts) });
     this._clock = opts.clock ?? createLiveClock();
     this._random = opts.random ?? liveRandom;
@@ -477,7 +486,7 @@ export class CamundaCore {
     const { config } = hydrateConfig({ overrides: candidate, env: next.env });
     if (merged) this._setOverrides(candidate);
     // Track the env source this hydration used so telemetry auto-enable reads the same one.
-    this._envSource = next.env;
+    this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
     // Update logger level / transport if provided, else apply config log level. Done before the

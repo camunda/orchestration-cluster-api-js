@@ -60,6 +60,23 @@ describe('camundaConfig', () => {
     expect(both.CAMUNDA_REST_ADDRESS).toBe('http://canonical:8080');
   });
 
+  it('a blank canonical value never yields to an alias, for EVERY aliased key (parity with hydrateConfig)', async () => {
+    const aliased = allKeys().filter((k) => (schemaEntry(k).aliases ?? []).length > 0);
+    expect(aliased.length).toBeGreaterThan(0);
+    for (const key of aliased) {
+      const alias = (schemaEntry(key).aliases as string[])[0];
+      const sample = isSecret(key) ? 'alias-secret' : String(defaultValue(key) ?? 'x');
+      const env = { CAMUNDA_AUTH_STRATEGY: 'NONE', [key]: '   ', [alias]: `${sample}-alias` };
+      const exit = await Effect.runPromiseExit(withEnv(env, camundaConfig));
+      if (Exit.isFailure(exit)) continue; // a required key failing typed is not alias leakage
+      const v = (exit.value as Record<string, unknown>)[key];
+      const plain = Redacted.isRedacted(v) ? Redacted.value(v) : v;
+      expect(plain, `${key}: blank canonical must not resolve to alias ${alias}`).not.toBe(
+        `${sample}-alias`
+      );
+    }
+  });
+
   it('omits optional keys the provider does not supply', async () => {
     const config = await Effect.runPromise(withEnv({}, camundaConfig));
 

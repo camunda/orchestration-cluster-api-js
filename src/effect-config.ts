@@ -152,10 +152,11 @@ function coerceValue(key: EnvVarKey, raw: string): Effect.Effect<unknown, Config
  * never *returned* as a plain string — it is unwrapped only transiently to trim, then re-wrapped
  * in a `Redacted` before it leaves this function), then normalised the way `hydrateConfig()` does:
  * surrounding whitespace is trimmed and an empty/whitespace-only value is treated as *unset*
- * (skipped, so a lower-precedence alias or a SCHEMA default applies). Semantics match the
+ * (a blank canonical name yields the SCHEMA default; a blank alias is skipped). Semantics match the
  * SDK's own hydration (`runtime/unifiedConfiguration.ts`):
  *
- *   - an alias is consulted ONLY when the higher-precedence name is *absent* — a present but
+ *   - an alias is consulted ONLY when the canonical name is *absent* — a present but blank
+ *     canonical value resolves to the SCHEMA default, not an alias; a present but
  *     malformed value fails as a typed `Config.ConfigError` (via {@link coerceValue}) rather
  *     than being silently masked by a valid alias;
  *   - booleans/enums parse case-insensitively and enums canonicalise, so `camundaConfig` is
@@ -175,8 +176,13 @@ const readKey = (key: EnvVarKey): Effect.Effect<Option.Option<unknown>, Config.C
       const trimmed = (
         secret ? Redacted.value(opt.value as Redacted.Redacted<string>) : String(opt.value)
       ).trim();
-      // Empty/whitespace-only is treated as unset: fall through to an alias or a default.
-      if (trimmed === '') continue;
+      // Empty/whitespace-only is treated as unset. Parity with hydrateConfig(): aliases are
+      // consulted only when the canonical name is *absent*, so a present-but-blank canonical
+      // value yields the SCHEMA default (never an alias); a blank alias falls through.
+      if (trimmed === '') {
+        if (name === key) return Option.none();
+        continue;
+      }
       if (secret) return Option.some(Redacted.make(trimmed));
       return Option.some(yield* coerceValue(key, trimmed));
     }

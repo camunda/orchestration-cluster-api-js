@@ -28,4 +28,15 @@ describe('telemetry auto-enable env isolation', () => {
     client.configure({ env: base });
     expect(client._telemetryLogEnvAllowsAuto()).toBe(true);
   });
+
+  it('never retains the injected env (credentials) on the client instance', async () => {
+    const { inspect } = await import('node:util');
+    const secret = 'sup3r-s3cret-injected-env-value';
+    const env = { ...base, CAMUNDA_CLIENT_SECRET: secret, CAMUNDA_SDK_TELEMETRY_LOG: 'false' };
+    const client = createCamundaClient({ env }) as any;
+    expect(inspect(client, { depth: 10 })).not.toContain(secret);
+    const secret2 = 'another-s3cret-via-configure';
+    client.configure({ env: { ...base, CAMUNDA_CLIENT_SECRET: secret2 } });
+    expect(inspect(client, { depth: 10 })).not.toContain(secret2);
+  });
 });
