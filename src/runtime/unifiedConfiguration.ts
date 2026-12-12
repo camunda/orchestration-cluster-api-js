@@ -17,6 +17,7 @@ import {
   schemaEntry,
 } from './configSchema';
 import { isSecretLike, Secret, secretInputToString } from './secret';
+import { parseTenantIdList } from './workerTenants';
 import { node } from '#platform';
 
 export type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC' | 'BEARER';
@@ -72,6 +73,8 @@ export interface CamundaConfig {
   restAddressExact: boolean;
   tokenAudience: string;
   defaultTenantId: string; // branded at usage sites as TenantId
+  /** Tenants job workers activate for (CAMUNDA_TENANT_IDS, comma-separated). Empty when unset. */
+  tenantIds: string[]; // branded at usage sites as TenantId
   httpRetry: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number }; // generic HTTP operation retry policy
   /** Job-command retry rule for unfenced failJob/throwJobError (issue #744). */
   jobCommandRetry: {
@@ -762,6 +765,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     restAddressExact: _restAddressExact,
     tokenAudience: reqStr('CAMUNDA_TOKEN_AUDIENCE'),
     defaultTenantId: reqStr('CAMUNDA_DEFAULT_TENANT_ID'),
+    tenantIds: parseTenantIdList(rawMap.CAMUNDA_TENANT_IDS),
     httpRetry: {
       maxAttempts: reqInt('CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS'),
       baseDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS'),

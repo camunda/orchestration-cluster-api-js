@@ -33,8 +33,9 @@ import {
   Stream,
 } from 'effect';
 import { CamundaEffect, type DomainError } from './effect';
-import type { ActivatedJobResult } from './gen/types.gen';
+import type { ActivatedJobResult, TenantFilterEnum, TenantId } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
+import { resolveWorkerTenantScope } from './runtime/workerTenants';
 
 /**
  * Is this Effect `DomainError` a terminal dependent-presence contract mismatch?
@@ -127,6 +128,16 @@ export interface ActivateJobsStreamOptions<R = never> {
   readonly requestTimeout?: Duration.Input | number;
   /** Restrict activation to these variable names. */
   readonly fetchVariables?: readonly string[];
+  /**
+   * Tenants to activate jobs for. Precedence: this field (when non-empty) →
+   * `CAMUNDA_TENANT_IDS` (comma-separated) → `[CAMUNDA_DEFAULT_TENANT_ID]`.
+   */
+  readonly tenantIds?: readonly (TenantId | string)[];
+  /**
+   * Tenant filtering strategy for activation. `ASSIGNED` activates for the tenants
+   * assigned to the authenticated principal, and no `tenantIds` are sent.
+   */
+  readonly tenantFilter?: TenantFilterEnum;
   /**
    * Activate jobs with a lease — default `false`.
    *
@@ -229,7 +240,15 @@ export function activateJobsStream<R = never>(
 
   const pollOnce: Effect.Effect<Job[], DomainError, CamundaEffect> = Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    const result = yield* camunda.activateJobs(body);
+    // Tenant scope: explicit tenantIds → CAMUNDA_TENANT_IDS → [CAMUNDA_DEFAULT_TENANT_ID],
+    // read from the client configuration on every poll.
+    const tenantScope = resolveWorkerTenantScope(
+      options,
+      (camunda as { inner?: { getConfig?: () => unknown } }).inner?.getConfig?.() as
+        | { tenantIds?: string[]; defaultTenantId?: string }
+        | undefined
+    );
+    const result = yield* camunda.activateJobs({ ...body, ...tenantScope });
     const jobs = (result?.jobs ?? []) as Job[];
     // Empty poll → wait on the Effect Clock before the next activation (virtual under
     // TestClock). A non-empty poll proceeds immediately; downstream `concurrency`
