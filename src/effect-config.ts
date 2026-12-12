@@ -25,7 +25,6 @@
 import { Config, ConfigProvider, Effect, Layer, Option, Redacted } from 'effect';
 import { CamundaEffect, type CamundaEffectClient, createCamundaEffectClient } from './effect';
 import type { CamundaOptions } from './gen/CamundaClient';
-import { Secret } from './runtime/secret';
 import {
   aliases,
   allKeys,
@@ -38,6 +37,7 @@ import {
   type SecretEnvVarKey as SecretKey,
   schemaEntry,
 } from './runtime/configSchema';
+import { Secret } from './runtime/secret';
 
 /** Options accepted alongside `Config`-sourced configuration. */
 export type CamundaConfigLayerOptions = Omit<CamundaOptions, 'config' | 'env'>;
