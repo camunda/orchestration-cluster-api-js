@@ -88,10 +88,7 @@ export class CamundaGenericError extends Data.TaggedError('CamundaGenericError')
 
 /** The typed error channel for every Effect the client produces. */
 export type DomainError =
-  | CamundaValidationError
-  | EventualConsistencyTimeout
-  | HttpError
-  | CamundaGenericError;
+  CamundaValidationError | EventualConsistencyTimeout | HttpError | CamundaGenericError;
 
 /** The tag literals of the {@link DomainError} union. */
 export type DomainErrorTag = DomainError['_tag'];
