@@ -29,10 +29,12 @@ import { stripTrailingEquals } from './linearText';
  *    prefix of some form that continues to the end of the kept input) is dropped, and (c) the
  *    fail-closed fallbacks (marker collision cleanup, `client_secret` field cuts, internal error
  *    -> REDACTED). Kept text is always a contiguous run of input outside every masked span.
- * 3. Truncation boundary. An input longer than the redactor's cap is cut at the cap, then
- *    further cut before any occurrence that crosses the cut and before the earliest in-progress
- *    occurrence (ring frontier / automaton suffix); TRUNCATED is appended only if it cannot form
- *    a secret with the kept head.
+ * 3. Truncation boundary. An input longer than the redactor's cap is cut at the cap (before a
+ *    surrogate pair the cap would split), then further cut before the earliest in-progress
+ *    occurrence (ring frontier / automaton suffix), or, when that occurrence starts at or inside
+ *    a complete occurrence, at the end of the complete occurrence (which is masked, so it keeps
+ *    its marker and nothing after it survives); TRUNCATED is appended only if it cannot form a
+ *    secret with the kept head.
  * 4. Bounded work. A scan over a string of length n performs at most (n + 1) x costPerChar
  *    matcher state updates (2 x that for the truncation scan, which also walks the written cells
  *    of the frontier), and cap x costPerChar <= REDACT_WORK_BUDGET (cap = min(MAX_REDACT_INPUT,
@@ -701,14 +703,32 @@ function redactPrepared(text: string, prep: Prepared): string {
   let truncated = false;
   if (text.length > prep.inputCap) {
     truncated = true;
-    text = text.slice(0, prep.inputCap);
-    // Cut before the earliest occurrence still in progress at the cap, and before any complete
-    // occurrence that crosses that cut, so the kept text holds no fragment of a secret. Cutting
-    // the input (not trimming the output) keeps the boundary exact even when replacements change
-    // lengths. Spans by descending start: lowering the cut only exposes spans that start earlier.
+    // Never split a surrogate pair at the cap: a lone high surrogate is not a character of
+    // the input, so the cut falls before the whole code point (#937).
+    let cap = prep.inputCap;
+    // A code point above U+FFFF starting at cap - 1 is exactly a high surrogate there followed
+    // by a low surrogate at cap.
+    if (cap > 0 && (text.codePointAt(cap - 1) ?? 0) > 0xffff) cap--;
+    text = text.slice(0, cap);
+    // Cut before the earliest occurrence still in progress at the cap, so the kept text holds no
+    // fragment of a secret. Cutting the input (not trimming the output) keeps the boundary exact
+    // even when replacements change lengths. An in-progress occurrence that starts at or inside a
+    // complete occurrence (which ends within the cap) is cut at that occurrence's end instead of
+    // its start: everything up to that end is masked anyway, so the complete occurrence keeps its
+    // marker and no text before it is lost (#937). Spans that start before the cut and end after
+    // it chain (overlapping occurrences), so this runs to a fixed point; the cut only grows, and
+    // never past the cap (every span lies within the scanned text).
     const sc = scan(text, prep, true);
     let cut = sc.partial;
-    for (const [s, e] of sc.spans.sort((a, b) => b[0] - a[0])) if (s < cut && e > cut) cut = s;
+    const spans = sc.spans.sort((a, b) => a[0] - b[0]);
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const [s, e] of spans)
+        if (s <= cut && e > cut) {
+          cut = e;
+          moved = true;
+        }
+    }
     text = text.slice(0, cut);
   }
   const collides = (m: string) => findSpans(m, prep).length > 0;
