@@ -758,7 +758,6 @@ export class CamundaCore {
       if (!exempt) this._bp.release(permit);
     }
   }
-  /** Report one scheduled HTTP retry to the user's `telemetry.hooks.retry`. Never throws. */
   /**
    * HTTP log mirroring policy shared by the constructor and `configure()`: on when
    * CAMUNDA_SDK_TELEMETRY_LOG is enabled, or automatically at trace/silly level unless
@@ -775,6 +774,7 @@ export class CamundaCore {
     );
   }
 
+  /** Report one scheduled HTTP retry to the user's `telemetry.hooks.retry`. Never throws. */
   private _emitHttpRetry(
     opId: string,
     info: { attempt: number; nextDelayMs: number; reason: string }
