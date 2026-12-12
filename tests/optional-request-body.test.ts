@@ -98,6 +98,33 @@ describe('optional request bodies (issue #393)', () => {
     expect(violations).toEqual([]);
   });
 
+  it('treats a flattened body whose fields are all undefined as no body (runtime)', async () => {
+    // Class check: every leftover-body presence test must ignore explicit `undefined`
+    // fields, otherwise `{ id, a: undefined }` sends `{}` or fails strict validation.
+    const gen = fs.readFileSync(path.join(root, 'src/gen/operations.gen.ts'), 'utf8');
+    expect(gen).not.toMatch(/Object\.keys\(_body\)\.length/);
+    const { createCamundaClient } = await import('../src');
+    const bodies: (string | null)[] = [];
+    const camunda = createCamundaClient({
+      config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080', CAMUNDA_AUTH_STRATEGY: 'NONE' },
+      fetch: (async (input: any, init?: any) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        bodies.push(req.body ? await req.text() : null);
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch,
+    });
+    await camunda
+      .updateMappingRule({
+        mappingRuleId: 'm1' as MappingRuleId,
+        claimName: undefined,
+        claimValue: undefined,
+        name: undefined,
+      } as any)
+      .catch(() => {});
+    expect(bodies.length).toBe(1);
+    expect(bodies[0] === null || bodies[0] === '').toBe(true);
+  });
+
   it('facade body-only wrappers accept an omitted body exactly when the spec allows it', () => {
     const violations: string[] = [];
     for (const o of ops.filter((x) => x.bodyOnly)) {

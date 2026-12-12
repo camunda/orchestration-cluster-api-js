@@ -451,13 +451,13 @@ export type ${o.opId}Consistency = {
       if (o.hasBody && o.schemalessBody) {
         // No body schema: never send the leftover `{}` from destructuring (issue #862).
         methods.push(
-          "      envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;"
+          "      envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;"
         );
       } else if (o.hasBody && o.bodyOptional && allParamNames.length) {
         // Optional body flattened next to path/query params: send no body when the caller
         // supplied no body fields, instead of the leftover `{}` from destructuring (#393).
         methods.push(
-          "      envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;"
+          "      envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;"
         );
       } else if (o.hasBody) methods.push('      envelope.body = _body;');
       if (o.hasBody && o.optionalTenantIdInBody) {
