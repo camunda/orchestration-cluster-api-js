@@ -384,7 +384,19 @@ jobs:
           # [skip ci] is required: unlike GITHUB_TOKEN, a GitHub App token re-triggers
           # workflows, so without it this push would start another release run.
           git commit -m "chore(release): v${{ steps.next_version.outputs.version }} [skip ci]"
-          if git push origin "HEAD:${REF}"; then exit 0; fi
+          set +e
+          PUSH_OUT=$(git push --porcelain origin "HEAD:${REF}" 2>&1)
+          PUSH_RC=$?
+          set -e
+          echo "$PUSH_OUT"
+          if [ "$PUSH_RC" -eq 0 ]; then exit 0; fi
+          # Only a ref-update rejection because the branch moved (non-fast-forward /
+          # fetch first) can mean "superseded". Permission or branch-rule rejections
+          # must fail the release even if the branch advanced meanwhile.
+          MOVED_REJECT=false
+          if printf '%s\n' "$PUSH_OUT" | grep -Eq '^!.*\[rejected\] \((fetch first|non-fast-forward)\)'; then
+            MOVED_REJECT=true
+          fi
           # Superseded: PRs merged while this run built and tested. The release must be
           # exactly the commit this run tested and scanned, so never rebase onto the newer
           # commits. Their push started a newer run (queued behind this one by the
@@ -398,7 +410,7 @@ jobs:
             echo "::warning::Push to ${REF} reported failure, but ${REF} is at this run's bump commit ${LOCAL:0:10}; continuing."
             exit 0
           fi
-          if [ "$REMOTE" != "$GITHUB_SHA" ] && ! git merge-base --is-ancestor "$LOCAL" "$REMOTE" && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
+          if [ "$MOVED_REJECT" = true ] && [ "$REMOTE" != "$GITHUB_SHA" ] && ! git merge-base --is-ancestor "$LOCAL" "$REMOTE" && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
             echo "::notice title=Release superseded::${REF} moved from ${GITHUB_SHA:0:10} to ${REMOTE:0:10} during this run. Nothing was published; the run for the newer commit releases these changes."
             echo "superseded=true" >> "$GITHUB_OUTPUT"
             exit 0
