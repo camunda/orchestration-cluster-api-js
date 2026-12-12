@@ -377,6 +377,12 @@ jobs:
           # concurrency group), which releases everything, so stand down.
           git fetch --quiet origin "refs/heads/${REF}"
           REMOTE=$(git rev-parse FETCH_HEAD)
+          # The server may have accepted the push but the reply was lost: the bump is
+          # live, so continue to publish rather than standing down.
+          if [ "$REMOTE" = "$(git rev-parse HEAD)" ]; then
+            echo "::warning::git push reported failure but ${REF} is at this run's bump commit; treating the push as successful."
+            exit 0
+          fi
           if [ "$REMOTE" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
             echo "::notice title=Release superseded::${REF} moved from ${GITHUB_SHA:0:10} to ${REMOTE:0:10} during this run. Nothing was published; the run for the newer commit releases these changes."
             echo "superseded=true" >> "$GITHUB_OUTPUT"
