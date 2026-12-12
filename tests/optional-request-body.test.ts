@@ -1,0 +1,86 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+// Issue #393: every operation whose spec declares `requestBody.required !== true`
+// must let callers omit the body, in both CamundaClient and the facade.
+// Operations with a required body must keep a required input parameter.
+
+const root = path.resolve(__dirname, '..');
+const spec = JSON.parse(
+  fs.readFileSync(path.join(root, 'external-spec/bundled/rest-api.bundle.json'), 'utf8')
+);
+const metadata = JSON.parse(
+  fs.readFileSync(path.join(root, 'external-spec/bundled/spec-metadata.json'), 'utf8')
+);
+const client = fs.readFileSync(path.join(root, 'src/gen/CamundaClient.ts'), 'utf8');
+const facade = fs.readFileSync(path.join(root, 'src/facade/operations.gen.ts'), 'utf8');
+
+const sanitize = (id: string) => id.replace(/[^A-Za-z0-9_]/g, '_');
+
+interface Op {
+  opId: string;
+  bodyRequired: boolean;
+  otherRequiredInputs: boolean;
+  bodyOnly: boolean;
+}
+const ops: Op[] = [];
+for (const item of Object.values<any>(spec.paths)) {
+  for (const op of Object.values<any>(item)) {
+    if (!op?.operationId || !op.requestBody) continue;
+    const meta = metadata.operations.find((m: any) => m.operationId === op.operationId);
+    if (!meta) continue;
+    ops.push({
+      opId: sanitize(op.operationId),
+      bodyRequired: op.requestBody.required === true,
+      otherRequiredInputs:
+        (meta.pathParams || []).length > 0 || (meta.queryParams || []).some((q: any) => q.required),
+      bodyOnly: !!meta.bodyOnly,
+    });
+  }
+}
+
+/** First parameter of a signature line: `name?:` / `name:` plus whether `| undefined` is allowed. */
+function firstParam(line: string): { optional: boolean } {
+  const params = line.slice(line.indexOf('(') + 1);
+  const m = params.match(/^(\w+)(\??):\s*([^,)]*)/);
+  if (!m) throw new Error(`cannot parse: ${line}`);
+  return { optional: m[2] === '?' || /\|\s*undefined\s*$/.test(m[3].trim()) };
+}
+
+describe('optional request bodies (issue #393)', () => {
+  it('finds operations with optional and required bodies', () => {
+    expect(ops.some((o) => o.bodyRequired)).toBe(true);
+    expect(ops.some((o) => !o.bodyRequired)).toBe(true);
+  });
+
+  it('CamundaClient input is optional exactly when the body is optional and nothing else is required', () => {
+    const violations: string[] = [];
+    for (const o of ops) {
+      const re = new RegExp(`^  ${o.opId}\\(input\\??:.*;$`, 'm');
+      const line = client.match(re)?.[0];
+      if (!line) {
+        violations.push(`${o.opId}: public signature not found`);
+        continue;
+      }
+      const expected = !o.bodyRequired && !o.otherRequiredInputs;
+      if (firstParam(line.trim()).optional !== expected)
+        violations.push(`${o.opId}: input optional should be ${expected}`);
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('facade body-only wrappers accept an omitted body exactly when the spec allows it', () => {
+    const violations: string[] = [];
+    for (const o of ops.filter((x) => x.bodyOnly)) {
+      const line = facade.match(new RegExp(`^export function ${o.opId}\\(.*$`, 'm'))?.[0];
+      if (!line) {
+        violations.push(`${o.opId}: facade function not found`);
+        continue;
+      }
+      if (firstParam(line).optional !== !o.bodyRequired)
+        violations.push(`${o.opId}: body optional should be ${!o.bodyRequired}`);
+    }
+    expect(violations).toEqual([]);
+  });
+});
