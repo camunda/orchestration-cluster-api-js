@@ -476,6 +476,8 @@ export class CamundaCore {
       : this._getOverrides();
     const { config } = hydrateConfig({ overrides: candidate, env: next.env });
     if (merged) this._setOverrides(candidate);
+    // Track the env source this hydration used so telemetry auto-enable reads the same one.
+    this._envSource = next.env;
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
     // Update logger level / transport if provided, else apply config log level. Done before the

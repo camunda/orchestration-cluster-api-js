@@ -19,4 +19,13 @@ describe('telemetry auto-enable env isolation', () => {
       expect(allows({ ...base, CAMUNDA_SDK_TELEMETRY_LOG: 'false' })).toBe(false);
     });
   }
+
+  it('configure({ env }) re-targets the auto-enable check to the new env source', () => {
+    const client = createCamundaClient({ env: base }) as any;
+    expect(client._telemetryLogEnvAllowsAuto()).toBe(true);
+    client.configure({ env: { ...base, CAMUNDA_SDK_TELEMETRY_LOG: 'false' } });
+    expect(client._telemetryLogEnvAllowsAuto()).toBe(false);
+    client.configure({ env: base });
+    expect(client._telemetryLogEnvAllowsAuto()).toBe(true);
+  });
 });
