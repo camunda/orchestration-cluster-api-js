@@ -105,7 +105,10 @@ const FN = {
   // 185 KB: CAMUNDA_TENANT_IDS for multi-tenant job activation (#180). The core only carries
   // the schema entry and a raw comma split (~120 B); trimming and resolution live in the
   // worker modules. That left the core ~26 B over 184 KB (~188.44 KB).
-  coreBudget: 185 * 1024,
+  // 188 KB: HTTP retry telemetry events, traceparent on HTTP events and caller-supplied
+  // OperationOptions.headers (#470), framework-neutral hooks the /effect metrics and
+  // tracing consume, took the core to ~185 KB.
+  coreBudget: 188 * 1024,
   opBudget: 96 * 1024,
 };
 

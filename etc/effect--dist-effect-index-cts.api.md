@@ -11,6 +11,7 @@ import { Effect } from 'effect';
 import * as effect_Cause from 'effect/Cause';
 import * as effect_Types from 'effect/Types';
 import { Layer } from 'effect';
+import { Metric } from 'effect';
 import { Schedule } from 'effect';
 import { Scope } from 'effect';
 import { Stream } from 'effect';
@@ -2670,6 +2671,20 @@ interface BackpressureManagerOptions {
 type BackpressureSeverity = 'healthy' | 'soft' | 'severe';
 
 // @public
+export interface BackpressureStateLike {
+    // (undocumented)
+    backoffMs?: number;
+    // (undocumented)
+    permitsCurrent: number;
+    // (undocumented)
+    permitsMax: number | null;
+    // (undocumented)
+    severity: string;
+    // (undocumented)
+    waiters: number;
+}
+
+// @public
 type BackupId = number;
 
 // @public
@@ -2692,6 +2707,7 @@ interface BaseEvt {
     correlationId?: string;
     // (undocumented)
     requestId: string;
+    traceparent?: string;
     // (undocumented)
     ts: number;
 }
@@ -4082,6 +4098,8 @@ class CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "SupportLogger" needs to be exported by the entry point index.d.cts
     protected _supportLogger: SupportLogger;
     protected readonly _supportLogSink: SupportLogger;
+    // Warning: (ae-forgotten-export) The symbol "TelemetryHooks" needs to be exported by the entry point index.d.cts
+    protected _telemetryHooks?: TelemetryHooks;
     // Warning: (ae-forgotten-export) The symbol "ValidationManager" needs to be exported by the entry point index.d.cts
     //
     // (undocumented)
@@ -4103,6 +4121,19 @@ const CamundaEffect_base: Context.ServiceClass<CamundaEffect, "CamundaEffect", C
 //
 // @public
 export type CamundaEffectClient = Effectify<CamundaClient>;
+
+// @public
+export interface CamundaEffectObservabilityOptions {
+    readonly logs?: 'effect' | 'sdk';
+    readonly metrics?: boolean;
+    readonly propagateTraceContext?: boolean;
+    readonly tracing?: boolean;
+}
+
+// @public
+export interface CamundaEffectOptions extends CamundaOptions {
+    readonly observability?: CamundaEffectObservabilityOptions;
+}
 
 // @public
 export interface CamundaEffectWorkerHandle {
@@ -4128,6 +4159,25 @@ const CamundaGenericError_base: new <A extends Record<string, any> = {}>(args: e
 // @public (undocumented)
 type CamundaKey<T extends string = string> = string & {
     readonly __brand: T;
+};
+
+// @public
+export const CamundaMetrics: {
+    readonly httpRequests: Metric.Counter<number>;
+    readonly httpRetries: Metric.Counter<number>;
+    readonly httpRequestDuration: Metric.Histogram<number>;
+    readonly operationDuration: Metric.Histogram<number>;
+    readonly backpressurePermitsMax: Metric.Gauge<number>;
+    readonly backpressurePermitsCurrent: Metric.Gauge<number>;
+    readonly backpressureWaiters: Metric.Gauge<number>;
+    readonly backpressureSeverity: Metric.Gauge<number>;
+    readonly backpressureBackoffMs: Metric.Gauge<number>;
+    readonly jobsActivated: Metric.Counter<number>;
+    readonly jobsCompleted: Metric.Counter<number>;
+    readonly jobsFailed: Metric.Counter<number>;
+    readonly jobsTerminal: Metric.Counter<number>;
+    readonly jobsDefect: Metric.Counter<number>;
+    readonly jobHandlerDuration: Metric.Histogram<number>;
 };
 
 // @public (undocumented)
@@ -5564,7 +5614,7 @@ type CreateAuthorizationResponses = {
 };
 
 // @public
-export function createCamundaEffectClient(options?: CamundaOptions): CamundaEffectClient;
+export function createCamundaEffectClient(options?: CamundaEffectOptions): CamundaEffectClient;
 
 // @public
 export function createCamundaEffectWorker<A extends CompleteVars, R = never>(config: EffectWorkerConfig<A, R>): Effect.Effect<CamundaEffectWorkerHandle, never, Scope.Scope | CamundaEffect | R>;
@@ -12895,7 +12945,7 @@ type JobWorkerStatisticsQueryResult = SearchQueryResponse & {
 };
 
 // @public
-export function layer(options?: CamundaOptions): Layer.Layer<CamundaEffect>;
+export function layer(options?: CamundaEffectOptions): Layer.Layer<CamundaEffect>;
 
 // @public
 type LicenseResponse = {
@@ -13811,6 +13861,7 @@ type OmitKeys<T, K> = Pick<T, Exclude<keyof T, K>>;
 
 // @public
 interface OperationOptions {
+    headers?: Record<string, string>;
     jobCommandRetry?: JobCommandRetryOptions;
     retry?: Partial<HttpRetryPolicy> | false;
 }
@@ -14954,6 +15005,9 @@ type RebalanceCancellationResponse = {
     wasRunning: boolean;
 };
 
+// @public
+export function recordBackpressureState(state: BackpressureStateLike): Effect.Effect<void>;
+
 // @public (undocumented)
 type ReqInterceptor<Req, Options> = (request: Req, options: Options) => Req | Promise<Req>;
 
@@ -15911,6 +15965,9 @@ type RuntimeBackupState = {
 
 // @public
 export function runWorkerLoop<A extends CompleteVars, R = never>(config: EffectWorkerConfig<A, R>): Effect.Effect<void, DomainError, CamundaEffect | R>;
+
+// @public
+export function sampleBackpressure(client: CamundaEffectClient): Effect.Effect<void>;
 
 // @public (undocumented)
 const SCHEMA: {
@@ -19905,10 +19962,10 @@ interface TelemetryRetryEvent {
     attempt: number;
     // (undocumented)
     correlationId?: string;
-    // (undocumented)
-    domain: 'auth';
+    domain: 'auth' | 'http';
     // (undocumented)
     nextDelayMs: number;
+    operationId?: string;
     // (undocumented)
     reason: string;
     // (undocumented)
@@ -20234,6 +20291,13 @@ type TopologyResponse = {
     gatewayVersion: string;
     lastCompletedChangeId: string;
 };
+
+// @public
+export function toTraceparent(span: {
+    readonly traceId: string;
+    readonly spanId: string;
+    readonly sampled: boolean;
+}): string | undefined;
 
 // Warning: (ae-forgotten-export) The symbol "TriggerClusterRebalanceData" needs to be exported by the entry point index.d.cts
 // Warning: (ae-forgotten-export) The symbol "TriggerClusterRebalanceResponses" needs to be exported by the entry point index.d.cts
@@ -22538,6 +22602,9 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 //
 // (ae-forgotten-export) The symbol "SearchPaginateOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "Paginator" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "Secret" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "AuthStrategy" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "ValidationMode$1" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "SerializerOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ArrayStyle" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ObjectStyle" needs to be exported by the entry point index.d.cts
@@ -23206,12 +23273,8 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "VariableResult" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ClientMeta" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "BackpressureSeverity" needs to be exported by the entry point index.d.cts
-// (ae-forgotten-export) The symbol "Secret" needs to be exported by the entry point index.d.cts
-// (ae-forgotten-export) The symbol "AuthStrategy" needs to be exported by the entry point index.d.cts
-// (ae-forgotten-export) The symbol "ValidationMode$1" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.cts
-// (ae-forgotten-export) The symbol "TelemetryHooks" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "HttpRetryPolicy" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.cts

@@ -9,7 +9,28 @@
 // subpath) is the only way to pull `effect` into the runtime graph. The main `.`
 // entry never imports it, so Promise-first users are never forced to adopt Effect.
 
-import { Context, Data, Duration, Effect, Layer, Schedule, Stream } from 'effect';
+import {
+  Clock,
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Metric,
+  Schedule,
+  Stream,
+} from 'effect';
+import {
+  type BackpressureStateLike,
+  type CamundaEffectObservabilityOptions,
+  CamundaMetrics,
+  OBSERVABILITY_SETTINGS,
+  ObservabilityBridge,
+  type ObservabilitySettings,
+  recordBackpressureState,
+  toTraceparent,
+} from './effect-observability';
 import { type CamundaClient, type CamundaOptions, createCamundaClient } from './gen/CamundaClient';
 import {
   EventualConsistencyTimeoutError as RuntimeEventualConsistencyTimeoutError,
@@ -244,6 +265,75 @@ function isPromiseLike<T>(v: unknown): v is Promise<T> {
   return !!v && typeof (v as { then?: unknown }).then === 'function';
 }
 
+/** Options for {@link createCamundaEffectClient}: the client options plus observability switches. */
+export interface CamundaEffectOptions extends CamundaOptions {
+  /**
+   * Metrics, tracing and logging integration with Effect. Everything is on by default;
+   * see {@link CamundaEffectObservabilityOptions}.
+   */
+  readonly observability?: CamundaEffectObservabilityOptions;
+}
+
+/**
+ * Client methods that are NOT generated REST operations (configuration, workers,
+ * file helpers, auth plumbing). Everything else on the client is an operation whose
+ * last parameter is `OperationOptions`. Kept as a short hand-written list instead of
+ * importing the ~48 KB operation metadata map; `tests/effect-observability.test.ts`
+ * fails when a new non-operation method appears without being listed here.
+ */
+export const NON_OPERATION_METHODS: ReadonlySet<string> = new Set([
+  'configure',
+  'getWorkers',
+  'stopAllWorkers',
+  'createJobWorker',
+  'createThreadedJobWorker',
+  'deployResourcesFromFiles',
+  'searchVariablesAsDto',
+  'getConfig',
+  'getAuthHeaders',
+  'forceAuthRefresh',
+  'clearAuthCache',
+  'onAuthHeaders',
+  'logger',
+  'getErrorMode',
+  'emitSupportLogPreamble',
+  'withCorrelation',
+  'getBackpressureState',
+]);
+
+/** Whether `name` is a generated REST operation (and so accepts `OperationOptions`). */
+function isOperation(name: string | symbol): name is string {
+  return typeof name === 'string' && !name.startsWith('_') && !NON_OPERATION_METHODS.has(name);
+}
+
+/** Merge a `traceparent` into the `OperationOptions` slot of an operation's arguments. */
+function withTraceparent(
+  fn: (...a: any[]) => any,
+  args: any[],
+  traceparent: string,
+  override = true
+): any[] {
+  // Every generated operation method takes its `OperationOptions` as its last declared
+  // parameter: `(arg, options)`, `(arg, consistencyManagement, options)`, or — for
+  // no-input operations — `(arg?, options?)`.
+  const idx = fn.length - 1;
+  if (idx < 0) return args;
+  const out = args.slice();
+  while (out.length < idx) out.push(undefined);
+  const current = out[idx];
+  const prev = current && typeof current === 'object' ? current : {};
+  // Without propagation the header is only a correlation key: never displace a
+  // `traceparent` the caller set themselves (it must reach the wire unchanged).
+  if (
+    !override &&
+    prev.headers &&
+    Object.keys(prev.headers).some((k) => k.toLowerCase() === 'traceparent')
+  )
+    return args;
+  out[idx] = { ...prev, headers: { ...(prev.headers ?? {}), traceparent } };
+  return out;
+}
+
 /**
  * Create an Effect-flavoured Camunda client.
  *
@@ -252,38 +342,150 @@ function isPromiseLike<T>(v: unknown): v is Promise<T> {
  * union so callers use `Effect.catchTag`/`catchTags`. The underlying throwing
  * client is reachable via the `.inner` escape hatch.
  *
+ * Observability (see `options.observability`): every operation runs in an
+ * `Effect.withSpan` span named `camunda.<operation>` whose context is sent as a W3C
+ * `traceparent` header; HTTP attempts, retries, operation durations and backpressure
+ * state are recorded as {@link CamundaMetrics}; and SDK log events go to Effect's
+ * `Logger`.
+ *
  * @description Camunda Effect Client. See the README and [this test](https://github.com/camunda/orchestration-cluster-api-js/blob/main/tests-integration/effect.test.ts) for example usage.
  */
-export function createCamundaEffectClient(options?: CamundaOptions): CamundaEffectClient {
-  const base = createCamundaClient(options);
+export function createCamundaEffectClient(options?: CamundaEffectOptions): CamundaEffectClient {
+  return buildEffectClient(options, Context.empty());
+}
+
+function buildEffectClient(
+  options: CamundaEffectOptions | undefined,
+  fallbackContext: Context.Context<never>
+): CamundaEffectClient {
+  const { observability, ...clientOptions } = options ?? {};
+  const bridge = new ObservabilityBridge(observability);
+  bridge.setFallbackContext(fallbackContext);
+  const userTransport = clientOptions.log?.transport;
+  const logsToEffect =
+    observability?.logs === 'effect' || (observability?.logs === undefined && !userTransport);
+  const effectTransport = logsToEffect ? bridge.logTransport() : undefined;
+  const observed = bridge.metrics || bridge.tracing;
+  /**
+   * Put the bridge into a set of client options: chain its telemetry hooks before the
+   * caller's, strip the correlation-only `traceparent` when propagation is off, and route
+   * logs to Effect. Used at construction and again for every `configure()`, which
+   * otherwise rebuilds the fetch pipeline without the hooks.
+   */
+  const adapt = (opts: CamundaOptions, initial: boolean): CamundaOptions => {
+    const out: CamundaOptions = { ...opts };
+    if (observed) {
+      out.telemetry = { ...opts.telemetry, hooks: bridge.hooks(opts.telemetry?.hooks) };
+    }
+    if (initial || opts.fetch) {
+      const f = bridge.stripFetch(opts.fetch);
+      if (f) out.fetch = f;
+    }
+    const transport = opts.log?.transport;
+    const toEffect = initial
+      ? logsToEffect
+      : observability?.logs === 'effect' && transport !== undefined;
+    if (toEffect && effectTransport) {
+      out.log = {
+        ...opts.log,
+        transport: transport
+          ? (e) => {
+              effectTransport(e);
+              transport(e);
+            }
+          : effectTransport,
+      };
+    }
+    return out;
+  };
+  const sdkOptions = adapt(clientOptions, true);
+  const base = createCamundaClient(sdkOptions);
   const cache = new Map<string | symbol, unknown>();
 
-  function wrap(fn: (...a: any[]) => any) {
-    const wrapped = (...args: any[]) =>
-      Effect.suspend(() => {
-        // The generated client can throw *synchronously* (e.g. an eventual
-        // endpoint invoked without `consistencyManagement`). Map those to the
-        // tagged error channel too, rather than letting them escape as a defect.
-        let r: unknown;
-        try {
-          r = fn.apply(base, args);
-        } catch (e) {
-          return Effect.fail(toDomainError(e));
-        }
-        if (!isPromiseLike(r)) return Effect.succeed(r);
-        const promise = r;
-        return Effect.callback<any, DomainError>((resume) => {
-          promise.then(
-            (a: unknown) => resume(Effect.succeed(a)),
-            (e: unknown) => resume(Effect.fail(toDomainError(e)))
-          );
-          // Honour Effect interruption: if the fiber is interrupted (e.g. by
-          // `withTimeout` or a parent), cancel the underlying `CancelablePromise`
-          // so the in-flight HTTP request is aborted instead of leaking.
-          const cancel = (r as { cancel?: () => void }).cancel;
-          return typeof cancel === 'function' ? Effect.sync(() => cancel.call(r)) : undefined;
-        });
+  /** The raw call → Effect, honouring interruption (cancels the CancelablePromise). */
+  function invoke(fn: (...a: any[]) => any, args: any[]) {
+    return Effect.suspend(() => {
+      // The generated client can throw *synchronously* (e.g. an eventual
+      // endpoint invoked without `consistencyManagement`). Map those to the
+      // tagged error channel too, rather than letting them escape as a defect.
+      let r: unknown;
+      try {
+        r = fn.apply(base, args);
+      } catch (e) {
+        return Effect.fail(toDomainError(e));
+      }
+      if (!isPromiseLike(r)) return Effect.succeed(r);
+      const promise = r;
+      return Effect.callback<any, DomainError>((resume) => {
+        promise.then(
+          (a: unknown) => resume(Effect.succeed(a)),
+          (e: unknown) => resume(Effect.fail(toDomainError(e)))
+        );
+        // Honour Effect interruption: if the fiber is interrupted (e.g. by
+        // `withTimeout` or a parent), cancel the underlying `CancelablePromise`
+        // so the in-flight HTTP request is aborted instead of leaking.
+        const cancel = (r as { cancel?: () => void }).cancel;
+        return typeof cancel === 'function' ? Effect.sync(() => cancel.call(r)) : undefined;
       });
+    });
+  }
+
+  const sampleBackpressure = Effect.suspend(() => {
+    const state = (base as { getBackpressureState?: () => unknown }).getBackpressureState?.();
+    return state ? recordBackpressureState(state as BackpressureStateLike) : Effect.void;
+  }).pipe(Effect.ignore);
+
+  function wrap(fn: (...a: any[]) => any, name: string | symbol) {
+    const operation = isOperation(name) ? name : undefined;
+
+    const traced = (args: any[]) => {
+      if (!operation || !bridge.tracing) return invoke(fn, args);
+      return Effect.withSpan(
+        Effect.gen(function* () {
+          const span = yield* Effect.currentSpan.pipe(Effect.option);
+          if (span._tag === 'None') return yield* invoke(fn, args);
+          const context = (yield* Effect.context<never>()) as Context.Context<never>;
+          // The traceparent is attached even when propagation is off: it is how runtime
+          // HTTP events find this span. Without propagation, the transport wrapper from
+          // `bridge.stripFetch` removes it before the request is sent.
+          const traceparent = toTraceparent(span.value);
+          const untrack = bridge.track(span.value, context, traceparent);
+          return yield* invoke(
+            fn,
+            traceparent ? withTraceparent(fn, args, traceparent, bridge.propagate) : args
+          ).pipe(
+            Effect.tapError((e) =>
+              Effect.sync(() => {
+                span.value.attribute('error.type', e._tag);
+                if (e._tag === 'HttpError' && e.status !== undefined)
+                  span.value.attribute('http.response.status_code', e.status);
+              })
+            ),
+            Effect.ensuring(Effect.sync(untrack))
+          );
+        }),
+        `camunda.${operation}`,
+        { kind: 'client', attributes: { 'camunda.operation': operation } }
+      );
+    };
+
+    const wrapped = (...args: any[]) => {
+      if (!operation || !bridge.metrics) return traced(args);
+      return Effect.gen(function* () {
+        const start = yield* Clock.currentTimeMillis;
+        const exit = yield* Effect.exit(traced(args));
+        const end = yield* Clock.currentTimeMillis;
+        yield* Metric.update(
+          Metric.withAttributes(CamundaMetrics.operationDuration, {
+            operation,
+            outcome: Exit.isSuccess(exit) ? 'success' : 'failure',
+          }),
+          end - start
+        );
+        yield* sampleBackpressure;
+        return yield* exit;
+      });
+    };
 
     // A fresh arrow carries none of the own properties the runtime attaches to the
     // original method. Re-attach the ones the client installs, adapted to Effect —
@@ -304,13 +506,26 @@ export function createCamundaEffectClient(options?: CamundaOptions): CamundaEffe
     return wrapped;
   }
 
+  const settings: ObservabilitySettings = {
+    metrics: bridge.metrics,
+    tracing: bridge.tracing,
+    propagate: bridge.propagate,
+  };
   const handler: ProxyHandler<any> = {
     get(_t, prop: string | symbol) {
       if (prop === 'inner') return base;
+      if (prop === OBSERVABILITY_SETTINGS) return settings;
       if (cache.has(prop)) return cache.get(prop);
-      const value = (base as any)[prop];
+      let value = (base as any)[prop];
+      if (prop === 'configure' && typeof value === 'function') {
+        const configure = value;
+        // `configure()` rebuilds the fetch pipeline from its argument; keep the bridge in it.
+        value = function (this: unknown, next?: CamundaOptions) {
+          return configure.call(base, adapt(next ?? {}, false));
+        };
+      }
       if (typeof value === 'function') {
-        const w = wrap(value);
+        const w = wrap(value, prop);
         cache.set(prop, w);
         return w;
       }
@@ -435,6 +650,22 @@ export class CamundaEffect extends Context.Service<CamundaEffect, CamundaEffectC
  * {@link CamundaEffect} service. Swap in a test double by providing a different
  * `Layer` for the same tag.
  */
-export function layer(options?: CamundaOptions): Layer.Layer<CamundaEffect> {
-  return Layer.sync(CamundaEffect, () => createCamundaEffectClient(options));
+export function layer(options?: CamundaEffectOptions): Layer.Layer<CamundaEffect> {
+  // Capture the services of the fiber building the layer (its `MetricRegistry`,
+  // `Logger`, …) so out-of-fiber SDK events — logs, HTTP retries — land in the same
+  // pipeline as the program that provides this layer.
+  return Layer.effect(
+    CamundaEffect,
+    Effect.map(Effect.context<never>(), (context) => buildEffectClient(options, context))
+  );
+}
+
+/**
+ * Record the client's current backpressure state into the
+ * {@link CamundaMetrics} backpressure gauges. The client already samples after every
+ * operation; repeat this on a `Schedule` (e.g. `Effect.repeat(sampleBackpressure(c),
+ * Schedule.spaced('1 second'))`) to keep the gauges live while the client is idle.
+ */
+export function sampleBackpressure(client: CamundaEffectClient): Effect.Effect<void> {
+  return Effect.suspend(() => recordBackpressureState(client.inner.getBackpressureState()));
 }

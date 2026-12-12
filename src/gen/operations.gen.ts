@@ -1410,6 +1410,7 @@ export function activateAdHocSubProcessActivities(core: CamundaCore, arg: any, o
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -1481,6 +1482,7 @@ export function activateJobs(core: CamundaCore, arg: any, options?: OperationOpt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -1559,6 +1561,7 @@ export function activateProbes(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -1633,6 +1636,7 @@ export function addClock(core: CamundaCore, arg: any, options?: OperationOptions
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -1709,6 +1713,7 @@ export function answerProbe(core: CamundaCore, arg: any, options?: OperationOpti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -1775,6 +1780,7 @@ export function assignClientToGroup(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -1840,6 +1846,7 @@ export function assignClientToTenant(core: CamundaCore, arg: any, options?: Oper
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -1905,6 +1912,7 @@ export function assignGroupToTenant(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -1968,6 +1976,7 @@ export function assignMappingRuleToGroup(core: CamundaCore, arg: any, options?: 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2031,6 +2040,7 @@ export function assignMappingRuleToTenant(core: CamundaCore, arg: any, options?:
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2107,6 +2117,7 @@ export function assignProcessInstanceBusinessId(core: CamundaCore, arg: any, opt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -2171,6 +2182,7 @@ export function assignRoleToClient(core: CamundaCore, arg: any, options?: Operat
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2234,6 +2246,7 @@ export function assignRoleToGroup(core: CamundaCore, arg: any, options?: Operati
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2297,6 +2310,7 @@ export function assignRoleToMappingRule(core: CamundaCore, arg: any, options?: O
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2362,6 +2376,7 @@ export function assignRoleToTenant(core: CamundaCore, arg: any, options?: Operat
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2425,6 +2440,7 @@ export function assignRoleToUser(core: CamundaCore, arg: any, options?: Operatio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2494,6 +2510,7 @@ export function assignUserTask(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -2560,6 +2577,7 @@ export function assignUserToGroup(core: CamundaCore, arg: any, options?: Operati
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2623,6 +2641,7 @@ export function assignUserToTenant(core: CamundaCore, arg: any, options?: Operat
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -2690,6 +2709,7 @@ export function broadcastSignal(core: CamundaCore, arg: any, options?: Operation
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -2760,6 +2780,7 @@ export function cancelBatchOperation(core: CamundaCore, arg: any, options?: Oper
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -2818,6 +2839,7 @@ export function cancelClusterRebalance(core: CamundaCore, options?: OperationOpt
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.cancelClusterRebalance(opts as any);
@@ -2885,6 +2907,7 @@ export function cancelProcessInstance(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -2955,6 +2978,7 @@ export function cancelProcessInstancesBatchOperation(core: CamundaCore, arg: any
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -3018,6 +3042,7 @@ export function changeClusterMode(core: CamundaCore, arg: any, options?: Operati
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -3085,6 +3110,7 @@ export function changeClusterModeAsClusterAdmin(core: CamundaCore, arg: any, opt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -3154,6 +3180,7 @@ export function completeJob(core: CamundaCore, arg: any, options?: OperationOpti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -3224,6 +3251,7 @@ export function completeUserTask(core: CamundaCore, arg: any, options?: Operatio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -3296,6 +3324,7 @@ export function correlateMessage(core: CamundaCore, arg: any, options?: Operatio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -3359,6 +3388,7 @@ export function createAdminUser(core: CamundaCore, arg: any, options?: Operation
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -3424,6 +3454,7 @@ export function createAgentInstance(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -3487,6 +3518,7 @@ export function createAuthorization(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -3558,6 +3590,7 @@ export function createDeployment(core: CamundaCore, arg: any, options?: Operatio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -3644,6 +3677,7 @@ export function createDocument(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -3721,6 +3755,7 @@ export function createDocumentLink(core: CamundaCore, arg: any, options?: Operat
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
@@ -3806,6 +3841,7 @@ export function createDocuments(core: CamundaCore, arg: any, options?: Operation
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -3881,6 +3917,7 @@ export function createElementInstanceVariables(core: CamundaCore, arg: any, opti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -3945,6 +3982,7 @@ export function createGlobalClusterVariable(core: CamundaCore, arg: any, options
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4008,6 +4046,7 @@ export function createGlobalTaskListener(core: CamundaCore, arg: any, options?: 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4087,6 +4126,7 @@ export function createGroup(core: CamundaCore, arg: any, options?: OperationOpti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4151,6 +4191,7 @@ export function createMappingRule(core: CamundaCore, arg: any, options?: Operati
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4232,6 +4273,7 @@ export function createProbe(core: CamundaCore, arg: any, options?: OperationOpti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4307,6 +4349,7 @@ export function createProcessInstance(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4370,6 +4413,7 @@ export function createRole(core: CamundaCore, arg: any, options?: OperationOptio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4433,6 +4477,7 @@ export function createTenant(core: CamundaCore, arg: any, options?: OperationOpt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4501,6 +4546,7 @@ export function createTenantClusterVariable(core: CamundaCore, arg: any, options
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -4565,6 +4611,7 @@ export function createUser(core: CamundaCore, arg: any, options?: OperationOptio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4628,6 +4675,7 @@ export function deleteAuthorization(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -4696,6 +4744,7 @@ export function deleteDecisionInstance(core: CamundaCore, arg: any, options?: Op
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -4762,6 +4811,7 @@ export function deleteDecisionInstancesBatchOperation(core: CamundaCore, arg: an
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -4833,6 +4883,7 @@ export function deleteDocument(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
@@ -4897,6 +4948,7 @@ export function deleteGlobalClusterVariable(core: CamundaCore, arg: any, options
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -4960,6 +5012,7 @@ export function deleteGlobalTaskListener(core: CamundaCore, arg: any, options?: 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -5023,6 +5076,7 @@ export function deleteGroup(core: CamundaCore, arg: any, options?: OperationOpti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -5090,6 +5144,7 @@ export function deleteHistoryBackup(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -5162,6 +5217,7 @@ export function deleteHistoryBackupAsClusterAdmin(core: CamundaCore, arg: any, o
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
@@ -5227,6 +5283,7 @@ export function deleteMappingRule(core: CamundaCore, arg: any, options?: Operati
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -5295,6 +5352,7 @@ export function deleteProcessInstance(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -5362,6 +5420,7 @@ export function deleteProcessInstancesBatchOperation(core: CamundaCore, arg: any
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -5455,6 +5514,7 @@ export function deleteResource(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -5519,6 +5579,7 @@ export function deleteRole(core: CamundaCore, arg: any, options?: OperationOptio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -5582,6 +5643,7 @@ export function deleteRuntimeBackup(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -5654,6 +5716,7 @@ export function deleteRuntimeBackupAsClusterAdmin(core: CamundaCore, arg: any, o
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
@@ -5711,6 +5774,7 @@ export function deleteRuntimeBackupState(core: CamundaCore, options?: OperationO
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.deleteRuntimeBackupState(opts as any);
@@ -5776,6 +5840,7 @@ export function deleteRuntimeBackupStateAsClusterAdmin(core: CamundaCore, arg: a
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -5839,6 +5904,7 @@ export function deleteTenant(core: CamundaCore, arg: any, options?: OperationOpt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -5902,6 +5968,7 @@ export function deleteTenantClusterVariable(core: CamundaCore, arg: any, options
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -5965,6 +6032,7 @@ export function deleteUser(core: CamundaCore, arg: any, options?: OperationOptio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -6035,6 +6103,7 @@ export function evaluateConditionals(core: CamundaCore, arg: any, options?: Oper
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -6106,6 +6175,7 @@ export function evaluateDecision(core: CamundaCore, arg: any, options?: Operatio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -6177,6 +6247,7 @@ export function evaluateExpression(core: CamundaCore, arg: any, options?: Operat
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -6246,6 +6317,7 @@ export function failJob(core: CamundaCore, arg: any, options?: OperationOptions)
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -6313,6 +6385,7 @@ export function getAgentDefinition(core: CamundaCore, arg: any, /** Management o
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -6381,6 +6454,7 @@ export function getAgentInstance(core: CamundaCore, arg: any, /** Management of 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -6449,6 +6523,7 @@ export function getAuditLog(core: CamundaCore, arg: any, /** Management of event
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -6504,6 +6579,7 @@ export function getAuthentication(core: CamundaCore, options?: OperationOptions)
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getAuthentication(opts as any);
@@ -6568,6 +6644,7 @@ export function getAuthorization(core: CamundaCore, arg: any, /** Management of 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -6636,6 +6713,7 @@ export function getBatchOperation(core: CamundaCore, arg: any, /** Management of
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -6699,6 +6777,7 @@ export function getClock(core: CamundaCore, options?: OperationOptions): Cancela
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getClock(opts as any);
@@ -6752,6 +6831,7 @@ export function getClusterExportingStatus(core: CamundaCore, options?: Operation
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getClusterExportingStatus(opts as any);
@@ -6805,6 +6885,7 @@ export function getClusterRebalance(core: CamundaCore, options?: OperationOption
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getClusterRebalance(opts as any);
@@ -6858,6 +6939,7 @@ export function getClusterStatus(core: CamundaCore, options?: OperationOptions):
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getClusterStatus(opts as any);
@@ -6911,6 +6993,7 @@ export function getClusterTopology(core: CamundaCore, options?: OperationOptions
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getClusterTopology(opts as any);
@@ -6962,6 +7045,7 @@ export function getClusterUpgradeStatus(core: CamundaCore, options?: OperationOp
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getClusterUpgradeStatus(opts as any);
@@ -7026,6 +7110,7 @@ export function getDecisionDefinition(core: CamundaCore, arg: any, /** Managemen
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7094,6 +7179,7 @@ export function getDecisionDefinitionXml(core: CamundaCore, arg: any, /** Manage
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7162,6 +7248,7 @@ export function getDecisionInstance(core: CamundaCore, arg: any, /** Management 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7230,6 +7317,7 @@ export function getDecisionRequirements(core: CamundaCore, arg: any, /** Managem
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7298,6 +7386,7 @@ export function getDecisionRequirementsXml(core: CamundaCore, arg: any, /** Mana
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7371,6 +7460,7 @@ export function getDocument(core: CamundaCore, arg: any, options?: OperationOpti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
@@ -7438,6 +7528,7 @@ export function getElementInstance(core: CamundaCore, arg: any, /** Management o
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7500,6 +7591,7 @@ export function getExportingStatus(core: CamundaCore, options?: OperationOptions
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getExportingStatus(opts as any);
@@ -7565,6 +7657,7 @@ export function getFormByKey(core: CamundaCore, arg: any, /** Management of even
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7633,6 +7726,7 @@ export function getGlobalClusterVariable(core: CamundaCore, arg: any, /** Manage
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7702,6 +7796,7 @@ export function getGlobalJobStatistics(core: CamundaCore, arg: any, /** Manageme
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -7770,6 +7865,7 @@ export function getGlobalTaskListener(core: CamundaCore, arg: any, /** Managemen
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7838,6 +7934,7 @@ export function getGroup(core: CamundaCore, arg: any, /** Management of eventual
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7906,6 +8003,7 @@ export function getHistoryBackup(core: CamundaCore, arg: any, options?: Operatio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -7978,6 +8076,7 @@ export function getHistoryBackupAsClusterAdmin(core: CamundaCore, arg: any, opti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
@@ -8046,6 +8145,7 @@ export function getIncident(core: CamundaCore, arg: any, /** Management of event
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -8115,6 +8215,7 @@ export function getJobErrorStatistics(core: CamundaCore, arg: any, /** Managemen
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -8186,6 +8287,7 @@ export function getJobTimeSeriesStatistics(core: CamundaCore, arg: any, /** Mana
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -8255,6 +8357,7 @@ export function getJobTypeStatistics(core: CamundaCore, arg: any, /** Management
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -8324,6 +8427,7 @@ export function getJobWorkerStatistics(core: CamundaCore, arg: any, /** Manageme
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -8379,6 +8483,7 @@ export function getLicense(core: CamundaCore, options?: OperationOptions): Cance
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getLicense(opts as any);
@@ -8444,6 +8549,7 @@ export function getMappingRule(core: CamundaCore, arg: any, /** Management of ev
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -8512,6 +8618,7 @@ export function getProcessDefinition(core: CamundaCore, arg: any, /** Management
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -8581,6 +8688,7 @@ export function getProcessDefinitionInstanceStatistics(core: CamundaCore, arg: a
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -8651,6 +8759,7 @@ export function getProcessDefinitionInstanceVersionStatistics(core: CamundaCore,
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -8720,6 +8829,7 @@ export function getProcessDefinitionMessageSubscriptionStatistics(core: CamundaC
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -8793,6 +8903,7 @@ export function getProcessDefinitionStatistics(core: CamundaCore, arg: any, /** 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -8862,6 +8973,7 @@ export function getProcessDefinitionXml(core: CamundaCore, arg: any, /** Managem
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -8930,6 +9042,7 @@ export function getProcessInstance(core: CamundaCore, arg: any, /** Management o
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -8998,6 +9111,7 @@ export function getProcessInstanceCallHierarchy(core: CamundaCore, arg: any, /**
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9066,6 +9180,7 @@ export function getProcessInstanceSequenceFlows(core: CamundaCore, arg: any, /**
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9134,6 +9249,7 @@ export function getProcessInstanceStatistics(core: CamundaCore, arg: any, /** Ma
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9205,6 +9321,7 @@ export function getProcessInstanceStatisticsByDefinition(core: CamundaCore, arg:
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -9275,6 +9392,7 @@ export function getProcessInstanceStatisticsByError(core: CamundaCore, arg: any,
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -9343,6 +9461,7 @@ export function getProcessInstanceWaitStateStatistics(core: CamundaCore, arg: an
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9417,6 +9536,7 @@ export function getResource(core: CamundaCore, arg: any, /** Management of event
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9495,6 +9615,7 @@ export function getResourceContent(core: CamundaCore, arg: any, /** Management o
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9569,6 +9690,7 @@ export function getResourceContentBinary(core: CamundaCore, arg: any, /** Manage
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9624,6 +9746,7 @@ export function getRestoreStatus(core: CamundaCore, options?: OperationOptions):
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getRestoreStatus(opts as any);
@@ -9688,6 +9811,7 @@ export function getRole(core: CamundaCore, arg: any, /** Management of eventual 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9753,6 +9877,7 @@ export function getRuntimeBackup(core: CamundaCore, arg: any, options?: Operatio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -9825,6 +9950,7 @@ export function getRuntimeBackupAsClusterAdmin(core: CamundaCore, arg: any, opti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
@@ -9883,6 +10009,7 @@ export function getRuntimeBackupState(core: CamundaCore, options?: OperationOpti
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getRuntimeBackupState(opts as any);
@@ -9948,6 +10075,7 @@ export function getRuntimeBackupStateAsClusterAdmin(core: CamundaCore, arg: any,
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -10016,6 +10144,7 @@ export function getStartProcessForm(core: CamundaCore, arg: any, /** Management 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -10071,6 +10200,7 @@ export function getStatus(core: CamundaCore, options?: OperationOptions): Cancel
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getStatus(opts as any);
@@ -10127,6 +10257,7 @@ export function getSystemConfiguration(core: CamundaCore, options?: OperationOpt
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getSystemConfiguration(opts as any);
@@ -10191,6 +10322,7 @@ export function getTenant(core: CamundaCore, arg: any, /** Management of eventua
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -10259,6 +10391,7 @@ export function getTenantClusterVariable(core: CamundaCore, arg: any, /** Manage
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -10314,6 +10447,7 @@ export function getTopology(core: CamundaCore, options?: OperationOptions): Canc
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.getTopology(opts as any);
@@ -10378,6 +10512,7 @@ export function getUsageMetrics(core: CamundaCore, arg: any, /** Management of e
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -10446,6 +10581,7 @@ export function getUser(core: CamundaCore, arg: any, /** Management of eventual 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -10514,6 +10650,7 @@ export function getUserTask(core: CamundaCore, arg: any, /** Management of event
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -10584,6 +10721,7 @@ export function getUserTaskForm(core: CamundaCore, arg: any, /** Management of e
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -10656,6 +10794,7 @@ export function getVariable(core: CamundaCore, arg: any, /** Management of event
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -10728,6 +10867,7 @@ export function getVariableHistoryItem(core: CamundaCore, arg: any, /** Manageme
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -10797,6 +10937,7 @@ export function listHistoryBackups(core: CamundaCore, arg: any, options?: Operat
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -10864,6 +11005,7 @@ export function listHistoryBackupsAsClusterAdmin(core: CamundaCore, arg: any, op
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -10929,6 +11071,7 @@ export function listRuntimeBackups(core: CamundaCore, arg: any, options?: Operat
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -10996,6 +11139,7 @@ export function listRuntimeBackupsAsClusterAdmin(core: CamundaCore, arg: any, op
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -11080,6 +11224,7 @@ export function listSecrets(core: CamundaCore, arg: any, options?: OperationOpti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -11166,6 +11311,7 @@ export function lookupUserTask(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -11242,6 +11388,7 @@ export function migrateProcessInstance(core: CamundaCore, arg: any, options?: Op
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -11309,6 +11456,7 @@ export function migrateProcessInstancesBatchOperation(core: CamundaCore, arg: an
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -11383,6 +11531,7 @@ export function modifyProcessInstance(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -11452,6 +11601,7 @@ export function modifyProcessInstancesBatchOperation(core: CamundaCore, arg: any
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -11517,6 +11667,7 @@ export function pauseClusterExporting(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -11587,6 +11738,7 @@ export function pauseExporting(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -11658,6 +11810,7 @@ export function pinClock(core: CamundaCore, arg: any, options?: OperationOptions
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -11730,6 +11883,7 @@ export function publishMessage(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -11791,6 +11945,7 @@ export function resetClock(core: CamundaCore, options?: OperationOptions): Cance
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.resetClock(opts as any);
@@ -11859,6 +12014,7 @@ export function resolveIncident(core: CamundaCore, arg: any, options?: Operation
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -11926,6 +12082,7 @@ export function resolveIncidentsBatchOperation(core: CamundaCore, arg: any, opti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -11989,6 +12146,7 @@ export function resolveProcessInstanceIncidents(core: CamundaCore, arg: any, opt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -12065,6 +12223,7 @@ export function resolveSecrets(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -12133,6 +12292,7 @@ export function restore(core: CamundaCore, arg: any, options?: OperationOptions)
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -12208,6 +12368,7 @@ export function restoreAsClusterAdmin(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -12279,6 +12440,7 @@ export function resumeBatchOperation(core: CamundaCore, arg: any, options?: Oper
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -12335,6 +12497,7 @@ export function resumeClusterExporting(core: CamundaCore, options?: OperationOpt
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.resumeClusterExporting(opts as any);
@@ -12387,6 +12550,7 @@ export function resumeExporting(core: CamundaCore, options?: OperationOptions): 
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.resumeExporting(opts as any);
@@ -12458,6 +12622,7 @@ export function resumeProcessDefinitions(core: CamundaCore, arg: any, options?: 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -12530,6 +12695,7 @@ export function resumeProcessInstance(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -12600,6 +12766,7 @@ export function resumeProcessInstancesBatchOperation(core: CamundaCore, arg: any
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -12666,6 +12833,7 @@ export function searchAgentDefinitions(core: CamundaCore, arg: any, /** Manageme
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -12741,6 +12909,7 @@ export function searchAgentInstanceHistory(core: CamundaCore, arg: any, /** Mana
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -12810,6 +12979,7 @@ export function searchAgentInstances(core: CamundaCore, arg: any, /** Management
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -12878,6 +13048,7 @@ export function searchAuditLogs(core: CamundaCore, arg: any, /** Management of e
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -12946,6 +13117,7 @@ export function searchAuthorizations(core: CamundaCore, arg: any, /** Management
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13014,6 +13186,7 @@ export function searchBatchOperationItems(core: CamundaCore, arg: any, /** Manag
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13082,6 +13255,7 @@ export function searchBatchOperations(core: CamundaCore, arg: any, /** Managemen
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13151,6 +13325,7 @@ export function searchCases(core: CamundaCore, arg: any, /** Management of event
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13224,6 +13399,7 @@ export function searchClientsForGroup(core: CamundaCore, arg: any, /** Managemen
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -13298,6 +13474,7 @@ export function searchClientsForRole(core: CamundaCore, arg: any, /** Management
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -13372,6 +13549,7 @@ export function searchClientsForTenant(core: CamundaCore, arg: any, /** Manageme
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -13444,6 +13622,7 @@ export function searchClusterVariables(core: CamundaCore, arg: any, /** Manageme
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -13513,6 +13692,7 @@ export function searchCorrelatedMessageSubscriptions(core: CamundaCore, arg: any
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13581,6 +13761,7 @@ export function searchDecisionDefinitions(core: CamundaCore, arg: any, /** Manag
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13649,6 +13830,7 @@ export function searchDecisionInstances(core: CamundaCore, arg: any, /** Managem
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13717,6 +13899,7 @@ export function searchDecisionRequirements(core: CamundaCore, arg: any, /** Mana
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13797,6 +13980,7 @@ export function searchElementInstanceIncidents(core: CamundaCore, arg: any, /** 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -13866,6 +14050,7 @@ export function searchElementInstances(core: CamundaCore, arg: any, /** Manageme
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -13935,6 +14120,7 @@ export function searchElementInstanceWaitStates(core: CamundaCore, arg: any, /**
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14003,6 +14189,7 @@ export function searchGlobalTaskListeners(core: CamundaCore, arg: any, /** Manag
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14076,6 +14263,7 @@ export function searchGroupIdsForTenant(core: CamundaCore, arg: any, /** Managem
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -14145,6 +14333,7 @@ export function searchGroups(core: CamundaCore, arg: any, /** Management of even
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14218,6 +14407,7 @@ export function searchGroupsForRole(core: CamundaCore, arg: any, /** Management 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -14288,6 +14478,7 @@ export function searchIncidents(core: CamundaCore, arg: any, /** Management of e
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14356,6 +14547,7 @@ export function searchJobs(core: CamundaCore, arg: any, /** Management of eventu
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14425,6 +14617,7 @@ export function searchMappingRule(core: CamundaCore, arg: any, /** Management of
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14498,6 +14691,7 @@ export function searchMappingRulesForGroup(core: CamundaCore, arg: any, /** Mana
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -14572,6 +14766,7 @@ export function searchMappingRulesForRole(core: CamundaCore, arg: any, /** Manag
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -14646,6 +14841,7 @@ export function searchMappingRulesForTenant(core: CamundaCore, arg: any, /** Man
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -14728,6 +14924,7 @@ export function searchMessageSubscriptions(core: CamundaCore, arg: any, /** Mana
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14796,6 +14993,7 @@ export function searchOwnAuthorizations(core: CamundaCore, arg: any, /** Managem
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14864,6 +15062,7 @@ export function searchProcessDefinitions(core: CamundaCore, arg: any, /** Manage
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -14937,6 +15136,7 @@ export function searchProcessDefinitionVariableNames(core: CamundaCore, arg: any
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -15017,6 +15217,7 @@ export function searchProcessInstanceIncidents(core: CamundaCore, arg: any, /** 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -15086,6 +15287,7 @@ export function searchProcessInstances(core: CamundaCore, arg: any, /** Manageme
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -15160,6 +15362,7 @@ export function searchResources(core: CamundaCore, arg: any, /** Management of e
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -15228,6 +15431,7 @@ export function searchRoles(core: CamundaCore, arg: any, /** Management of event
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -15301,6 +15505,7 @@ export function searchRolesForGroup(core: CamundaCore, arg: any, /** Management 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -15375,6 +15580,7 @@ export function searchRolesForTenant(core: CamundaCore, arg: any, /** Management
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -15444,6 +15650,7 @@ export function searchTenants(core: CamundaCore, arg: any, /** Management of eve
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -15512,6 +15719,7 @@ export function searchUsers(core: CamundaCore, arg: any, /** Management of event
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -15585,6 +15793,7 @@ export function searchUsersForGroup(core: CamundaCore, arg: any, /** Management 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -15659,6 +15868,7 @@ export function searchUsersForRole(core: CamundaCore, arg: any, /** Management o
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -15733,6 +15943,7 @@ export function searchUsersForTenant(core: CamundaCore, arg: any, /** Management
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -15807,6 +16018,7 @@ export function searchUserTaskAuditLogs(core: CamundaCore, arg: any, /** Managem
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -15892,6 +16104,7 @@ export function searchUserTaskEffectiveVariables(core: CamundaCore, arg: any, /*
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
@@ -15962,6 +16175,7 @@ export function searchUserTasks(core: CamundaCore, arg: any, /** Management of e
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -16047,6 +16261,7 @@ export function searchUserTaskVariables(core: CamundaCore, arg: any, /** Managem
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
@@ -16134,6 +16349,7 @@ export function searchVariableHistory(core: CamundaCore, arg: any, /** Managemen
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -16216,6 +16432,7 @@ export function searchVariables(core: CamundaCore, arg: any, /** Management of e
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -16289,6 +16506,7 @@ export function suspendBatchOperation(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -16363,6 +16581,7 @@ export function suspendProcessDefinitions(core: CamundaCore, arg: any, options?:
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -16435,6 +16654,7 @@ export function suspendProcessInstance(core: CamundaCore, arg: any, options?: Op
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -16505,6 +16725,7 @@ export function suspendProcessInstancesBatchOperation(core: CamundaCore, arg: an
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -16561,6 +16782,7 @@ export function syncRuntimeBackupState(core: CamundaCore, options?: OperationOpt
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     const call = async () => {
       try {
       const _raw = await Sdk.syncRuntimeBackupState(opts as any);
@@ -16626,6 +16848,7 @@ export function syncRuntimeBackupStateAsClusterAdmin(core: CamundaCore, arg: any
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     const call = async () => {
       try {
@@ -16696,6 +16919,7 @@ export function takeHistoryBackup(core: CamundaCore, arg: any, options?: Operati
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -16768,6 +16992,7 @@ export function takeHistoryBackupAsClusterAdmin(core: CamundaCore, arg: any, opt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -16838,6 +17063,7 @@ export function takeRuntimeBackup(core: CamundaCore, arg: any, options?: Operati
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -16912,6 +17138,7 @@ export function takeRuntimeBackupAsClusterAdmin(core: CamundaCore, arg: any, opt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -16982,6 +17209,7 @@ export function throwJobError(core: CamundaCore, arg: any, options?: OperationOp
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -17055,6 +17283,7 @@ export function triggerClusterRebalance(core: CamundaCore, arg: any, options?: O
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.query) opts.query = envelope.query;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -17121,6 +17350,7 @@ export function unassignClientFromGroup(core: CamundaCore, arg: any, options?: O
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17186,6 +17416,7 @@ export function unassignClientFromTenant(core: CamundaCore, arg: any, options?: 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17251,6 +17482,7 @@ export function unassignGroupFromTenant(core: CamundaCore, arg: any, options?: O
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17314,6 +17546,7 @@ export function unassignMappingRuleFromGroup(core: CamundaCore, arg: any, option
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17377,6 +17610,7 @@ export function unassignMappingRuleFromTenant(core: CamundaCore, arg: any, optio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17440,6 +17674,7 @@ export function unassignRoleFromClient(core: CamundaCore, arg: any, options?: Op
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17503,6 +17738,7 @@ export function unassignRoleFromGroup(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17566,6 +17802,7 @@ export function unassignRoleFromMappingRule(core: CamundaCore, arg: any, options
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17632,6 +17869,7 @@ export function unassignRoleFromTenant(core: CamundaCore, arg: any, options?: Op
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17695,6 +17933,7 @@ export function unassignRoleFromUser(core: CamundaCore, arg: any, options?: Oper
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17760,6 +17999,7 @@ export function unassignUserFromGroup(core: CamundaCore, arg: any, options?: Ope
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17825,6 +18065,7 @@ export function unassignUserFromTenant(core: CamundaCore, arg: any, options?: Op
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17889,6 +18130,7 @@ export function unassignUserTask(core: CamundaCore, arg: any, options?: Operatio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     const call = async () => {
       try {
@@ -17960,6 +18202,7 @@ export function updateAgentInstance(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18029,6 +18272,7 @@ export function updateAuthorization(core: CamundaCore, arg: any, options?: Opera
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18100,6 +18344,7 @@ export function updateGlobalClusterVariable(core: CamundaCore, arg: any, options
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18169,6 +18414,7 @@ export function updateGlobalTaskListener(core: CamundaCore, arg: any, options?: 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18238,6 +18484,7 @@ export function updateGroup(core: CamundaCore, arg: any, options?: OperationOpti
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18307,6 +18554,7 @@ export function updateJob(core: CamundaCore, arg: any, options?: OperationOption
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18372,6 +18620,7 @@ export function updateJobsBatchOperation(core: CamundaCore, arg: any, options?: 
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
       try {
@@ -18441,6 +18690,7 @@ export function updateMappingRule(core: CamundaCore, arg: any, options?: Operati
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18510,6 +18760,7 @@ export function updateRole(core: CamundaCore, arg: any, options?: OperationOptio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18579,6 +18830,7 @@ export function updateTenant(core: CamundaCore, arg: any, options?: OperationOpt
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18650,6 +18902,7 @@ export function updateTenantClusterVariable(core: CamundaCore, arg: any, options
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18719,6 +18972,7 @@ export function updateUser(core: CamundaCore, arg: any, options?: OperationOptio
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {
@@ -18789,6 +19043,7 @@ export function updateUserTask(core: CamundaCore, arg: any, options?: OperationO
       }
     }
     const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
     if (envelope.path) opts.path = envelope.path;
     if (envelope.body !== undefined) opts.body = envelope.body;
     const call = async () => {

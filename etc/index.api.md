@@ -2718,6 +2718,7 @@ interface BaseEvt {
     correlationId?: string;
     // (undocumented)
     requestId: string;
+    traceparent?: string;
     // (undocumented)
     ts: number;
 }
@@ -3759,6 +3760,7 @@ class CamundaCore {
     protected _setOverrides(value: EnvOverrides): void;
     protected _supportLogger: SupportLogger;
     protected readonly _supportLogSink: SupportLogger;
+    protected _telemetryHooks?: TelemetryHooks;
     // Warning: (ae-forgotten-export) The symbol "ValidationManager" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
@@ -13871,6 +13873,7 @@ type OmitKeys<T, K> = Pick<T, Exclude<keyof T, K>>;
 
 // @public
 export interface OperationOptions {
+    headers?: Record<string, string>;
     jobCommandRetry?: JobCommandRetryOptions;
     retry?: Partial<HttpRetryPolicy> | false;
 }
@@ -20127,10 +20130,10 @@ interface TelemetryRetryEvent {
     attempt: number;
     // (undocumented)
     correlationId?: string;
-    // (undocumented)
-    domain: 'auth';
+    domain: 'auth' | 'http';
     // (undocumented)
     nextDelayMs: number;
+    operationId?: string;
     // (undocumented)
     reason: string;
     // (undocumented)
