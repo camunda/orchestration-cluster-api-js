@@ -935,6 +935,8 @@ function withPriorAttempt(opts: any, prior: unknown): any {
  * - 2xx: the command resolves.
  * - 429 / 503 (backpressure: not applied): the command is re-sent over REST,
  *   where the client's job-command retry policy applies.
+ * - any other 5xx (500, 502, 504, ...): rejects with that status and
+ *   `outcomeUnknown: true` (the command may have been applied; never resent).
  * - any other status: rejects with that status (404, 409, ...).
  * - link lost or no ack within 30s: rejects with `outcomeUnknown: true`.
  *
@@ -1020,10 +1022,16 @@ export function falconCommandClient<C extends object>(
         )
       );
     }
+    // Any other 5xx (502, 504 "peer request timed out", ...) means the command may have
+    // been applied: the outcome is unknown, so it is never resent and the worker sends no
+    // follow-up failJob (issue #727, rule 2).
+    const unknown = res.status >= 500 ? true : undefined;
     throw new FalconJobCommandError(
-      `${operationId} rejected with status ${res.status}`,
+      unknown
+        ? `${operationId}: outcome unknown (status ${res.status})`
+        : `${operationId} rejected with status ${res.status}`,
       res.status,
-      undefined,
+      unknown,
       res.body,
       operationId,
       jobKey

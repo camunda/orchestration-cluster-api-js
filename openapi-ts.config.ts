@@ -14,7 +14,7 @@ export default defineConfig({
       validate: true,
     }),
     { name: '@hey-api/client-fetch', throwOnError: true },
-    { name: 'zod', metadata: true, types: { infer: false } },
+    { name: 'zod', metadata: true, types: { infer: false }, dates: { offset: true } },
     { name: '@hey-api/sdk', asClass: false, validator: 'zod' },
   ],
 });
