@@ -18,7 +18,8 @@ async function capturedOptions(
   // provides CamundaEffect below, so the test accepts any error/requirement shape.
   handler: (job: Job) => Effect.Effect<void, any, any>,
   jobKeys: string[] = ['1'],
-  concurrency: number = jobKeys.length
+  concurrency: number = jobKeys.length,
+  makeClient?: (methods: Record<string, unknown>) => CamundaEffectClient
 ): Promise<Record<string, unknown[]>> {
   const calls: Record<string, unknown[]> = {};
   let served = false;
@@ -61,7 +62,9 @@ async function capturedOptions(
   };
   // Same shape as the real `createCamundaEffectClient`: an empty-target Proxy whose
   // methods exist only through the `get` trap (an object spread would lose them).
-  const client = new Proxy({}, { get: (_t, k) => methods[k as string] }) as CamundaEffectClient;
+  const client = makeClient
+    ? makeClient(methods)
+    : (new Proxy({}, { get: (_t, k) => methods[k as string] }) as CamundaEffectClient);
   await Effect.runPromise(
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
@@ -397,4 +400,46 @@ describe('a timeout-changing batch update fences later activations', () => {
     expect(opts?.jobCommandRetry).toBeDefined();
     expect(opts?.jobCommandRetry).not.toHaveProperty('deadline');
   });
+});
+
+describe('frozen or non-configurable clients do not break the update wrapper', () => {
+  const variants: Array<[string, (m: Record<string, unknown>) => CamundaEffectClient]> = [
+    ['Object.freeze()d client', (m) => Object.freeze({ ...m }) as unknown as CamundaEffectClient],
+    [
+      'client with non-configurable, non-writable update methods',
+      (m) => {
+        const c: Record<string, unknown> = { ...m };
+        for (const k of ['updateJob', 'updateJobsBatchOperation']) {
+          Object.defineProperty(c, k, { value: m[k], writable: false, configurable: false });
+        }
+        return c as unknown as CamundaEffectClient;
+      },
+    ],
+  ];
+  for (const [name, make] of variants) {
+    for (const op of ['updateJob', 'updateJobsBatchOperation'] as const) {
+      it(`${name}: handler using ${op} runs, completes, and is not marked defective`, async () => {
+        let ran = false;
+        const calls = await capturedOptions(
+          () =>
+            Effect.gen(function* () {
+              const c = yield* CamundaEffect;
+              const body =
+                op === 'updateJob'
+                  ? { jobKey: '1', changeset: { timeout: 5_000 } }
+                  : { filter: {}, changeset: { timeout: 5_000 } };
+              yield* (c[op] as (b: unknown) => Effect.Effect<unknown>)(body);
+              ran = true;
+            }),
+          ['1'],
+          1,
+          make
+        );
+        expect(ran).toBe(true);
+        expect(calls[op]).toHaveLength(1);
+        expect(calls.completeJob).toHaveLength(1);
+        expect(calls.failJob).toBeUndefined();
+      });
+    }
+  }
 });

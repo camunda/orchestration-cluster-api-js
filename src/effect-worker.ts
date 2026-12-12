@@ -459,13 +459,19 @@ function processJob<A extends CompleteVars, R>(
           ) => ReturnType<typeof camunda.updateJobsBatchOperation>
         )(body, ...rest);
       })) as typeof camunda.updateJobsBatchOperation;
-    return new Proxy(camunda, {
-      get: (t, k, r) =>
+    // Proxy an empty, extensible target rather than the client itself: Proxy invariants
+    // forbid a `get` trap returning a different value for a non-configurable,
+    // non-writable own property of the target, so wrapping a frozen client (or one
+    // with non-configurable methods) would throw a TypeError inside the handler and
+    // mark a correct handler as defective. The empty target has no such properties.
+    return new Proxy({} as typeof camunda, {
+      get: (_t, k) =>
         k === 'updateJob'
           ? updateJob
           : k === 'updateJobsBatchOperation'
             ? updateJobsBatchOperation
-            : Reflect.get(t, k, r),
+            : Reflect.get(camunda, k, camunda),
+      has: (_t, k) => Reflect.has(camunda, k),
     });
   }) as Effect.Effect<A, JobError, R>;
 
