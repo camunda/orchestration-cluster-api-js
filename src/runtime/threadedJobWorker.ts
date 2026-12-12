@@ -357,6 +357,28 @@ export class ThreadedJobWorker {
   // ─── Job dispatch ───
 
   private _drainQueue() {
+    // Re-entrancy guard: a dispatch that fails synchronously releases its permit and calls
+    // back into _drainQueue. Recursing once per job would overflow the stack on a large
+    // batch of undispatchable jobs, so a nested call only asks the running loop to go again.
+    if (this._draining) {
+      this._drainRequested = true;
+      return;
+    }
+    this._draining = true;
+    try {
+      do {
+        this._drainRequested = false;
+        this._drainQueueOnce();
+      } while (this._drainRequested);
+    } finally {
+      this._draining = false;
+    }
+  }
+
+  private _draining = false;
+  private _drainRequested = false;
+
+  private _drainQueueOnce() {
     this._log.trace(() => [
       'drain.start',
       {

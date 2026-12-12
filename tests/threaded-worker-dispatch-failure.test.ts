@@ -338,3 +338,36 @@ describe('ThreadedJobWorker releases the permit before terminal HTTP settles', (
     );
   });
 });
+
+/**
+ * A dispatch that fails synchronously releases its permit and re-enters the queue drain.
+ * Recursing once per queued job overflowed the stack on a large batch of undispatchable
+ * jobs, leaving later jobs unfailed with their permits reserved.
+ */
+describe('ThreadedJobWorker drains a large undispatchable queue without recursion', () => {
+  it('fails every queued job and releases every permit', async () => {
+    const { log } = captureLog();
+    // Quiet logger: the assertion is about recursion depth, not log content.
+    for (const k of ['silly', 'trace', 'debug', 'info', 'warn', 'error']) log[k] = () => {};
+    const { client, failed } = stubClient(log);
+    const { pool } = stubPool();
+    const worker = makeWorker(pool, client);
+    // Each recursive level spans several frames, so 5k queued jobs overflowed the stack before the fix.
+    const n = 5_000;
+    worker._activation.reserve(n);
+    const bad = {
+      toJSON() {
+        throw new TypeError('nope');
+      },
+    };
+    for (let i = 0; i < n; i++) {
+      worker._jobQueue.push({
+        raw: { jobKey: String(i), retries: 1, variables: bad, customHeaders: {} },
+      });
+    }
+    expect(() => worker._drainQueue()).not.toThrow();
+    expect(worker._jobQueue.length).toBe(0);
+    expect(worker.activeJobs).toBe(0);
+    await vi.waitFor(() => expect(failed.length).toBe(n), { timeout: 20_000 });
+  }, 30_000);
+});
