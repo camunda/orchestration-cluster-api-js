@@ -55,7 +55,11 @@ function shippedTree(): Map<string, Manifest> {
     if (seen.has(real)) continue;
     const m = readManifest(real);
     seen.set(real, m);
-    for (const dep of Object.keys({ ...m.dependencies, ...m.optionalDependencies, ...m.peerDependencies })) {
+    for (const dep of Object.keys({
+      ...m.dependencies,
+      ...m.optionalDependencies,
+      ...m.peerDependencies,
+    })) {
       queue.push([dep, real]);
     }
   }
