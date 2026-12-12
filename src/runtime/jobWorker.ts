@@ -465,15 +465,15 @@ export class JobWorker {
     void this._beginFalcon(this._remainingStartDelayMs());
   }
 
-  /**
-   * Settings that keep this worker on REST. Returns the reason (and logs it) for `auto`,
-   * throws for forced `falcon`, or returns undefined when Falcon is allowed.
-   */
   /** The activation tenant scope, read from the current client configuration. */
   private _tenantScope(): WorkerTenantScope {
     return resolveWorkerTenantScope(this._cfg, (this._client as any).getConfig?.());
   }
 
+  /**
+   * Settings that keep this worker on REST. Returns the reason (and logs it) for `auto`,
+   * throws for forced `falcon`, or returns undefined when Falcon is allowed.
+   */
   private _restOnlyReason(): string | undefined {
     // Falcon subscriptions carry no tenant filter: they receive the server's default-tenant
     // jobs only. REST activation scopes to the resolved tenant set (tenantIds →
