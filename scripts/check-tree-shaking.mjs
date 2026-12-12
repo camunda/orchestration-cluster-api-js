@@ -130,7 +130,9 @@ const FN = {
   // 188 KB: HTTP retry telemetry events, traceparent on HTTP events and caller-supplied
   // OperationOptions.headers (#470), framework-neutral hooks the /effect metrics and
   // tracing consume, took the core to ~185 KB.
-  coreBudget: 188 * 1024,
+  // 189 KB: the vendored typed-env (#945) and the linear-time REST address trim that
+  // replaces a ReDoS-prone regex (code scanning #28/#29) took the core to ~188.05 KB.
+  coreBudget: 189 * 1024,
   opBudget: 96 * 1024,
 };
 
