@@ -218,6 +218,8 @@ export class CamundaCore {
   protected _validation: ValidationManager = new ValidationManager({ req: 'none', res: 'none' });
   protected _log: Logger = createLogger();
   protected _bp: BackpressureManager;
+  /** User telemetry hooks (`CamundaOptions.telemetry.hooks`), for HTTP retry events. */
+  protected _telemetryHooks?: import('./telemetry').TelemetryHooks;
   protected _clock: Clock;
   protected _random: RandomSource;
   /** Support logger (Node-only; no-op in browser). */
@@ -301,6 +303,7 @@ export class CamundaCore {
       transport: opts.log?.transport,
       redactor: () => this._outputRedactor(),
     });
+    this._telemetryHooks = opts.telemetry?.hooks;
     const baseFetch = opts.fetch;
     this._baseFetch = baseFetch;
     // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
@@ -313,11 +316,16 @@ export class CamundaCore {
     if (opts.telemetry) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
         hooks: opts.telemetry.hooks,
-        correlation: opts.telemetry.correlation ? () => getCorrelation() : undefined,
+        // Unset switches fall back to the configured (env) defaults, so passing only
+        // `hooks` does not silently turn off CAMUNDA_SDK_TELEMETRY_LOG / _CORRELATION.
+        correlation:
+          (opts.telemetry.correlation ?? this._config.telemetry?.correlation)
+            ? () => getCorrelation()
+            : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
         knownSecrets: () => configuredSecretsForRedaction(this._config),
-        mirrorToLog: opts.telemetry.mirrorToLog,
+        mirrorToLog: opts.telemetry.mirrorToLog ?? !!this._config.telemetry?.log,
       });
     } else if (this._config.telemetry?.log) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
@@ -380,7 +388,7 @@ export class CamundaCore {
       random: this._random,
       telemetryHooks: opts.telemetry?.hooks,
       correlationProvider:
-        opts.telemetry?.correlation || (!opts.telemetry && this._config.telemetry?.correlation)
+        (opts.telemetry?.correlation ?? this._config.telemetry?.correlation)
           ? () => getCorrelation()
           : undefined,
     });
@@ -476,6 +484,7 @@ export class CamundaCore {
     if (merged) this._setOverrides(candidate);
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
+    if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;
     // Update logger level / transport if provided, else apply config log level. Done before the
     // mTLS dispatcher is built so its weak-key warning goes to the new logger settings.
     if (next.log?.level) this._log.setLevel(next.log.level);
@@ -490,11 +499,16 @@ export class CamundaCore {
     if (next.telemetry) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
         hooks: next.telemetry.hooks,
-        correlation: next.telemetry.correlation ? () => getCorrelation() : undefined,
+        // Unset switches fall back to the configured (env) defaults, so passing only
+        // `hooks` does not silently turn off CAMUNDA_SDK_TELEMETRY_LOG / _CORRELATION.
+        correlation:
+          (next.telemetry.correlation ?? this._config.telemetry?.correlation)
+            ? () => getCorrelation()
+            : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
         knownSecrets: () => configuredSecretsForRedaction(this._config),
-        mirrorToLog: next.telemetry.mirrorToLog,
+        mirrorToLog: next.telemetry.mirrorToLog ?? !!this._config.telemetry?.log,
       });
     } else if (this._config.telemetry?.log) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
@@ -544,7 +558,7 @@ export class CamundaCore {
       random: this._random,
       telemetryHooks: next.telemetry?.hooks,
       correlationProvider:
-        next.telemetry?.correlation || (!next.telemetry && this._config.telemetry?.correlation)
+        (next.telemetry?.correlation ?? this._config.telemetry?.correlation)
           ? () => getCorrelation()
           : undefined,
     });
@@ -681,7 +695,7 @@ export class CamundaCore {
           }
           return decision;
         },
-        undefined,
+        (info) => this._emitHttpRetry(opId, info),
         this._clock,
         this._random
       );
@@ -756,6 +770,7 @@ export class CamundaCore {
           onRetryable: (reason) => {
             if (/backpressure|http-429/.test(reason)) this._bp.recordBackpressure();
           },
+          onRetry: (info) => this._emitHttpRetry(opId, info),
         }
       );
       this._bp.recordHealthyHint();
@@ -782,6 +797,28 @@ export class CamundaCore {
       throw normalized;
     } finally {
       if (!exempt) this._bp.release(permit);
+    }
+  }
+  /** Report one scheduled HTTP retry to the user's `telemetry.hooks.retry`. Never throws. */
+  private _emitHttpRetry(
+    opId: string,
+    info: { attempt: number; nextDelayMs: number; reason: string }
+  ): void {
+    const hook = this._telemetryHooks?.retry;
+    if (!hook) return;
+    try {
+      hook({
+        type: 'retry',
+        // biome-ignore lint/plugin: telemetry event timestamp is wall-clock by definition (matches wrapFetch events)
+        ts: Date.now(),
+        attempt: info.attempt,
+        nextDelayMs: info.nextDelayMs,
+        reason: info.reason,
+        domain: 'http',
+        operationId: opId,
+      });
+    } catch {
+      /* a throwing hook must not break the call */
     }
   }
   /** Shared evaluation for raw transport responses (throwOnError:false) */

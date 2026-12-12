@@ -549,6 +549,8 @@ export type ${o.opId}Consistency = {
       methods.push(
         '      const opts: any = { client: this._client, signal, throwOnError: false };'
       );
+      // Per-call extra headers (e.g. W3C `traceparent` from the /effect tracing bridge).
+      methods.push('      if (options?.headers) opts.headers = { ...options.headers };');
       if (o.pathParams.length) methods.push('      if (envelope.path) opts.path = envelope.path;');
       if (o.queryParams.length)
         methods.push('      if (envelope.query) opts.query = envelope.query;');
@@ -651,6 +653,8 @@ export type ${o.opId}Consistency = {
       methods.push(
         '      const opts: any = { client: this._client, signal, throwOnError: false };'
       );
+      // Per-call extra headers (e.g. W3C `traceparent` from the /effect tracing bridge).
+      methods.push('      if (options?.headers) opts.headers = { ...options.headers };');
       methods.push('      const call = async () => {');
       methods.push('        try {');
       methods.push(`        const _raw = await Sdk.${o.opId}(opts as any);`);
