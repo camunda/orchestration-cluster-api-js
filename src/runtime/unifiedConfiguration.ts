@@ -175,6 +175,14 @@ function deepFreeze<T>(o: T): T {
   return o;
 }
 
+// Linear-time trailing-slash trim. `s.replace(/\/+$/, '')` backtracks quadratically on a
+// long run of '/' that is not at the end (code scanning js/polynomial-redos, alerts #28/#29).
+function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47 /* '/' */) end--;
+  return s.slice(0, end);
+}
+
 // Secrets redaction (keep length, mask all but last 4; <=4 => all masked).
 // The 4-character rule applies to the credential itself, not to any whitespace padding
 // around it: keeping the last four characters of a padded short credential would show it.
@@ -696,10 +704,10 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
       // Exact mode: do not append /v2, but still strip trailing slashes so the
       // join with an operation path (which begins with '/') does not produce a
       // double-slash request path (e.g. `.../api/` + `/license` -> `.../api//license`).
-      _restAddress = _restAddress.replace(/\/+$/, '');
+      _restAddress = trimTrailingSlashes(_restAddress);
     } else if (!/\/v2\/?$/i.test(_restAddress)) {
       // If it already ends with /v2 or /v2/, leave as-is; else append
-      _restAddress = `${_restAddress.replace(/\/+$/, '')}/v2`;
+      _restAddress = `${trimTrailingSlashes(_restAddress)}/v2`;
     } else {
       // Canonicalize to no trailing slash (optional design choice); keep existing behavior by not altering
     }
