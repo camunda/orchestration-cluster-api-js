@@ -1,3 +1,15 @@
+# [11.0.0-alpha.37](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.36...v11.0.0-alpha.37) (2026-12-12)
+
+
+### Bug Fixes
+
+* resolve eventual poll default from client config, not process.env ([#925](https://github.com/camunda/orchestration-cluster-api-js/issues/925)) ([958989b](https://github.com/camunda/orchestration-cluster-api-js/commit/958989bf10a23c4aeb3f74a51bd2b4fc60140657)), closes [#821](https://github.com/camunda/orchestration-cluster-api-js/issues/821)
+
+
+### Features
+
+* camunda/orchestration-cluster-api-js[#740](https://github.com/camunda/orchestration-cluster-api-js/issues/740) issue-740 (recovered delivery) ([#930](https://github.com/camunda/orchestration-cluster-api-js/issues/930)) ([43e6352](https://github.com/camunda/orchestration-cluster-api-js/commit/43e6352152682fcf4bc5f547ae85dbe0d98ffc80))
+
 # [11.0.0-alpha.36](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.35...v11.0.0-alpha.36) (2026-12-12)
 
 
