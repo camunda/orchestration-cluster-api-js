@@ -16080,7 +16080,7 @@ const SCHEMA: {
     };
     readonly CAMUNDA_TENANT_IDS: {
         readonly type: "string";
-        readonly doc: "Comma-separated tenant ids that job workers activate jobs for. Overridden by an explicit JobWorkerConfig.tenantIds; when unset, workers activate for [CAMUNDA_DEFAULT_TENANT_ID].";
+        readonly doc: "Comma-separated job worker tenant ids.";
     };
     readonly CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
         readonly type: "int";

@@ -4,7 +4,7 @@
 // tenants it activates against with the same precedence:
 //
 //   1. explicit `tenantIds` on the worker config →
-//   2. `CAMUNDA_TENANT_IDS` (comma-separated, hydrated as `config.tenantIds`) →
+//   2. `CAMUNDA_TENANT_IDS` (comma-split into `config.tenantIds`; trimmed, blanks dropped here) →
 //   3. `[CAMUNDA_DEFAULT_TENANT_ID]` →
 //   4. omitted (the server uses the authenticated principal's authorized tenants).
 //
@@ -37,15 +37,6 @@ function nonEmpty(list: readonly string[] | undefined): TenantId[] | undefined {
   if (!list) return undefined;
   const cleaned = list.map((t) => String(t).trim()).filter((t) => t !== '');
   return cleaned.length > 0 ? (cleaned as TenantId[]) : undefined;
-}
-
-/** Parse a comma-separated `CAMUNDA_TENANT_IDS` value into a list (blank entries dropped). */
-export function parseTenantIdList(raw: string | undefined): string[] {
-  if (raw === undefined) return [];
-  return raw
-    .split(',')
-    .map((t) => t.trim())
-    .filter((t) => t !== '');
 }
 
 /** Resolve the activation tenant scope of a worker (see the precedence above). */

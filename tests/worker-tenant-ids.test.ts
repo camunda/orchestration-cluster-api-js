@@ -175,11 +175,21 @@ describe('resolveWorkerTenantScope', () => {
 });
 
 describe('configuration hydration', () => {
-  it('hydrates CAMUNDA_TENANT_IDS into config.tenantIds', () => {
+  it('hydrates CAMUNDA_TENANT_IDS into config.tenantIds (raw split; workers normalise)', () => {
     const client = createCamundaClient({
       config: { ...baseEnv, CAMUNDA_TENANT_IDS: 'a, b,,c ' },
     });
-    expect(client.getConfig().tenantIds).toEqual(['a', 'b', 'c']);
+    expect(client.getConfig().tenantIds).toEqual(['a', ' b', '', 'c ']);
+    expect(resolveWorkerTenantScope({}, client.getConfig())).toEqual({
+      tenantIds: ['a', 'b', 'c'],
+    });
+  });
+
+  it('falls back to the default tenant when CAMUNDA_TENANT_IDS holds only blanks', () => {
+    const client = createCamundaClient({ config: { ...baseEnv, CAMUNDA_TENANT_IDS: ' , ' } });
+    expect(resolveWorkerTenantScope({}, client.getConfig()).tenantIds).toEqual([
+      client.getConfig().defaultTenantId,
+    ]);
   });
 
   it('defaults config.tenantIds to [] when unset', () => {

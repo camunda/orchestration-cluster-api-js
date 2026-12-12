@@ -150,7 +150,7 @@ export const SCHEMA = {
   },
   CAMUNDA_TENANT_IDS: {
     type: 'string',
-    doc: 'Comma-separated tenant ids that job workers activate jobs for. Overridden by an explicit JobWorkerConfig.tenantIds; when unset, workers activate for [CAMUNDA_DEFAULT_TENANT_ID].',
+    doc: 'Comma-separated job worker tenant ids.',
   },
   // CAMUNDA_SDK_BACKPRESSURE_ENABLED removed in favor of profile LEGACY (observe-only) vs others (active gating)
   CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
