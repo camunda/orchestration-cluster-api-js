@@ -483,7 +483,7 @@ describe('layerFromConfig', () => {
           const camunda = yield* CamundaEffect;
           return [
             (yield* camundaConfig).CAMUNDA_SUPPORT_LOG_ENABLED,
-            camunda.inner.config.supportLog.enabled,
+            camunda.inner.config.supportLog?.enabled,
           ] as const;
         }).pipe(
           Effect.provide(layer),
