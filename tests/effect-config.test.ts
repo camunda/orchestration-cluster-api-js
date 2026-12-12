@@ -78,7 +78,7 @@ describe('camundaConfig', () => {
 
   describe('integer sign discipline', () => {
     // Class-scoped guard: `int` is unsigned (parseInteger's /^[0-9]+$/) while `signedInt`
-    // may be negative. A regression that parses every numeric key as a plain Config.int
+    // may be negative. A regression that parses every numeric key as a plain Config.Int
     // would let a negative slip past camundaConfig and only fail later inside the client.
     const numericKeys = () => allKeys().map((k) => [k, schemaEntry(k).type as string] as const);
 
@@ -231,7 +231,7 @@ describe('camundaConfig', () => {
     // hydrateConfig() trims every value and treats an empty/whitespace-only value as
     // unset (so SCHEMA defaults apply and requiredWhen can detect a missing required
     // key). Class-scoped guards over EVERY defaulted string key catch a regression that
-    // would let Config.string accept empty/whitespace or untrimmed values.
+    // would let Config.String accept empty/whitespace or untrimmed values.
     const defaultedStringKeys = () =>
       allKeys().filter(
         (k) => schemaEntry(k).type === 'string' && !isSecret(k) && defaultValue(k) !== undefined
@@ -419,6 +419,32 @@ describe('layerFromConfig', () => {
     );
 
     expect(address).toBe('http://injected:8080/v2');
+  });
+
+  it('hands EVERY supplied secret to the client without exposing it as a plain string', async () => {
+    const layer = layerFromConfig().pipe(
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              CAMUNDA_AUTH_STRATEGY: 'BASIC',
+              CAMUNDA_BASIC_AUTH_USERNAME: 'demo',
+              CAMUNDA_BASIC_AUTH_PASSWORD: 'sup3r-s3cret',
+            },
+          })
+        )
+      )
+    );
+
+    const config = await Effect.runPromise(
+      Effect.gen(function* () {
+        const camunda = yield* CamundaEffect;
+        return camunda.inner.config;
+      }).pipe(Effect.provide(layer))
+    );
+
+    expect(config.auth.basic?.password?.reveal()).toBe('sup3r-s3cret');
+    expect(JSON.stringify(config)).not.toContain('sup3r-s3cret');
   });
 
   it('forwards only provider-supplied keys as overrides, so SDK inference still fires', async () => {

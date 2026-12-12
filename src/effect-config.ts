@@ -25,6 +25,7 @@
 import { Config, ConfigProvider, Effect, Layer, Option, Redacted } from 'effect';
 import { CamundaEffect, type CamundaEffectClient, createCamundaEffectClient } from './effect';
 import type { CamundaOptions } from './gen/CamundaClient';
+import { Secret } from './runtime/secret';
 import {
   aliases,
   allKeys,
@@ -146,7 +147,7 @@ function coerceValue(key: EnvVarKey, raw: string): Effect.Effect<unknown, Config
  * Read the first *present* value for `key`, consulting its canonical name then each legacy
  * alias in precedence order.
  *
- * Every name is read as a raw string (a secret via `Config.redacted`, so its plain value is
+ * Every name is read as a raw string (a secret via `Config.Redacted`, so its plain value is
  * never *returned* as a plain string — it is unwrapped only transiently to trim, then re-wrapped
  * in a `Redacted` before it leaves this function), then normalised the way `hydrateConfig()` does:
  * surrounding whitespace is trimmed and an empty/whitespace-only value is treated as *unset*
@@ -166,8 +167,8 @@ const readKey = (key: EnvVarKey): Effect.Effect<Option.Option<unknown>, Config.C
     const secret = isSecret(key);
     for (const name of [key, ...allAliases(key)]) {
       const raw: Config.Config<string | Redacted.Redacted<string>> = secret
-        ? Config.redacted(name)
-        : Config.string(name);
+        ? Config.Redacted(name)
+        : Config.String(name);
       const opt = yield* Config.option(raw);
       if (Option.isNone(opt)) continue;
       const trimmed = (
@@ -200,9 +201,12 @@ function missingRequired(key: EnvVarKey): Config.ConfigError {
   );
 }
 
-/** Unwrap the `Redacted` a secret key resolves to, at the single point of use. */
-function plain(value: unknown): unknown {
-  return Redacted.isRedacted(value) ? Redacted.value(value) : value;
+/**
+ * Hand a `Redacted` secret to the client as the SDK's own `Secret`, so the credential is
+ * never a plain string between the `ConfigProvider` and the point it is sent.
+ */
+function toOverride(value: unknown): unknown {
+  return Redacted.isRedacted(value) ? new Secret(String(Redacted.value(value))) : value;
 }
 
 /**
@@ -310,7 +314,7 @@ export function layerFromConfig(
         // env-hydration. Both sides derive defaults from the same SCHEMA, so the effective
         // configuration is identical — only the intent signal is preserved.
         const overrides: Record<string, unknown> = {};
-        for (const key of present) overrides[key] = plain(effective[key]);
+        for (const key of present) overrides[key] = toOverride(effective[key]);
         return createCamundaEffectClient({
           ...options,
           config: overrides as EnvOverrides,
