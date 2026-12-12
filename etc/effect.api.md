@@ -195,6 +195,9 @@ export interface ActivateJobsStreamOptions<R = never> {
     readonly maxJobsToActivate?: number;
     readonly pollInterval?: Duration.Input;
     readonly requestTimeout?: Duration.Input | number;
+    // Warning: (ae-forgotten-export) The symbol "TenantFilterEnum" needs to be exported by the entry point index.d.ts
+    readonly tenantFilter?: TenantFilterEnum;
+    readonly tenantIds?: readonly (TenantId | string)[];
     readonly withLease?: boolean;
     readonly workerName?: string;
 }
@@ -3965,6 +3968,7 @@ interface CamundaConfig {
         log: boolean;
         correlation: boolean;
     };
+    tenantIds: string[];
     // (undocumented)
     tokenAudience: string;
     userAgent?: string;
@@ -4136,7 +4140,6 @@ interface CamundaOptions {
     config?: EnvOverrides;
     // (undocumented)
     env?: Record<string, string | undefined>;
-    // (undocumented)
     fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "JobCommandRetryConfig" needs to be exported by the entry point index.d.ts
     jobCommandRetry?: Partial<JobCommandRetryConfig>;
@@ -12858,6 +12861,8 @@ interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAn
     pollIntervalMs?: number;
     pollTimeoutMs?: number;
     startupJitterMaxSeconds?: number;
+    tenantFilter?: TenantFilterEnum;
+    tenantIds?: Array<TenantId | string>;
     validateSchemas?: boolean;
     withLease?: boolean;
     workerName?: string;
@@ -16086,6 +16091,10 @@ const SCHEMA: {
         readonly type: "string";
         readonly default: "<default>";
         readonly doc: "Default tenant id applied to operations when an explicit tenantId is not provided (branded TenantId).";
+    };
+    readonly CAMUNDA_TENANT_IDS: {
+        readonly type: "string";
+        readonly doc: "Comma-separated job worker tenant ids.";
     };
     readonly CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
         readonly type: "int";
@@ -20118,6 +20127,10 @@ interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.Z
     pollIntervalMs?: number;
     pollTimeoutMs?: number;
     startupJitterMaxSeconds?: number;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobWorkerConfig"
+    tenantFilter?: TenantFilterEnum;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobWorkerConfig"
+    tenantIds?: Array<TenantId | string>;
     threadPoolSize?: number;
     validateSchemas?: boolean;
     // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobWorkerConfig"
@@ -22764,7 +22777,6 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "JobErrorStatisticsFilter" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "CursorForwardPagination" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "JobErrorStatisticsItem" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "TenantFilterEnum" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ProcessDefinitionId" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ElementId" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "TenantId" needs to be exported by the entry point index.d.ts

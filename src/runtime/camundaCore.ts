@@ -76,7 +76,16 @@ export interface CamundaOptions {
    *   (default 2000; `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`).
    */
   jobCommandRetry?: Partial<JobCommandRetryConfig>;
-  // Custom fetch implementation.
+  /**
+   * Transport-injection seam (public, stable API). When set, this function fully replaces the
+   * network: every outbound HTTP request — generated operations, job-worker activation and job
+   * commands, and the OAuth token exchange done by the auth interceptor — is sent through it, and
+   * the global `fetch` is never called. This covers HTTP traffic only: with
+   * `CAMUNDA_WORKER_TRANSPORT=auto` (when advertised) or `falcon`, workers use a WebSocket that
+   * bypasses `fetch`; set `CAMUNDA_WORKER_TRANSPORT=rest` to keep worker traffic on it. SDK layers (User-Agent, mTLS dispatcher, telemetry) wrap
+   * it, so it is always the innermost call. `configure()` preserves it unless a new `fetch` is
+   * passed, which replaces it. Omit it to use the global `fetch`.
+   */
   fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   // Provide a custom env map (mainly for tests). Defaults to process.env.
   env?: Record<string, string | undefined>;

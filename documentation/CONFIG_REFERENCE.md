@@ -35,6 +35,7 @@
 | `CAMUNDA_MTLS_CA` | string | — | No default |  | Inline PEM CA bundle. |
 | `CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS` | int | `500` | Optional |  | Default poll interval (ms) for eventually consistent endpoint polling. |
 | `CAMUNDA_DEFAULT_TENANT_ID` | string | `<default>` | Optional |  | Default tenant id applied to operations when an explicit tenantId is not provided (branded TenantId). |
+| `CAMUNDA_TENANT_IDS` | string | — | No default |  | Comma-separated job worker tenant ids. |
 | `CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX` | int | `16` | Optional |  | Initial concurrency cap. 16 (default) pre-caps at t=0. 0 means unlimited until the first 429/503, then bootstrap 16 and soft-scale. |
 | `CAMUNDA_SDK_BACKPRESSURE_SOFT_FACTOR` | int | `70` | Optional |  | Percentage (integer) multiplier applied to permits on soft backpressure event (e.g. 70 => 0.7x). |
 | `CAMUNDA_SDK_BACKPRESSURE_SEVERE_FACTOR` | int | `50` | Optional |  | Percentage multiplier applied when escalating to severe (e.g. 50 => 0.5x). |
