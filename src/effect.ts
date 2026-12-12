@@ -25,7 +25,9 @@ import {
   type BackpressureStateLike,
   type CamundaEffectObservabilityOptions,
   CamundaMetrics,
+  OBSERVABILITY_SETTINGS,
   ObservabilityBridge,
+  type ObservabilitySettings,
   recordBackpressureState,
   toTraceparent,
 } from './effect-observability';
@@ -305,7 +307,12 @@ function isOperation(name: string | symbol): name is string {
 }
 
 /** Merge a `traceparent` into the `OperationOptions` slot of an operation's arguments. */
-function withTraceparent(fn: (...a: any[]) => any, args: any[], traceparent: string): any[] {
+function withTraceparent(
+  fn: (...a: any[]) => any,
+  args: any[],
+  traceparent: string,
+  override = true
+): any[] {
   // Every generated operation method takes its `OperationOptions` as its last declared
   // parameter: `(arg, options)`, `(arg, consistencyManagement, options)`, or — for
   // no-input operations — `(arg?, options?)`.
@@ -315,6 +322,14 @@ function withTraceparent(fn: (...a: any[]) => any, args: any[], traceparent: str
   while (out.length < idx) out.push(undefined);
   const current = out[idx];
   const prev = current && typeof current === 'object' ? current : {};
+  // Without propagation the header is only a correlation key: never displace a
+  // `traceparent` the caller set themselves (it must reach the wire unchanged).
+  if (
+    !override &&
+    prev.headers &&
+    Object.keys(prev.headers).some((k) => k.toLowerCase() === 'traceparent')
+  )
+    return args;
   out[idx] = { ...prev, headers: { ...(prev.headers ?? {}), traceparent } };
   return out;
 }
@@ -350,30 +365,40 @@ function buildEffectClient(
   const logsToEffect =
     observability?.logs === 'effect' || (observability?.logs === undefined && !userTransport);
   const effectTransport = logsToEffect ? bridge.logTransport() : undefined;
-  const sdkOptions: CamundaOptions = {
-    ...clientOptions,
-    ...(bridge.metrics || bridge.tracing
-      ? {
-          telemetry: {
-            ...clientOptions.telemetry,
-            hooks: bridge.hooks(clientOptions.telemetry?.hooks),
-          },
-        }
-      : {}),
-    ...(effectTransport
-      ? {
-          log: {
-            ...clientOptions.log,
-            transport: userTransport
-              ? (e) => {
-                  effectTransport(e);
-                  userTransport(e);
-                }
-              : effectTransport,
-          },
-        }
-      : {}),
+  const observed = bridge.metrics || bridge.tracing;
+  /**
+   * Put the bridge into a set of client options: chain its telemetry hooks before the
+   * caller's, strip the correlation-only `traceparent` when propagation is off, and route
+   * logs to Effect. Used at construction and again for every `configure()`, which
+   * otherwise rebuilds the fetch pipeline without the hooks.
+   */
+  const adapt = (opts: CamundaOptions, initial: boolean): CamundaOptions => {
+    const out: CamundaOptions = { ...opts };
+    if (observed) {
+      out.telemetry = { ...opts.telemetry, hooks: bridge.hooks(opts.telemetry?.hooks) };
+    }
+    if (initial || opts.fetch) {
+      const f = bridge.stripFetch(opts.fetch);
+      if (f) out.fetch = f;
+    }
+    const transport = opts.log?.transport;
+    const toEffect = initial
+      ? logsToEffect
+      : observability?.logs === 'effect' && transport !== undefined;
+    if (toEffect && effectTransport) {
+      out.log = {
+        ...opts.log,
+        transport: transport
+          ? (e) => {
+              effectTransport(e);
+              transport(e);
+            }
+          : effectTransport,
+      };
+    }
+    return out;
   };
+  const sdkOptions = adapt(clientOptions, true);
   const base = createCamundaClient(sdkOptions);
   const cache = new Map<string | symbol, unknown>();
 
@@ -420,11 +445,14 @@ function buildEffectClient(
           const span = yield* Effect.currentSpan.pipe(Effect.option);
           if (span._tag === 'None') return yield* invoke(fn, args);
           const context = (yield* Effect.context<never>()) as Context.Context<never>;
-          const untrack = bridge.track(span.value, context);
-          const traceparent = bridge.propagate ? toTraceparent(span.value) : undefined;
+          // The traceparent is attached even when propagation is off: it is how runtime
+          // HTTP events find this span. Without propagation, the transport wrapper from
+          // `bridge.stripFetch` removes it before the request is sent.
+          const traceparent = toTraceparent(span.value);
+          const untrack = bridge.track(span.value, context, traceparent);
           return yield* invoke(
             fn,
-            traceparent ? withTraceparent(fn, args, traceparent) : args
+            traceparent ? withTraceparent(fn, args, traceparent, bridge.propagate) : args
           ).pipe(
             Effect.tapError((e) =>
               Effect.sync(() => {
@@ -478,11 +506,24 @@ function buildEffectClient(
     return wrapped;
   }
 
+  const settings: ObservabilitySettings = {
+    metrics: bridge.metrics,
+    tracing: bridge.tracing,
+    propagate: bridge.propagate,
+  };
   const handler: ProxyHandler<any> = {
     get(_t, prop: string | symbol) {
       if (prop === 'inner') return base;
+      if (prop === OBSERVABILITY_SETTINGS) return settings;
       if (cache.has(prop)) return cache.get(prop);
-      const value = (base as any)[prop];
+      let value = (base as any)[prop];
+      if (prop === 'configure' && typeof value === 'function') {
+        const configure = value;
+        // `configure()` rebuilds the fetch pipeline from its argument; keep the bridge in it.
+        value = function (this: unknown, next?: CamundaOptions) {
+          return configure.call(base, adapt(next ?? {}, false));
+        };
+      }
       if (typeof value === 'function') {
         const w = wrap(value, prop);
         cache.set(prop, w);

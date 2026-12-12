@@ -36,7 +36,7 @@ import {
   Stream,
 } from 'effect';
 import { CamundaEffect, type DomainError } from './effect';
-import { CamundaMetrics } from './effect-observability';
+import { CamundaMetrics, metricsEnabled } from './effect-observability';
 import type { ActivatedJobResult, TenantFilterEnum, TenantId } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
 import { resolveWorkerTenantScope } from './runtime/workerTenants';
@@ -254,7 +254,7 @@ export function activateJobsStream<R = never>(
     );
     const result = yield* camunda.activateJobs({ ...body, ...tenantScope });
     const jobs = (result?.jobs ?? []) as Job[];
-    if (jobs.length > 0) {
+    if (jobs.length > 0 && metricsEnabled(camunda)) {
       yield* Metric.update(
         Metric.withAttributes(CamundaMetrics.jobsActivated, { job_type: type }),
         jobs.length
@@ -390,11 +390,14 @@ function processJob<A extends CompleteVars, R>(
     : config.handler(job);
 
   const attrs = { job_type: config.type };
+  // Every job metric honours the client's `observability.metrics` switch.
+  const ifMetrics = (eff: Effect.Effect<void>): Effect.Effect<void, never, CamundaEffect> =>
+    Effect.flatMap(CamundaEffect, (c) => (metricsEnabled(c) ? eff : Effect.void));
   const count = (metric: Metric.Counter<number>) =>
-    Metric.update(Metric.withAttributes(metric, attrs), 1);
+    ifMetrics(Metric.update(Metric.withAttributes(metric, attrs), 1));
   // Handler duration on the Effect `Clock` (virtual under `TestClock`), recorded for
   // every outcome the handler reaches (success, typed failure, defect).
-  const timed: Effect.Effect<A, JobError, R> = Effect.gen(function* () {
+  const timed: Effect.Effect<A, JobError, CamundaEffect | R> = Effect.gen(function* () {
     const start = yield* Clock.currentTimeMillis;
     return yield* handled.pipe(
       Effect.onExit((exit) =>
@@ -402,9 +405,11 @@ function processJob<A extends CompleteVars, R>(
           ? Effect.void
           : Clock.currentTimeMillis.pipe(
               Effect.flatMap((end) =>
-                Metric.update(
-                  Metric.withAttributes(CamundaMetrics.jobHandlerDuration, attrs),
-                  end - start
+                ifMetrics(
+                  Metric.update(
+                    Metric.withAttributes(CamundaMetrics.jobHandlerDuration, attrs),
+                    end - start
+                  )
                 )
               )
             )
