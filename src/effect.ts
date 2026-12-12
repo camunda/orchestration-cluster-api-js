@@ -395,7 +395,13 @@ export function createCamundaEffectClient(options?: CamundaEffectOptions): Camun
   return buildEffectClient(options, Context.empty());
 }
 
-function buildEffectClient(
+/**
+ * Build an Effect client whose out-of-fiber SDK events (logs, HTTP retries) fall back to
+ * `fallbackContext` (the services of the fiber providing a layer). Shared by {@link layer}
+ * and `layerFromConfig()`. Internal: not re-exported from the `./effect` entry.
+ * @internal
+ */
+export function buildEffectClient(
   options: CamundaEffectOptions | undefined,
   fallbackContext: Context.Context<never>
 ): CamundaEffectClient {

@@ -23,8 +23,12 @@
 // `tests/dist-usage.smoke.mjs`.
 
 import { Config, ConfigProvider, Effect, Layer, Option, Redacted } from 'effect';
-import { CamundaEffect, type CamundaEffectClient, createCamundaEffectClient } from './effect';
-import type { CamundaOptions } from './gen/CamundaClient';
+import {
+  buildEffectClient,
+  CamundaEffect,
+  type CamundaEffectClient,
+  type CamundaEffectOptions,
+} from './effect';
 import {
   aliases,
   allKeys,
@@ -41,7 +45,7 @@ import { Secret } from './runtime/secret';
 import { CamundaConfigurationError } from './runtime/unifiedConfiguration';
 
 /** Options accepted alongside `Config`-sourced configuration. */
-export type CamundaConfigLayerOptions = Omit<CamundaOptions, 'config' | 'env'>;
+export type CamundaConfigLayerOptions = Omit<CamundaEffectOptions, 'config' | 'env'>;
 
 /**
  * The configuration {@link camundaConfig} resolves: every SCHEMA key mapped to its declared
@@ -343,8 +347,14 @@ export function layerFromConfig(
   options?: CamundaConfigLayerOptions
 ): Layer.Layer<CamundaEffect, Config.ConfigError> {
   return Layer.effect(CamundaEffect)(
-    Effect.all([resolveConfigSkipping(structurallyOverriddenKeys(options)), telemetryLogEnv]).pipe(
-      Effect.flatMap(([{ effective, present }, telemetryEnv]) => {
+    Effect.all([
+      resolveConfigSkipping(structurallyOverriddenKeys(options)),
+      telemetryLogEnv,
+      // The services of the fiber building the layer (its `Logger`, `MetricRegistry`, …),
+      // so out-of-fiber SDK events land in the caller's pipeline — as with `layer()`.
+      Effect.context<never>(),
+    ]).pipe(
+      Effect.flatMap(([{ effective, present }, telemetryEnv, context]) => {
         // Forward ONLY keys the provider actually supplied as explicit overrides. A key left
         // at its SCHEMA default is intentionally omitted so the SDK fills it itself: the
         // Promise client treats `opts.config` as *user intent* (it decides `userSetStrategy`
@@ -367,15 +377,18 @@ export function layerFromConfig(
         }
         try {
           return Effect.succeed(
-            createCamundaEffectClient({
-              ...options,
-              config: overrides as EnvOverrides,
-              // Suppress env-hydration (and the env-based telemetry auto-enable check) so the
-              // ConfigProvider is the sole source of configuration.
-              // A blank CAMUNDA_SDK_TELEMETRY_LOG is forwarded as-is so the auto-enable check
-              // sees exactly what env-hydration would (see telemetryLogEnv).
-              env: telemetryEnv,
-            }) satisfies CamundaEffectClient
+            buildEffectClient(
+              {
+                ...options,
+                config: overrides as EnvOverrides,
+                // Suppress env-hydration (and the env-based telemetry auto-enable check) so the
+                // ConfigProvider is the sole source of configuration.
+                // A blank CAMUNDA_SDK_TELEMETRY_LOG is forwarded as-is so the auto-enable check
+                // sees exactly what env-hydration would (see telemetryLogEnv).
+                env: telemetryEnv,
+              },
+              context
+            ) satisfies CamundaEffectClient
           );
         } catch (e) {
           // Client construction validates cross-field config (e.g. a lone mTLS cert path,
