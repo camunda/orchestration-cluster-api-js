@@ -699,9 +699,6 @@ export const MAX_MARKER_LENGTH = 16;
 /** Bound on the marker-collision cleanup passes (each pass is linear). */
 const MAX_CLEANUP_PASSES = 2;
 
-const isHighSurrogate = (c: number) => c >= 0xd800 && c <= 0xdbff;
-const isLowSurrogate = (c: number) => c >= 0xdc00 && c <= 0xdfff;
-
 function redactPrepared(text: string, prep: Prepared): string {
   let truncated = false;
   if (text.length > prep.inputCap) {
@@ -709,12 +706,9 @@ function redactPrepared(text: string, prep: Prepared): string {
     // Never split a surrogate pair at the cap: a lone high surrogate is not a character of
     // the input, so the cut falls before the whole code point (#937).
     let cap = prep.inputCap;
-    if (
-      cap > 0 &&
-      isHighSurrogate(text.charCodeAt(cap - 1)) &&
-      isLowSurrogate(text.charCodeAt(cap))
-    )
-      cap--;
+    // A code point above U+FFFF starting at cap - 1 is exactly a high surrogate there followed
+    // by a low surrogate at cap.
+    if (cap > 0 && (text.codePointAt(cap - 1) ?? 0) > 0xffff) cap--;
     text = text.slice(0, cap);
     // Cut before the earliest occurrence still in progress at the cap, so the kept text holds no
     // fragment of a secret. Cutting the input (not trimming the output) keeps the boundary exact
