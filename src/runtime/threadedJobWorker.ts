@@ -365,6 +365,28 @@ export class ThreadedJobWorker {
   // ─── Job dispatch ───
 
   private _drainQueue() {
+    // Re-entrancy guard: a dispatch that fails synchronously releases its permit and calls
+    // back into _drainQueue. Recursing once per job would overflow the stack on a large
+    // batch of undispatchable jobs, so a nested call only asks the running loop to go again.
+    if (this._draining) {
+      this._drainRequested = true;
+      return;
+    }
+    this._draining = true;
+    try {
+      do {
+        this._drainRequested = false;
+        this._drainQueueOnce();
+      } while (this._drainRequested);
+    } finally {
+      this._draining = false;
+    }
+  }
+
+  private _draining = false;
+  private _drainRequested = false;
+
+  private _drainQueueOnce() {
     this._log.trace(() => [
       'drain.start',
       {
@@ -456,15 +478,17 @@ export class ThreadedJobWorker {
   ): void {
     // Through the activation's terminal state machine, as the automatic action: skipped
     // when the handler already sent a terminal command (directly or via a job helper).
+    // The handler has settled: release its permit now. Its terminal commands (and this
+    // automatic failure, queued behind them) settle in the background, so a stalled HTTP
+    // request cannot hold worker capacity; stopGracefully still waits for them.
     this._trackBackground(terminalActionsSettled(raw));
-    runTerminalAction(raw, 'fail', () => this._failJob(raw, errorMessage, failOptions), {
-      automatic: true,
-    })
-      .catch(() => undefined)
-      .finally(() => {
-        this._decrementOnce();
-        this._drainQueue();
-      });
+    this._trackBackground(
+      runTerminalAction(raw, 'fail', () => this._failJob(raw, errorMessage, failOptions), {
+        automatic: true,
+      }).catch(() => undefined)
+    );
+    this._decrementOnce();
+    this._drainQueue();
   }
 
   /** Track work that runs after its permit was released, so stopGracefully waits for it. */

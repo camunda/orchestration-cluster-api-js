@@ -376,18 +376,25 @@ export function runTerminalAction(
  * Copy and freeze a terminal command's request when it is issued, so mutating the caller's
  * payload while the command is queued behind earlier ones cannot change what is sent.
  * A payload that cannot be cloned is sent as a shallow frozen copy (the send rejects it).
+ * `pinned` fields (the job identity) are re-applied after normalization.
  */
-function snapshotRequest<T extends object>(req: T): T {
+function snapshotRequest<T extends object>(req: T, pinned?: Partial<T>): T {
   const toJson = (v: unknown) =>
     JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
   let copy: T;
+  let wire: string | undefined;
   try {
-    const wire = toJson(req);
-    copy = structuredClone(req);
-    // Cloning drops prototypes (a class's toJSON): keep what would have been sent.
-    if (toJson(copy) !== wire) copy = JSON.parse(wire);
+    wire = toJson(req);
   } catch {
     return Object.freeze({ ...req });
+  }
+  try {
+    copy = structuredClone(req);
+    // Cloning drops prototypes (a class's toJSON): keep what would have been sent.
+    if (toJson(copy) !== wire) copy = JSON.parse(wire as string);
+  } catch {
+    // structuredClone rejects functions etc.; the wire form is still a deep copy.
+    copy = wire === undefined ? ({ ...req } as T) : JSON.parse(wire);
   }
   const seen = new Set<unknown>();
   const freeze = (v: unknown) => {
@@ -398,6 +405,8 @@ function snapshotRequest<T extends object>(req: T): T {
     for (const k of Object.keys(v)) freeze((v as any)[k]);
     Object.freeze(v);
   };
+  // A caller's own toJSON may omit fields the helper injected (the job identity): restore them.
+  if (pinned) Object.assign(copy, pinned);
   freeze(copy);
   return copy;
 }
@@ -430,19 +439,26 @@ export function enrichActivatedJob(
     log,
     clock: { now: () => clock.now(), sleep: (ms, signal) => clock.sleep(ms, signal) },
   };
+  const pinnedIdentity = (): any => ({
+    jobKey: id.jobKey,
+    ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
+  });
   job.complete = async (
     variables: { [k: string]: any } = {},
     result?: JobResult,
     options?: JobCompletionOptions
   ): Promise<JobActionReceipt> => {
     try {
-      const request = snapshotRequest({
-        ...(options ?? {}),
-        variables,
-        jobKey: id.jobKey,
-        ...(result !== undefined && { result }),
-        ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
-      });
+      const request = snapshotRequest(
+        {
+          ...(options ?? {}),
+          variables,
+          jobKey: id.jobKey,
+          ...(result !== undefined && { result }),
+          ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
+        },
+        pinnedIdentity()
+      );
       await runTerminalAction(job, 'complete', () =>
         client.completeJob(request, jobCommandCallOptions(job))
       );
@@ -453,11 +469,14 @@ export function enrichActivatedJob(
   };
   job.fail = async (reason: JobFailureConfiguration): Promise<JobActionReceipt> => {
     try {
-      const request = snapshotRequest({
-        ...reason,
-        jobKey: id.jobKey,
-        ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
-      });
+      const request = snapshotRequest(
+        {
+          ...reason,
+          jobKey: id.jobKey,
+          ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
+        },
+        pinnedIdentity()
+      );
       await runTerminalAction(job, 'fail', () =>
         client.failJob(request, jobCommandCallOptions(job))
       );
@@ -468,11 +487,14 @@ export function enrichActivatedJob(
   };
   job.error = async (error: JobErrorRequest): Promise<JobActionReceipt> => {
     try {
-      const request = snapshotRequest({
-        ...error,
-        jobKey: id.jobKey,
-        ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
-      });
+      const request = snapshotRequest(
+        {
+          ...error,
+          jobKey: id.jobKey,
+          ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
+        },
+        pinnedIdentity()
+      );
       await runTerminalAction(job, 'error', () =>
         client.throwJobError(request, jobCommandCallOptions(job))
       );
