@@ -332,13 +332,26 @@ jobs:
           # [skip ci] is required: unlike GITHUB_TOKEN, a GitHub App token re-triggers
           # workflows, so without it this push would start another release run.
           git commit -m "chore(release): v${{ steps.next_version.outputs.version }} [skip ci]"
-          if git push origin "HEAD:${REF}"; then exit 0; fi
+          if git push origin "HEAD:${REF}" 2> "$RUNNER_TEMP/push.err"; then cat "$RUNNER_TEMP/push.err" >&2; exit 0; fi
+          cat "$RUNNER_TEMP/push.err" >&2
+          # Only a non-fast-forward rejection can mean "superseded". Any other failure
+          # (permissions, branch protection, hooks, network) stays fatal.
+          if ! grep -Eq '\[rejected\].*\((fetch first|non-fast-forward)\)' "$RUNNER_TEMP/push.err"; then
+            echo "::error::Push to ${REF} failed for a reason other than a non-fast-forward rejection."
+            exit 1
+          fi
           # Superseded: PRs merged while this run built and tested. The release must be
           # exactly the commit this run tested and scanned, so never rebase onto the newer
           # commits. Their push started a newer run (queued behind this one by the
           # concurrency group), which releases everything, so stand down.
           git fetch --quiet origin "refs/heads/${REF}"
           REMOTE=$(git rev-parse FETCH_HEAD)
+          # If our own release commit is on the remote, the push landed despite the error:
+          # this run is not superseded and must publish.
+          if git merge-base --is-ancestor HEAD "$REMOTE"; then
+            echo "Release commit $(git rev-parse --short HEAD) is already on ${REF}; continuing."
+            exit 0
+          fi
           if [ "$REMOTE" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
             echo "::notice title=Release superseded::${REF} moved from ${GITHUB_SHA:0:10} to ${REMOTE:0:10} during this run. Nothing was published; the run for the newer commit releases these changes."
             echo "superseded=true" >> "$GITHUB_OUTPUT"
