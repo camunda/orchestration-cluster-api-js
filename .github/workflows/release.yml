@@ -398,7 +398,7 @@ jobs:
             echo "::warning::Push to ${REF} reported failure, but ${REF} is at this run's bump commit ${LOCAL:0:10}; continuing."
             exit 0
           fi
-          if [ "$REMOTE" != "$GITHUB_SHA" ] && ! git merge-base --is-ancestor "$LOCAL" "$REMOTE" && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE" && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
+          if [ "$REMOTE" != "$GITHUB_SHA" ] && ! git merge-base --is-ancestor "$LOCAL" "$REMOTE" && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
             echo "::notice title=Release superseded::${REF} moved from ${GITHUB_SHA:0:10} to ${REMOTE:0:10} during this run. Nothing was published; the run for the newer commit releases these changes."
             echo "superseded=true" >> "$GITHUB_OUTPUT"
             exit 0
