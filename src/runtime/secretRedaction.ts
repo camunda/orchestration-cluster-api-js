@@ -33,12 +33,17 @@ import { stripTrailingEquals } from './linearText';
  *    further cut before any occurrence that crosses the cut and before the earliest in-progress
  *    occurrence (ring frontier / automaton suffix); TRUNCATED is appended only if it cannot form
  *    a secret with the kept head.
- * 4. Bounded work. Each scan performs at most (cap + 1) x costPerChar matcher state updates
- *    (2 x that for the one truncation scan, which also walks the written cells of the frontier),
- *    and cap x costPerChar <= REDACT_WORK_BUDGET (cap = min(MAX_REDACT_INPUT, budget/cost)), for
- *    any input, including adversarial near misses and many overlapping needles. A redaction runs
- *    a bounded number of scans (truncation, one pass, <= MAX_CLEANUP_PASSES cleanups, collision
- *    checks on short strings).
+ * 4. Bounded work. A scan over a string of length n performs at most (n + 1) x costPerChar
+ *    matcher state updates (2 x that for the truncation scan, which also walks the written cells
+ *    of the frontier), and cap x costPerChar <= REDACT_WORK_BUDGET (cap = min(MAX_REDACT_INPUT,
+ *    budget/cost)), for any input, including adversarial near misses and many overlapping
+ *    needles. The truncation scan and the first pass scan the (capped) input, n <= cap. The
+ *    collision check and cleanup passes scan replacement-EXPANDED output: every input character
+ *    becomes at most MAX_MARKER_LENGTH output characters (a 1-character span replaced by the
+ *    longest marker), so there n <= MAX_MARKER_LENGTH x cap and one such scan is bounded by
+ *    (MAX_MARKER_LENGTH x cap + 1) x costPerChar. Cleanup passes only remove text. A redaction
+ *    runs a bounded number of scans (truncation, one pass, <= MAX_CLEANUP_PASSES + 1 collision
+ *    checks and <= MAX_CLEANUP_PASSES cleanups, collision checks on short strings).
  */
 
 export const REDACTED = '[REDACTED]';
@@ -685,6 +690,10 @@ function scan(text: string, p: Prepared, withPartial: boolean): Scan {
   return { spans: [...a.spans, ...b.spans], partial: Math.min(a.partial, b.partial) };
 }
 
+const MARKERS = [REDACTED, '[***]', '[secret removed]', '#'];
+/** Longest marker: the per-character expansion bound of a pass (see INVARIANTS 4). */
+export const MAX_MARKER_LENGTH = 16;
+
 /** Bound on the marker-collision cleanup passes (each pass is linear). */
 const MAX_CLEANUP_PASSES = 2;
 
@@ -704,7 +713,7 @@ function redactPrepared(text: string, prep: Prepared): string {
   }
   const collides = (m: string) => findSpans(m, prep).length > 0;
   // A marker that contains a configured form would itself leak it; fall back to removal.
-  const marker = [REDACTED, '[***]', '[secret removed]', '#'].find((m) => !collides(m)) ?? '';
+  const marker = MARKERS.find((m) => !collides(m)) ?? '';
   const pass = (text: string, marker: string): string => {
     const spans = findSpans(text, prep);
     let out = text;

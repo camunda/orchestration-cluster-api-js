@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createInstrumentedRedactor,
   MAX_JSON_ESCAPE_DEPTH,
+  MAX_MARKER_LENGTH,
   MAX_REDACT_INPUT,
   REDACT_WORK_BUDGET,
   REDACTED,
@@ -312,6 +313,32 @@ describe('redaction: worst-case work bound', () => {
     expect(res.maxScanWork).toBeLessThanOrEqual(2 * (REDACT_WORK_BUDGET + res.costPerChar));
     // Safety net for loaded runners, not the correctness signal (the work counter above is).
     expect(elapsed).toBeLessThan(20_000);
+  });
+
+  it('collision and cleanup scans over replacement-expanded output stay within the output-length bound', () => {
+    // Replacements longer than the secrets: every other character is a 1-character secret, so
+    // the first pass's output is ~ (1 + marker) / 2 x the input. The collision check scans that
+    // expanded output, which the documented bound covers via MAX_MARKER_LENGTH.
+    expect(Math.max(...['[REDACTED]', '[***]', '[secret removed]', '#'].map((m) => m.length))).toBe(
+      MAX_MARKER_LENGTH
+    );
+    for (const secrets of [['x'], ['R'], ['R', 'E', 'D', 'A', 'C', 'T', '[', ']']]) {
+      const inst = createInstrumentedRedactor(secrets, 4000);
+      const text = 'x.R.'.repeat(inst.inputCap / 4 + 10);
+      const out = inst.redact(text);
+      for (const s of secrets) expect(out).not.toContain(s);
+      const work = inst.maxScanWork();
+      expect(work).toBeLessThanOrEqual(
+        2 * (MAX_MARKER_LENGTH * inst.inputCap + 1) * inst.costPerChar
+      );
+    }
+    // The expanded scan really exceeds the input-length bound (so the output bound is needed).
+    const inst = createInstrumentedRedactor(['x'], 4000);
+    inst.redact('x.'.repeat(1990));
+    expect(inst.maxScanWork()).toBeGreaterThan((inst.inputCap + 1) * inst.costPerChar);
+    expect(inst.maxScanWork()).toBeLessThanOrEqual(
+      (MAX_MARKER_LENGTH * inst.inputCap + 1) * inst.costPerChar
+    );
   });
 
   it('frontier work stays within the counted bound for long secrets (only written cells are visited)', () => {

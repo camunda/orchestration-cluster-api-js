@@ -110,7 +110,9 @@ const FN = {
   // 187 KB: large-secret redaction (#853) — capping over-long input before any secret
   // fragment and keeping prefixes whose trailing escape cannot encode the next character —
   // took the core to ~186.4 KB.
-  coreBudget: 187 * 1024,
+  // 188 KB: #853 redaction safety boundary — the frontier walk that keeps truncated output free
+  // of secret fragments, and the documented output-length work bound — took the core to ~187.1 KB.
+  coreBudget: 188 * 1024,
   opBudget: 96 * 1024,
 };
 
