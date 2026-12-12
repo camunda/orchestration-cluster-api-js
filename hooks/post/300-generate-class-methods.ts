@@ -95,6 +95,22 @@ function requiredPropsOf(schema: SpecSchema, schemas: Record<string, SpecSchema>
 }
 
 /**
+ * Operation ids whose request body is declared but not required
+ * (`requestBody.required !== true`). Callers may omit the body (issue #393).
+ */
+export function loadOptionalBodyOps(specPath: string = BUNDLED_SPEC_PATH): Set<string> {
+  const spec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+  const out = new Set<string>();
+  for (const item of Object.values<any>(spec?.paths || {})) {
+    for (const op of Object.values<any>(item || {})) {
+      if (op?.operationId && op.requestBody && op.requestBody.required !== true)
+        out.add(op.operationId);
+    }
+  }
+  return out;
+}
+
+/**
  * Operation ids whose request body declares content types but no schema
  * (e.g. cancel/resume/suspendBatchOperation). The destructured rest of the input
  * is always `{}` for these, so they must send no body rather than `{}` (issue #862).
@@ -208,10 +224,12 @@ async function main() {
     optionalTenantIdVariants: string[][];
     optionalTenantIdsInBody: boolean;
     schemalessBody: boolean;
+    bodyOptional: boolean;
   }
   const ops: OpMeta[] = [];
   const componentSchemas = loadComponentSchemas();
   const schemalessBodyOps = loadSchemalessBodyOps();
+  const optionalBodyOps = loadOptionalBodyOps();
   for (const op of metadata.operations) {
     const originalId = op.operationId;
     const opId = sanitize(originalId);
@@ -230,6 +248,7 @@ async function main() {
       pathParams: op.pathParams || [],
       queryParams: op.queryParams || [],
       schemalessBody: schemalessBodyOps.has(originalId),
+      bodyOptional: op.hasRequestBody && optionalBodyOps.has(originalId),
       ...tenant,
     });
   }
@@ -260,7 +279,16 @@ async function main() {
     // Build unified Input type (domain-only).
     const pieces: string[] = [];
     if (o.pathParams.length || o.queryParams.length || o.hasBody) {
-      if (o.hasBody) pieces.push(`${o.opId}Body`);
+      // An optional body combined with required path/query inputs (issue #393): the body
+      // fields are flattened into the input, so allow either the full body or none of it.
+      const bodyMayBeOmitted =
+        o.bodyOptional && (o.pathParams.length > 0 || o.queryParams.length > 0);
+      if (o.hasBody)
+        pieces.push(
+          bodyMayBeOmitted
+            ? `(${o.opId}Body | { [K in keyof ${o.opId}Body]?: never })`
+            : `${o.opId}Body`
+        );
       const extras: string[] = [];
       for (const pp of o.pathParams) extras.push(`${pp}: ${o.opId}PathParam_${pp}`);
       for (const qp of o.queryParams)
@@ -354,8 +382,21 @@ export type ${o.opId}Consistency = {
       o.opId === 'createDeployment' ? 'ExtendedDeploymentResult' : `_DataOf<typeof Sdk.${o.opId}>`;
     const hasInput = Boolean(o.hasBody || o.pathParams.length || o.queryParams.length);
     const cmParam = `/** Management of eventual consistency **/ consistencyManagement: ${o.opId}Consistency`;
+    // Input may be omitted when the spec says the body is optional and there are no
+    // required path/query params (issue #393). An optional positional parameter cannot
+    // precede the required consistency parameter, so eventual ops take `| undefined`.
+    const inputOptional =
+      o.hasBody &&
+      o.bodyOptional &&
+      o.pathParams.length === 0 &&
+      o.queryParams.every((q) => !q.required);
+    const inputParam = !inputOptional
+      ? `input: ${o.opId}Input`
+      : o.eventual
+        ? `input: ${o.opId}Input | undefined`
+        : `input?: ${o.opId}Input`;
     const publicParams = [
-      ...(hasInput ? [`input: ${o.opId}Input`] : []),
+      ...(hasInput ? [inputParam] : []),
       ...(o.eventual ? [cmParam] : []),
       'options?: OperationOptions',
     ].join(', ');
@@ -410,7 +451,13 @@ export type ${o.opId}Consistency = {
       if (o.hasBody && o.schemalessBody) {
         // No body schema: never send the leftover `{}` from destructuring (issue #862).
         methods.push(
-          "      envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;"
+          "      envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;"
+        );
+      } else if (o.hasBody && o.bodyOptional && allParamNames.length) {
+        // Optional body flattened next to path/query params: send no body when the caller
+        // supplied no body fields, instead of the leftover `{}` from destructuring (#393).
+        methods.push(
+          "      envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;"
         );
       } else if (o.hasBody) methods.push('      envelope.body = _body;');
       if (o.hasBody && o.optionalTenantIdInBody) {
@@ -439,7 +486,7 @@ export type ${o.opId}Consistency = {
         // absent so downstream behavior matches "no default" semantics. See issue #170.
         // With tenantFilter ASSIGNED the server ignores tenantIds, so leave them alone (#647).
         methods.push(
-          "      if (envelope.body && envelope.body.tenantFilter !== 'ASSIGNED' && this._config.defaultTenantId !== undefined && this._config.defaultTenantId !== null && (!Array.isArray(envelope.body.tenantIds) || envelope.body.tenantIds.length === 0)) {"
+          `      if (${o.bodyOptional ? '(envelope.body === undefined || envelope.body)' : 'envelope.body'} && envelope.body?.tenantFilter !== 'ASSIGNED' && this._config.defaultTenantId !== undefined && this._config.defaultTenantId !== null && (!Array.isArray(envelope.body?.tenantIds) || envelope.body.tenantIds.length === 0)) {`
         );
         // Shallow copy, same aliasing rationale as the singular tenantId case above.
         methods.push(

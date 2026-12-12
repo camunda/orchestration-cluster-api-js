@@ -20,6 +20,7 @@ const ROOT = process.cwd();
 const METADATA_PATH = path.join(ROOT, 'external-spec/bundled/spec-metadata.json');
 const OUT_DIR = path.join(ROOT, 'src/facade');
 const OUT_FILE = path.join(OUT_DIR, 'operations.gen.ts');
+const SPEC_PATH = path.join(ROOT, 'external-spec/bundled/rest-api.bundle.json');
 const SDK_GEN_PATH = path.join(ROOT, 'src/gen/sdk.gen.ts');
 
 function capitalizeFirst(id: string): string {
@@ -41,6 +42,16 @@ async function main() {
     tags?: string[];
     eventual: boolean;
     verb: string;
+    bodyOptional: boolean;
+  }
+  // Operations whose requestBody is not required (issue #393): callers may omit the body.
+  const optionalBodyOps = new Set<string>();
+  if (fs.existsSync(SPEC_PATH)) {
+    const spec = JSON.parse(fs.readFileSync(SPEC_PATH, 'utf8'));
+    for (const item of Object.values<any>(spec?.paths || {}))
+      for (const op of Object.values<any>(item || {}))
+        if (op?.operationId && op.requestBody && op.requestBody.required !== true)
+          optionalBodyOps.add(op.operationId);
   }
   const allOps: OpMeta[] = [];
   const bodyOnlyOps: OpMeta[] = [];
@@ -87,6 +98,7 @@ async function main() {
       tags: op.tags,
       eventual: op.eventuallyConsistent,
       verb: op.method.toLowerCase(),
+      bodyOptional: optionalBodyOps.has(originalId),
     };
     (meta as any).originalOpId = originalId; // preserve for deprecated alias emission
     allOps.push(meta);
@@ -163,16 +175,19 @@ async function main() {
         lines.push(inject);
       } else lines.push(jsdoc);
     }
+    // Optional bodies are omitted from the request when not supplied (issue #393).
+    const bodyArg = op.bodyOptional ? '...(body !== undefined ? { body } : {})' : 'body';
     if (op.eventual) {
       // Eventually consistent body-only operation: single signature (body + consistency opts)
+      const bodyType = op.bodyOptional ? `_${op.opId}_Body | undefined` : `_${op.opId}_Body`;
       lines.push(
-        `export function ${op.opId}(body: _${op.opId}_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _${op.opId}>> }): CancelablePromise<_DataOf<typeof _${op.opId}>> {`
+        `export function ${op.opId}(body: ${bodyType}, ec: { consistency: ConsistencyOptions<_DataOf<typeof _${op.opId}>> }): CancelablePromise<_DataOf<typeof _${op.opId}>> {`
       );
       lines.push(
         `  if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');`
       );
       lines.push(
-        `  const invoke = () => toCancelable(signal => _${op.opId}({ body, signal }).then((r:any)=> (r as any).data));`
+        `  const invoke = () => toCancelable(signal => _${op.opId}({ ${bodyArg}, signal }).then((r:any)=> (r as any).data));`
       );
       lines.push(
         `  return eventualPoll('${(op as any).originalOpId}', ${op.verb === 'get'}, invoke, { ...ec.consistency, pollDefaultMs: facadePollDefaultMs() });`
@@ -181,10 +196,10 @@ async function main() {
     } else {
       // Simple body-only operation: single signature accepting raw body
       lines.push(
-        `export function ${op.opId}(body: _${op.opId}_Body): CancelablePromise<_DataOf<typeof _${op.opId}>> {`
+        `export function ${op.opId}(body${op.bodyOptional ? '?' : ''}: _${op.opId}_Body): CancelablePromise<_DataOf<typeof _${op.opId}>> {`
       );
       lines.push(
-        `  return toCancelable(signal => _${op.opId}({ body, signal }).then((r:any)=> (r as any).data));`
+        `  return toCancelable(signal => _${op.opId}({ ${bodyArg}, signal }).then((r:any)=> (r as any).data));`
       );
       lines.push('}');
     }

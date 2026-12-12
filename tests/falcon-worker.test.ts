@@ -247,6 +247,35 @@ describe('CAMUNDA_WORKER_TRANSPORT', () => {
     c.stopAllWorkers();
   });
 
+  // Issue #916: a 5xx ack other than 503 means the command may have been applied.
+  for (const status of [500, 502, 504] as const) {
+    it(`a ${status} ack is an unknown outcome: one command, no REST resend, no failJob, slot freed`, async () => {
+      let outcome: any;
+      const { c, ws, calls } = await nanoWorker(async (job) => {
+        try {
+          return await job.complete();
+        } catch (e) {
+          outcome = e;
+          throw e;
+        }
+      });
+      await vi.waitFor(() => expect(ws.sentOfType('completeJob')).toHaveLength(1));
+      ws.serverSend({
+        type: 'commandResult',
+        corr: ws.sentOfType('completeJob')[0].corr,
+        status,
+      });
+      await vi.waitFor(() => expect(outcome?.outcomeUnknown).toBe(true));
+      expect(outcome.status).toBe(status);
+      await vi.waitFor(() => expect(ws.sentOfType('jobCredits')).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(ws.sentOfType('completeJob')).toHaveLength(1);
+      expect(ws.sentOfType('failJob')).toHaveLength(0);
+      expect(calls.some((u) => u.includes('/v2/jobs/9/'))).toBe(false);
+      c.stopAllWorkers();
+    });
+  }
+
   it('a link drop with the ack outstanding is an unknown outcome: no failJob follows', async () => {
     let outcome: any;
     const { c, ws } = await nanoWorker(async (job) => {

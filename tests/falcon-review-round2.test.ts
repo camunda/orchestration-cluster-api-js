@@ -72,6 +72,29 @@ describe('Falcon command errors are attributed job-command failures', () => {
     t.close();
   });
 
+  // Issue #916: every 5xx ack except 503 (backpressure, not applied) is outcome-unknown.
+  it.each([
+    ['completeJob', { jobKey: '7' }, 504],
+    ['failJob', { jobKey: '7', retries: 0 }, 504],
+    ['throwJobError', { jobKey: '7', errorCode: 'E' }, 504],
+    ['completeJob', { jobKey: '7' }, 502],
+    ['completeJob', { jobKey: '7' }, 500],
+  ])('%s answered %o, status %i, is outcome-unknown and not resent', async (op, req, status) => {
+    const { t, ws } = await connected();
+    const rest = restSpy();
+    const c: any = falconCommandClient(rest, t);
+    const p = c[op](req);
+    const frame = ws.sent.map((s) => JSON.parse(s)).find((f) => f.jobKey);
+    ws.serverSend({ type: 'commandResult', corr: frame.corr, status });
+    const err = await p.catch((e: unknown) => e);
+    expect(err.outcomeUnknown).toBe(true);
+    expect(err.status).toBe(status);
+    expect(classifyJobCommandFailure(err, '7')).toBe('unknown');
+    expect((rest as any)[op]).not.toHaveBeenCalled();
+    expect(ws.sent.map((s) => JSON.parse(s)).filter((f) => f.jobKey)).toHaveLength(1);
+    t.close();
+  });
+
   it('an unknown outcome is classified as unknown', async () => {
     const { t, ws } = await connected();
     const c: any = falconCommandClient(restSpy(), t);

@@ -82,8 +82,8 @@ function abortError(): Error {
   return e;
 }
 
-function limitOf(body: SearchBody): number | undefined {
-  const l = body.page?.limit;
+function limitOf(body: SearchBody | undefined): number | undefined {
+  const l = body?.page?.limit;
   return typeof l === 'number' ? l : undefined;
 }
 
@@ -111,10 +111,12 @@ function advancePage(
  * when no further page exists. Pure — the async generator is built on top of it.
  */
 export function nextPageRequest<TItem, TBody extends SearchBody>(
-  body: TBody,
+  requestBody: TBody | undefined,
   response: SearchResponse<TItem>,
   mode: PaginationMode = 'auto'
 ): TBody | null {
+  // An omitted search body (optional per spec, issue #393) is an empty request.
+  const body = (requestBody ?? {}) as TBody;
   const limit = limitOf(body);
   const count = response.items.length;
 
@@ -178,7 +180,8 @@ export function paginate<TItem, TBody extends SearchBody>(
   const { signal, maxPages = Number.POSITIVE_INFINITY, mode = 'auto' } = opts;
 
   async function* pages(): AsyncGenerator<SearchResponse<TItem>, void, void> {
-    let current: TBody = body;
+    // An omitted search body (optional per spec, issue #393) is an empty request.
+    let current: TBody = (body ?? {}) as TBody;
     let fetched = 0;
 
     while (true) {
