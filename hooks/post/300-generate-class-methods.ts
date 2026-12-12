@@ -590,7 +590,7 @@ export type ${o.opId}Consistency = {
       if (o.eventual) {
         methods.push('      const invoke = () => toCancelable(()=>call());');
         methods.push(
-          `      if (useConsistency) return eventualPoll('${o.originalOpId}', ${o.verb === 'get'}, invoke, { ...useConsistency, logger: this._log, clock: this._clock, random: this._random });`
+          `      if (useConsistency) return eventualPoll('${o.originalOpId}', ${o.verb === 'get'}, invoke, { ...useConsistency, logger: this._log, clock: this._clock, random: this._random, pollDefaultMs: this._config.eventual?.pollDefaultMs });`
         );
         methods.push('      return invoke();');
       } else {
@@ -658,7 +658,7 @@ export type ${o.opId}Consistency = {
       if (o.eventual) {
         methods.push('      const invoke = () => toCancelable(()=>call());');
         methods.push(
-          `      if (useConsistency) return eventualPoll('${o.originalOpId}', true, invoke, { ...useConsistency, logger: (this as any)._log, clock: (this as any)._clock, random: (this as any)._random });`
+          `      if (useConsistency) return eventualPoll('${o.originalOpId}', true, invoke, { ...useConsistency, logger: (this as any)._log, clock: (this as any)._clock, random: (this as any)._random, pollDefaultMs: (this as any)._config?.eventual?.pollDefaultMs });`
         );
         methods.push('      return invoke();');
       } else {
