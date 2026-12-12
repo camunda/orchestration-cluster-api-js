@@ -114,6 +114,11 @@ const FN = {
   // worker modules. That left the core ~26 B over 184 KB (~188.44 KB).
   // 186 KB: OAuth token cache compatibility (#740) — validating/upgrading cached entries
   // and disabling the disk cache after a write/remove failure — took the core to ~185.2 KB.
+  // 187 KB: large-secret redaction (#853) — capping over-long input before any secret
+  // fragment and keeping prefixes whose trailing escape cannot encode the next character —
+  // took the core to ~186.4 KB.
+  // 188 KB: #853 redaction safety boundary — the frontier walk that keeps truncated output free
+  // of secret fragments, and the documented output-length work bound — took the core to ~187.1 KB.
   // 188 KB: HTTP retry telemetry events, traceparent on HTTP events and caller-supplied
   // OperationOptions.headers (#470), framework-neutral hooks the /effect metrics and
   // tracing consume, took the core to ~185 KB.
