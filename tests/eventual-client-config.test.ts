@@ -51,6 +51,14 @@ describe('eventual consistency uses client config, not process.env', () => {
     for (const c of calls) expect(c).toMatch(/pollDefaultMs:/);
   });
 
+  it('every generated facade eventualPoll call passes a poll default', () => {
+    const src = readFileSync(join(__dirname, '../src/facade/operations.gen.ts'), 'utf8');
+    const calls = src.split('\n').filter((l) => l.includes('eventualPoll('));
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) expect(c).toMatch(/pollDefaultMs:/);
+    expect(src).not.toMatch(/hydrateConfig/);
+  });
+
   for (const strategy of ['BASIC', 'OAUTH']) {
     it(`search with consistency succeeds with incomplete ${strategy} in process.env`, async () => {
       process.env.CAMUNDA_AUTH_STRATEGY = strategy;
