@@ -3,7 +3,7 @@
 // Responsibilities kept: precedence, conditional requirements, validation grammar,
 // strict parsing (booleans, ints), secrets redaction, aggregated errors.
 
-import { createEnv } from 'typed-env';
+import { createEnv } from '../vendor/typed-env/index.js';
 import { liveClock } from './clock';
 import {
   aliases as aliasesMeta,
