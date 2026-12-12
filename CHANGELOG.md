@@ -1,3 +1,10 @@
+# [11.0.0-alpha.41](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.40...v11.0.0-alpha.41) (2026-12-12)
+
+
+### Features
+
+* **effect:** expose Metrics and Tracing on the Effect surface ([#936](https://github.com/camunda/orchestration-cluster-api-js/issues/936)) ([045e199](https://github.com/camunda/orchestration-cluster-api-js/commit/045e1997f997d3f51df8f22addc9e1ff8b0e9b33)), closes [#470](https://github.com/camunda/orchestration-cluster-api-js/issues/470)
+
 # [11.0.0-alpha.40](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.39...v11.0.0-alpha.40) (2026-12-12)
 
 
