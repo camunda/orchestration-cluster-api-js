@@ -204,6 +204,10 @@ interface InFlight {
   readonly context: Context.Context<never>;
   /** HTTP attempts seen so far for this operation (1-based once the first starts). */
   attempts: number;
+  /** Started HTTP requests whose terminal hook has not run yet. */
+  pending: number;
+  /** The operation finished (or was interrupted); delete once `pending` drains. */
+  released: boolean;
 }
 
 /**
@@ -273,8 +277,16 @@ export class ObservabilityBridge {
     span: Tracer.Span | undefined
   ): { readonly key: string; readonly untrack: () => void } {
     const key = `op${(++this.nextKey).toString(36)}`;
-    this.inFlight.set(key, { span, context, attempts: 0 });
-    return { key, untrack: () => void this.inFlight.delete(key) };
+    const entry: InFlight = { span, context, attempts: 0, pending: 0, released: false };
+    this.inFlight.set(key, entry);
+    // Interruption cancels the request synchronously, but its terminal hook (`http.error`)
+    // fires on a later microtask: keep attribution while any started request is pending,
+    // and drop it immediately when nothing was sent.
+    const untrack = () => {
+      entry.released = true;
+      if (entry.pending <= 0) this.inFlight.delete(key);
+    };
+    return { key, untrack };
   }
 
   private lookup(key: string | undefined): InFlight | undefined {
@@ -329,6 +341,7 @@ export class ObservabilityBridge {
         // The runtime's own per-request `attempt` is not tied to the retry loop, so the
         // ordinal is counted here: each HTTP start of a tracked operation is one attempt.
         hit.attempts += 1;
+        hit.pending += 1;
         hit.span?.event('http.start', BigInt(e.ts) * 1_000_000n, {
           'http.request.method': e.method,
           'http.request.attempt': hit.attempts,
@@ -340,6 +353,11 @@ export class ObservabilityBridge {
       const hit = this.lookup(e.operationKey);
       const cls = e.type === 'http.end' ? statusClass(e.status) : e.errorKind;
       const span = hit?.span;
+      if (hit) {
+        hit.pending = Math.max(0, hit.pending - 1);
+        if (hit.released && hit.pending === 0 && e.operationKey)
+          this.inFlight.delete(e.operationKey);
+      }
       if (hit && span) {
         const attempt = Math.max(hit.attempts, 1);
         const attrs: Record<string, unknown> = {

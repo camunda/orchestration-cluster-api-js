@@ -337,13 +337,7 @@ export class CamundaCore {
     // (CAMUNDA_SDK_TELEMETRY_LOG) or, at trace/silly level, automatically unless that
     // variable was set to a disabling value. Explicit `telemetry` options only add hooks /
     // override switches; an unset `mirrorToLog` keeps this policy.
-    const autoMirror =
-      !!this._config.telemetry?.log ||
-      (/^(trace|silly)$/.test(this._log.level()) &&
-        // No explicit override provided
-        (this._getOverrides() as any)['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined &&
-        // And env var either absent or truthy enabling value
-        this._telemetryLogEnvAllowsAuto());
+    const autoMirror = this._autoMirrorPolicy();
     if (opts.telemetry || autoMirror) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
         hooks: opts.telemetry?.hooks,
@@ -513,23 +507,9 @@ export class CamundaCore {
         logger: this._log,
         supportLogger: this._supportLogSink,
         knownSecrets: () => configuredSecretsForRedaction(this._config),
-        mirrorToLog: next.telemetry.mirrorToLog ?? !!this._config.telemetry?.log,
+        mirrorToLog: next.telemetry.mirrorToLog ?? this._autoMirrorPolicy(),
       });
-    } else if (this._config.telemetry?.log) {
-      this._fetch = wrapFetch(this._fetch || (fetch as any), {
-        hooks: undefined,
-        correlation: this._config.telemetry.correlation ? () => getCorrelation() : undefined,
-        logger: this._log,
-        supportLogger: this._supportLogSink,
-        knownSecrets: () => configuredSecretsForRedaction(this._config),
-        mirrorToLog: true,
-      });
-    } else if (
-      /^(trace|silly)$/.test(this._log.level()) &&
-      !this._config.telemetry?.log &&
-      (this._getOverrides() as any)['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined &&
-      this._telemetryLogEnvAllowsAuto()
-    ) {
+    } else if (this._autoMirrorPolicy()) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
         hooks: undefined,
         correlation: this._config.telemetry?.correlation ? () => getCorrelation() : undefined,
@@ -803,6 +783,18 @@ export class CamundaCore {
     }
   }
   /** Report one scheduled HTTP retry to the user's `telemetry.hooks.retry`. Never throws. */
+  /**
+   * HTTP log mirroring policy shared by the constructor and `configure()`: on when
+   * CAMUNDA_SDK_TELEMETRY_LOG is enabled, or automatically at trace/silly level unless
+   * that variable was explicitly set to a disabling value (override or env).
+   */
+  private _autoMirrorPolicy(): boolean {
+    if (this._config.telemetry?.log) return true;
+    if (!/^(trace|silly)$/.test(this._log.level())) return false;
+    if ((this._getOverrides() as any)['CAMUNDA_SDK_TELEMETRY_LOG'] !== undefined) return false;
+    return this._telemetryLogEnvAllowsAuto();
+  }
+
   private _emitHttpRetry(
     opId: string,
     info: { attempt: number; nextDelayMs: number; reason: string }
