@@ -73,3 +73,30 @@ describe('CAMUNDA_REST_ADDRESS_EXACT (opt out of /v2 suffix)', () => {
     expect(config.restAddress).toBe('https://gateway.example/api/v2');
   });
 });
+
+describe('CAMUNDA_REST_ADDRESS trailing-slash trimming', () => {
+  it('strips several trailing slashes in both modes', () => {
+    expect(
+      hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: 'https://gateway.example/api///' } }).config
+        .restAddress
+    ).toBe('https://gateway.example/api/v2');
+    expect(
+      hydrateConfig({
+        env: {
+          CAMUNDA_REST_ADDRESS: 'https://gateway.example/api///',
+          CAMUNDA_REST_ADDRESS_EXACT: 'true',
+        },
+      }).config.restAddress
+    ).toBe('https://gateway.example/api');
+  });
+
+  // Code scanning alerts #28/#29 (js/polynomial-redos): a long run of '/' that is not at
+  // the end made the trailing-slash regex backtrack quadratically.
+  it('trims in linear time on a long run of slashes that is not trailing', () => {
+    const address = `https://gateway.example/${'/'.repeat(100_000)}x`;
+    const start = performance.now();
+    hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: address } });
+    hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: address, CAMUNDA_REST_ADDRESS_EXACT: 'true' } });
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});
