@@ -333,47 +333,30 @@ export class CamundaCore {
       withMtlsDispatcher(this._config, baseFetch as any, this._log) as any,
       () => this._config.userAgent
     );
-    // Telemetry wrap (after logger & config known). If user provided explicit telemetry, honor it.
-    // Else if environment enabled auto telemetry logging, wrap with mirrorToLog + optional correlation.
-    if (opts.telemetry) {
+    // Telemetry wrap (after logger & config known). Log mirroring is on when configured
+    // (CAMUNDA_SDK_TELEMETRY_LOG) or, at trace/silly level, automatically unless that
+    // variable was set to a disabling value. Explicit `telemetry` options only add hooks /
+    // override switches; an unset `mirrorToLog` keeps this policy.
+    const autoMirror =
+      !!this._config.telemetry?.log ||
+      (/^(trace|silly)$/.test(this._log.level()) &&
+        // No explicit override provided
+        (this._getOverrides() as any)['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined &&
+        // And env var either absent or truthy enabling value
+        this._telemetryLogEnvAllowsAuto());
+    if (opts.telemetry || autoMirror) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
-        hooks: opts.telemetry.hooks,
+        hooks: opts.telemetry?.hooks,
         // Unset switches fall back to the configured (env) defaults, so passing only
         // `hooks` does not silently turn off CAMUNDA_SDK_TELEMETRY_LOG / _CORRELATION.
         correlation:
-          (opts.telemetry.correlation ?? this._config.telemetry?.correlation)
+          (opts.telemetry?.correlation ?? this._config.telemetry?.correlation)
             ? () => getCorrelation()
             : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
         knownSecrets: () => configuredSecretsForRedaction(this._config),
-        mirrorToLog: opts.telemetry.mirrorToLog ?? !!this._config.telemetry?.log,
-      });
-    } else if (this._config.telemetry?.log) {
-      this._fetch = wrapFetch(this._fetch || (fetch as any), {
-        hooks: undefined,
-        correlation: this._config.telemetry.correlation ? () => getCorrelation() : undefined,
-        logger: this._log,
-        supportLogger: this._supportLogSink,
-        knownSecrets: () => configuredSecretsForRedaction(this._config),
-        mirrorToLog: true,
-      });
-    } else if (
-      // Auto-enable mirror telemetry when trace level and user did not explicitly set CAMUNDA_SDK_TELEMETRY_LOG to a disabling value.
-      /^(trace|silly)$/.test(this._log.level()) &&
-      !this._config.telemetry?.log &&
-      // No explicit override provided
-      (this._getOverrides() as any)['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined &&
-      // And env var either absent or truthy enabling value
-      this._telemetryLogEnvAllowsAuto()
-    ) {
-      this._fetch = wrapFetch(this._fetch || (fetch as any), {
-        hooks: undefined,
-        correlation: this._config.telemetry?.correlation ? () => getCorrelation() : undefined,
-        logger: this._log,
-        supportLogger: this._supportLogSink,
-        knownSecrets: () => configuredSecretsForRedaction(this._config),
-        mirrorToLog: true,
+        mirrorToLog: opts.telemetry?.mirrorToLog ?? autoMirror,
       });
     }
     this._client = createClient({
