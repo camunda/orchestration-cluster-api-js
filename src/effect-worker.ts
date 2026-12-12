@@ -379,9 +379,10 @@ function processJob<A extends CompleteVars, R>(
   // activation deadline stale (as `job.modifyJobTimeout` does for the Promise worker).
   // Mark it before the update is sent, so an unknown outcome — or an ack command already
   // backing off — stops using the old deadline for `within-lease` retries.
-  const handled = Effect.updateService(retried, CamundaEffect, (camunda) => ({
-    ...camunda,
-    updateJob: ((body: Parameters<typeof camunda.updateJob>[0], ...rest: unknown[]) =>
+  const handled = Effect.updateService(retried, CamundaEffect, (camunda) => {
+    // The real client is a Proxy whose methods come only from its `get` trap, so an
+    // object spread would drop them; delegate everything except `updateJob`.
+    const updateJob = ((body: Parameters<typeof camunda.updateJob>[0], ...rest: unknown[]) =>
       Effect.suspend(() => {
         const b = body as { jobKey?: unknown; changeset?: { timeout?: unknown } } | undefined;
         if (
@@ -395,8 +396,11 @@ function processJob<A extends CompleteVars, R>(
           body,
           ...rest
         );
-      })) as typeof camunda.updateJob,
-  })) as Effect.Effect<A, JobError, R>;
+      })) as typeof camunda.updateJob;
+    return new Proxy(camunda, {
+      get: (t, k, r) => (k === 'updateJob' ? updateJob : Reflect.get(t, k, r)),
+    });
+  }) as Effect.Effect<A, JobError, R>;
 
   return handled.pipe(
     Effect.flatMap((vars) => completeJob(job, vars)),

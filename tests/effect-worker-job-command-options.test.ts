@@ -22,7 +22,8 @@ async function capturedOptions(
     Effect.sync(() => {
       calls[name] = [...(calls[name] ?? []), opts];
     });
-  const client = {
+  const methods: Record<string, unknown> = {
+    publishMessage: record('publishMessage'),
     activateJobs: () =>
       Effect.sync(() => {
         if (served) return { jobs: [] };
@@ -46,7 +47,10 @@ async function capturedOptions(
     failJob: record('failJob'),
     throwJobError: record('throwJobError'),
     updateJob: record('updateJob'),
-  } as unknown as CamundaEffectClient;
+  };
+  // Same shape as the real `createCamundaEffectClient`: an empty-target Proxy whose
+  // methods exist only through the `get` trap (an object spread would lose them).
+  const client = new Proxy({}, { get: (_t, k) => methods[k as string] }) as CamundaEffectClient;
   await Effect.runPromise(
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
@@ -111,5 +115,18 @@ describe('Effect worker drops the deadline after a handler timeout change', () =
     expect(calls.updateJob?.length).toBe(2);
     const opts = calls.completeJob?.[0] as { jobCommandRetry?: { deadline?: unknown } };
     expect(opts?.jobCommandRetry?.deadline).toBe(DEADLINE);
+  });
+});
+
+describe('Effect worker keeps the whole client available to handlers', () => {
+  it('other methods still work inside a handler (Proxy-backed client)', async () => {
+    const calls = await capturedOptions(() =>
+      Effect.gen(function* () {
+        const camunda = yield* CamundaEffect;
+        yield* camunda.publishMessage({ name: 'm', correlationKey: 'k' } as any);
+      })
+    );
+    expect(calls.publishMessage?.length).toBe(1);
+    expect(calls.completeJob?.length).toBe(1);
   });
 });
