@@ -1,3 +1,10 @@
+# [11.0.0-alpha.38](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.37...v11.0.0-alpha.38) (2026-12-12)
+
+
+### Features
+
+* **effect:** Config-sourced client layer (layerFromConfig) for /effect ([#935](https://github.com/camunda/orchestration-cluster-api-js/issues/935)) ([1d2f1d8](https://github.com/camunda/orchestration-cluster-api-js/commit/1d2f1d88af96045f25c0b4693da2075b3c39e704))
+
 # [11.0.0-alpha.37](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.36...v11.0.0-alpha.37) (2026-12-12)
 
 
