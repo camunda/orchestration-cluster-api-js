@@ -84,11 +84,11 @@ function stubPool(dispatchImpl?: () => void) {
   };
 }
 
-function makeWorker(pool: any, client: any) {
+function makeWorker(pool: any, client: any, maxParallelJobs = 2) {
   return new ThreadedJobWorker(client, pool, {
     jobType: 'dispatch-failure-test',
     handlerModule: '/dev/null',
-    maxParallelJobs: 2,
+    maxParallelJobs,
     pollIntervalMs: 10_000,
     autoStart: false,
   } as any) as any;
@@ -351,10 +351,12 @@ describe('ThreadedJobWorker drains a large undispatchable queue without recursio
     for (const k of ['silly', 'trace', 'debug', 'info', 'warn', 'error']) log[k] = () => {};
     const { client, failed } = stubClient(log);
     const { pool } = stubPool();
-    const worker = makeWorker(pool, client);
     // Each recursive level spans several frames, so 5k queued jobs overflowed the stack before the fix.
     const n = 5_000;
-    worker._activation.reserve(n);
+    // Capacity n, so every queued job holds a real permit and the final count proves each was released.
+    const worker = makeWorker(pool, client, n);
+    expect(worker._activation.reserve(n)).toBe(n);
+    expect(worker.activeJobs).toBe(n);
     const bad = {
       toJSON() {
         throw new TypeError('nope');
