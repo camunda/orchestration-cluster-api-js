@@ -112,7 +112,10 @@ const FN = {
   // worker modules. That left the core ~26 B over 184 KB (~188.44 KB).
   // 186 KB: OAuth token cache compatibility (#740) — validating/upgrading cached entries
   // and disabling the disk cache after a write/remove failure — took the core to ~185.2 KB.
-  coreBudget: 186 * 1024,
+  // 188 KB: HTTP retry telemetry events, traceparent on HTTP events and caller-supplied
+  // OperationOptions.headers (#470), framework-neutral hooks the /effect metrics and
+  // tracing consume, took the core to ~185 KB.
+  coreBudget: 188 * 1024,
   opBudget: 96 * 1024,
 };
 
