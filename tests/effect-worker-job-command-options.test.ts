@@ -14,7 +14,9 @@ const DEADLINE = 1_900_000_000_000;
 type Path = 'complete' | 'fail' | 'incident';
 
 async function capturedOptions(
-  handler: () => Effect.Effect<void, RetryableJobError | TerminalJobError>
+  // Handlers may use the client (CamundaEffect) and surface its DomainError; the loop
+  // provides CamundaEffect below, so the test accepts any error/requirement shape.
+  handler: () => Effect.Effect<void, any, any>
 ): Promise<Record<string, unknown[]>> {
   const calls: Record<string, unknown[]> = {};
   let served = false;
@@ -54,7 +56,11 @@ async function capturedOptions(
   await Effect.runPromise(
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
-        runWorkerLoop<void>({ type: 'test-job', concurrency: 1, handler })
+        runWorkerLoop<void>({
+          type: 'test-job',
+          concurrency: 1,
+          handler: handler as () => Effect.Effect<void, RetryableJobError | TerminalJobError>,
+        })
       );
       yield* TestClock.adjust('1 milli');
       yield* Fiber.interrupt(fiber);
