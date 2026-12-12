@@ -24,6 +24,12 @@ export interface ClientCallMessage {
   args: unknown[];
 }
 
+/** Sent by the main thread as soon as it has taken a client call into its ledger. */
+export interface ClientCallAccepted {
+  type: 'client-call-accepted';
+  callId: string;
+}
+
 export interface ClientCallResult {
   type: 'client-call-result';
   callId: string;
@@ -57,10 +63,20 @@ export function createClientProxy(port: MessagePort): CamundaClient {
           ? globalThis.crypto.randomUUID()
           : fallbackUUID();
         const msg: ClientCallMessage = { type: 'client-call', callId, method, args };
+        let markAccepted!: () => void;
+        const accepted = new Promise<void>((r) => {
+          markAccepted = r;
+        });
         port.postMessage(msg);
-        return new Promise<unknown>((resolve, reject) => {
-          const handler = (reply: ClientCallResult) => {
-            if (reply.type !== 'client-call-result' || reply.callId !== callId) return;
+        const call = new Promise<unknown>((resolve, reject) => {
+          const handler = (reply: ClientCallResult | ClientCallAccepted) => {
+            if (reply.callId !== callId) return;
+            if (reply.type === 'client-call-accepted') {
+              markAccepted();
+              return;
+            }
+            if (reply.type !== 'client-call-result') return;
+            markAccepted();
             port.off('message', handler);
             if (reply.error !== undefined) {
               reject(errorWithJobCommandMeta(reply.error, reply.errorMeta));
@@ -70,6 +86,9 @@ export function createClientProxy(port: MessagePort): CamundaClient {
           };
           port.on('message', handler);
         });
+        // Resolves once the main thread has received the call (not when it completes).
+        Object.defineProperty(call, 'accepted', { value: accepted, enumerable: false });
+        return call;
       };
     },
   });
@@ -135,6 +154,10 @@ export function installClientCallHandler(
       ? { operationId: msg.method, outcomeUnknown: true, ...(jobKey ? { jobKey } : {}) }
       : undefined;
     if (cmdMeta) inFlight.set(msg.callId, cmdMeta);
+    // The call is now tracked here (and, below, synchronously entered into the terminal
+    // ledger): the thread need not wait for its outcome before reporting the handler's.
+    const ack: ClientCallAccepted = { type: 'client-call-accepted', callId: msg.callId };
+    port.postMessage(ack);
     try {
       const fn = (client as any)[msg.method];
       if (typeof fn !== 'function') {

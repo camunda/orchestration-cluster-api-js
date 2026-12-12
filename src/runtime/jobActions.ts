@@ -381,13 +381,19 @@ function snapshotRequest<T extends object>(req: T): T {
   const toJson = (v: unknown) =>
     JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
   let copy: T;
+  let wire: string | undefined;
   try {
-    const wire = toJson(req);
-    copy = structuredClone(req);
-    // Cloning drops prototypes (a class's toJSON): keep what would have been sent.
-    if (toJson(copy) !== wire) copy = JSON.parse(wire);
+    wire = toJson(req);
   } catch {
     return Object.freeze({ ...req });
+  }
+  try {
+    copy = structuredClone(req);
+    // Cloning drops prototypes (a class's toJSON): keep what would have been sent.
+    if (toJson(copy) !== wire) copy = JSON.parse(wire as string);
+  } catch {
+    // structuredClone rejects functions etc.; the wire form is still a deep copy.
+    copy = wire === undefined ? ({ ...req } as T) : JSON.parse(wire);
   }
   const seen = new Set<unknown>();
   const freeze = (v: unknown) => {

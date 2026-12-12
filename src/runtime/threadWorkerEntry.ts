@@ -80,6 +80,15 @@ async function settleOrderedCalls(job: any): Promise<void> {
   }
 }
 
+/** Wait until the job's ordered direct terminal calls reached the main thread (never rejects). */
+async function dispatchOrderedCalls(job: any): Promise<void> {
+  try {
+    await (job?._orderedCallsDispatched ?? job?._orderedCallsSettled)?.();
+  } catch {
+    /* outcome handled by the main thread's ledger */
+  }
+}
+
 /** Post a result; false when it cannot be cloned (e.g. a function in the payload). */
 function tryPost(result: JobResult): boolean {
   try {
@@ -165,7 +174,9 @@ parentPort.on('message', async (msg: JobMessage & { clientPort?: any }) => {
       throw new Error('Job command payload could not be sent to the main thread (not cloneable)');
     }
   } catch (err: any) {
-    await settleOrderedCalls(job);
+    // Report the handler's error as soon as its commands reached the main thread: their
+    // outcomes are settled there (terminal ledger), not by keeping this thread busy.
+    await dispatchOrderedCalls(job);
     const failOptions = wireFailureOptions(jobFailureOptionsOf(err));
     // The handler already issued a terminal command (complete/fail/throwError) for this
     // activation before throwing: send that command and never an automatic failJob —
