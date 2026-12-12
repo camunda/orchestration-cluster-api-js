@@ -299,9 +299,13 @@ describe('Falcon connect timeout and retry (#860)', () => {
     const { c } = client('falcon', { CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '1000' });
     c.createJobWorker({ jobType: 'a', jobHandler: (j) => j.complete() });
     const first = await socketAt(0, 1);
+    // Reconfigure while the first attempt is still pending: the retry backoff can be short and
+    // shouldAdvanceTime lets real time move the fake clock, so reconfiguring after the first
+    // timeout raced the second attempt (it could open with the old 1000ms timeout under load).
+    // Reconfiguring here is deterministic and still proves a running loop picks it up next attempt.
+    (c as any).configure({ config: { ...base, CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '30000' } });
     await vi.advanceTimersByTimeAsync(1000);
     expect(first.closedWith).toBe(4408);
-    (c as any).configure({ config: { ...base, CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: '30000' } });
     const second = await socketAt(1, 1);
     await vi.advanceTimersByTimeAsync(5000);
     expect(second.closedWith).toBeUndefined();
