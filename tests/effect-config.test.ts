@@ -464,6 +464,42 @@ describe('layerFromConfig', () => {
     expect(JSON.stringify(config)).not.toContain('sup3r-s3cret');
   });
 
+  it('a forwarded legacy alias never overrides the resolved canonical value (blank canonical)', async () => {
+    // Blank canonical resolves to the SCHEMA default (false); the legacy CAMUNDA_SUPPORT_LOGGER
+    // is a schema key too and gets forwarded. Without also forwarding the canonical, SDK
+    // hydration would promote the legacy value and enable support logging.
+    for (const blank of ['', '   ']) {
+      const layer = layerFromConfig().pipe(
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: { CAMUNDA_SUPPORT_LOG_ENABLED: blank, CAMUNDA_SUPPORT_LOGGER: 'true' },
+            })
+          )
+        )
+      );
+      const [resolved, enabled] = await Effect.runPromise(
+        Effect.gen(function* () {
+          const camunda = yield* CamundaEffect;
+          return [
+            (yield* camundaConfig).CAMUNDA_SUPPORT_LOG_ENABLED,
+            camunda.inner.config.supportLog.enabled,
+          ] as const;
+        }).pipe(
+          Effect.provide(layer),
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: { CAMUNDA_SUPPORT_LOG_ENABLED: blank, CAMUNDA_SUPPORT_LOGGER: 'true' },
+              })
+            )
+          )
+        )
+      );
+      expect(enabled, `blank=${JSON.stringify(blank)}`).toBe(resolved);
+    }
+  });
+
   it('forwards only provider-supplied keys as overrides, so SDK inference still fires', async () => {
     // The Promise client treats `opts.config` as user intent (it decides `userSetStrategy`
     // and whether to auto-infer OAUTH). Forwarding resolved SCHEMA defaults as overrides

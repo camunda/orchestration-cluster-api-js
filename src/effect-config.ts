@@ -321,6 +321,17 @@ export function layerFromConfig(
         // configuration is identical — only the intent signal is preserved.
         const overrides: Record<string, unknown> = {};
         for (const key of present) overrides[key] = toOverride(effective[key]);
+        // A legacy name the SDK promotes outside schema aliases (EXTRA_ALIASES) is itself a
+        // schema key, so it can be forwarded while its canonical key was not (blank canonical
+        // -> SCHEMA default). Hydration would then promote the legacy value over the resolved
+        // canonical one; pin the canonical to the value camundaConfig resolved instead.
+        for (const [canonical, legacy] of Object.entries(EXTRA_ALIASES) as [
+          EnvVarKey,
+          readonly string[],
+        ][]) {
+          if (overrides[canonical] === undefined && legacy.some((l) => overrides[l] !== undefined))
+            overrides[canonical] = toOverride(effective[canonical]);
+        }
         try {
           return Effect.succeed(
             createCamundaEffectClient({
