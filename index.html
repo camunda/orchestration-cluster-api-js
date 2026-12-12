@@ -172,7 +172,15 @@
 </code><button type="button">Copy</button></pre>
 
 <h3 id="advanced-custom-fetch-implementation" class="tsd-anchor-link">Advanced: Custom Fetch Implementation<a href="#advanced-custom-fetch-implementation" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
-<p>Inject a custom <code>fetch</code> to add tracing, mock responses, instrumentation, circuit breakers, etc.</p>
+<p>Inject a custom <code>fetch</code> to add tracing, mock responses, instrumentation, circuit breakers, or to redirect the SDK to an in-process transport (for example a test kit that serves the REST API from an embedded engine).</p>
+<p><code>fetch</code> is a public, stable transport-injection seam:</p>
+<ul>
+<li><strong>Signature:</strong> <code>(input: RequestInfo | URL, init?: RequestInit) =&gt; Promise&lt;Response&gt;</code> — the standard WHATWG <code>fetch</code> shape.</li>
+<li><strong>Fully replaces the network.</strong> Every outbound HTTP request the client makes goes through it: generated operations, job-worker activation and job commands, and the OAuth token exchange performed by the auth interceptor. The global <code>fetch</code> is not called. This covers HTTP traffic only: with <code>CAMUNDA_WORKER_TRANSPORT=auto</code> (when the cluster advertises it) or <code>falcon</code>, job workers open a WebSocket that does not go through <code>fetch</code>. Set <code>CAMUNDA_WORKER_TRANSPORT=rest</code> to keep all worker traffic on the injected transport.</li>
+<li><strong>Composes with the SDK's own layers.</strong> User-Agent, mTLS dispatcher and telemetry wrappers are applied <em>over</em> your function; your function is always the innermost call.</li>
+<li><strong>Survives reconfiguration.</strong> <code>client.configure({...})</code> keeps the injected <code>fetch</code> unless you pass a new <code>fetch</code>, which then replaces it.</li>
+<li>Omitting it uses the global <code>fetch</code>, as before.</li>
+</ul>
 <!-- snippet-source: examples/readme.ts | regions: ReadmeCustomFetch -->
 <pre><code class="ts"><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">camunda</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">({</span><br/><span class="hl-1">  </span><span class="hl-0">fetch</span><span class="hl-5">:</span><span class="hl-1"> (</span><span class="hl-5">input</span><span class="hl-1">, </span><span class="hl-5">init</span><span class="hl-1">) </span><span class="hl-6">=&gt;</span><span class="hl-1"> {</span><br/><span class="hl-1">    </span><span class="hl-3">// inspect / modify request here</span><br/><span class="hl-1">    </span><span class="hl-4">return</span><span class="hl-1"> </span><span class="hl-0">fetch</span><span class="hl-1">(</span><span class="hl-5">input</span><span class="hl-1">, </span><span class="hl-5">init</span><span class="hl-1">);</span><br/><span class="hl-1">  },</span><br/><span class="hl-1">});</span>
 </code><button type="button">Copy</button></pre>
