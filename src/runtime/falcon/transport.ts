@@ -230,6 +230,8 @@ export class FalconTransport {
   private reconnecting = false;
   /** Aborts the reconnect backoff sleep on close(). */
   private reconnectAbort: AbortController | null = null;
+  /** Rejects the in-flight connection attempt (and disposes its deadline); used by close(). */
+  private cancelAttempt: ((e: unknown) => void) | null = null;
   private readonly defaultSubmitTimeoutMs?: number;
   private readonly connectTimeoutOpt?: number | (() => number | undefined);
   private readonly headers?: () => Promise<Record<string, string>>;
@@ -310,7 +312,11 @@ export class FalconTransport {
     }
   }
 
-  private async createSocket(): Promise<WebSocket> {
+  private async createSocket(cancelled: () => boolean = () => false): Promise<WebSocket> {
+    // Checked after every await: a timed-out or closed attempt must never initiate a connection.
+    const stop = () => {
+      if (this.closed || cancelled()) throw new Error(`falcon closed: ${this.url}`);
+    };
     const tls = transportTls.get(this);
     if (tls && !canSendHeaders()) {
       // Browsers cannot present client certificates or trust a private CA per socket.
@@ -318,11 +324,12 @@ export class FalconTransport {
         'custom TLS (mTLS / CA) is not supported by a browser WebSocket'
       );
     }
+    stop();
     const WS = this.wsImpl ?? (await (tls ? loadWsWebSocket() : loadWebSocket()));
-    if (this.closed) throw new Error(`falcon closed: ${this.url}`);
+    stop();
     const headers = this.headers ? await this.headers() : {};
-    // close() can land while the auth lookup resolves: never initiate a connection after it.
-    if (this.closed) throw new Error(`falcon closed: ${this.url}`);
+    // close() or the attempt deadline can land while the auth lookup resolves.
+    stop();
     if (tls) {
       // `ws` options: TLS material goes to tls.connect, exactly as the REST dispatcher gets it.
       const opts: Record<string, unknown> = { headers };
@@ -340,6 +347,7 @@ export class FalconTransport {
   }
 
   private openSocket(): Promise<void> {
+    let myCancel: ((e: unknown) => void) | undefined;
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       let reachedWelcome = false;
@@ -363,6 +371,9 @@ export class FalconTransport {
           reject(e);
         }
       };
+      // close() before a socket exists must still reject this attempt and dispose its deadline.
+      myCancel = (e: unknown) => settleReject(e);
+      this.cancelAttempt = myCancel;
       // The bound covers the whole attempt: loading the WebSocket implementation and the
       // credential lookup as well as the upgrade and `welcome`. A token request that never
       // answers must fail the attempt like a blackholed upgrade, not stall selection forever.
@@ -386,11 +397,14 @@ export class FalconTransport {
           }
         });
       }
-      void this.createSocket()
+      void this.createSocket(() => settled)
         .then((ws) => {
           if (this.closed || settled) {
             // Shut down, or the attempt already timed out while the socket was being created.
             settleReject(new Error(`falcon closed: ${this.url}`));
+            // Closing a still-connecting `ws` socket emits 'error' asynchronously: swallow it so
+            // it cannot surface as an unhandled error event.
+            ws.onerror = () => {};
             try {
               ws.close(this.closed ? 1000 : 4408, this.closed ? 'shutdown' : 'handshake timeout');
             } catch {
@@ -452,6 +466,8 @@ export class FalconTransport {
           };
         })
         .catch((e) => settleReject(e));
+    }).finally(() => {
+      if (this.cancelAttempt === myCancel) this.cancelAttempt = null;
     });
   }
 
@@ -881,6 +897,9 @@ export class FalconTransport {
     this.open = false;
     this.stopHeartbeat();
     this.reconnectAbort?.abort();
+    const cancel = this.cancelAttempt;
+    this.cancelAttempt = null;
+    cancel?.(new Error(`falcon closed: ${this.url}`));
     try {
       this.ws?.close(1000, 'shutdown');
     } catch {

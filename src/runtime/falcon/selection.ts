@@ -281,15 +281,28 @@ export async function detectNano(
  * (credential lookup, module load) that might never settle: it fires even when the client's
  * clock is pinned.
  */
-async function within<T>(p: Promise<T>, ms: number, fallback: () => T | Promise<T>): Promise<T> {
+async function within<T>(
+  p: Promise<T>,
+  ms: number,
+  fallback: () => T | Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
   const deadline = liveClock.deadline(ms);
-  const timedOut = new Promise<'timeout'>((resolve) =>
-    deadline.signal.addEventListener('abort', () => resolve('timeout'))
-  );
+  let onAbort: (() => void) | undefined;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    deadline.signal.addEventListener('abort', () => resolve('timeout'));
+    // Abandoning the selection (shutdown / supersession) settles at once and disposes the timer.
+    if (signal) {
+      onAbort = () => resolve('timeout');
+      if (signal.aborted) resolve('timeout');
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
   try {
     const r = await Promise.race([p, timedOut]);
     return r === 'timeout' ? await fallback() : (r as T);
   } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
     deadline.dispose();
   }
 }
@@ -373,11 +386,13 @@ async function select(
       available = await within(
         loadTransportModule().then((m) => m.isWsAvailable()),
         connectTimeoutOrDefault(client),
-        () => false
+        () => false,
+        entry.abort.signal
       );
     } catch {
       available = false;
     }
+    if (entry.closed || entry.retired) return { kind: 'rest' };
     if (!available)
       return unsupported(
         'need the optional peer dependency "ws" on the Falcon socket, and it is not installed (npm install ws)'
@@ -394,8 +409,12 @@ async function select(
     const probeHeaders = await within(
       boundHeaders().catch(() => ({})),
       PROBE_TIMEOUT_MS,
-      () => ({})
+      () => ({}),
+      entry.abort.signal
     );
+    // configure() may have run while credentials were looked up: the client's fetch could now
+    // carry a replacement mTLS identity that must never reach this selection's old endpoint.
+    if (entry.closed || entry.retired || endpointChanged() || ineligible()) return { kind: 'rest' };
     const nano = await detectNano(cfg.restAddress, clientFetch(client), probeHeaders);
     // The probe answered for the endpoint this selection started with; a reconfigure
     // since then means this result (and any socket to that endpoint) no longer applies.
@@ -424,11 +443,17 @@ async function select(
   const attempt = async (): Promise<FalconWorkerTransportSelection> => {
     let transport: FalconTransport | undefined;
     try {
-      const mod = await within(loadTransportModule(), connectTimeoutMs(), () => {
-        throw new Error(
-          `falcon: loading the transport module did not complete within ${connectTimeoutMs()}ms`
-        );
-      });
+      const mod = await within(
+        loadTransportModule(),
+        connectTimeoutMs(),
+        () => {
+          if (entry.abort.signal.aborted) throw markFatal(new Error('falcon: selection abandoned'));
+          throw new Error(
+            `falcon: loading the transport module did not complete within ${connectTimeoutMs()}ms`
+          );
+        },
+        entry.abort.signal
+      );
       if (entry.closed || entry.retired) throw markFatal(new Error('falcon: selection abandoned'));
       transport = new mod.FalconTransport({
         url: url(mod),
