@@ -1,3 +1,15 @@
+# [11.0.0-alpha.42](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.41...v11.0.0-alpha.42) (2026-12-12)
+
+
+### Bug Fixes
+
+* **effect:** pass the job deadline to Effect worker job commands ([#917](https://github.com/camunda/orchestration-cluster-api-js/issues/917)) ([27f9e10](https://github.com/camunda/orchestration-cluster-api-js/commit/27f9e10e3a5b272753c2d23eaf282a4fa560e4b7)), closes [#782](https://github.com/camunda/orchestration-cluster-api-js/issues/782)
+
+
+### Features
+
+* camunda/orchestration-cluster-api-js[#942](https://github.com/camunda/orchestration-cluster-api-js/issues/942) issue-942 (recovered delivery) ([#946](https://github.com/camunda/orchestration-cluster-api-js/issues/946)) ([5343889](https://github.com/camunda/orchestration-cluster-api-js/commit/5343889a1b2a67653257b4643ac9e81e3747c76d))
+
 # [11.0.0-alpha.41](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.40...v11.0.0-alpha.41) (2026-12-12)
 
 
