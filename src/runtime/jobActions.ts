@@ -61,16 +61,21 @@ export function jobCommandCallOptions(
     [JOB_COMMAND_RETRY_OVERRIDE]?: Partial<JobCommandRetryConfig>;
     [JOB_DEADLINE_STALE]?: boolean;
   },
-  override?: Partial<JobCommandRetryConfig>
+  override?: Partial<JobCommandRetryConfig>,
+  superseded?: () => boolean
 ): OperationOptions {
-  const d = job?.[JOB_DEADLINE_STALE] ? undefined : job?.deadline;
+  // Stale when the timeout was changed through the job's own helper, or when the worker
+  // has since received a newer activation of the same job key (`superseded`).
+  const stale = () => !!job?.[JOB_DEADLINE_STALE] || (superseded?.() ?? false);
+  const d = stale() ? undefined : job?.deadline;
   return {
     jobCommandRetry: {
       ...(job?.[JOB_COMMAND_RETRY_OVERRIDE] ?? {}),
       ...(override ?? {}),
       ...(typeof d === 'number' || typeof d === 'string' ? { deadline: d } : {}),
-      // Live: a timeout change while this command backs off stops its within-lease retries.
-      [JOB_DEADLINE_STALE_PROBE]: () => !!job?.[JOB_DEADLINE_STALE],
+      // Live: a timeout change or a newer activation while this command backs off stops
+      // its within-lease retries.
+      [JOB_DEADLINE_STALE_PROBE]: stale,
       // A resolved send that got no successful ack (retry answered 404/409) is not confirmed.
       [JOB_COMMAND_NO_ACK_PROBE]: () => {
         if (job && typeof job === 'object') noAckJobs.add(job);

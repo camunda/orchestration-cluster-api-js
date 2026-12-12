@@ -74,6 +74,10 @@ export interface CamundaOptions {
    *   (`CAMUNDA_JOB_COMMAND_RETRY_UNFENCED`).
    * - `leaseMarginMs`: stop `within-lease` retries this long before the job deadline
    *   (default 2000; `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`).
+   *
+   * `within-lease` is bounded by the activation's original deadline only. A timeout
+   * shortened through `updateJob` / `updateJobsBatchOperation` is not tracked (see
+   * https://github.com/camunda/orchestration-cluster-api-js/issues/940).
    */
   jobCommandRetry?: Partial<JobCommandRetryConfig>;
   /**
