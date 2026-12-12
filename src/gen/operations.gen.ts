@@ -2747,7 +2747,7 @@ export function cancelBatchOperation(core: CamundaCore, arg: any, options?: Oper
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/cancelBatchOperation.gen');
       if (envelope.body !== undefined) {
@@ -2872,7 +2872,7 @@ export function cancelProcessInstance(core: CamundaCore, arg: any, options?: Ope
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/cancelProcessInstance.gen');
       if (envelope.body !== undefined) {
@@ -3141,7 +3141,7 @@ export function completeJob(core: CamundaCore, arg: any, options?: OperationOpti
     const { jobKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { jobKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/completeJob.gen');
       if (envelope.body !== undefined) {
@@ -3211,7 +3211,7 @@ export function completeUserTask(core: CamundaCore, arg: any, options?: Operatio
     const { userTaskKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { userTaskKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/completeUserTask.gen');
       if (envelope.body !== undefined) {
@@ -4683,7 +4683,7 @@ export function deleteDecisionInstance(core: CamundaCore, arg: any, options?: Op
     const { decisionEvaluationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { decisionEvaluationKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/deleteDecisionInstance.gen');
       if (envelope.body !== undefined) {
@@ -5282,7 +5282,7 @@ export function deleteProcessInstance(core: CamundaCore, arg: any, options?: Ope
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/deleteProcessInstance.gen');
       if (envelope.body !== undefined) {
@@ -5442,7 +5442,7 @@ export function deleteResource(core: CamundaCore, arg: any, options?: OperationO
     const { resourceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { resourceKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/deleteResource.gen');
       if (envelope.body !== undefined) {
@@ -6233,7 +6233,7 @@ export function failJob(core: CamundaCore, arg: any, options?: OperationOptions)
     const { jobKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { jobKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/failJob.gen');
       if (envelope.body !== undefined) {
@@ -8780,7 +8780,7 @@ export function getProcessDefinitionStatistics(core: CamundaCore, arg: any, /** 
     const { processDefinitionKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processDefinitionKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/getProcessDefinitionStatistics.gen');
       if (envelope.body !== undefined) {
@@ -11153,7 +11153,7 @@ export function lookupUserTask(core: CamundaCore, arg: any, options?: OperationO
     const { userTaskKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { userTaskKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/lookupUserTask.gen');
       if (envelope.body !== undefined) {
@@ -11846,7 +11846,7 @@ export function resolveIncident(core: CamundaCore, arg: any, options?: Operation
     const { incidentKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { incidentKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/resolveIncident.gen');
       if (envelope.body !== undefined) {
@@ -12266,7 +12266,7 @@ export function resumeBatchOperation(core: CamundaCore, arg: any, options?: Oper
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/resumeBatchOperation.gen');
       if (envelope.body !== undefined) {
@@ -12517,7 +12517,7 @@ export function resumeProcessInstance(core: CamundaCore, arg: any, options?: Ope
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/resumeProcessInstance.gen');
       if (envelope.body !== undefined) {
@@ -12728,7 +12728,7 @@ export function searchAgentInstanceHistory(core: CamundaCore, arg: any, /** Mana
     const { agentInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { agentInstanceKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchAgentInstanceHistory.gen');
       if (envelope.body !== undefined) {
@@ -13211,7 +13211,7 @@ export function searchClientsForGroup(core: CamundaCore, arg: any, /** Managemen
     const { groupId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { groupId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchClientsForGroup.gen');
       if (envelope.body !== undefined) {
@@ -13285,7 +13285,7 @@ export function searchClientsForRole(core: CamundaCore, arg: any, /** Management
     const { roleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { roleId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchClientsForRole.gen');
       if (envelope.body !== undefined) {
@@ -13359,7 +13359,7 @@ export function searchClientsForTenant(core: CamundaCore, arg: any, /** Manageme
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchClientsForTenant.gen');
       if (envelope.body !== undefined) {
@@ -13431,7 +13431,7 @@ export function searchClusterVariables(core: CamundaCore, arg: any, /** Manageme
     const { truncateValues, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { truncateValues };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchClusterVariables.gen');
       if (envelope.body !== undefined) {
@@ -13784,7 +13784,7 @@ export function searchElementInstanceIncidents(core: CamundaCore, arg: any, /** 
     const { elementInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { elementInstanceKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchElementInstanceIncidents.gen');
       if (envelope.body !== undefined) {
@@ -14063,7 +14063,7 @@ export function searchGroupIdsForTenant(core: CamundaCore, arg: any, /** Managem
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchGroupIdsForTenant.gen');
       if (envelope.body !== undefined) {
@@ -14205,7 +14205,7 @@ export function searchGroupsForRole(core: CamundaCore, arg: any, /** Management 
     const { roleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { roleId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchGroupsForRole.gen');
       if (envelope.body !== undefined) {
@@ -14485,7 +14485,7 @@ export function searchMappingRulesForGroup(core: CamundaCore, arg: any, /** Mana
     const { groupId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { groupId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchMappingRulesForGroup.gen');
       if (envelope.body !== undefined) {
@@ -14559,7 +14559,7 @@ export function searchMappingRulesForRole(core: CamundaCore, arg: any, /** Manag
     const { roleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { roleId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchMappingRulesForRole.gen');
       if (envelope.body !== undefined) {
@@ -14633,7 +14633,7 @@ export function searchMappingRulesForTenant(core: CamundaCore, arg: any, /** Man
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchMappingRulesForTenant.gen');
       if (envelope.body !== undefined) {
@@ -14924,7 +14924,7 @@ export function searchProcessDefinitionVariableNames(core: CamundaCore, arg: any
     const { processDefinitionKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processDefinitionKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchProcessDefinitionVariableNames.gen');
       if (envelope.body !== undefined) {
@@ -15004,7 +15004,7 @@ export function searchProcessInstanceIncidents(core: CamundaCore, arg: any, /** 
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchProcessInstanceIncidents.gen');
       if (envelope.body !== undefined) {
@@ -15288,7 +15288,7 @@ export function searchRolesForGroup(core: CamundaCore, arg: any, /** Management 
     const { groupId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { groupId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchRolesForGroup.gen');
       if (envelope.body !== undefined) {
@@ -15362,7 +15362,7 @@ export function searchRolesForTenant(core: CamundaCore, arg: any, /** Management
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchRolesForTenant.gen');
       if (envelope.body !== undefined) {
@@ -15572,7 +15572,7 @@ export function searchUsersForGroup(core: CamundaCore, arg: any, /** Management 
     const { groupId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { groupId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUsersForGroup.gen');
       if (envelope.body !== undefined) {
@@ -15646,7 +15646,7 @@ export function searchUsersForRole(core: CamundaCore, arg: any, /** Management o
     const { roleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { roleId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUsersForRole.gen');
       if (envelope.body !== undefined) {
@@ -15720,7 +15720,7 @@ export function searchUsersForTenant(core: CamundaCore, arg: any, /** Management
     const { tenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { tenantId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUsersForTenant.gen');
       if (envelope.body !== undefined) {
@@ -15794,7 +15794,7 @@ export function searchUserTaskAuditLogs(core: CamundaCore, arg: any, /** Managem
     const { userTaskKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { userTaskKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUserTaskAuditLogs.gen');
       if (envelope.body !== undefined) {
@@ -15875,7 +15875,7 @@ export function searchUserTaskEffectiveVariables(core: CamundaCore, arg: any, /*
     let envelope: any = {};
     envelope.path = { userTaskKey };
     envelope.query = { truncateValues };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUserTaskEffectiveVariables.gen');
       if (envelope.body !== undefined) {
@@ -16030,7 +16030,7 @@ export function searchUserTaskVariables(core: CamundaCore, arg: any, /** Managem
     let envelope: any = {};
     envelope.path = { userTaskKey };
     envelope.query = { truncateValues };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchUserTaskVariables.gen');
       if (envelope.body !== undefined) {
@@ -16121,7 +16121,7 @@ export function searchVariableHistory(core: CamundaCore, arg: any, /** Managemen
     const { truncateValues, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { truncateValues };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchVariableHistory.gen');
       if (envelope.body !== undefined) {
@@ -16203,7 +16203,7 @@ export function searchVariables(core: CamundaCore, arg: any, /** Management of e
     const { truncateValues, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { truncateValues };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/searchVariables.gen');
       if (envelope.body !== undefined) {
@@ -16276,7 +16276,7 @@ export function suspendBatchOperation(core: CamundaCore, arg: any, options?: Ope
     const { batchOperationKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { batchOperationKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/suspendBatchOperation.gen');
       if (envelope.body !== undefined) {
@@ -16422,7 +16422,7 @@ export function suspendProcessInstance(core: CamundaCore, arg: any, options?: Op
     const { processInstanceKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { processInstanceKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/suspendProcessInstance.gen');
       if (envelope.body !== undefined) {
@@ -16899,7 +16899,7 @@ export function takeRuntimeBackupAsClusterAdmin(core: CamundaCore, arg: any, opt
     const { physicalTenantId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { physicalTenantId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/takeRuntimeBackupAsClusterAdmin.gen');
       if (envelope.body !== undefined) {
@@ -17042,7 +17042,7 @@ export function triggerClusterRebalance(core: CamundaCore, arg: any, options?: O
     const { dryRun, ..._body } = arg || {};
     let envelope: any = {};
     envelope.query = { dryRun };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/triggerClusterRebalance.gen');
       if (envelope.body !== undefined) {
@@ -18428,7 +18428,7 @@ export function updateMappingRule(core: CamundaCore, arg: any, options?: Operati
     const { mappingRuleId, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { mappingRuleId };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/updateMappingRule.gen');
       if (envelope.body !== undefined) {
@@ -18776,7 +18776,7 @@ export function updateUserTask(core: CamundaCore, arg: any, options?: OperationO
     const { userTaskKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { userTaskKey };
-    envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;
+    envelope.body = _body && typeof _body === 'object' && Object.values(_body).some((v) => v !== undefined) ? _body : undefined;
     if (rt._validation.settings.req !== 'none') {
       const _schemas = await import('./zod/updateUserTask.gen');
       if (envelope.body !== undefined) {
