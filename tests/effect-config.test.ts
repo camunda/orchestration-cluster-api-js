@@ -499,4 +499,25 @@ describe('layerFromConfig', () => {
       }
     }
   });
+
+  it.each([
+    ['malformed CAMUNDA_SDK_VALIDATION', { CAMUNDA_SDK_VALIDATION: 'foo:bar' }],
+    ['lone mTLS cert path', { CAMUNDA_MTLS_CERT_PATH: '/tmp/does-not-matter.pem' }],
+  ])(
+    'surfaces a client-construction config error (%s) as a typed ConfigError, not a defect',
+    async (_n, env) => {
+      const layer = layerFromConfig().pipe(
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+      );
+      const exit = await Effect.runPromiseExit(
+        Effect.gen(function* () {
+          yield* CamundaEffect;
+        }).pipe(Effect.provide(layer))
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      const error = Exit.findErrorOption(exit as Exit.Exit<unknown, unknown>);
+      expect(error._tag).toBe('Some');
+      if (error._tag === 'Some') expect(error.value).toBeInstanceOf(Config.ConfigError);
+    }
+  );
 });

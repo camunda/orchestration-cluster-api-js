@@ -38,6 +38,7 @@ import {
   schemaEntry,
 } from './runtime/configSchema';
 import { Secret } from './runtime/secret';
+import { CamundaConfigurationError } from './runtime/unifiedConfiguration';
 
 /** Options accepted alongside `Config`-sourced configuration. */
 export type CamundaConfigLayerOptions = Omit<CamundaOptions, 'config' | 'env'>;
@@ -305,7 +306,7 @@ export function layerFromConfig(
 ): Layer.Layer<CamundaEffect, Config.ConfigError> {
   return Layer.effect(CamundaEffect)(
     resolveConfig.pipe(
-      Effect.map(({ effective, present }) => {
+      Effect.flatMap(({ effective, present }) => {
         // Forward ONLY keys the provider actually supplied as explicit overrides. A key left
         // at its SCHEMA default is intentionally omitted so the SDK fills it itself: the
         // Promise client treats `opts.config` as *user intent* (it decides `userSetStrategy`
@@ -315,15 +316,25 @@ export function layerFromConfig(
         // configuration is identical — only the intent signal is preserved.
         const overrides: Record<string, unknown> = {};
         for (const key of present) overrides[key] = toOverride(effective[key]);
-        return createCamundaEffectClient({
-          ...options,
-          config: overrides as EnvOverrides,
-          // Suppress hydrateConfig's env-hydration so the ConfigProvider is the source of
-          // configuration. Note this does not fully sandbox the client from ambient env: the
-          // telemetry auto-enable branch in createCamundaClient still reads
-          // process.env['CAMUNDA_SDK_TELEMETRY_LOG'] directly, so that single var can still leak in.
-          env: {},
-        }) satisfies CamundaEffectClient;
+        try {
+          return Effect.succeed(
+            createCamundaEffectClient({
+              ...options,
+              config: overrides as EnvOverrides,
+              // Suppress hydrateConfig's env-hydration so the ConfigProvider is the source of
+              // configuration. Note this does not fully sandbox the client from ambient env: the
+              // telemetry auto-enable branch in createCamundaClient still reads
+              // process.env['CAMUNDA_SDK_TELEMETRY_LOG'] directly, so that single var can still leak in.
+              env: {},
+            }) satisfies CamundaEffectClient
+          );
+        } catch (e) {
+          // Client construction validates cross-field config (e.g. a lone mTLS cert path,
+          // a malformed CAMUNDA_SDK_VALIDATION). Surface those as typed ConfigErrors; any
+          // other exception stays a defect.
+          if (e instanceof CamundaConfigurationError) return Effect.fail(invalidValue(e.message));
+          throw e;
+        }
       })
     )
   );
