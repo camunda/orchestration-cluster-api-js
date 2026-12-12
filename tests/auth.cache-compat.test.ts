@@ -144,6 +144,10 @@ describe.runIf(posix)('token disk cache compatibility (#740)', () => {
       fs.chmodSync(dir, 0o700);
     }
     expect(warnings.filter((w) => w.includes('disk cache disabled'))).toHaveLength(1);
+    // Writable again, but the disk cache stays off: later refreshes never write.
+    await clock.advance(10_000);
+    await auth.getAuthHeaders();
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it('disables the disk cache once when an entry cannot be removed', async () => {
@@ -167,5 +171,12 @@ describe.runIf(posix)('token disk cache compatibility (#740)', () => {
     }
     expect(warnings.filter((w) => w.includes('disk cache disabled'))).toHaveLength(1);
     expect(fetch).toHaveBeenCalledTimes(4);
+    // Writable again, but the disk cache stays off: a later clear never removes the entry.
+    const before = readdirSync(dir);
+    expect(before).toHaveLength(1);
+    auth.clearCache({ disk: true, memory: true });
+    expect(readdirSync(dir)).toEqual(before);
+    await auth.getAuthHeaders();
+    expect(readdirSync(dir)).toEqual(before);
   });
 });
