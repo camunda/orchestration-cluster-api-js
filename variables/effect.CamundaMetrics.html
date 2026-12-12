@@ -1,0 +1,106 @@
+<!DOCTYPE html><html class="default" lang="en" data-base="../"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>CamundaMetrics | @camunda8/orchestration-cluster-api</title><meta name="description" content="Documentation for @camunda8/orchestration-cluster-api"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="../assets/style.css"/><link rel="stylesheet" href="../assets/highlight.css"/><script defer src="../assets/main.js"></script><script async src="../assets/icons.js" id="tsd-icons-script"></script><script async src="../assets/search.js" id="tsd-search-script"></script><script async src="../assets/navigation.js" id="tsd-nav-script"></script><script async src="../assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="../index.html" class="title">@camunda8/orchestration-cluster-api</a>
+<div id="tsd-toolbar-links"></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
+<ul role="listbox" id="tsd-search-results"></ul>
+<div id="tsd-search-status" aria-live="polite" aria-atomic="true">
+<div>Preparing search index...</div></div></dialog><a href="#" class="tsd-widget menu" id="tsd-toolbar-menu-trigger" data-toggle="menu" aria-label="Menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-menu"></use></svg></a></div></header>
+<div class="container container-main">
+<div class="col-content">
+<div class="tsd-page-title">
+<ul class="tsd-breadcrumb" aria-label="Breadcrumb">
+<li><a href="../modules/effect.html">effect</a></li>
+<li><a href="" aria-current="page">CamundaMetrics</a></li></ul>
+<h1>Variable CamundaMetrics<code class="tsd-tag">Const</code></h1></div>
+<div class="tsd-signature"><span class="tsd-kind-variable">CamundaMetrics</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span><br/>    <span class="tsd-kind-property">backpressureBackoffMs</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">backpressurePermitsCurrent</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">backpressurePermitsMax</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">backpressureSeverity</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">backpressureWaiters</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">httpRequestDuration</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Histogram</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">httpRequests</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">httpRetries</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">jobHandlerDuration</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Histogram</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">jobsActivated</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">jobsCompleted</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">jobsDefect</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">jobsFailed</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">jobsTerminal</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">operationDuration</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Histogram</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol"> = ...</span></div>
+<div class="tsd-comment tsd-typography"><p>The Effect <code>Metric</code>s the <code>/effect</code> client and worker record. Read them with
+<code>Metric.value</code> / <code>Metric.snapshot</code>, or export them with any Effect metrics exporter.</p>
+<p>Attributes:</p>
+<ul>
+<li>HTTP metrics: <code>method</code>, <code>status_class</code> (<code>2xx</code>…<code>5xx</code>, or <code>network</code> / <code>abort</code>).</li>
+<li>Operation metrics: <code>operation</code> (the client method name), <code>outcome</code> (<code>success</code> / <code>failure</code>).</li>
+<li>Retry metric: <code>operation</code>, <code>reason</code>.</li>
+<li>Job metrics: <code>job_type</code>.</li>
+</ul>
+</div>
+<div class="tsd-type-declaration">
+<h4>Type Declaration</h4>
+<ul class="tsd-parameters">
+<li class="tsd-parameter">
+<h5 id="backpressurebackoffms"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">backpressureBackoffMs</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Current backoff delay applied before acquiring a permit at the floor, in ms.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="backpressurepermitscurrent"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">backpressurePermitsCurrent</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Permits currently held against the backpressure cap.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="backpressurepermitsmax"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">backpressurePermitsMax</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Backpressure concurrency cap. <code>-1</code> while the gate is unlimited (not capping).</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="backpressureseverity"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">backpressureSeverity</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Backpressure severity: <code>0</code> healthy, <code>1</code> soft, <code>2</code> severe.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="backpressurewaiters"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">backpressureWaiters</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Gauge</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Calls queued waiting for a backpressure permit.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="httprequestduration"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">httpRequestDuration</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Histogram</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Duration of one HTTP attempt, in milliseconds.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="httprequests"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">httpRequests</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>HTTP attempts sent by the SDK (each retry is one more attempt).</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="httpretries"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">httpRetries</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>HTTP retries scheduled by the SDK's retry policy.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="jobhandlerduration"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">jobHandlerDuration</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Histogram</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Job handler duration (including in-process retries), in milliseconds.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="jobsactivated"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">jobsActivated</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Jobs activated by the Effect worker.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="jobscompleted"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">jobsCompleted</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Jobs the handler completed (<code>completeJob</code> sent).</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="jobsdefect"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">jobsDefect</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Jobs whose handler died with an unexpected defect.</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="jobsfailed"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">jobsFailed</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Jobs failed back with a <code>RetryableJobError</code> (<code>failJob</code> sent).</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="jobsterminal"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">jobsTerminal</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Counter</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Jobs ended with a <code>TerminalJobError</code> (<code>throwJobError</code> sent).</p>
+</div></li>
+<li class="tsd-parameter">
+<h5 id="operationduration"><code class="tsd-tag">Readonly</code><span class="tsd-kind-property">operationDuration</span><span class="tsd-signature-symbol">: </span><span class="tsd-signature-type">Histogram</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h5>
+<div class="tsd-comment tsd-typography"><p>Duration of one client operation in milliseconds, including retries and
+backpressure waits. With <code>operation=activateJobs</code> it is the activation round trip.</p>
+</div></li></ul></div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/1b05cb92ddbaa77ddd98a641beaf94630c44c5a8/src/effect-observability.ts#L48">src/effect-observability.ts:48</a></li></ul></aside></div>
+<div class="col-sidebar">
+<div class="page-menu">
+<div class="tsd-navigation settings">
+<details class="tsd-accordion"><summary class="tsd-accordion-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h3>Settings</h3></summary>
+<div class="tsd-accordion-details">
+<div class="tsd-filter-visibility"><span class="settings-label">Member Visibility</span>
+<ul id="tsd-filter-options">
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-inherited" name="inherited" checked/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>Inherited</span></label></li>
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-external" name="external"/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>External</span></label></li></ul></div>
+<div class="tsd-theme-toggle"><label class="settings-label" for="tsd-theme">Theme</label><select id="tsd-theme"><option value="os">OS</option><option value="light">Light</option><option value="dark">Dark</option></select></div></div></details></div></div>
+<div class="site-menu">
+<nav class="tsd-navigation"><a href="../modules.html">@camunda8/orchestration-cluster-api</a>
+<ul class="tsd-small-nested-navigation" id="tsd-nav-container">
+<li>Loading...</li></ul></nav></div></div></div><footer></footer>
+<div class="overlay"></div></body></html>
