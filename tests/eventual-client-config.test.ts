@@ -107,3 +107,80 @@ describe('eventual consistency uses client config, not process.env', () => {
     expect(calls).toBe(2);
   });
 });
+
+// Default poll interval per surface (PR https://github.com/camunda/orchestration-cluster-api-js/pull/925):
+// - client / `fn` (core-backed): the client's resolved CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS
+//   (explicit config > env > schema default 500).
+// - legacy facade (src/facade/operations.gen.ts): CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS read
+//   from process.env, else the runtime fallback of 500. Both defaults are 500 when unset.
+describe('eventual poll default per surface', () => {
+  const saved: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    for (const k of ENV_KEYS) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    for (const k of ENV_KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    vi.useRealTimers();
+  });
+
+  function counter() {
+    const state = { calls: 0 };
+    const fetch = vi.fn().mockImplementation(() => {
+      state.calls++;
+      return Promise.resolve(ok(state.calls < 2 ? { items: [] } : { items: [{ id: 1 }] }));
+    });
+    return { state, fetch };
+  }
+
+  async function expectSecondPollAt(p: Promise<any>, state: { calls: number }, ms: number) {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(ms - 1);
+    expect(state.calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.calls).toBe(2);
+    expect((await p).items.length).toBe(1);
+  }
+
+  it('client/fn path defaults to the core resolved default (500ms) when unset', async () => {
+    const { state, fetch } = counter();
+    const client = createCamundaClient({
+      env: {},
+      config: {
+        CAMUNDA_REST_ADDRESS: 'http://localhost:4567',
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_LOG_LEVEL: 'silent',
+      } as any,
+      fetch,
+    });
+    expect(client.getConfig().eventual.pollDefaultMs).toBe(500);
+    const p = client.searchJobs({} as any, { consistency: { waitUpToMs: 5000 } });
+    await expectSecondPollAt(p, state, 500);
+  });
+
+  it('legacy facade defaults to 500ms when the env var is unset', async () => {
+    const { state, fetch } = counter();
+    const { client: genClient } = await import('../src/gen/client.gen');
+    genClient.setConfig({ baseUrl: 'http://localhost:4567', fetch });
+    const facade = await import('../src/facade/operations.gen');
+    const p = facade.searchJobs({} as any, { consistency: { waitUpToMs: 5000 } });
+    await expectSecondPollAt(p, state, 500);
+  });
+
+  it('legacy facade honours CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS from process.env', async () => {
+    process.env.CAMUNDA_SDK_EVENTUAL_POLL_DEFAULT_MS = '40';
+    const { state, fetch } = counter();
+    const { client: genClient } = await import('../src/gen/client.gen');
+    genClient.setConfig({ baseUrl: 'http://localhost:4567', fetch });
+    const facade = await import('../src/facade/operations.gen');
+    const p = facade.searchJobs({} as any, { consistency: { waitUpToMs: 5000 } });
+    await expectSecondPollAt(p, state, 40);
+  });
+});
