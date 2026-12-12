@@ -3900,7 +3900,9 @@ type CancelBatchOperationErrors = {
 // Warning: (ae-forgotten-export) The symbol "cancelBatchOperationBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type cancelBatchOperationInput = cancelBatchOperationBody & {
+export type cancelBatchOperationInput = (cancelBatchOperationBody | {
+    [K in keyof cancelBatchOperationBody]?: never;
+}) & {
     batchOperationKey: cancelBatchOperationPathParam_batchOperationKey;
 };
 
@@ -3994,7 +3996,9 @@ type CancelProcessInstanceErrors = {
 // Warning: (ae-forgotten-export) The symbol "cancelProcessInstanceBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type cancelProcessInstanceInput = cancelProcessInstanceBody & {
+export type cancelProcessInstanceInput = (cancelProcessInstanceBody | {
+    [K in keyof cancelProcessInstanceBody]?: never;
+}) & {
     processInstanceKey: cancelProcessInstancePathParam_processInstanceKey;
 };
 
@@ -4825,7 +4829,9 @@ type CompleteJobErrors = {
 // Warning: (ae-forgotten-export) The symbol "completeJobBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type completeJobInput = completeJobBody & {
+export type completeJobInput = (completeJobBody | {
+    [K in keyof completeJobBody]?: never;
+}) & {
     jobKey: completeJobPathParam_jobKey;
 };
 
@@ -4884,7 +4890,9 @@ type CompleteUserTaskErrors = {
 // Warning: (ae-forgotten-export) The symbol "completeUserTaskBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type completeUserTaskInput = completeUserTaskBody & {
+export type completeUserTaskInput = (completeUserTaskBody | {
+    [K in keyof completeUserTaskBody]?: never;
+}) & {
     userTaskKey: completeUserTaskPathParam_userTaskKey;
 };
 
@@ -6516,7 +6524,9 @@ type DeleteDecisionInstanceErrors = {
 // Warning: (ae-forgotten-export) The symbol "deleteDecisionInstanceBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type deleteDecisionInstanceInput = deleteDecisionInstanceBody & {
+export type deleteDecisionInstanceInput = (deleteDecisionInstanceBody | {
+    [K in keyof deleteDecisionInstanceBody]?: never;
+}) & {
     decisionEvaluationKey: deleteDecisionInstancePathParam_decisionEvaluationKey;
 };
 
@@ -7000,7 +7010,9 @@ type DeleteProcessInstanceErrors = {
 // Warning: (ae-forgotten-export) The symbol "deleteProcessInstanceBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type deleteProcessInstanceInput = deleteProcessInstanceBody & {
+export type deleteProcessInstanceInput = (deleteProcessInstanceBody | {
+    [K in keyof deleteProcessInstanceBody]?: never;
+}) & {
     processInstanceKey: deleteProcessInstancePathParam_processInstanceKey;
 };
 
@@ -7109,7 +7121,9 @@ type DeleteResourceErrors = {
 // Warning: (ae-forgotten-export) The symbol "deleteResourceBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type deleteResourceInput = deleteResourceBody & {
+export type deleteResourceInput = (deleteResourceBody | {
+    [K in keyof deleteResourceBody]?: never;
+}) & {
     resourceKey: deleteResourcePathParam_resourceKey;
 };
 
@@ -8252,7 +8266,9 @@ type FailJobErrors = {
 // Warning: (ae-forgotten-export) The symbol "failJobBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type failJobInput = failJobBody & {
+export type failJobInput = (failJobBody | {
+    [K in keyof failJobBody]?: never;
+}) & {
     jobKey: failJobPathParam_jobKey;
 };
 
@@ -10256,7 +10272,9 @@ type GetProcessDefinitionStatisticsErrors = {
 // Warning: (ae-forgotten-export) The symbol "getProcessDefinitionStatisticsBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type getProcessDefinitionStatisticsInput = getProcessDefinitionStatisticsBody & {
+export type getProcessDefinitionStatisticsInput = (getProcessDefinitionStatisticsBody | {
+    [K in keyof getProcessDefinitionStatisticsBody]?: never;
+}) & {
     processDefinitionKey: getProcessDefinitionStatisticsPathParam_processDefinitionKey;
 };
 
@@ -13220,7 +13238,9 @@ type LookupUserTaskErrors = {
 // Warning: (ae-forgotten-export) The symbol "lookupUserTaskBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type lookupUserTaskInput = lookupUserTaskBody & {
+export type lookupUserTaskInput = (lookupUserTaskBody | {
+    [K in keyof lookupUserTaskBody]?: never;
+}) & {
     userTaskKey: lookupUserTaskPathParam_userTaskKey;
 };
 
@@ -15050,7 +15070,9 @@ type ResolveIncidentErrors = {
 // Warning: (ae-forgotten-export) The symbol "resolveIncidentBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type resolveIncidentInput = resolveIncidentBody & {
+export type resolveIncidentInput = (resolveIncidentBody | {
+    [K in keyof resolveIncidentBody]?: never;
+}) & {
     incidentKey: resolveIncidentPathParam_incidentKey;
 };
 
@@ -15495,7 +15517,9 @@ type ResumeBatchOperationErrors = {
 // Warning: (ae-forgotten-export) The symbol "resumeBatchOperationBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type resumeBatchOperationInput = resumeBatchOperationBody & {
+export type resumeBatchOperationInput = (resumeBatchOperationBody | {
+    [K in keyof resumeBatchOperationBody]?: never;
+}) & {
     batchOperationKey: resumeBatchOperationPathParam_batchOperationKey;
 };
 
@@ -15670,7 +15694,9 @@ type ResumeProcessInstanceErrors = {
 // Warning: (ae-forgotten-export) The symbol "resumeProcessInstanceBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type resumeProcessInstanceInput = resumeProcessInstanceBody & {
+export type resumeProcessInstanceInput = (resumeProcessInstanceBody | {
+    [K in keyof resumeProcessInstanceBody]?: never;
+}) & {
     processInstanceKey: resumeProcessInstancePathParam_processInstanceKey;
 };
 
@@ -16301,7 +16327,9 @@ type SearchAgentInstanceHistoryErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchAgentInstanceHistoryBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchAgentInstanceHistoryInput = searchAgentInstanceHistoryBody & {
+export type searchAgentInstanceHistoryInput = (searchAgentInstanceHistoryBody | {
+    [K in keyof searchAgentInstanceHistoryBody]?: never;
+}) & {
     agentInstanceKey: searchAgentInstanceHistoryPathParam_agentInstanceKey;
 };
 
@@ -16666,7 +16694,9 @@ type SearchClientsForGroupErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchClientsForGroupBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchClientsForGroupInput = searchClientsForGroupBody & {
+export type searchClientsForGroupInput = (searchClientsForGroupBody | {
+    [K in keyof searchClientsForGroupBody]?: never;
+}) & {
     groupId: searchClientsForGroupPathParam_groupId;
 };
 
@@ -16729,7 +16759,9 @@ type SearchClientsForRoleErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchClientsForRoleBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchClientsForRoleInput = searchClientsForRoleBody & {
+export type searchClientsForRoleInput = (searchClientsForRoleBody | {
+    [K in keyof searchClientsForRoleBody]?: never;
+}) & {
     roleId: searchClientsForRolePathParam_roleId;
 };
 
@@ -16782,7 +16814,9 @@ type SearchClientsForTenantData = {
 // Warning: (ae-forgotten-export) The symbol "searchClientsForTenantBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchClientsForTenantInput = searchClientsForTenantBody & {
+export type searchClientsForTenantInput = (searchClientsForTenantBody | {
+    [K in keyof searchClientsForTenantBody]?: never;
+}) & {
     tenantId: searchClientsForTenantPathParam_tenantId;
 };
 
@@ -16844,7 +16878,9 @@ type SearchClusterVariablesErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchClusterVariablesBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchClusterVariablesInput = searchClusterVariablesBody & {
+export type searchClusterVariablesInput = (searchClusterVariablesBody | {
+    [K in keyof searchClusterVariablesBody]?: never;
+}) & {
     truncateValues?: searchClusterVariablesQueryParam_truncateValues;
 };
 
@@ -17111,7 +17147,9 @@ type SearchElementInstanceIncidentsErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchElementInstanceIncidentsBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchElementInstanceIncidentsInput = searchElementInstanceIncidentsBody & {
+export type searchElementInstanceIncidentsInput = (searchElementInstanceIncidentsBody | {
+    [K in keyof searchElementInstanceIncidentsBody]?: never;
+}) & {
     elementInstanceKey: searchElementInstanceIncidentsPathParam_elementInstanceKey;
 };
 
@@ -17317,7 +17355,9 @@ type SearchGroupIdsForTenantData = {
 // Warning: (ae-forgotten-export) The symbol "searchGroupIdsForTenantBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchGroupIdsForTenantInput = searchGroupIdsForTenantBody & {
+export type searchGroupIdsForTenantInput = (searchGroupIdsForTenantBody | {
+    [K in keyof searchGroupIdsForTenantBody]?: never;
+}) & {
     tenantId: searchGroupIdsForTenantPathParam_tenantId;
 };
 
@@ -17418,7 +17458,9 @@ type SearchGroupsForRoleErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchGroupsForRoleBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchGroupsForRoleInput = searchGroupsForRoleBody & {
+export type searchGroupsForRoleInput = (searchGroupsForRoleBody | {
+    [K in keyof searchGroupsForRoleBody]?: never;
+}) & {
     roleId: searchGroupsForRolePathParam_roleId;
 };
 
@@ -17647,7 +17689,9 @@ type SearchMappingRulesForGroupErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchMappingRulesForGroupBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchMappingRulesForGroupInput = searchMappingRulesForGroupBody & {
+export type searchMappingRulesForGroupInput = (searchMappingRulesForGroupBody | {
+    [K in keyof searchMappingRulesForGroupBody]?: never;
+}) & {
     groupId: searchMappingRulesForGroupPathParam_groupId;
 };
 
@@ -17710,7 +17754,9 @@ type SearchMappingRulesForRoleErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchMappingRulesForRoleBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchMappingRulesForRoleInput = searchMappingRulesForRoleBody & {
+export type searchMappingRulesForRoleInput = (searchMappingRulesForRoleBody | {
+    [K in keyof searchMappingRulesForRoleBody]?: never;
+}) & {
     roleId: searchMappingRulesForRolePathParam_roleId;
 };
 
@@ -17763,7 +17809,9 @@ type SearchMappingRulesForTenantData = {
 // Warning: (ae-forgotten-export) The symbol "searchMappingRulesForTenantBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchMappingRulesForTenantInput = searchMappingRulesForTenantBody & {
+export type searchMappingRulesForTenantInput = (searchMappingRulesForTenantBody | {
+    [K in keyof searchMappingRulesForTenantBody]?: never;
+}) & {
     tenantId: searchMappingRulesForTenantPathParam_tenantId;
 };
 
@@ -18011,7 +18059,9 @@ type SearchProcessDefinitionVariableNamesErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchProcessDefinitionVariableNamesBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchProcessDefinitionVariableNamesInput = searchProcessDefinitionVariableNamesBody & {
+export type searchProcessDefinitionVariableNamesInput = (searchProcessDefinitionVariableNamesBody | {
+    [K in keyof searchProcessDefinitionVariableNamesBody]?: never;
+}) & {
     processDefinitionKey: searchProcessDefinitionVariableNamesPathParam_processDefinitionKey;
 };
 
@@ -18074,7 +18124,9 @@ type SearchProcessInstanceIncidentsErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchProcessInstanceIncidentsBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchProcessInstanceIncidentsInput = searchProcessInstanceIncidentsBody & {
+export type searchProcessInstanceIncidentsInput = (searchProcessInstanceIncidentsBody | {
+    [K in keyof searchProcessInstanceIncidentsBody]?: never;
+}) & {
     processInstanceKey: searchProcessInstanceIncidentsPathParam_processInstanceKey;
 };
 
@@ -18311,7 +18363,9 @@ type SearchRolesForGroupErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchRolesForGroupBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchRolesForGroupInput = searchRolesForGroupBody & {
+export type searchRolesForGroupInput = (searchRolesForGroupBody | {
+    [K in keyof searchRolesForGroupBody]?: never;
+}) & {
     groupId: searchRolesForGroupPathParam_groupId;
 };
 
@@ -18364,7 +18418,9 @@ type SearchRolesForTenantData = {
 // Warning: (ae-forgotten-export) The symbol "searchRolesForTenantBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchRolesForTenantInput = searchRolesForTenantBody & {
+export type searchRolesForTenantInput = (searchRolesForTenantBody | {
+    [K in keyof searchRolesForTenantBody]?: never;
+}) & {
     tenantId: searchRolesForTenantPathParam_tenantId;
 };
 
@@ -18542,7 +18598,9 @@ type SearchUsersForGroupErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchUsersForGroupBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchUsersForGroupInput = searchUsersForGroupBody & {
+export type searchUsersForGroupInput = (searchUsersForGroupBody | {
+    [K in keyof searchUsersForGroupBody]?: never;
+}) & {
     groupId: searchUsersForGroupPathParam_groupId;
 };
 
@@ -18605,7 +18663,9 @@ type SearchUsersForRoleErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchUsersForRoleBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchUsersForRoleInput = searchUsersForRoleBody & {
+export type searchUsersForRoleInput = (searchUsersForRoleBody | {
+    [K in keyof searchUsersForRoleBody]?: never;
+}) & {
     roleId: searchUsersForRolePathParam_roleId;
 };
 
@@ -18658,7 +18718,9 @@ type SearchUsersForTenantData = {
 // Warning: (ae-forgotten-export) The symbol "searchUsersForTenantBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchUsersForTenantInput = searchUsersForTenantBody & {
+export type searchUsersForTenantInput = (searchUsersForTenantBody | {
+    [K in keyof searchUsersForTenantBody]?: never;
+}) & {
     tenantId: searchUsersForTenantPathParam_tenantId;
 };
 
@@ -18731,7 +18793,9 @@ type SearchUserTaskAuditLogsErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchUserTaskAuditLogsBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchUserTaskAuditLogsInput = searchUserTaskAuditLogsBody & {
+export type searchUserTaskAuditLogsInput = (searchUserTaskAuditLogsBody | {
+    [K in keyof searchUserTaskAuditLogsBody]?: never;
+}) & {
     userTaskKey: searchUserTaskAuditLogsPathParam_userTaskKey;
 };
 
@@ -18793,7 +18857,9 @@ type SearchUserTaskEffectiveVariablesErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchUserTaskEffectiveVariablesBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchUserTaskEffectiveVariablesInput = searchUserTaskEffectiveVariablesBody & {
+export type searchUserTaskEffectiveVariablesInput = (searchUserTaskEffectiveVariablesBody | {
+    [K in keyof searchUserTaskEffectiveVariablesBody]?: never;
+}) & {
     userTaskKey: searchUserTaskEffectiveVariablesPathParam_userTaskKey;
     truncateValues?: searchUserTaskEffectiveVariablesQueryParam_truncateValues;
 };
@@ -18914,7 +18980,9 @@ type SearchUserTaskVariablesErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchUserTaskVariablesBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchUserTaskVariablesInput = searchUserTaskVariablesBody & {
+export type searchUserTaskVariablesInput = (searchUserTaskVariablesBody | {
+    [K in keyof searchUserTaskVariablesBody]?: never;
+}) & {
     userTaskKey: searchUserTaskVariablesPathParam_userTaskKey;
     truncateValues?: searchUserTaskVariablesQueryParam_truncateValues;
 };
@@ -18984,7 +19052,9 @@ type SearchVariableHistoryErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchVariableHistoryBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchVariableHistoryInput = searchVariableHistoryBody & {
+export type searchVariableHistoryInput = (searchVariableHistoryBody | {
+    [K in keyof searchVariableHistoryBody]?: never;
+}) & {
     truncateValues?: searchVariableHistoryQueryParam_truncateValues;
 };
 
@@ -19046,7 +19116,9 @@ type SearchVariablesErrors = {
 // Warning: (ae-forgotten-export) The symbol "searchVariablesBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type searchVariablesInput = searchVariablesBody & {
+export type searchVariablesInput = (searchVariablesBody | {
+    [K in keyof searchVariablesBody]?: never;
+}) & {
     truncateValues?: searchVariablesQueryParam_truncateValues;
 };
 
@@ -19329,7 +19401,9 @@ type SuspendBatchOperationErrors = {
 // Warning: (ae-forgotten-export) The symbol "suspendBatchOperationBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type suspendBatchOperationInput = suspendBatchOperationBody & {
+export type suspendBatchOperationInput = (suspendBatchOperationBody | {
+    [K in keyof suspendBatchOperationBody]?: never;
+}) & {
     batchOperationKey: suspendBatchOperationPathParam_batchOperationKey;
 };
 
@@ -19436,7 +19510,9 @@ type SuspendProcessInstanceErrors = {
 // Warning: (ae-forgotten-export) The symbol "suspendProcessInstanceBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type suspendProcessInstanceInput = suspendProcessInstanceBody & {
+export type suspendProcessInstanceInput = (suspendProcessInstanceBody | {
+    [K in keyof suspendProcessInstanceBody]?: never;
+}) & {
     processInstanceKey: suspendProcessInstancePathParam_processInstanceKey;
 };
 
@@ -19789,7 +19865,9 @@ type TakeRuntimeBackupAsClusterAdminErrors = {
 // Warning: (ae-forgotten-export) The symbol "takeRuntimeBackupAsClusterAdminBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type takeRuntimeBackupAsClusterAdminInput = takeRuntimeBackupAsClusterAdminBody & {
+export type takeRuntimeBackupAsClusterAdminInput = (takeRuntimeBackupAsClusterAdminBody | {
+    [K in keyof takeRuntimeBackupAsClusterAdminBody]?: never;
+}) & {
     physicalTenantId?: takeRuntimeBackupAsClusterAdminQueryParam_physicalTenantId;
 };
 
@@ -20367,7 +20445,9 @@ type TriggerClusterRebalanceErrors = {
 // Warning: (ae-forgotten-export) The symbol "triggerClusterRebalanceBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type triggerClusterRebalanceInput = triggerClusterRebalanceBody & {
+export type triggerClusterRebalanceInput = (triggerClusterRebalanceBody | {
+    [K in keyof triggerClusterRebalanceBody]?: never;
+}) & {
     dryRun?: triggerClusterRebalanceQueryParam_dryRun;
 };
 
@@ -21605,7 +21685,9 @@ type UpdateMappingRuleErrors = {
 // Warning: (ae-forgotten-export) The symbol "updateMappingRuleBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type updateMappingRuleInput = updateMappingRuleBody & {
+export type updateMappingRuleInput = (updateMappingRuleBody | {
+    [K in keyof updateMappingRuleBody]?: never;
+}) & {
     mappingRuleId: updateMappingRulePathParam_mappingRuleId;
 };
 
@@ -21905,7 +21987,9 @@ type UpdateUserTaskErrors = {
 // Warning: (ae-forgotten-export) The symbol "updateUserTaskBody" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type updateUserTaskInput = updateUserTaskBody & {
+export type updateUserTaskInput = (updateUserTaskBody | {
+    [K in keyof updateUserTaskBody]?: never;
+}) & {
     userTaskKey: updateUserTaskPathParam_userTaskKey;
 };
 
