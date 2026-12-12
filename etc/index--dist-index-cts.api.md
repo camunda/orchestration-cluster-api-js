@@ -3652,6 +3652,7 @@ export interface CamundaConfig {
         log: boolean;
         correlation: boolean;
     };
+    tenantIds: string[];
     // (undocumented)
     tokenAudience: string;
     userAgent?: string;
@@ -12866,6 +12867,8 @@ export interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.Zo
     pollIntervalMs?: number;
     pollTimeoutMs?: number;
     startupJitterMaxSeconds?: number;
+    tenantFilter?: TenantFilterEnum;
+    tenantIds?: Array<TenantId | string>;
     validateSchemas?: boolean;
     withLease?: boolean;
     workerName?: string;
@@ -16154,6 +16157,10 @@ const SCHEMA: {
         readonly type: "string";
         readonly default: "<default>";
         readonly doc: "Default tenant id applied to operations when an explicit tenantId is not provided (branded TenantId).";
+    };
+    readonly CAMUNDA_TENANT_IDS: {
+        readonly type: "string";
+        readonly doc: "Comma-separated job worker tenant ids.";
     };
     readonly CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
         readonly type: "int";
@@ -20336,6 +20343,8 @@ export interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out exte
     pollIntervalMs?: number;
     pollTimeoutMs?: number;
     startupJitterMaxSeconds?: number;
+    tenantFilter?: TenantFilterEnum;
+    tenantIds?: Array<TenantId | string>;
     threadPoolSize?: number;
     validateSchemas?: boolean;
     withLease?: boolean;

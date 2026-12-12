@@ -148,6 +148,10 @@ export const SCHEMA = {
     default: '<default>',
     doc: 'Default tenant id applied to operations when an explicit tenantId is not provided (branded TenantId).',
   },
+  CAMUNDA_TENANT_IDS: {
+    type: 'string',
+    doc: 'Comma-separated job worker tenant ids.',
+  },
   // CAMUNDA_SDK_BACKPRESSURE_ENABLED removed in favor of profile LEGACY (observe-only) vs others (active gating)
   CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
     type: 'int',

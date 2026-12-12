@@ -68,6 +68,26 @@ describe('type honesty: optional fields must not throw when omitted', () => {
     worker.stop();
   });
 
+  it('createJobWorker / createThreadedJobWorker succeed when tenantIds and tenantFilter are omitted', () => {
+    // `tenantIds?` / `tenantFilter?` are optional; with no CAMUNDA_TENANT_IDS set the
+    // resolved config defaults tenantIds to [] (fall back to the client configuration).
+    const client = createCamundaClient({ fetch: noopFetch as any });
+    const worker = client.createJobWorker({
+      jobType: 'test-type',
+      jobHandler: noopHandler,
+      autoStart: false,
+    });
+    expect(worker).toBeInstanceOf(JobWorker);
+    worker.stop();
+    const threaded = client.createThreadedJobWorker({
+      jobType: 'test-type',
+      handlerModule: './fake-handler.js',
+      autoStart: false,
+    });
+    expect(threaded).toBeInstanceOf(ThreadedJobWorker);
+    threaded.stop();
+  });
+
   it('createJobWorker succeeds when withLease is omitted (defaults to false)', () => {
     const client = createCamundaClient({ fetch: noopFetch as any });
     // `withLease?` is optional; omitting it must not throw — the resolved config
