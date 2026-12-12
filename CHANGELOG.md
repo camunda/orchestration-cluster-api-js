@@ -1,3 +1,10 @@
+# [11.0.0-alpha.39](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.38...v11.0.0-alpha.39) (2026-12-12)
+
+
+### Features
+
+* camunda/orchestration-cluster-api-js[#791](https://github.com/camunda/orchestration-cluster-api-js/issues/791) issue-791 (recovered delivery) ([#929](https://github.com/camunda/orchestration-cluster-api-js/issues/929)) ([7a62aea](https://github.com/camunda/orchestration-cluster-api-js/commit/7a62aea55419827518e93a8af0c733bddebf8384))
+
 # [11.0.0-alpha.38](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.37...v11.0.0-alpha.38) (2026-12-12)
 
 
