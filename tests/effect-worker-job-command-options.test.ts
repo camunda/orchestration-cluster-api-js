@@ -57,6 +57,7 @@ async function capturedOptions(
     failJob: record('failJob'),
     throwJobError: record('throwJobError'),
     updateJob: record('updateJob'),
+    updateJobsBatchOperation: record('updateJobsBatchOperation'),
   };
   // Same shape as the real `createCamundaEffectClient`: an empty-target Proxy whose
   // methods exist only through the `get` trap (an object spread would lose them).
@@ -278,5 +279,47 @@ describe('Effect worker keeps the whole client available to handlers', () => {
     );
     expect(calls.publishMessage?.length).toBe(1);
     expect(calls.completeJob?.length).toBe(1);
+  });
+});
+
+describe('a timeout-changing batch update invalidates every active job', () => {
+  it('drops the deadline of all active jobs; a non-timeout batch update keeps it', async () => {
+    const calls = await capturedOptions(
+      (job) =>
+        Effect.gen(function* () {
+          const camunda = yield* CamundaEffect;
+          if (String(job.jobKey) === '1') {
+            yield* Effect.sleep('1 milli');
+            yield* camunda.updateJobsBatchOperation({
+              filter: {},
+              changeset: { retries: 1 },
+            } as any);
+            yield* camunda.updateJobsBatchOperation({
+              filter: {},
+              changeset: { timeout: 1000 },
+            } as any);
+            return yield* Effect.fail(new RetryableJobError({ message: 'retry' }));
+          }
+          yield* Effect.sleep('2 millis');
+          return yield* Effect.fail(new RetryableJobError({ message: 'retry' }));
+        }),
+      ['1', '2']
+    );
+    expect(calls.updateJobsBatchOperation?.length).toBe(2);
+    for (const key of ['1', '2']) {
+      expect(calls[`failJob:${key}`]?.length).toBe(1);
+      const opts = calls[`failJob:${key}`]?.[0] as { jobCommandRetry?: unknown };
+      expect(opts?.jobCommandRetry).toBeDefined();
+      expect(opts?.jobCommandRetry).not.toHaveProperty('deadline');
+    }
+  });
+  it('a batch update without a timeout keeps the deadline', async () => {
+    const calls = await capturedOptions(() =>
+      Effect.gen(function* () {
+        const camunda = yield* CamundaEffect;
+        yield* camunda.updateJobsBatchOperation({ filter: {}, changeset: { retries: 1 } } as any);
+      })
+    );
+    expect((calls.completeJob?.[0] as any)?.jobCommandRetry?.deadline).toBe(DEADLINE);
   });
 });

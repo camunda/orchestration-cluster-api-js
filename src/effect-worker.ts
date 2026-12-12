@@ -426,8 +426,32 @@ function processJob<A extends CompleteVars, R>(
           ...rest
         );
       })) as typeof camunda.updateJob;
+    // `updateJobsBatchOperation` changes the leases of every job its filter matches; the
+    // filter can't be evaluated client-side, so a timeout-changing batch update
+    // conservatively invalidates every job active in this worker execution.
+    const updateJobsBatchOperation = ((
+      body: Parameters<typeof camunda.updateJobsBatchOperation>[0],
+      ...rest: unknown[]
+    ) =>
+      Effect.suspend(() => {
+        const b = body as { changeset?: { timeout?: unknown } } | undefined;
+        if (b?.changeset?.timeout != null) {
+          markJobDeadlineStale(job);
+          for (const target of activeJobs.values()) markJobDeadlineStale(target);
+        }
+        return (
+          camunda.updateJobsBatchOperation as (
+            ...a: unknown[]
+          ) => ReturnType<typeof camunda.updateJobsBatchOperation>
+        )(body, ...rest);
+      })) as typeof camunda.updateJobsBatchOperation;
     return new Proxy(camunda, {
-      get: (t, k, r) => (k === 'updateJob' ? updateJob : Reflect.get(t, k, r)),
+      get: (t, k, r) =>
+        k === 'updateJob'
+          ? updateJob
+          : k === 'updateJobsBatchOperation'
+            ? updateJobsBatchOperation
+            : Reflect.get(t, k, r),
     });
   }) as Effect.Effect<A, JobError, R>;
 
