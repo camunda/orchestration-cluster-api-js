@@ -35,7 +35,12 @@ import {
 import { CamundaEffect, type DomainError } from './effect';
 import type { ActivatedJobResult, TenantFilterEnum, TenantId } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
-import { jobCommandCallOptions, markJobDeadlineStale } from './runtime/jobActions';
+import {
+  jobCommandCallOptions,
+  markJobDeadlineStale,
+  registerJobActivation,
+  releaseJobActivation,
+} from './runtime/jobActions';
 import { resolveWorkerTenantScope } from './runtime/workerTenants';
 
 /**
@@ -504,6 +509,7 @@ function processJob<A extends CompleteVars, R>(
   return Effect.suspend(() => {
     if (fence.timeoutBatchSubmitted) markJobDeadlineStale(job);
     activeJobs.set(jobKey, job);
+    registerJobActivation(job);
     return handled.pipe(
       Effect.flatMap((vars) => completeJob(job, vars)),
       Effect.catchTag('RetryableJobError', (e) => failJobRetryable(job, e)),
@@ -517,6 +523,7 @@ function processJob<A extends CompleteVars, R>(
     Effect.ensuring(
       Effect.sync(() => {
         if (activeJobs.get(jobKey) === job) activeJobs.delete(jobKey);
+        releaseJobActivation(job);
       })
     )
   );
@@ -556,6 +563,9 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
           for (const job of jobs) {
             if (fence.timeoutBatchSubmitted) markJobDeadlineStale(job);
             activeJobs.set(String(job.jobKey), job);
+            // Process-wide: makes any older activation of this job key superseded, and
+            // lets a timeout change sent through any client surface reach this one.
+            registerJobActivation(job);
           }
         })
       )

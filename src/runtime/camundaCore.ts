@@ -24,6 +24,7 @@ import { type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
 import { normalizeError } from './errors';
 import { installAuthInterceptor } from './installAuthInterceptor';
+import { installJobTimeoutTracking } from './jobLeaseRegistry';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
 import { liveRandom, type RandomSource } from './random';
 import { evaluateSdkResponse } from './responseEvaluation';
@@ -373,6 +374,7 @@ export class CamundaCore {
     );
     // After the auth interceptor: it replaces the request (see installSendTracking).
     installSendTracking(this._client);
+    installJobTimeoutTracking(this._client);
     this._auth = createAuthFacade(this._config, {
       fetch: this._fetch,
       logger: this._log,
@@ -537,6 +539,7 @@ export class CamundaCore {
       () => this._client === authedClient
     );
     installSendTracking(this._client);
+    installJobTimeoutTracking(this._client);
     this._auth = createAuthFacade(this._config, {
       fetch: this._fetch,
       logger: this._log,

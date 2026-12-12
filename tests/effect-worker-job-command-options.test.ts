@@ -517,3 +517,40 @@ describe('pass-through methods keep their attached helpers', () => {
     expect(seen).toEqual({ page: 'pages', tag: 't', self: true });
   });
 });
+
+// A frozen or sealed activated job cannot carry a marker property: the stale-deadline
+// bookkeeping lives in a side table, so a handler's timeout change still drops the
+// deadline from that activation's fail/error commands.
+describe('frozen or sealed jobs still lose their deadline after a timeout change', () => {
+  const seals: Array<[string, (j: Job) => Job]> = [
+    ['frozen', (j) => Object.freeze(j)],
+    ['sealed', (j) => Object.seal(j)],
+  ];
+  for (const [name, seal] of seals) {
+    it(`${name} job → failJob omits the deadline after updateJob changed the timeout`, async () => {
+      const calls = await capturedOptions(
+        () =>
+          Effect.gen(function* () {
+            const camunda = yield* CamundaEffect;
+            yield* camunda.updateJob({ jobKey: '1', changeset: { timeout: 1000 } } as any);
+            return yield* Effect.fail(new RetryableJobError({ message: 'retry' }));
+          }),
+        ['1'],
+        1,
+        (methods) => {
+          const activate = methods.activateJobs as () => Effect.Effect<{ jobs: Job[] }>;
+          const wrapped: Record<string, unknown> = {
+            ...methods,
+            activateJobs: () =>
+              Effect.map(activate(), (r) => ({ jobs: r.jobs.map((j) => seal(j)) })),
+          };
+          return new Proxy({}, { get: (_t, k) => wrapped[k as string] }) as CamundaEffectClient;
+        }
+      );
+      expect(calls.failJob?.length).toBe(1);
+      const opts = calls.failJob?.[0] as { jobCommandRetry?: { deadline?: unknown } };
+      expect(opts?.jobCommandRetry).toBeDefined();
+      expect(opts?.jobCommandRetry).not.toHaveProperty('deadline');
+    });
+  }
+});
