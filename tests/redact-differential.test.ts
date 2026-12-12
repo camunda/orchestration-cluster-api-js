@@ -304,12 +304,29 @@ describe('redaction: worst-case work bound', () => {
     }
     const res = { ...inst, maxScanWork: inst.maxScanWork() };
     const elapsed = performance.now() - t0;
-    // Documented bound: cap x costPerChar <= budget, and one scan does <= (cap + 1) x cost.
+    // Documented bound: cap x costPerChar <= budget, and one scan does <= (cap + 1) x cost
+    // (2x for the truncation scan, which also walks the frontier's written cells).
     expect(res.inputCap * res.costPerChar).toBeLessThanOrEqual(REDACT_WORK_BUDGET);
     expect(res.maxScanWork).toBeGreaterThan(0);
-    expect(res.maxScanWork).toBeLessThanOrEqual((res.inputCap + 1) * res.costPerChar);
-    expect(res.maxScanWork).toBeLessThanOrEqual(REDACT_WORK_BUDGET + res.costPerChar);
+    expect(res.maxScanWork).toBeLessThanOrEqual(2 * (res.inputCap + 1) * res.costPerChar);
+    expect(res.maxScanWork).toBeLessThanOrEqual(2 * (REDACT_WORK_BUDGET + res.costPerChar));
     // Safety net for loaded runners, not the correctness signal (the work counter above is).
     expect(elapsed).toBeLessThan(20_000);
+  });
+
+  it('frontier work stays within the counted bound for long secrets (only written cells are visited)', () => {
+    // A long secret makes the ring row wide; a short all-backslash input must not trigger work
+    // proportional to row width x depth.
+    const secret = `${'\\'.repeat(3000)}Z`;
+    for (const cap of [16, 200, 2000]) {
+      const inst = createInstrumentedRedactor([secret], cap);
+      const t0 = performance.now();
+      const out = inst.redact('\\'.repeat(cap + 50));
+      const elapsed = performance.now() - t0;
+      expect(out).not.toContain('\\'.repeat(cap + 1));
+      expect(inst.maxScanWork()).toBeLessThanOrEqual(2 * (inst.inputCap + 1) * inst.costPerChar);
+      // Safety net for loaded runners, not the correctness signal (the work counter above is).
+      expect(elapsed).toBeLessThan(10_000);
+    }
   });
 });

@@ -33,7 +33,8 @@ import { stripTrailingEquals } from './linearText';
  *    further cut before any occurrence that crosses the cut and before the earliest in-progress
  *    occurrence (ring frontier / automaton suffix); TRUNCATED is appended only if it cannot form
  *    a secret with the kept head.
- * 4. Bounded work. Each scan performs at most (cap + 1) x costPerChar matcher state updates,
+ * 4. Bounded work. Each scan performs at most (cap + 1) x costPerChar matcher state updates
+ *    (2 x that for the one truncation scan, which also walks the written cells of the frontier),
  *    and cap x costPerChar <= REDACT_WORK_BUDGET (cap = min(MAX_REDACT_INPUT, budget/cost)), for
  *    any input, including adversarial near misses and many overlapping needles. A redaction runs
  *    a bounded number of scans (truncation, one pass, <= MAX_CLEANUP_PASSES cleanups, collision
@@ -268,6 +269,9 @@ interface EscapeMatcher {
   costPerChar: number;
   /** The character forms of each value, to check that a trailing near miss can still continue. */
   chars: readonly CharForms[][];
+  /** For each flat ring cell offset (see escapeSpans): its value and prefix length. */
+  cellValue: Int32Array;
+  cellIndex: Int32Array;
 }
 
 function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
@@ -302,7 +306,29 @@ function buildEscapeMatcher(values: readonly CharForms[][]): EscapeMatcher {
   // (which grows with secret length and made the budget cap collapse for a PEM key, #853).
   const costPerChar =
     sizes.length + maxChainOwners(exact, exactOwners) + maxChainOwners(ci, ciOwners);
-  return { exact, ci, exactOwners, ciOwners, sizes, depth, costPerChar, chars: values };
+  let width = 0;
+  for (const m of sizes) width += m + 1;
+  const cellValue = new Int32Array(width);
+  const cellIndex = new Int32Array(width);
+  let o = 0;
+  sizes.forEach((m, v) => {
+    for (let i = 0; i <= m; i++, o++) {
+      cellValue[o] = v;
+      cellIndex[o] = i;
+    }
+  });
+  return {
+    exact,
+    ci,
+    exactOwners,
+    ciOwners,
+    sizes,
+    depth,
+    costPerChar,
+    chars: values,
+    cellValue,
+    cellIndex,
+  };
 }
 
 /**
@@ -374,7 +400,7 @@ export function createInstrumentedRedactor(
  * worst case for any input, near misses included. Nothing is decoded, so malformed escapes are
  * simply non-matches.
  */
-function escapeSpans(text: string, em: EscapeMatcher): Scan {
+function escapeSpans(text: string, em: EscapeMatcher, withPartial: boolean): Scan {
   const spans: Array<[number, number]> = [];
   const nv = em.sizes.length;
   if (!nv) return { spans, partial: text.length };
@@ -431,31 +457,44 @@ function escapeSpans(text: string, em: EscapeMatcher): Scan {
     for (let n = sc; n > 0; n = em.ci.dict[n])
       for (const id of em.ci.own[n]) advance(em.ciOwners[id], em.ci.lengths[id], p + 1);
   }
+  if (!withPartial) {
+    if (workProbe) workProbe.maxScanWork = Math.max(workProbe.maxScanWork, work);
+    return { spans, partial: text.length };
+  }
   // In progress at the end: a form being written (automaton suffix), or a value prefix of at
   // least one character in any live ring row (a row holds prefixes ending at its position).
   // A row's prefix is still in progress only if the text after it is a prefix of some form
   // (the next one it needs): that text is a suffix of the input that the automata hold open, so
   // it is at most `open` long. Older rows were already broken off by a near miss (#853).
-  if (workProbe) workProbe.maxScanWork = Math.max(workProbe.maxScanWork, work);
+  // Only truncation scans need this. It visits only the cells written into those rows (never
+  // the full row width, which grows with secret length); each was paid for by a counted write,
+  // so it at most doubles the scan's work and is counted too.
   const open = Math.max(openDepth(em.exact, se), openDepth(em.ci, sc));
   // The open suffix may only prefix an internal character's form (e.g. `%4` for `D` in `aD`),
   // which cannot begin a secret: only a suffix that prefixes a FIRST-character form starts a new
   // occurrence. Ring rows (below) cover occurrences already past their first character (#853).
   let partial = text.length;
-  for (let len = open; len > 0 && partial === text.length; len--)
+  for (let len = open; len > 0 && partial === text.length; len--) {
+    work += nv;
     for (let v = 0; v < nv; v++)
       if (canContinue(text, text.length - len, em.chars[v][0])) {
         partial = text.length - len;
         break;
       }
-  for (let q = Math.max(0, text.length - depth + 1, text.length - open); q <= text.length; q++) {
-    const row = (q % depth) * width;
-    for (let v = 0; v < nv; v++)
-      for (let i = 1; i < em.sizes[v]; i++) {
-        const st = ring[row + offsets[v] + i];
-        if (st !== -1 && st < partial && canContinue(text, q, em.chars[v][i])) partial = st;
-      }
   }
+  for (let q = Math.max(0, text.length - depth + 1, text.length - open); q <= text.length; q++) {
+    const rowCells = touched[q % depth];
+    work += rowCells.length;
+    for (const idx of rowCells) {
+      const off = idx % width;
+      const v = em.cellValue[off];
+      const i = em.cellIndex[off];
+      if (i < 1 || i >= em.sizes[v]) continue;
+      const st = ring[idx];
+      if (st !== -1 && st < partial && canContinue(text, q, em.chars[v][i])) partial = st;
+    }
+  }
+  if (workProbe) workProbe.maxScanWork = Math.max(workProbe.maxScanWork, work);
   return { spans, partial };
 }
 
@@ -636,12 +675,13 @@ function prepare(
 }
 
 function findSpans(text: string, p: Prepared): Array<[number, number]> {
-  return scan(text, p).spans;
+  return scan(text, p, false).spans;
 }
 
-function scan(text: string, p: Prepared): Scan {
+/** `withPartial`: also compute the in-progress frontier (only truncation scans use it). */
+function scan(text: string, p: Prepared, withPartial: boolean): Scan {
   const a = literalSpans(text, p.literals);
-  const b = escapeSpans(text, p.escape);
+  const b = escapeSpans(text, p.escape, withPartial);
   return { spans: [...a.spans, ...b.spans], partial: Math.min(a.partial, b.partial) };
 }
 
@@ -657,7 +697,7 @@ function redactPrepared(text: string, prep: Prepared): string {
     // occurrence that crosses that cut, so the kept text holds no fragment of a secret. Cutting
     // the input (not trimming the output) keeps the boundary exact even when replacements change
     // lengths. Spans by descending start: lowering the cut only exposes spans that start earlier.
-    const sc = scan(text, prep);
+    const sc = scan(text, prep, true);
     let cut = sc.partial;
     for (const [s, e] of sc.spans.sort((a, b) => b[0] - a[0])) if (s < cut && e > cut) cut = s;
     text = text.slice(0, cut);
