@@ -229,44 +229,62 @@ function toOverride(value: unknown): unknown {
  * remain `Redacted` in `effective`.
  */
 // `@__PURE__` keeps these module-level Effect values tree-shakeable (scripts/check-tree-shaking.mjs).
-const resolveConfig = /* @__PURE__ */ Effect.gen(function* () {
-  const effective: Record<string, unknown> = {};
-  const present = new Set<EnvVarKey>();
+const resolveConfigSkipping = (skip: ReadonlySet<EnvVarKey>) =>
+  Effect.gen(function* () {
+    const effective: Record<string, unknown> = {};
+    const present = new Set<EnvVarKey>();
 
-  // Pass 1: unconditional keys. A `requiredWhen` controller (today only
-  // CAMUNDA_AUTH_STRATEGY) is itself unconditional, so it is always resolved here
-  // before pass 2 consults it.
-  const conditional: EnvVarKey[] = [];
-  for (const key of allKeys()) {
-    if (requiredWhen(key)) {
-      conditional.push(key);
-      continue;
+    // Pass 1: unconditional keys. A `requiredWhen` controller (today only
+    // CAMUNDA_AUTH_STRATEGY) is itself unconditional, so it is always resolved here
+    // before pass 2 consults it.
+    const conditional: EnvVarKey[] = [];
+    for (const key of allKeys()) {
+      if (requiredWhen(key)) {
+        conditional.push(key);
+        continue;
+      }
+      // A key a structured client option overrides is never read: the option wins, so a
+      // malformed provider value for it must not fail the layer (documented precedence).
+      const opt = skip.has(key) ? Option.none() : yield* readKey(key);
+      if (Option.isSome(opt)) {
+        effective[key] = opt.value;
+        present.add(key);
+      } else {
+        const dflt = defaultValue(key);
+        if (dflt !== undefined) effective[key] = dflt;
+      }
     }
-    const opt = yield* readKey(key);
-    if (Option.isSome(opt)) {
-      effective[key] = opt.value;
-      present.add(key);
-    } else {
-      const dflt = defaultValue(key);
-      if (dflt !== undefined) effective[key] = dflt;
-    }
-  }
 
-  // Pass 2: keys whose requiredness depends on a value resolved above.
-  for (const key of conditional) {
-    const opt = yield* readKey(key);
-    if (Option.isSome(opt)) {
-      effective[key] = opt.value;
-      present.add(key);
-    } else if (isRequired(key, effective)) {
-      // Absent (or present-but-empty) yet required: surface a typed `Config.ConfigError`
-      // naming the key, rather than letting an empty value through to a runtime throw.
-      return yield* Effect.fail(missingRequired(key));
+    // Pass 2: keys whose requiredness depends on a value resolved above.
+    for (const key of conditional) {
+      const opt = skip.has(key) ? Option.none() : yield* readKey(key);
+      if (Option.isSome(opt)) {
+        effective[key] = opt.value;
+        present.add(key);
+      } else if (isRequired(key, effective)) {
+        // Absent (or present-but-empty) yet required: surface a typed `Config.ConfigError`
+        // naming the key, rather than letting an empty value through to a runtime throw.
+        return yield* Effect.fail(missingRequired(key));
+      }
     }
-  }
 
-  return { effective: effective as CamundaConfig, present };
-});
+    return { effective: effective as CamundaConfig, present };
+  });
+
+const resolveConfig = /* @__PURE__ */ resolveConfigSkipping(new Set());
+
+/**
+ * SCHEMA keys a structured {@link CamundaConfigLayerOptions} field overrides (mirrors the
+ * client's own `jobCommandRetry` -> env-key mapping). The structured option takes precedence,
+ * so these keys are not read from the provider at all.
+ */
+function structurallyOverriddenKeys(options?: CamundaConfigLayerOptions): Set<EnvVarKey> {
+  const keys = new Set<EnvVarKey>();
+  const j = options?.jobCommandRetry;
+  if (j?.unfencedFailAndError !== undefined) keys.add('CAMUNDA_JOB_COMMAND_RETRY_UNFENCED');
+  if (j?.leaseMarginMs !== undefined) keys.add('CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS');
+  return keys;
+}
 
 /**
  * Resolve the full Camunda configuration from the ambient `ConfigProvider`.
@@ -325,7 +343,7 @@ export function layerFromConfig(
   options?: CamundaConfigLayerOptions
 ): Layer.Layer<CamundaEffect, Config.ConfigError> {
   return Layer.effect(CamundaEffect)(
-    Effect.all([resolveConfig, telemetryLogEnv]).pipe(
+    Effect.all([resolveConfigSkipping(structurallyOverriddenKeys(options)), telemetryLogEnv]).pipe(
       Effect.flatMap(([{ effective, present }, telemetryEnv]) => {
         // Forward ONLY keys the provider actually supplied as explicit overrides. A key left
         // at its SCHEMA default is intentionally omitted so the SDK fills it itself: the
