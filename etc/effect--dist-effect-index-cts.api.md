@@ -2705,6 +2705,7 @@ type BackupType = 'MANUAL_BACKUP' | 'SCHEDULED_BACKUP';
 interface BaseEvt {
     // (undocumented)
     correlationId?: string;
+    operationKey?: string;
     // (undocumented)
     requestId: string;
     traceparent?: string;

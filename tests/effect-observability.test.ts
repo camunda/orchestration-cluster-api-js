@@ -7,13 +7,19 @@ import {
   type CamundaEffectOptions,
   createCamundaEffectClient,
   layer,
+  NO_INPUT_OPERATIONS,
   NON_OPERATION_METHODS,
 } from '../src/effect';
 import { CamundaMetrics, toTraceparent } from '../src/effect-observability';
 import { type Job, RetryableJobError, runWorkerLoop, TerminalJobError } from '../src/effect-worker';
 import { operations } from '../src/gen/operationMetadata.gen';
+import * as Ops from '../src/gen/operations.gen';
 import { createCamundaClient } from '../src/index';
-import type { TelemetryRetryEvent } from '../src/runtime/telemetry';
+import {
+  type TelemetryHttpStartEvent,
+  type TelemetryRetryEvent,
+  wrapFetch,
+} from '../src/runtime/telemetry';
 
 // Issue #470: Metrics and Tracing on the /effect surface. The runtime stays Effect-free;
 // the /effect adapters consume framework-neutral instrumentation (TelemetryHooks,
@@ -118,9 +124,14 @@ describe('Effect tracing: W3C traceparent propagation', () => {
 
   it('merges with caller-supplied operation options instead of replacing them', async () => {
     const { fetchImpl, seen } = recordingFetch();
-    const client = effectClient(fetchImpl);
+    const custom: Array<string | null> = [];
+    const client = effectClient(async (input: RequestInfo | URL, init?: RequestInit) => {
+      custom.push(headerOf(input, init, 'x-custom'));
+      return fetchImpl(input, init);
+    });
     await Effect.runPromise(client.getTopology({ headers: { 'x-custom': '1' }, retry: false }));
     expect(seen).toHaveLength(1);
+    expect(custom).toEqual(['1']);
     expect(seen[0].traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/);
   });
 
@@ -534,5 +545,213 @@ describe('Effect observability invariants', () => {
     );
     const snap = await Effect.runPromise(program);
     expect(snap.filter((m) => m.id.startsWith('camunda_'))).toEqual([]);
+  });
+});
+
+describe('Effect observability: opt-outs, caller headers and correlation', () => {
+  function recordingTracer() {
+    const spans: Tracer.Span[] = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+        return span;
+      },
+    });
+    return { spans, tracer };
+  }
+  /** A fetch recording every header of every request. */
+  function headersFetch() {
+    const seen: Headers[] = [];
+    const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(
+        input instanceof Request && init?.headers === undefined
+          ? new Headers(input.headers)
+          : new Headers(init?.headers)
+      );
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    return { fetchImpl, seen };
+  }
+  const noInputOps = Object.keys(operations).filter(
+    (n) => typeof (Ops as any)[n] === 'function' && (Ops as any)[n].length === 2
+  );
+
+  it('NO_INPUT_OPERATIONS lists exactly the generated no-input operations', () => {
+    expect([...NO_INPUT_OPERATIONS].sort()).toEqual([...noInputOps].sort());
+  });
+
+  it('every no-input operation sends caller headers passed in its public (options) shape', async () => {
+    expect(noInputOps.length).toBeGreaterThan(5);
+    for (const observability of [{}, { metrics: false, tracing: false }]) {
+      const { fetchImpl, seen } = headersFetch();
+      const client = effectClient(fetchImpl, { observability }) as any;
+      const missing: string[] = [];
+      for (const name of noInputOps) {
+        const before = seen.length;
+        await Effect.runPromise(
+          Effect.exit(client[name]({ headers: { 'x-custom': name }, retry: false }))
+        );
+        const sent = seen.slice(before);
+        if (sent.length === 0 || sent.some((h) => h.get('x-custom') !== name)) missing.push(name);
+      }
+      expect(missing).toEqual([]);
+    }
+  }, 60_000);
+
+  it('never sends the internal operation-key header on the wire', async () => {
+    for (const observability of [
+      {},
+      { tracing: false },
+      { propagateTraceContext: false },
+      { metrics: false },
+    ]) {
+      const { fetchImpl, seen } = headersFetch();
+      const client = effectClient(fetchImpl, { observability });
+      await Effect.runPromise(client.getTopology());
+      await Effect.runPromise((client.configure as any)({ fetch: fetchImpl, config: BASE_CONFIG }));
+      await Effect.runPromise(client.getTopology());
+      expect(seen).toHaveLength(2);
+      for (const h of seen) expect(h.has('x-camunda-sdk-operation-key')).toBe(false);
+    }
+  });
+
+  it('routes HTTP metrics to the caller registry with tracing off', async () => {
+    const { fetchImpl, seen } = headersFetch();
+    const registry = new Map();
+    const client = effectClient(fetchImpl, { observability: { tracing: false } });
+    await Effect.runPromise(
+      client.getTopology().pipe(Effect.provideService(Metric.MetricRegistry, registry))
+    );
+    expect(seen[0].get('traceparent')).toBeNull();
+    const ok = await Effect.runPromise(
+      Metric.value(
+        Metric.withAttributes(CamundaMetrics.httpRequests, { method: 'GET', status_class: '2xx' })
+      ).pipe(Effect.provideService(Metric.MetricRegistry, registry))
+    );
+    expect(ok.count).toBe(1);
+  });
+
+  it('keeps span events and caller-registry metrics for a caller traceparent without propagation', async () => {
+    const { fetchImpl, seen } = headersFetch();
+    const { spans, tracer } = recordingTracer();
+    const registry = new Map();
+    const mine = `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01`;
+    const client = effectClient(fetchImpl, { observability: { propagateTraceContext: false } });
+    await Effect.runPromise(
+      client
+        .getTopology({ headers: { traceparent: mine } })
+        .pipe(Effect.withTracer(tracer), Effect.provideService(Metric.MetricRegistry, registry))
+    );
+    expect(seen[0].get('traceparent')).toBe(mine);
+    const span = spans.find((s) => s.name === 'camunda.getTopology') as any;
+    expect(span.attributes.get('http.response.status_code')).toBe(200);
+    expect(span.events.map((e: any) => e[0])).toEqual(['http.start', 'http.end']);
+    const ok = await Effect.runPromise(
+      Metric.value(
+        Metric.withAttributes(CamundaMetrics.httpRequests, { method: 'GET', status_class: '2xx' })
+      ).pipe(Effect.provideService(Metric.MetricRegistry, registry))
+    );
+    expect(ok.count).toBe(1);
+  });
+
+  it('creates per-job worker spans only when the client has tracing on', async () => {
+    for (const tracing of [true, false]) {
+      const { spans, tracer } = recordingTracer();
+      const real = effectClient(recordingFetch().fetchImpl, { observability: { tracing } }) as any;
+      let polled = false;
+      const client = new Proxy(real, {
+        get(t, p) {
+          if (p === 'activateJobs')
+            return () =>
+              Effect.sync(() => {
+                if (polled) return { jobs: [] };
+                polled = true;
+                return { jobs: [job('1')] };
+              });
+          if (p === 'completeJob') return () => Effect.void;
+          return t[p];
+        },
+      }) as CamundaEffectClient;
+      const program = Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          runWorkerLoop({ type: 'span-job', concurrency: 1, handler: () => Effect.succeed({}) })
+        );
+        yield* TestClock.adjust('1 milli');
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(fiber);
+      }).pipe(
+        Effect.provide(Layer.succeed(CamundaEffect, client)),
+        Effect.provide(TestClock.layer()),
+        Effect.provide(Logger.layer([])),
+        Effect.withTracer(tracer)
+      );
+      await Effect.runPromise(program);
+      const jobSpans = spans.filter((s) => s.name === 'camunda.job span-job');
+      expect(jobSpans.length > 0).toBe(tracing);
+    }
+  });
+});
+
+describe('runtime telemetry: header attribution and log mirroring', () => {
+  it('does not report a Request header that init.headers replaced', async () => {
+    const events: TelemetryHttpStartEvent[] = [];
+    const f = wrapFetch(async () => new Response('{}', { status: 200 }), {
+      hooks: { beforeRequest: (e) => events.push(e) },
+    });
+    const tp = `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01`;
+    const req = new Request('https://api.test/x', {
+      headers: { traceparent: tp, 'x-camunda-sdk-operation-key': 'k' },
+    });
+    await f(req, { headers: { 'x-other': '1' } });
+    await f(req, { headers: new Headers() });
+    await f(req, { headers: [] });
+    await f(req);
+    expect(events.map((e) => [e.traceparent, e.operationKey])).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, undefined],
+      [tp, 'k'],
+    ]);
+  });
+
+  it('keeps automatic trace-level HTTP log mirroring when telemetry hooks are supplied', async () => {
+    for (const hooked of [false, true]) {
+      const logs: string[] = [];
+      const client = createCamundaClient({
+        fetch: (async () =>
+          new Response('{}', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })) as any,
+        config: { ...BASE_CONFIG, CAMUNDA_SDK_LOG_LEVEL: 'trace' } as any,
+        log: {
+          level: 'trace',
+          transport: (e) => logs.push(e.args.map((a) => String(a)).join(' ')),
+        },
+        ...(hooked ? { telemetry: { hooks: { beforeRequest: () => {} } } } : {}),
+      });
+      await client.getTopology();
+      expect(logs.some((l) => /op=GET .*http\.start/.test(l))).toBe(true);
+    }
+  });
+
+  it('honours an explicit CAMUNDA_SDK_TELEMETRY_LOG=false with telemetry hooks', async () => {
+    const logs: string[] = [];
+    const client = createCamundaClient({
+      fetch: (async () => new Response('{}', { status: 200 })) as any,
+      config: {
+        ...BASE_CONFIG,
+        CAMUNDA_SDK_LOG_LEVEL: 'trace',
+        CAMUNDA_SDK_TELEMETRY_LOG: false,
+      } as any,
+      log: { level: 'trace', transport: (e) => logs.push(e.args.map((a) => String(a)).join(' ')) },
+      telemetry: { hooks: { beforeRequest: () => {} } },
+    });
+    await client.getTopology();
+    expect(logs.some((l) => /http\.start/.test(l))).toBe(false);
   });
 });
