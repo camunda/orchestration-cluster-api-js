@@ -41,7 +41,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // #820 redaction hardening: the effect client measured ~616.5 KB.
 // Raised to 632 KB for the handler/settle contract machines (#875): the effect client
 // measured ~625 KB.
-const CLIENT_BUDGET = 632 * 1024;
+// Raised to 640 KB for Effect metrics/tracing (#470) on top of the Config layer (#469) and
+// the OAuth cache compatibility work (#740): layerFromConfig measured ~637.5 KB.
+const CLIENT_BUDGET = 640 * 1024;
 const SPEC_METADATA_BUDGET = 448 * 1024;
 const HEAVY = {
   // Issue #537's headline acceptance criterion: importing only `isSdkError` must
