@@ -160,7 +160,7 @@ describe('eventual poll default per surface', () => {
       } as any,
       fetch,
     });
-    expect(client.getConfig().eventual.pollDefaultMs).toBe(500);
+    expect(client.getConfig().eventual?.pollDefaultMs).toBe(500);
     const p = client.searchJobs({} as any, { consistency: { waitUpToMs: 5000 } });
     await expectSecondPollAt(p, state, 500);
   });
