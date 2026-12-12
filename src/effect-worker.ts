@@ -464,14 +464,32 @@ function processJob<A extends CompleteVars, R>(
     // non-writable own property of the target, so wrapping a frozen client (or one
     // with non-configurable methods) would throw a TypeError inside the handler and
     // mark a correct handler as defective. The empty target has no such properties.
+    // Every other operation forwards to the real client, and pass-through methods are
+    // bound to it, so `this`-mutations, `#private` fields and prototype checks keep
+    // working against the client rather than the throwaway target.
+    const bound = new Map<PropertyKey, { fn: unknown; bound: unknown }>();
+    const asConfigurable = (d: PropertyDescriptor | undefined) =>
+      d ? { ...d, configurable: true } : undefined;
     return new Proxy({} as typeof camunda, {
-      get: (_t, k) =>
-        k === 'updateJob'
-          ? updateJob
-          : k === 'updateJobsBatchOperation'
-            ? updateJobsBatchOperation
-            : Reflect.get(camunda, k, camunda),
+      get: (_t, k) => {
+        if (k === 'updateJob') return updateJob;
+        if (k === 'updateJobsBatchOperation') return updateJobsBatchOperation;
+        const v = Reflect.get(camunda, k, camunda);
+        if (typeof v !== 'function') return v;
+        const cached = bound.get(k);
+        if (cached && cached.fn === v) return cached.bound;
+        const b = (v as (...a: unknown[]) => unknown).bind(camunda);
+        bound.set(k, { fn: v, bound: b });
+        return b;
+      },
+      set: (_t, k, v) => Reflect.set(camunda, k, v, camunda),
       has: (_t, k) => Reflect.has(camunda, k),
+      deleteProperty: (_t, k) => Reflect.deleteProperty(camunda, k),
+      defineProperty: (_t, k, d) => Reflect.defineProperty(camunda, k, d),
+      getPrototypeOf: () => Reflect.getPrototypeOf(camunda),
+      ownKeys: () => Reflect.ownKeys(camunda),
+      getOwnPropertyDescriptor: (_t, k) =>
+        asConfigurable(Reflect.getOwnPropertyDescriptor(camunda, k)),
     });
   }) as Effect.Effect<A, JobError, R>;
 

@@ -443,3 +443,41 @@ describe('frozen or non-configurable clients do not break the update wrapper', (
     }
   }
 });
+
+describe('the update wrapper forwards to the real client', () => {
+  class StatefulClient {
+    #secret = 'hidden';
+    cache: string | undefined;
+    remember(v: string) {
+      this.cache = v;
+      return this.#secret;
+    }
+  }
+  it('pass-through methods keep `this`, #private fields, writes and prototype on the client', async () => {
+    let inst: StatefulClient | undefined;
+    let seen: Record<string, unknown> = {};
+    await capturedOptions(
+      () =>
+        Effect.gen(function* () {
+          const c = (yield* CamundaEffect) as unknown as StatefulClient & Record<string, unknown>;
+          const secret = c.remember('x');
+          c.extra = 42;
+          seen = {
+            secret,
+            cacheViaProxy: c.cache,
+            isInstance: c instanceof StatefulClient,
+            keys: Object.keys(c).includes('cache'),
+          };
+        }),
+      ['1'],
+      1,
+      (m) => {
+        inst = Object.assign(new StatefulClient(), m);
+        return inst as unknown as CamundaEffectClient;
+      }
+    );
+    expect(seen).toEqual({ secret: 'hidden', cacheViaProxy: 'x', isInstance: true, keys: true });
+    expect(inst?.cache).toBe('x');
+    expect((inst as unknown as Record<string, unknown>).extra).toBe(42);
+  });
+});
