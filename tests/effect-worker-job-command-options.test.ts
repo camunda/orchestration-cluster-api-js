@@ -17,7 +17,8 @@ async function capturedOptions(
   // Handlers may use the client (CamundaEffect) and surface its DomainError; the loop
   // provides CamundaEffect below, so the test accepts any error/requirement shape.
   handler: (job: Job) => Effect.Effect<void, any, any>,
-  jobKeys: string[] = ['1']
+  jobKeys: string[] = ['1'],
+  concurrency: number = jobKeys.length
 ): Promise<Record<string, unknown[]>> {
   const calls: Record<string, unknown[]> = {};
   let served = false;
@@ -65,7 +66,7 @@ async function capturedOptions(
       const fiber = yield* Effect.forkChild(
         runWorkerLoop<void>({
           type: 'test-job',
-          concurrency: jobKeys.length,
+          concurrency,
           handler: handler as (
             job: Job
           ) => Effect.Effect<void, RetryableJobError | TerminalJobError>,
@@ -167,6 +168,103 @@ describe('a timeout change on another active job invalidates that job only', () 
     const opts = calls['failJob:2']?.[0] as { jobCommandRetry?: { deadline?: unknown } };
     expect(opts?.jobCommandRetry).toBeDefined();
     expect(opts?.jobCommandRetry).not.toHaveProperty('deadline');
+  });
+});
+
+describe('the active-job registry covers the whole batch and each execution', () => {
+  it('an immediate update hits a same-batch job whose handler has not started', async () => {
+    // concurrency 1: job 2 is still queued when job 1 shortens its timeout.
+    const calls = await capturedOptions(
+      (job) =>
+        Effect.gen(function* () {
+          const camunda = yield* CamundaEffect;
+          if (String(job.jobKey) === '1') {
+            yield* camunda.updateJob({ jobKey: '2', changeset: { timeout: 1000 } } as any);
+            return;
+          }
+          return yield* Effect.fail(new RetryableJobError({ message: 'retry' }));
+        }),
+      ['1', '2'],
+      1
+    );
+    expect(calls['failJob:2']?.length).toBe(1);
+    const opts = calls['failJob:2']?.[0] as { jobCommandRetry?: { deadline?: unknown } };
+    expect(opts?.jobCommandRetry).toBeDefined();
+    expect(opts?.jobCommandRetry).not.toHaveProperty('deadline');
+  });
+
+  it('concurrent executions of one loop Effect keep separate registries', async () => {
+    const failOpts: Record<string, unknown[]> = {};
+    const mkClient = (tag: string, keys: string[]) => {
+      let served = false;
+      const noop = () => Effect.void;
+      const methods: Record<string, unknown> = {
+        activateJobs: () =>
+          Effect.sync(() => {
+            if (served) return { jobs: [] };
+            served = true;
+            return {
+              jobs: keys.map(
+                (jobKey) =>
+                  ({
+                    jobKey,
+                    type: 'test-job',
+                    retries: 3,
+                    deadline: DEADLINE,
+                    jobLeaseToken: null,
+                    variables: { tag },
+                    customHeaders: {},
+                    processInstanceKey: '10',
+                  }) as unknown as Job
+              ),
+            };
+          }),
+        completeJob: noop,
+        throwJobError: noop,
+        updateJob: noop,
+        failJob: (body: { jobKey: unknown }, opts: unknown) =>
+          Effect.sync(() => {
+            const k = `${tag}:${String(body.jobKey)}`;
+            failOpts[k] = [...(failOpts[k] ?? []), opts];
+          }),
+      };
+      return new Proxy({}, { get: (_t, k) => methods[k as string] }) as CamundaEffectClient;
+    };
+    // A: job 1 waits until B has leased its own job 2, then shortens A's job 2.
+    const loop = runWorkerLoop<void>({
+      type: 'test-job',
+      concurrency: 2,
+      handler: ((job: Job) =>
+        Effect.gen(function* () {
+          const camunda = yield* CamundaEffect;
+          const tag = (job.variables as { tag: string }).tag;
+          if (tag === 'A' && String(job.jobKey) === '1') {
+            yield* Effect.sleep('1 milli');
+            yield* camunda.updateJob({ jobKey: '2', changeset: { timeout: 1000 } } as any);
+            return;
+          }
+          yield* Effect.sleep('2 millis');
+          return yield* Effect.fail(new RetryableJobError({ message: 'retry' }));
+        })) as any,
+    });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const a = yield* Effect.forkChild(
+          loop.pipe(Effect.provide(Layer.succeed(CamundaEffect, mkClient('A', ['1', '2']))))
+        );
+        const b = yield* Effect.forkChild(
+          loop.pipe(Effect.provide(Layer.succeed(CamundaEffect, mkClient('B', ['2']))))
+        );
+        yield* TestClock.adjust('10 millis');
+        yield* Fiber.interrupt(a);
+        yield* Fiber.interrupt(b);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+    const a2 = failOpts['A:2']?.[0] as { jobCommandRetry?: { deadline?: unknown } };
+    const b2 = failOpts['B:2']?.[0] as { jobCommandRetry?: { deadline?: unknown } };
+    expect(a2?.jobCommandRetry).toBeDefined();
+    expect(a2?.jobCommandRetry).not.toHaveProperty('deadline');
+    expect(b2?.jobCommandRetry?.deadline).toBe(DEADLINE);
   });
 });
 
