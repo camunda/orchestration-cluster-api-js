@@ -392,10 +392,20 @@ function failJobOnDefect(
   });
 }
 
+/**
+ * Per-execution flag: set once a handler submits a timeout-changing batch update. The
+ * batch runs asynchronously server-side and may match jobs activated afterwards, so
+ * from then on every activation in this execution is treated as having a stale deadline.
+ */
+interface TimeoutFence {
+  timeoutBatchSubmitted: boolean;
+}
+
 function processJob<A extends CompleteVars, R>(
   config: EffectWorkerConfig<A, R>,
   job: Job,
-  activeJobs: Map<string, Job> = new Map()
+  activeJobs: Map<string, Job> = new Map(),
+  fence: TimeoutFence = { timeoutBatchSubmitted: false }
 ): Effect.Effect<void, DomainError, CamundaEffect | R> {
   const retried: Effect.Effect<A, JobError, R> = config.handlerRetrySchedule
     ? Effect.retry(config.handler(job), {
@@ -436,6 +446,10 @@ function processJob<A extends CompleteVars, R>(
       Effect.suspend(() => {
         const b = body as { changeset?: { timeout?: unknown } } | undefined;
         if (b?.changeset?.timeout != null) {
+          // Batch operations execute asynchronously and their completion is not tracked
+          // here, so a job activated by a later poll may still be matched by this batch
+          // after it is leased. Fence every later activation of this execution too.
+          fence.timeoutBatchSubmitted = true;
           markJobDeadlineStale(job);
           for (const target of activeJobs.values()) markJobDeadlineStale(target);
         }
@@ -457,6 +471,7 @@ function processJob<A extends CompleteVars, R>(
 
   const jobKey = String(job.jobKey);
   return Effect.suspend(() => {
+    if (fence.timeoutBatchSubmitted) markJobDeadlineStale(job);
     activeJobs.set(jobKey, job);
     return handled.pipe(
       Effect.flatMap((vars) => completeJob(job, vars)),
@@ -503,10 +518,14 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
   // an immediate cross-job update cannot miss a job that has not started yet.
   return Effect.suspend(() => {
     const activeJobs = new Map<string, Job>();
+    const fence: TimeoutFence = { timeoutBatchSubmitted: false };
     const activation = activationEffect<R>(config.type, { ...config, maxJobsToActivate }).pipe(
       Effect.tap((jobs) =>
         Effect.sync(() => {
-          for (const job of jobs) activeJobs.set(String(job.jobKey), job);
+          for (const job of jobs) {
+            if (fence.timeoutBatchSubmitted) markJobDeadlineStale(job);
+            activeJobs.set(String(job.jobKey), job);
+          }
         })
       )
     );
@@ -526,7 +545,7 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
           // NOTE: `Effect.catchAll` is avoided deliberately — under the effect 4.0.0-rc it
           // suppresses `Stream.mapEffect` emission even on the success path; `catchCause`
           // does not.
-          processJob(config, job, activeJobs).pipe(
+          processJob(config, job, activeJobs, fence).pipe(
             Effect.catchCause((cause) =>
               Cause.hasInterruptsOnly(cause) || Cause.hasDies(cause)
                 ? Effect.failCause(cause)

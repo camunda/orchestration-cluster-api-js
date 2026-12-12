@@ -323,3 +323,78 @@ describe('a timeout-changing batch update invalidates every active job', () => {
     expect((calls.completeJob?.[0] as any)?.jobCommandRetry?.deadline).toBe(DEADLINE);
   });
 });
+
+describe('a timeout-changing batch update fences later activations', () => {
+  it('jobs activated by a later poll after the batch was submitted omit the deadline', async () => {
+    const calls: Record<string, unknown[]> = {};
+    let poll = 0;
+    let submitted = false;
+    const mkJob = (jobKey: string) =>
+      ({
+        jobKey,
+        type: 'test-job',
+        retries: 3,
+        deadline: DEADLINE,
+        jobLeaseToken: null,
+        variables: {},
+        customHeaders: {},
+        processInstanceKey: '10',
+      }) as unknown as Job;
+    const record = (name: string) => (body: unknown, opts?: unknown) =>
+      Effect.sync(() => {
+        const k = `${name}:${String((body as { jobKey?: unknown })?.jobKey)}`;
+        calls[k] = [...(calls[k] ?? []), opts];
+      });
+    const methods: Record<string, unknown> = {
+      activateJobs: () =>
+        Effect.sync(() => {
+          poll++;
+          if (poll === 1) return { jobs: [mkJob('1')] };
+          if (submitted && poll < 100 && !calls.served) {
+            calls.served = [];
+            return { jobs: [mkJob('2')] };
+          }
+          return { jobs: [] };
+        }),
+      completeJob: record('completeJob'),
+      failJob: record('failJob'),
+      throwJobError: record('throwJobError'),
+      updateJobsBatchOperation: () =>
+        Effect.sync(() => {
+          submitted = true;
+        }),
+    };
+    const client = new Proxy({}, { get: (_t, k) => methods[k as string] }) as CamundaEffectClient;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          runWorkerLoop<void>({
+            type: 'test-job',
+            concurrency: 1,
+            handler: ((job: Job) =>
+              Effect.gen(function* () {
+                const camunda = yield* CamundaEffect;
+                if (String(job.jobKey) === '1') {
+                  yield* camunda.updateJobsBatchOperation({
+                    filter: {},
+                    changeset: { timeout: 1000 },
+                  } as any);
+                  return;
+                }
+                return yield* Effect.fail(new RetryableJobError({ message: 'retry' }));
+              })) as any,
+          })
+        );
+        yield* TestClock.adjust('10 seconds');
+        yield* Fiber.interrupt(fiber);
+      }).pipe(
+        Effect.provide(Layer.succeed(CamundaEffect, client)),
+        Effect.provide(TestClock.layer())
+      )
+    );
+    expect(calls['failJob:2']?.length).toBe(1);
+    const opts = calls['failJob:2']?.[0] as { jobCommandRetry?: unknown };
+    expect(opts?.jobCommandRetry).toBeDefined();
+    expect(opts?.jobCommandRetry).not.toHaveProperty('deadline');
+  });
+});
