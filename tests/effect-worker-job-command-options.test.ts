@@ -45,6 +45,7 @@ async function capturedOptions(
     completeJob: record('completeJob'),
     failJob: record('failJob'),
     throwJobError: record('throwJobError'),
+    updateJob: record('updateJob'),
   } as unknown as CamundaEffectClient;
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -77,4 +78,38 @@ describe('Effect worker passes the job deadline to every job command', () => {
       expect(opts?.jobCommandRetry?.deadline).toBe(DEADLINE);
     });
   }
+});
+
+// A handler that changes its own job's timeout via `camunda.updateJob` makes the
+// activation deadline stale, exactly as `job.modifyJobTimeout` does for the Promise
+// worker: later job commands must not carry it (within-lease would otherwise retry an
+// unknown-outcome fail/error against the old, possibly longer, lease).
+describe('Effect worker drops the deadline after a handler timeout change', () => {
+  const changeTimeout = (jobKey: string) =>
+    Effect.gen(function* () {
+      const camunda = yield* CamundaEffect;
+      yield* camunda.updateJob({ jobKey, changeset: { timeout: 1000 } } as any);
+    });
+  for (const [path, op, handler] of cases) {
+    it(`${path} → ${op} omits the deadline after updateJob changed the timeout`, async () => {
+      const calls = await capturedOptions(
+        () => Effect.flatMap(changeTimeout('1'), () => handler()) as any
+      );
+      expect(calls.updateJob?.length).toBe(1);
+      const opts = calls[op]?.[0] as { jobCommandRetry?: { deadline?: unknown } } | undefined;
+      expect(opts?.jobCommandRetry?.deadline).toBeUndefined();
+    });
+  }
+  it('an updateJob for another job or without a timeout keeps the deadline', async () => {
+    const calls = await capturedOptions(() =>
+      Effect.gen(function* () {
+        const camunda = yield* CamundaEffect;
+        yield* changeTimeout('2');
+        yield* camunda.updateJob({ jobKey: '1', changeset: { retries: 2 } } as any);
+      })
+    );
+    expect(calls.updateJob?.length).toBe(2);
+    const opts = calls.completeJob?.[0] as { jobCommandRetry?: { deadline?: unknown } };
+    expect(opts?.jobCommandRetry?.deadline).toBe(DEADLINE);
+  });
 });

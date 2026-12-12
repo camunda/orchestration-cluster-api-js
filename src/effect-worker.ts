@@ -35,7 +35,7 @@ import {
 import { CamundaEffect, type DomainError } from './effect';
 import type { ActivatedJobResult } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
-import { jobCommandCallOptions } from './runtime/jobActions';
+import { jobCommandCallOptions, markJobDeadlineStale } from './runtime/jobActions';
 
 /**
  * Is this Effect `DomainError` a terminal dependent-presence contract mismatch?
@@ -369,12 +369,34 @@ function processJob<A extends CompleteVars, R>(
   config: EffectWorkerConfig<A, R>,
   job: Job
 ): Effect.Effect<void, DomainError, CamundaEffect | R> {
-  const handled: Effect.Effect<A, JobError, R> = config.handlerRetrySchedule
+  const retried: Effect.Effect<A, JobError, R> = config.handlerRetrySchedule
     ? Effect.retry(config.handler(job), {
         schedule: config.handlerRetrySchedule,
         while: (e: JobError) => e._tag === 'RetryableJobError',
       })
     : config.handler(job);
+  // A handler that changes this job's timeout through `camunda.updateJob` makes the
+  // activation deadline stale (as `job.modifyJobTimeout` does for the Promise worker).
+  // Mark it before the update is sent, so an unknown outcome — or an ack command already
+  // backing off — stops using the old deadline for `within-lease` retries.
+  const handled = Effect.updateService(retried, CamundaEffect, (camunda) => ({
+    ...camunda,
+    updateJob: ((body: Parameters<typeof camunda.updateJob>[0], ...rest: unknown[]) =>
+      Effect.suspend(() => {
+        const b = body as { jobKey?: unknown; changeset?: { timeout?: unknown } } | undefined;
+        if (
+          b?.jobKey != null &&
+          String(b.jobKey) === String(job.jobKey) &&
+          b.changeset?.timeout !== undefined
+        ) {
+          markJobDeadlineStale(job);
+        }
+        return (camunda.updateJob as (...a: unknown[]) => ReturnType<typeof camunda.updateJob>)(
+          body,
+          ...rest
+        );
+      })) as typeof camunda.updateJob,
+  })) as Effect.Effect<A, JobError, R>;
 
   return handled.pipe(
     Effect.flatMap((vars) => completeJob(job, vars)),
