@@ -155,6 +155,10 @@ export function createClientProxy(port: MessagePort): CamundaClient {
           markAccepted();
           throw err;
         }
+        // Observe the rejection internally: a handler may fire-and-forget a call
+        // (`void client.publishMessage(...)`), and a rejection on port close must not become an
+        // unhandled rejection that terminates the thread. Callers awaiting `call` still see it.
+        call.catch(() => {});
         // Resolves once the main thread has received the call (not when it completes).
         Object.defineProperty(call, 'accepted', { value: accepted, enumerable: false });
         return call;
