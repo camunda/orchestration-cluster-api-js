@@ -279,7 +279,16 @@ async function main() {
     // Build unified Input type (domain-only).
     const pieces: string[] = [];
     if (o.pathParams.length || o.queryParams.length || o.hasBody) {
-      if (o.hasBody) pieces.push(`${o.opId}Body`);
+      // An optional body combined with required path/query inputs (issue #393): the body
+      // fields are flattened into the input, so allow either the full body or none of it.
+      const bodyMayBeOmitted =
+        o.bodyOptional && (o.pathParams.length > 0 || o.queryParams.length > 0);
+      if (o.hasBody)
+        pieces.push(
+          bodyMayBeOmitted
+            ? `(${o.opId}Body | { [K in keyof ${o.opId}Body]?: never })`
+            : `${o.opId}Body`
+        );
       const extras: string[] = [];
       for (const pp of o.pathParams) extras.push(`${pp}: ${o.opId}PathParam_${pp}`);
       for (const qp of o.queryParams)
@@ -441,6 +450,12 @@ export type ${o.opId}Consistency = {
         methods.push(`      envelope.query = { ${queryParamNames.join(', ')} };`);
       if (o.hasBody && o.schemalessBody) {
         // No body schema: never send the leftover `{}` from destructuring (issue #862).
+        methods.push(
+          "      envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;"
+        );
+      } else if (o.hasBody && o.bodyOptional && allParamNames.length) {
+        // Optional body flattened next to path/query params: send no body when the caller
+        // supplied no body fields, instead of the leftover `{}` from destructuring (#393).
         methods.push(
           "      envelope.body = _body && typeof _body === 'object' && Object.keys(_body).length ? _body : undefined;"
         );

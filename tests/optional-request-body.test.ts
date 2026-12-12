@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { CamundaClient, MappingRuleId } from '../src';
 
 // Issue #393: every operation whose spec declares `requestBody.required !== true`
 // must let callers omit the body, in both CamundaClient and the facade.
@@ -48,6 +49,19 @@ function firstParam(line: string): { optional: boolean } {
   return { optional: m[2] === '?' || /\|\s*undefined\s*$/.test(m[3].trim()) };
 }
 
+// Compile-time cases (tests/ is type-checked by `npm run typecheck`): the body may be
+// omitted while required path inputs are supplied, a partial body is rejected, and an
+// omitted pagination body is accepted.
+function _compileTimeCases(c: CamundaClient, id: MappingRuleId) {
+  c.updateMappingRule({ mappingRuleId: id });
+  c.updateMappingRule({ mappingRuleId: id, claimName: 'a', claimValue: 'b', name: 'n' });
+  // @ts-expect-error a partial body is not a valid body
+  c.updateMappingRule({ mappingRuleId: id, claimName: 'a' });
+  // @ts-expect-error required path input still required
+  c.updateMappingRule({});
+  void c.searchUsers.paginate(undefined).toArray();
+}
+
 describe('optional request bodies (issue #393)', () => {
   it('finds operations with optional and required bodies', () => {
     expect(ops.some((o) => o.bodyRequired)).toBe(true);
@@ -66,6 +80,20 @@ describe('optional request bodies (issue #393)', () => {
       const expected = !o.bodyRequired && !o.otherRequiredInputs;
       if (firstParam(line.trim()).optional !== expected)
         violations.push(`${o.opId}: input optional should be ${expected}`);
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('flattened inputs let optional body fields be omitted when path/query inputs are required', () => {
+    // Class-wide check on the generated Input type for every optional-body op that also
+    // has other inputs: the body piece must be "full body or none of it".
+    const ops2 = fs.readFileSync(path.join(root, 'src/gen/operations.gen.ts'), 'utf8');
+    const violations: string[] = [];
+    for (const o of ops.filter((x) => !x.bodyRequired && x.otherRequiredInputs)) {
+      const line = ops2.match(new RegExp(`^export type ${o.opId}Input = .*$`, 'm'))?.[0];
+      if (!line) violations.push(`${o.opId}: Input type not found`);
+      else if (!line.includes(`(${o.opId}Body | { [K in keyof ${o.opId}Body]?: never })`))
+        violations.push(`${o.opId}: body fields must be omittable`);
     }
     expect(violations).toEqual([]);
   });
