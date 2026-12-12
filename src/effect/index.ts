@@ -22,18 +22,18 @@ export {
   withTimeout,
 } from '../effect';
 export {
+  type CamundaConfig,
+  type CamundaConfigLayerOptions,
+  camundaConfig,
+  layerFromConfig,
+} from '../effect-config';
+export {
   type BackpressureStateLike,
   type CamundaEffectObservabilityOptions,
   CamundaMetrics,
   recordBackpressureState,
   toTraceparent,
 } from '../effect-observability';
-export {
-  type CamundaConfig,
-  type CamundaConfigLayerOptions,
-  camundaConfig,
-  layerFromConfig,
-} from '../effect-config';
 export {
   type ActivateJobsStreamOptions,
   activateJobsStream,
