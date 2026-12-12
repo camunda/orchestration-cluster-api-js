@@ -4020,7 +4020,7 @@ interface CamundaConfig_2 {
 }
 
 // @public
-export type CamundaConfigLayerOptions = Omit<CamundaOptions, 'config' | 'env'>;
+export type CamundaConfigLayerOptions = Omit<CamundaEffectOptions, 'config' | 'env'>;
 
 // @public
 class CamundaCore {
