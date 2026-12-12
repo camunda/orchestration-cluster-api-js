@@ -283,9 +283,8 @@ export const camundaConfig: Effect.Effect<CamundaConfig, Config.ConfigError> =
  *
  * The client is constructed with `env: {}` so hydration does not fall back to the ambient
  * environment — an unset value fails as a config error instead of being silently picked up
- * from `process.env`. One residual exception: the telemetry auto-enable branch in
- * `createCamundaClient` reads `process.env['CAMUNDA_SDK_TELEMETRY_LOG']` directly, so that
- * single variable can still influence the client even under this layer.
+ * from `process.env` (including the telemetry auto-enable check, which reads the same
+ * injected source).
  *
  * @example
  * ```ts
@@ -321,10 +320,8 @@ export function layerFromConfig(
             createCamundaEffectClient({
               ...options,
               config: overrides as EnvOverrides,
-              // Suppress hydrateConfig's env-hydration so the ConfigProvider is the source of
-              // configuration. Note this does not fully sandbox the client from ambient env: the
-              // telemetry auto-enable branch in createCamundaClient still reads
-              // process.env['CAMUNDA_SDK_TELEMETRY_LOG'] directly, so that single var can still leak in.
+              // Suppress env-hydration (and the env-based telemetry auto-enable check) so the
+              // ConfigProvider is the sole source of configuration.
               env: {},
             }) satisfies CamundaEffectClient
           );

@@ -280,7 +280,20 @@ export class CamundaCore {
     CamundaCore.#overridesByInstance.set(this, wrapSecretOverrides(value));
   }
 
+  /**
+   * Whether the env source this client hydrates from (the injected `env`, else `process.env`)
+   * permits trace-level telemetry auto-enablement: CAMUNDA_SDK_TELEMETRY_LOG absent or truthy.
+   * Reading the same source as hydration keeps an injected `env` isolated from `process.env`.
+   */
+  private _telemetryLogEnvAllowsAuto(): boolean {
+    const env = this._envSource ?? (typeof process === 'undefined' ? undefined : process.env);
+    const v = env?.['CAMUNDA_SDK_TELEMETRY_LOG'];
+    return v === undefined || /^(1|true|yes|on)$/i.test(v);
+  }
+  private _envSource: Record<string, string | undefined> | undefined;
+
   constructor(opts: CamundaOptions = {}) {
+    this._envSource = opts.env;
     this._setOverrides({ ...(opts.config ?? {}), ...jobCommandRetryOverrides(opts) });
     this._clock = opts.clock ?? createLiveClock();
     this._random = opts.random ?? liveRandom;
@@ -326,9 +339,7 @@ export class CamundaCore {
       // No explicit override provided
       (this._getOverrides() as any)['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined &&
       // And env var either absent or truthy enabling value
-      (typeof process === 'undefined' ||
-        process.env['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined ||
-        /^(1|true|yes|on)$/i.test(process.env['CAMUNDA_SDK_TELEMETRY_LOG'] || ''))
+      this._telemetryLogEnvAllowsAuto()
     ) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
         hooks: undefined,
@@ -500,9 +511,7 @@ export class CamundaCore {
       /^(trace|silly)$/.test(this._log.level()) &&
       !this._config.telemetry?.log &&
       (this._getOverrides() as any)['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined &&
-      (typeof process === 'undefined' ||
-        process.env['CAMUNDA_SDK_TELEMETRY_LOG'] === undefined ||
-        /^(1|true|yes|on)$/i.test(process.env['CAMUNDA_SDK_TELEMETRY_LOG'] || ''))
+      this._telemetryLogEnvAllowsAuto()
     ) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
         hooks: undefined,
