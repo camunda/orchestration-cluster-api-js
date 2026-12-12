@@ -100,8 +100,12 @@ describe('Effect worker drops the deadline after a handler timeout change', () =
         () => Effect.flatMap(changeTimeout('1'), () => handler()) as any
       );
       expect(calls.updateJob?.length).toBe(1);
+      // Exactly one acknowledgement with retry options present, so a missing call or
+      // missing options can't masquerade as "deadline omitted".
+      expect(calls[op]?.length).toBe(1);
       const opts = calls[op]?.[0] as { jobCommandRetry?: { deadline?: unknown } } | undefined;
-      expect(opts?.jobCommandRetry?.deadline).toBeUndefined();
+      expect(opts?.jobCommandRetry).toBeDefined();
+      expect(opts?.jobCommandRetry).not.toHaveProperty('deadline');
     });
   }
   it('an updateJob for another job or without a timeout keeps the deadline', async () => {
@@ -113,6 +117,7 @@ describe('Effect worker drops the deadline after a handler timeout change', () =
       })
     );
     expect(calls.updateJob?.length).toBe(2);
+    expect(calls.completeJob?.length).toBe(1);
     const opts = calls.completeJob?.[0] as { jobCommandRetry?: { deadline?: unknown } };
     expect(opts?.jobCommandRetry?.deadline).toBe(DEADLINE);
   });
