@@ -573,8 +573,8 @@ export const zPartitionBackupInfo = /*#__PURE__*/ (() => z.object({
     partitionId: zPartitionId,
     state: zStateCode,
     failureReason: z.string().nullable(),
-    createdAt: z.iso.datetime().readonly().nullable(),
-    lastUpdatedAt: z.iso.datetime().readonly().nullable(),
+    createdAt: z.iso.datetime({ offset: true }).readonly().nullable(),
+    lastUpdatedAt: z.iso.datetime({ offset: true }).readonly().nullable(),
     snapshotId: z.string().readonly().nullable(),
     firstLogPosition: z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).readonly().nullable(),
     checkpointPosition: z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).readonly().nullable(),
@@ -652,7 +652,7 @@ export const zPartitionCheckpointState = /*#__PURE__*/ (() => z.object({
     checkpointPosition: z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).register(z.globalRegistry, {
         description: 'The log position of the checkpoint.'
     }),
-    checkpointTimestamp: z.iso.datetime().register(z.globalRegistry, {
+    checkpointTimestamp: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The timestamp at which the checkpoint was created.'
     })
 }).register(z.globalRegistry, {
@@ -674,7 +674,7 @@ export const zPartitionBackupState = /*#__PURE__*/ (() => z.object({
     firstLogPosition: z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).register(z.globalRegistry, {
         description: 'The first log position included in this backup.'
     }),
-    checkpointTimestamp: z.iso.datetime().register(z.globalRegistry, {
+    checkpointTimestamp: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The timestamp at which the checkpoint was created.'
     })
 }).register(z.globalRegistry, {
@@ -767,7 +767,7 @@ export const zHistoryBackupSnapshotInfo = /*#__PURE__*/ (() => z.object({
         description: 'The name of the snapshot.'
     }).readonly(),
     state: z.string().readonly().nullable(),
-    startTime: z.iso.datetime().readonly().nullable(),
+    startTime: z.iso.datetime({ offset: true }).readonly().nullable(),
     failures: z.array(z.string().register(z.globalRegistry, {
         description: 'A failure reported by the secondary storage for this snapshot.'
     })).register(z.globalRegistry, {
@@ -935,7 +935,7 @@ export const zClockPinRequest = /*#__PURE__*/ (() => z.object({
 }))();
 
 export const zClockResult = /*#__PURE__*/ (() => z.object({
-    timestamp: z.iso.datetime().register(z.globalRegistry, {
+    timestamp: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The current time of the clock, as an ISO 8601 date-time.'
     })
 }))();
@@ -1257,7 +1257,7 @@ export const zClusterRebalance = /*#__PURE__*/ (() => z.object({
     partitions: z.array(zClusterRebalanceOperationPartition).register(z.globalRegistry, {
         description: 'Every partition in the rebalance plan and its progress within this rebalance.'
     }),
-    startedAt: z.iso.datetime().register(z.globalRegistry, {
+    startedAt: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'When this rebalance was created.'
     })
 }).register(z.globalRegistry, {
@@ -1280,7 +1280,7 @@ export const zClusterRunningRebalance = /*#__PURE__*/ (() => zClusterRebalance.a
  * The last completed rebalance.
  */
 export const zClusterCompletedRebalance = /*#__PURE__*/ (() => zClusterRebalance.and(z.object({
-    finishedAt: z.iso.datetime().register(z.globalRegistry, {
+    finishedAt: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'When this rebalance finished.'
     }),
     result: z.enum([
@@ -1666,8 +1666,8 @@ export const zClusterRestoreResponse = /*#__PURE__*/ (() => z.object({
  * Describes a restore request. Provide either a list of backup IDs or a time range (`from`/`to`) that selects the backups to restore; the two are mutually exclusive.
  */
 export const zRestoreRequest = /*#__PURE__*/ (() => z.object({
-    from: z.iso.datetime().nullish(),
-    to: z.iso.datetime().nullish(),
+    from: z.iso.datetime({ offset: true }).nullish(),
+    to: z.iso.datetime({ offset: true }).nullish(),
     backupIds: z.array(z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' })).nullish()
 }).register(z.globalRegistry, {
     description: 'Describes a restore request. Provide either a list of backup IDs or a time range (`from`/`to`) that selects the backups to restore; the two are mutually exclusive.'
@@ -1699,7 +1699,7 @@ export const zRestorePartitionStatus = /*#__PURE__*/ (() => z.object({
     backupIds: z.array(z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' })).register(z.globalRegistry, {
         description: 'The IDs of the backups this partition is restored from.'
     }),
-    completedAt: z.iso.datetime().nullable()
+    completedAt: z.iso.datetime({ offset: true }).nullable()
 }).register(z.globalRegistry, {
     description: 'The restore status of a single partition on a broker.'
 }))();
@@ -1739,7 +1739,7 @@ export const zRestoreStatusResponse = /*#__PURE__*/ (() => z.object({
     changeId: z.string().register(z.globalRegistry, {
         description: 'The ID of the cluster change that performs the restore.'
     }),
-    startedAt: z.iso.datetime().nullable(),
+    startedAt: z.iso.datetime({ offset: true }).nullable(),
     brokers: z.array(zRestoreBrokerStatus).register(z.globalRegistry, {
         description: 'The per-broker restore status.'
     })
@@ -1753,7 +1753,7 @@ export const zRestoreStatusResponse = /*#__PURE__*/ (() => z.object({
  *
  */
 export const zClearableDateTime = /*#__PURE__*/ (() => z.union([
-    z.iso.datetime(),
+    z.iso.datetime({ offset: true }),
     z.string().max(0)
 ]).nullable())();
 
@@ -1873,7 +1873,7 @@ export const zDocumentLink = /*#__PURE__*/ (() => z.object({
     url: z.string().register(z.globalRegistry, {
         description: 'The link to the document.'
     }),
-    expiresAt: z.iso.datetime().register(z.globalRegistry, {
+    expiresAt: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The date and time when the link expires.'
     })
 }))();
@@ -2510,28 +2510,28 @@ export const zIntegerFilterProperty = /*#__PURE__*/ (() => z.union([
  * Advanced date-time filter.
  */
 export const zAdvancedDateTimeFilter = /*#__PURE__*/ (() => z.object({
-    $eq: z.iso.datetime().register(z.globalRegistry, {
+    $eq: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Checks for equality with the provided value.'
     }).optional(),
-    $neq: z.iso.datetime().register(z.globalRegistry, {
+    $neq: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Checks for inequality with the provided value.'
     }).optional(),
     $exists: z.boolean().register(z.globalRegistry, {
         description: 'Checks if the current property exists.'
     }).optional(),
-    $gt: z.iso.datetime().register(z.globalRegistry, {
+    $gt: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Greater than comparison with the provided value.'
     }).optional(),
-    $gte: z.iso.datetime().register(z.globalRegistry, {
+    $gte: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Greater than or equal comparison with the provided value.'
     }).optional(),
-    $lt: z.iso.datetime().register(z.globalRegistry, {
+    $lt: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Lower than comparison with the provided value.'
     }).optional(),
-    $lte: z.iso.datetime().register(z.globalRegistry, {
+    $lte: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Lower than or equal comparison with the provided value.'
     }).optional(),
-    $in: z.array(z.iso.datetime()).register(z.globalRegistry, {
+    $in: z.array(z.iso.datetime({ offset: true })).register(z.globalRegistry, {
         description: 'Checks if the property matches any of the provided values.'
     }).optional()
 }).register(z.globalRegistry, {
@@ -2542,7 +2542,7 @@ export const zAdvancedDateTimeFilter = /*#__PURE__*/ (() => z.object({
  * Date-time property with full advanced search capabilities.
  */
 export const zDateTimeFilterProperty = /*#__PURE__*/ (() => z.union([
-    z.iso.datetime().register(z.globalRegistry, {
+    z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Matches the value exactly.'
     }),
     zAdvancedDateTimeFilter
@@ -3180,7 +3180,7 @@ export const zStatusMetric = /*#__PURE__*/ (() => z.object({
     count: z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).register(z.globalRegistry, {
         description: 'Number of jobs in this status.'
     }),
-    lastUpdatedAt: z.iso.datetime().nullable()
+    lastUpdatedAt: z.iso.datetime({ offset: true }).nullable()
 }).register(z.globalRegistry, {
     description: 'Metric for a single job status.'
 }))();
@@ -3203,10 +3203,10 @@ export const zGlobalJobStatisticsQueryResult = /*#__PURE__*/ (() => z.object({
  * Job type statistics search filter.
  */
 export const zJobTypeStatisticsFilter = /*#__PURE__*/ (() => z.object({
-    from: z.iso.datetime().register(z.globalRegistry, {
+    from: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Start of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
-    to: z.iso.datetime().register(z.globalRegistry, {
+    to: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'End of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
     jobType: zStringFilterProperty.optional()
@@ -3235,10 +3235,10 @@ export const zJobTypeStatisticsItem = /*#__PURE__*/ (() => z.object({
  * Job worker statistics search filter.
  */
 export const zJobWorkerStatisticsFilter = /*#__PURE__*/ (() => z.object({
-    from: z.iso.datetime().register(z.globalRegistry, {
+    from: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Start of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
-    to: z.iso.datetime().register(z.globalRegistry, {
+    to: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'End of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
     jobType: z.string().register(z.globalRegistry, {
@@ -3266,10 +3266,10 @@ export const zJobWorkerStatisticsItem = /*#__PURE__*/ (() => z.object({
  * Job time-series statistics search filter.
  */
 export const zJobTimeSeriesStatisticsFilter = /*#__PURE__*/ (() => z.object({
-    from: z.iso.datetime().register(z.globalRegistry, {
+    from: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Start of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
-    to: z.iso.datetime().register(z.globalRegistry, {
+    to: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'End of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
     jobType: z.string().register(z.globalRegistry, {
@@ -3286,7 +3286,7 @@ export const zJobTimeSeriesStatisticsFilter = /*#__PURE__*/ (() => z.object({
  * Aggregated job metrics for a single time bucket.
  */
 export const zJobTimeSeriesStatisticsItem = /*#__PURE__*/ (() => z.object({
-    time: z.iso.datetime().register(z.globalRegistry, {
+    time: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'ISO 8601 timestamp representing the start of this time bucket.'
     }),
     created: zStatusMetric,
@@ -3300,10 +3300,10 @@ export const zJobTimeSeriesStatisticsItem = /*#__PURE__*/ (() => z.object({
  * Job error statistics search filter.
  */
 export const zJobErrorStatisticsFilter = /*#__PURE__*/ (() => z.object({
-    from: z.iso.datetime().register(z.globalRegistry, {
+    from: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Start of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
-    to: z.iso.datetime().register(z.globalRegistry, {
+    to: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'End of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
     jobType: z.string().register(z.globalRegistry, {
@@ -3670,7 +3670,7 @@ export const zDocumentMetadata = /*#__PURE__*/ (() => z.object({
     fileName: z.string().register(z.globalRegistry, {
         description: 'The name of the file.'
     }).optional(),
-    expiresAt: z.iso.datetime().register(z.globalRegistry, {
+    expiresAt: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The date and time when the document expires.'
     }).optional(),
     size: z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).register(z.globalRegistry, {
@@ -3695,7 +3695,7 @@ export const zDocumentMetadataResponse = /*#__PURE__*/ (() => z.object({
     fileName: z.string().register(z.globalRegistry, {
         description: 'The name of the file.'
     }),
-    expiresAt: z.iso.datetime().nullable(),
+    expiresAt: z.iso.datetime({ offset: true }).nullable(),
     size: z.coerce.number().int().min(-9223372036854775808, { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(9223372036854775807, { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).register(z.globalRegistry, {
         description: 'The size of the document in bytes.'
     }),
@@ -3776,7 +3776,7 @@ export const zAgentInstanceHistoryItem = /*#__PURE__*/ (() => z.object({
     }),
     toolCalls: z.array(zAgentInstanceToolCall).nullish(),
     metrics: zAgentInstanceHistoryItemMetricsRequest.nullish(),
-    producedAt: z.iso.datetime().register(z.globalRegistry, {
+    producedAt: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The agent-side timestamp of when this message was produced.'
     }),
     tools: z.array(zAgentTool).nullish(),
@@ -3871,7 +3871,7 @@ export const zUserTaskKey = zLongKey;
 
 export const zUserTaskWaitStateDetails = /*#__PURE__*/ (() => zBaseWaitStateDetails.and(z.object({
     taskKey: zUserTaskKey,
-    dueDate: z.iso.datetime().nullable()
+    dueDate: z.iso.datetime({ offset: true }).nullable()
 })))();
 
 /**
@@ -3970,10 +3970,10 @@ export const zIncidentKey = zLongKey;
 
 export const zElementInstanceResult = /*#__PURE__*/ (() => z.object({
     processDefinitionId: zProcessDefinitionId.nullable(),
-    startDate: z.iso.datetime().register(z.globalRegistry, {
+    startDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Date when element instance started.'
     }),
-    endDate: z.iso.datetime().nullable(),
+    endDate: z.iso.datetime({ offset: true }).nullable(),
     elementId: zElementId,
     elementName: z.string().register(z.globalRegistry, {
         description: 'The element name for this element instance.'
@@ -4113,7 +4113,7 @@ export const zIncidentResult = /*#__PURE__*/ (() => z.object({
         description: 'Error message which describes the error in more detail.'
     }),
     elementId: zElementId,
-    creationTime: z.iso.datetime().register(z.globalRegistry, {
+    creationTime: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The creation time of the incident.'
     }),
     state: zIncidentStateEnum,
@@ -4186,11 +4186,11 @@ export const zJobSearchResult = /*#__PURE__*/ (() => z.object({
     customHeaders: z.record(z.string(), z.string()).register(z.globalRegistry, {
         description: 'A set of custom headers defined during modelling.'
     }),
-    deadline: z.iso.datetime().nullable(),
+    deadline: z.iso.datetime({ offset: true }).nullable(),
     deniedReason: z.string().nullable(),
     elementId: zElementId.nullable(),
     elementInstanceKey: zElementInstanceKey,
-    endTime: z.iso.datetime().nullable(),
+    endTime: z.iso.datetime({ offset: true }).nullable(),
     errorCode: z.string().nullable(),
     errorMessage: z.string().nullable(),
     hasFailedWithRetriesLeft: z.boolean().register(z.globalRegistry, {
@@ -4217,8 +4217,8 @@ export const zJobSearchResult = /*#__PURE__*/ (() => z.object({
     worker: z.string().register(z.globalRegistry, {
         description: 'The name of the worker of this job.'
     }),
-    creationTime: z.iso.datetime().nullable(),
-    lastUpdateTime: z.iso.datetime().nullable(),
+    creationTime: z.iso.datetime({ offset: true }).nullable(),
+    lastUpdateTime: z.iso.datetime({ offset: true }).nullable(),
     priority: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).register(z.globalRegistry, {
         description: 'The priority of the job. Higher values indicate higher priority. Jobs created before 8.10 have no stored priority; they appear last when sorting by this field and are excluded when filtering by this field. The API returns 0 for such jobs.\n'
     })
@@ -4309,7 +4309,7 @@ export const zDecisionInstanceResult = /*#__PURE__*/ (() => z.object({
     decisionEvaluationInstanceKey: zDecisionEvaluationInstanceKey,
     decisionEvaluationKey: zDecisionEvaluationKey,
     elementInstanceKey: zElementInstanceKey.nullable(),
-    evaluationDate: z.iso.datetime().register(z.globalRegistry, {
+    evaluationDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The evaluation date of the decision instance.'
     }),
     evaluationFailure: z.string().nullable(),
@@ -4606,8 +4606,8 @@ export const zBatchOperationResponse = /*#__PURE__*/ (() => z.object({
     batchOperationKey: zBatchOperationKey,
     state: zBatchOperationStateEnum,
     batchOperationType: zBatchOperationTypeEnum.nullable(),
-    startDate: z.iso.datetime().nullable(),
-    endDate: z.iso.datetime().nullable(),
+    startDate: z.iso.datetime({ offset: true }).nullable(),
+    endDate: z.iso.datetime({ offset: true }).nullable(),
     actorType: zAuditLogActorTypeEnum.nullable(),
     actorId: z.string().nullable(),
     operationsTotalCount: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).register(z.globalRegistry, {
@@ -4641,7 +4641,7 @@ export const zBatchOperationItemResponse = /*#__PURE__*/ (() => z.object({
     ]).register(z.globalRegistry, {
         description: 'State of the item.'
     }),
-    processedDate: z.iso.datetime().nullable(),
+    processedDate: z.iso.datetime({ offset: true }).nullable(),
     errorMessage: z.string().nullable()
 }))();
 
@@ -4731,13 +4731,13 @@ export const zAgentInstanceResult = /*#__PURE__*/ (() => z.object({
     }),
     processDefinitionVersionTag: z.string().nullable(),
     tenantId: zTenantId,
-    creationDate: z.iso.datetime().register(z.globalRegistry, {
+    creationDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The date when this agent instance was created.'
     }),
-    lastUpdatedDate: z.iso.datetime().register(z.globalRegistry, {
+    lastUpdatedDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The date when this agent instance was last updated.'
     }),
-    completionDate: z.iso.datetime().nullable(),
+    completionDate: z.iso.datetime({ offset: true }).nullable(),
     elementInstanceKeys: z.array(zElementInstanceKey).register(z.globalRegistry, {
         description: 'The keys of all element instances associated with this agent instance.'
     })
@@ -4806,7 +4806,7 @@ export const zAgentInstanceHistoryItemResult = /*#__PURE__*/ (() => z.object({
     }),
     metrics: zAgentInstanceHistoryItemMetrics.nullable(),
     commitStatus: zAgentInstanceHistoryCommitStatusEnum,
-    producedAt: z.iso.datetime().register(z.globalRegistry, {
+    producedAt: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The agent-side timestamp of when this message was produced.'
     }),
     tools: z.array(zAgentTool).register(z.globalRegistry, {
@@ -4855,7 +4855,7 @@ export const zAuditLogResult = /*#__PURE__*/ (() => z.object({
     operationType: zAuditLogOperationTypeEnum,
     batchOperationKey: zBatchOperationKey.nullable(),
     batchOperationType: zBatchOperationTypeEnum.nullable(),
-    timestamp: z.iso.datetime().register(z.globalRegistry, {
+    timestamp: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The timestamp when the operation occurred.'
     }),
     actorId: z.string().nullable(),
@@ -5258,7 +5258,7 @@ export const zLicenseResponse = /*#__PURE__*/ (() => z.object({
     isCommercial: z.boolean().register(z.globalRegistry, {
         description: 'Will be false when a license contains a non-commerical=true property'
     }),
-    expiresAt: z.iso.datetime().nullable()
+    expiresAt: z.iso.datetime({ offset: true }).nullable()
 }).register(z.globalRegistry, {
     description: 'The response of a license request.'
 }))();
@@ -5450,7 +5450,7 @@ export const zMessageSubscriptionResult = /*#__PURE__*/ (() => z.object({
     elementId: zElementId,
     elementInstanceKey: zElementInstanceKey.nullable(),
     messageSubscriptionState: zMessageSubscriptionStateEnum,
-    lastUpdatedDate: z.iso.datetime().register(z.globalRegistry, {
+    lastUpdatedDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The last updated date of the message subscription.'
     }),
     messageName: z.string().register(z.globalRegistry, {
@@ -5520,7 +5520,7 @@ export const zMessagePublicationResult = /*#__PURE__*/ (() => z.object({
 export const zCorrelatedMessageSubscriptionResult = /*#__PURE__*/ (() => z.object({
     businessId: zBusinessId.nullable(),
     correlationKey: z.string().nullable(),
-    correlationTime: z.iso.datetime().register(z.globalRegistry, {
+    correlationTime: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The time when the message was correlated.'
     }),
     elementId: zElementId,
@@ -6472,12 +6472,12 @@ export const zProcessInstanceResult = /*#__PURE__*/ (() => z.object({
         description: 'The process definition version.'
     }),
     processDefinitionVersionTag: z.string().nullable(),
-    startDate: z.iso.datetime().register(z.globalRegistry, {
+    startDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The start time of the process instance.'
     }),
-    endDate: z.iso.datetime().nullable(),
+    endDate: z.iso.datetime({ offset: true }).nullable(),
     state: zProcessInstanceStateEnum,
-    suspendedDate: z.iso.datetime().nullable(),
+    suspendedDate: z.iso.datetime({ offset: true }).nullable(),
     hasIncident: z.boolean().register(z.globalRegistry, {
         description: 'Whether this process instance has a related incident or not.'
     }),
@@ -8308,12 +8308,12 @@ export const zUserTaskResult = /*#__PURE__*/ (() => z.object({
         description: 'The candidate users for this user task.'
     }),
     processDefinitionId: zProcessDefinitionId,
-    creationDate: z.iso.datetime().register(z.globalRegistry, {
+    creationDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The creation date of a user task.'
     }),
-    completionDate: z.iso.datetime().nullable(),
-    followUpDate: z.iso.datetime().nullable(),
-    dueDate: z.iso.datetime().nullable(),
+    completionDate: z.iso.datetime({ offset: true }).nullable(),
+    followUpDate: z.iso.datetime({ offset: true }).nullable(),
+    dueDate: z.iso.datetime({ offset: true }).nullable(),
     tenantId: zTenantId,
     externalFormReference: z.string().nullable(),
     processDefinitionVersion: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).register(z.globalRegistry, {
@@ -8394,8 +8394,8 @@ export const zUserTaskLookupResult = /*#__PURE__*/ (() => z.object({
     candidateUsers: z.array(z.string()).register(z.globalRegistry, {
         description: 'The candidate users for this user task.'
     }),
-    dueDate: z.iso.datetime().nullable(),
-    followUpDate: z.iso.datetime().nullable(),
+    dueDate: z.iso.datetime({ offset: true }).nullable(),
+    followUpDate: z.iso.datetime({ offset: true }).nullable(),
     formKey: zFormKey.nullable(),
     externalFormReference: z.string().nullable(),
     customHeaders: z.record(z.string(), z.string()).register(z.globalRegistry, {
@@ -8407,7 +8407,7 @@ export const zUserTaskLookupResult = /*#__PURE__*/ (() => z.object({
     tags: zTagSet,
     businessId: zBusinessId.nullable(),
     displayName: z.string().max(256).nullable(),
-    creationDate: z.iso.datetime().register(z.globalRegistry, {
+    creationDate: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The creation date of the user task.'
     }),
     variables: z.record(z.string(), z.unknown()).register(z.globalRegistry, {
@@ -8722,7 +8722,7 @@ export const zVariableHistoryItemResultBase = /*#__PURE__*/ (() => z.object({
     processDefinitionKey: zProcessDefinitionKey,
     processDefinitionId: zProcessDefinitionId,
     tenantId: zTenantId,
-    timestamp: z.iso.datetime().register(z.globalRegistry, {
+    timestamp: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The timestamp when this change occurred.'
     }),
     operationType: zVariableHistoryItemOperationTypeEnum,
@@ -12390,10 +12390,10 @@ export const zUpdateJobsBatchOperationBody = zJobBatchUpdateRequest;
 export const zUpdateJobsBatchOperationResponse = zBatchOperationCreatedResult;
 
 export const zGetGlobalJobStatisticsQuery = /*#__PURE__*/ (() => z.object({
-    from: z.iso.datetime().register(z.globalRegistry, {
+    from: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'Start of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
-    to: z.iso.datetime().register(z.globalRegistry, {
+    to: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'End of the time window to filter metrics. ISO 8601 date-time format.\n'
     }),
     jobType: z.string().register(z.globalRegistry, {
@@ -13122,10 +13122,10 @@ export const zGetStatusResponse = /*#__PURE__*/ (() => z.void().register(z.globa
 }))();
 
 export const zGetUsageMetricsQuery = /*#__PURE__*/ (() => z.object({
-    startTime: z.iso.datetime().register(z.globalRegistry, {
+    startTime: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The start date for usage metrics, including this date. Value in ISO 8601 format.'
     }),
-    endTime: z.iso.datetime().register(z.globalRegistry, {
+    endTime: z.iso.datetime({ offset: true }).register(z.globalRegistry, {
         description: 'The end date for usage metrics, including this date. Value in ISO 8601 format.'
     }),
     tenantId: zTenantId.optional(),
