@@ -4136,7 +4136,6 @@ interface CamundaOptions {
     config?: EnvOverrides;
     // (undocumented)
     env?: Record<string, string | undefined>;
-    // (undocumented)
     fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "JobCommandRetryConfig" needs to be exported by the entry point index.d.cts
     jobCommandRetry?: Partial<JobCommandRetryConfig>;
