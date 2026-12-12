@@ -99,19 +99,33 @@ const OAUTH_CONFIG = {
   CAMUNDA_CLIENT_ID: 'id',
   CAMUNDA_CLIENT_SECRET: 'secret',
   CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
+  // The seam covers HTTP traffic; the Falcon WebSocket transport is out of scope.
+  CAMUNDA_WORKER_TRANSPORT: 'rest',
 } as const;
 
 describe('opts.fetch transport-injection seam', () => {
   const realFetch = globalThis.fetch;
   let globalSpy: ReturnType<typeof vi.fn>;
+  let bypassed: Promise<never>;
+  let cleanups: Array<() => Promise<unknown> | unknown>;
 
   beforeEach(() => {
+    cleanups = [];
+    let reject!: (e: Error) => void;
+    bypassed = new Promise<never>((_, r) => {
+      reject = r;
+    });
+    bypassed.catch(() => {});
     globalSpy = vi.fn(async () => {
-      throw new Error('request bypassed the injected fetch');
+      const err = new Error('request bypassed the injected fetch');
+      reject(err);
+      throw err;
     });
     globalThis.fetch = globalSpy as any;
   });
-  afterEach(() => {
+  afterEach(async () => {
+    // Stop workers first (also on failure/timeout paths) so no polling outlives the test.
+    for (const c of cleanups) await c();
     globalThis.fetch = realFetch;
   });
 
@@ -122,25 +136,32 @@ describe('opts.fetch transport-injection seam', () => {
       env: {},
       fetch: t.impl,
     });
+    cleanups.push(() => client.stopAllWorkers());
 
     await client.getTopology();
     await client.searchProcessInstances({}, { consistency: { waitUpToMs: 0 } });
     await client.createProcessInstance({ processDefinitionId: 'p' } as any);
 
-    const completed = new Promise<void>((resolve) => {
+    const completed = new Promise<void>((resolve, reject) => {
       client.createJobWorker({
         jobType: 'seam-job',
         jobTimeoutMs: 30_000,
         maxParallelJobs: 1,
         pollIntervalMs: 10,
         jobHandler: async (job) => {
-          const r = await job.complete();
-          resolve();
-          return r;
+          try {
+            const r = await job.complete();
+            resolve();
+            return r;
+          } catch (e) {
+            reject(e);
+            throw e;
+          }
         },
       });
     });
-    await completed;
+    // Fail fast if any worker request bypasses the seam (the worker swallows such errors).
+    await Promise.race([completed, bypassed]);
     await client.stopAllWorkers();
 
     expect(globalSpy).not.toHaveBeenCalled();
