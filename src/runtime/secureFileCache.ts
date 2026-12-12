@@ -139,8 +139,7 @@ export function writeSecureFile(node: NodeBuiltins, dir: string, name: string, d
 }
 
 export type SecureRead =
-  | { ok: true; data: string }
-  | { ok: false; missing?: boolean; reason: string };
+  { ok: true; data: string } | { ok: false; missing?: boolean; reason: string };
 
 /**
  * Read a cache file only if it is a regular file owned by the current user.

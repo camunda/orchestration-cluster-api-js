@@ -111,13 +111,9 @@ export interface TelemetryRetryEvent {
 }
 
 export type TelemetryHttpEvent =
-  | TelemetryHttpStartEvent
-  | TelemetryHttpEndEvent
-  | TelemetryHttpErrorEvent;
+  TelemetryHttpStartEvent | TelemetryHttpEndEvent | TelemetryHttpErrorEvent;
 export type TelemetryAuthEvent =
-  | TelemetryAuthStartEvent
-  | TelemetryAuthSuccessEvent
-  | TelemetryAuthErrorEvent;
+  TelemetryAuthStartEvent | TelemetryAuthSuccessEvent | TelemetryAuthErrorEvent;
 export type TelemetryRetryDomainEvent = TelemetryRetryEvent;
 
 // Shallow URL redaction: strip query parameter values

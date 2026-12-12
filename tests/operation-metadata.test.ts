@@ -226,8 +226,7 @@ type _SdkFn<Op extends OperationId> = (typeof Sdk)[(typeof operations)[Op]['oper
 type _Body<Op extends OperationId> =
   NonNullable<Parameters<_SdkFn<Op>>[0]> extends { body?: infer B } ? NonNullable<B> : never;
 type _Params<Op extends OperationId> =
-  | (typeof operations)[Op]['pathParams'][number]
-  | (typeof operations)[Op]['queryParams'][number];
+  (typeof operations)[Op]['pathParams'][number] | (typeof operations)[Op]['queryParams'][number];
 // Input-free operations (from the client signature, not the metadata) take only
 // OperationOptions as their first argument: their input key set is empty.
 type _InputKeys<Op extends OperationId> = [_Input<Op>] extends [OperationOptions]

@@ -56,8 +56,7 @@ export interface ConsistencyOptions<T> {
 
 // Internal union shape (reserved for potential future use when refactoring invoke handling)
 type PollInvokeResult<T> =
-  | { kind: 'success'; value: T; status?: number }
-  | { kind: 'error'; error: any; status?: number };
+  { kind: 'success'; value: T; status?: number } | { kind: 'error'; error: any; status?: number };
 
 /**
  * Extras that the generated client passes alongside the user's ConsistencyOptions. They are

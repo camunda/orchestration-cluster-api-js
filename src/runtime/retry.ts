@@ -24,8 +24,7 @@ export type RetryStrategy = <T>(
 ) => Promise<T>;
 
 export type RetryClassification =
-  | { retryable: true; reason: string }
-  | { retryable: false; reason: string };
+  { retryable: true; reason: string } | { retryable: false; reason: string };
 
 export interface HttpRetryPolicy {
   maxAttempts: number; // total attempts including first
