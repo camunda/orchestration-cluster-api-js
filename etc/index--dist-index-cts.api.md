@@ -3652,6 +3652,7 @@ export interface CamundaConfig {
         log: boolean;
         correlation: boolean;
     };
+    tenantIds: string[];
     // (undocumented)
     tokenAudience: string;
     userAgent?: string;
@@ -3781,7 +3782,6 @@ export interface CamundaOptions {
     config?: EnvOverrides;
     // (undocumented)
     env?: Record<string, string | undefined>;
-    // (undocumented)
     fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "JobCommandRetryConfig" needs to be exported by the entry point index.d.cts
     jobCommandRetry?: Partial<JobCommandRetryConfig>;
@@ -12867,6 +12867,8 @@ export interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.Zo
     pollIntervalMs?: number;
     pollTimeoutMs?: number;
     startupJitterMaxSeconds?: number;
+    tenantFilter?: TenantFilterEnum;
+    tenantIds?: Array<TenantId | string>;
     validateSchemas?: boolean;
     withLease?: boolean;
     workerName?: string;
@@ -16156,6 +16158,10 @@ const SCHEMA: {
         readonly default: "<default>";
         readonly doc: "Default tenant id applied to operations when an explicit tenantId is not provided (branded TenantId).";
     };
+    readonly CAMUNDA_TENANT_IDS: {
+        readonly type: "string";
+        readonly doc: "Comma-separated job worker tenant ids.";
+    };
     readonly CAMUNDA_SDK_BACKPRESSURE_INITIAL_MAX: {
         readonly type: "int";
         readonly default: 16;
@@ -19345,7 +19351,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:063a0fa3320d861278098132e0dc88a8abaae5b8cdeaf7de3be4d0c41aea2b8a";
+export const SPEC_HASH: "sha256:1eb0a3621cd85bd48d18d687c684d19926d6501ff61ab64a962255dfdb2b2d0f";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //
@@ -20337,6 +20343,8 @@ export interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out exte
     pollIntervalMs?: number;
     pollTimeoutMs?: number;
     startupJitterMaxSeconds?: number;
+    tenantFilter?: TenantFilterEnum;
+    tenantIds?: Array<TenantId | string>;
     threadPoolSize?: number;
     validateSchemas?: boolean;
     withLease?: boolean;
@@ -22296,12 +22304,14 @@ export type UserTaskResult = {
     businessId: BusinessId | null;
     formKey: FormKey | null;
     tags: TagSet;
+    variables: Array<VariableSearchResult>;
 };
 
 // @public
 export type UserTaskSearchQuery = SearchQueryRequest & {
     sort?: Array<UserTaskSearchQuerySortRequest>;
     filter?: UserTaskFilter;
+    includeVariables?: Array<string>;
 };
 
 // @public
