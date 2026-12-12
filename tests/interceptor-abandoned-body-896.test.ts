@@ -105,7 +105,13 @@ describe('interceptor abandons a partially read response body (#896)', () => {
         const c = createClient(
           createConfig({ baseUrl: 'https://example.invalid', fetch: fetchMock as any })
         );
-        c.interceptors.request.use((req) => new Request(req, { signal: shutdown.signal }));
+        c.interceptors.request.use((req) => {
+          const replacement = new Request(req, { signal: shutdown.signal });
+          // The replacement's signal is a distinct dependent signal: track it
+          // in the shutdown bucket so its listener cleanup is asserted too.
+          listeners.set(replacement.signal, listeners.get(shutdown.signal)!);
+          return replacement;
+        });
         const retained: WeakRef<Response>[] = [];
         c.interceptors.response.use(async (res) => {
           retained.push(new WeakRef(res));
@@ -124,9 +130,12 @@ describe('interceptor abandons a partially read response body (#896)', () => {
         });
 
         for (let k = 0; k < N; k++) {
-          await (c as any)
-            .get({ url: '/x', signal: caller.signal, throwOnError: true })
-            .catch(() => {});
+          const call = (c as any).get({ url: '/x', signal: caller.signal, throwOnError: true });
+          if (shape.endsWith('-throw')) {
+            await expect(call).rejects.toThrow('interceptor gave up');
+          } else {
+            await call;
+          }
         }
         expect(fetchMock).toHaveBeenCalledTimes(N);
         expect(pulls).toBeGreaterThanOrEqual(N);
