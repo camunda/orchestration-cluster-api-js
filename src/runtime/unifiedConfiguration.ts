@@ -398,6 +398,8 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     const allUpper = choices.every((c) => c === c.toUpperCase());
     return (v: string) => {
       const raw = v.trim();
+      // Blank is unset (the SCHEMA default applies), matching the boolean/int parsers.
+      if (raw === '') return undefined;
       const candidateLower = raw.toLowerCase();
       const idx = lowered.indexOf(candidateLower);
       if (idx === -1) {

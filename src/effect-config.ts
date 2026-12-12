@@ -281,6 +281,21 @@ const resolveConfig = /* @__PURE__ */ Effect.gen(function* () {
 export const camundaConfig: Effect.Effect<CamundaConfig, Config.ConfigError> =
   /* @__PURE__ */ resolveConfig.pipe(/* @__PURE__ */ Effect.map(({ effective }) => effective));
 
+/**
+ * The env map handed to the client by {@link layerFromConfig}. Hydration treats a blank
+ * CAMUNDA_SDK_TELEMETRY_LOG as unset (default `false`), but the client's trace-level
+ * telemetry auto-enable check reads the raw env value: absent permits auto-enable, while a
+ * present-but-blank value suppresses it. {@link readKey} collapses blank to unset, so without
+ * forwarding the blank raw value a blank setting would auto-enable HTTP telemetry under the
+ * Config layer where env-hydration keeps it off. Forward it so both paths agree.
+ */
+const telemetryLogEnv = /* @__PURE__ */ Effect.gen(function* () {
+  const opt = yield* Config.option(Config.String('CAMUNDA_SDK_TELEMETRY_LOG'));
+  const env: Record<string, string> = {};
+  if (Option.isSome(opt) && opt.value.trim() === '') env.CAMUNDA_SDK_TELEMETRY_LOG = opt.value;
+  return env;
+});
+
 // --- Layer ----------------------------------------------------------------------
 
 /**
@@ -310,8 +325,8 @@ export function layerFromConfig(
   options?: CamundaConfigLayerOptions
 ): Layer.Layer<CamundaEffect, Config.ConfigError> {
   return Layer.effect(CamundaEffect)(
-    resolveConfig.pipe(
-      Effect.flatMap(({ effective, present }) => {
+    Effect.all([resolveConfig, telemetryLogEnv]).pipe(
+      Effect.flatMap(([{ effective, present }, telemetryEnv]) => {
         // Forward ONLY keys the provider actually supplied as explicit overrides. A key left
         // at its SCHEMA default is intentionally omitted so the SDK fills it itself: the
         // Promise client treats `opts.config` as *user intent* (it decides `userSetStrategy`
@@ -339,7 +354,9 @@ export function layerFromConfig(
               config: overrides as EnvOverrides,
               // Suppress env-hydration (and the env-based telemetry auto-enable check) so the
               // ConfigProvider is the sole source of configuration.
-              env: {},
+              // A blank CAMUNDA_SDK_TELEMETRY_LOG is forwarded as-is so the auto-enable check
+              // sees exactly what env-hydration would (see telemetryLogEnv).
+              env: telemetryEnv,
             }) satisfies CamundaEffectClient
           );
         } catch (e) {
