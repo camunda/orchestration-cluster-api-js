@@ -39,6 +39,7 @@ import { CamundaEffect, type DomainError } from './effect';
 import { CamundaMetrics, metricsEnabled, tracingEnabled } from './effect-observability';
 import type { ActivatedJobResult, TenantFilterEnum, TenantId } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
+import { jobCommandCallOptions } from './runtime/jobActions';
 import { resolveWorkerTenantScope } from './runtime/workerTenants';
 
 /**
@@ -219,6 +220,14 @@ export function activateJobsStream<R = never>(
   type: string,
   options: ActivateJobsStreamOptions<R> = {}
 ): Stream.Stream<Job, DomainError, CamundaEffect | R> {
+  return Stream.fromIterableEffectRepeat(activationEffect(type, options));
+}
+
+/** One activation poll (with the configured retry schedule), yielding the whole batch. */
+function activationEffect<R = never>(
+  type: string,
+  options: ActivateJobsStreamOptions<R>
+): Effect.Effect<Job[], DomainError, CamundaEffect | R> {
   const worker = options.workerName ?? `effect-worker-${type}-${++_workerCounter}`;
   const batch = options.maxJobsToActivate ?? DEFAULT_MAX_JOBS;
   const pollInterval = options.pollInterval ?? DEFAULT_POLL_INTERVAL;
@@ -283,7 +292,7 @@ export function activateJobsStream<R = never>(
         })
       : pollOnce;
 
-  return Stream.fromIterableEffectRepeat(activation);
+  return activation;
 }
 
 // --- Worker loop ----------------------------------------------------------------
@@ -294,11 +303,14 @@ function completeJob<A extends CompleteVars>(
 ): Effect.Effect<void, DomainError, CamundaEffect> {
   return Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    yield* camunda.completeJob({
-      jobKey: job.jobKey,
-      variables: (vars ?? {}) as { [key: string]: unknown },
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.completeJob(
+      {
+        jobKey: job.jobKey,
+        variables: (vars ?? {}) as { [key: string]: unknown },
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
+    );
   });
 }
 
@@ -308,14 +320,17 @@ function failJobRetryable(
 ): Effect.Effect<void, DomainError, CamundaEffect> {
   return Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    yield* camunda.failJob({
-      jobKey: job.jobKey,
-      errorMessage: error.message,
-      retries: Math.max(0, (job.retries ?? 1) - 1),
-      ...(error.retryBackoff !== undefined ? { retryBackOff: toMillis(error.retryBackoff) } : {}),
-      ...(error.variables ? { variables: { ...error.variables } } : {}),
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.failJob(
+      {
+        jobKey: job.jobKey,
+        errorMessage: error.message,
+        retries: Math.max(0, (job.retries ?? 1) - 1),
+        ...(error.retryBackoff !== undefined ? { retryBackOff: toMillis(error.retryBackoff) } : {}),
+        ...(error.variables ? { variables: { ...error.variables } } : {}),
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
+    );
   });
 }
 
@@ -325,13 +340,16 @@ function raiseIncident(
 ): Effect.Effect<void, DomainError, CamundaEffect> {
   return Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    yield* camunda.throwJobError({
-      jobKey: job.jobKey,
-      errorCode: error.code,
-      errorMessage: error.message,
-      ...(error.variables ? { variables: { ...error.variables } } : {}),
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.throwJobError(
+      {
+        jobKey: job.jobKey,
+        errorCode: error.code,
+        errorMessage: error.message,
+        ...(error.variables ? { variables: { ...error.variables } } : {}),
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
+    );
   });
 }
 
@@ -342,12 +360,15 @@ function raiseIncident(
 function releaseLease(job: Job): Effect.Effect<void, never, CamundaEffect> {
   return Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    yield* camunda.failJob({
-      jobKey: job.jobKey,
-      errorMessage: 'worker interrupted; releasing lease for re-activation',
-      retries: job.retries ?? 1,
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.failJob(
+      {
+        jobKey: job.jobKey,
+        errorMessage: 'worker interrupted; releasing lease for re-activation',
+        retries: job.retries ?? 1,
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
+    );
   }).pipe(Effect.ignore);
 }
 
@@ -369,18 +390,49 @@ function failJobOnDefect(
       `effect-worker: handler for job ${job.jobKey} threw an unexpected defect; failing job with retries - 1`,
       defect
     );
-    yield* camunda.failJob({
-      jobKey: job.jobKey,
-      errorMessage: defect instanceof Error ? defect.message : 'Handler error',
-      retries: Math.max(0, (job.retries ?? 1) - 1),
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.failJob(
+      {
+        jobKey: job.jobKey,
+        errorMessage: defect instanceof Error ? defect.message : 'Handler error',
+        retries: Math.max(0, (job.retries ?? 1) - 1),
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job, undefined, supersededProbe(job))
+    );
   });
+}
+
+/**
+ * Per-execution activation generations. Unfenced fail/error retries are bounded by the
+ * activation's ORIGINAL `deadline` only; a timeout change made with `updateJob` is not
+ * tracked (see https://github.com/camunda/orchestration-cluster-api-js/issues/940). One
+ * cheap guard remains: once this worker receives a newer activation of the same job key,
+ * commands for the older activation stop retrying.
+ */
+interface ActivationGenerations {
+  counter: number;
+  latest: Map<string, number>;
+}
+
+const jobGenerations = new WeakMap<object, { gens: ActivationGenerations; gen: number }>();
+
+function recordActivation(gens: ActivationGenerations, job: Job): void {
+  const gen = ++gens.counter;
+  gens.latest.set(String(job.jobKey), gen);
+  jobGenerations.set(job, { gens, gen });
+}
+
+function supersededProbe(job: Job): (() => boolean) | undefined {
+  const entry = jobGenerations.get(job);
+  if (!entry) return undefined;
+  const key = String(job.jobKey);
+  return () => entry.gens.latest.get(key) !== entry.gen;
 }
 
 function processJob<A extends CompleteVars, R>(
   config: EffectWorkerConfig<A, R>,
-  job: Job
+  job: Job,
+  gens?: ActivationGenerations
 ): Effect.Effect<void, DomainError, CamundaEffect | R> {
   const handled: Effect.Effect<A, JobError, R> = config.handlerRetrySchedule
     ? Effect.retry(config.handler(job), {
@@ -418,7 +470,7 @@ function processJob<A extends CompleteVars, R>(
   });
 
   // Outcome counters fall out of the existing branches: one per acknowledgement sent.
-  return timed.pipe(
+  const processed = timed.pipe(
     Effect.flatMap((vars) =>
       completeJob(job, vars).pipe(Effect.tap(() => count(CamundaMetrics.jobsCompleted)))
     ),
@@ -453,6 +505,16 @@ function processJob<A extends CompleteVars, R>(
           : eff
       )
   );
+  if (!gens) return processed;
+  const entry = jobGenerations.get(job);
+  return processed.pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        const key = String(job.jobKey);
+        if (entry && gens.latest.get(key) === entry.gen) gens.latest.delete(key);
+      })
+    )
+  );
 }
 
 /**
@@ -474,36 +536,48 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
     typeof concurrency === 'number'
       ? Math.min(config.maxJobsToActivate ?? DEFAULT_MAX_JOBS, concurrency)
       : config.maxJobsToActivate;
-  return activateJobsStream<R>(config.type, { ...config, maxJobsToActivate }).pipe(
-    Stream.mapEffect(
-      (job) =>
-        // A per-job acknowledgement failure (completeJob/failJob/throwJobError raising a
-        // `DomainError`) must not tear down the worker: a transient ack outage on one job
-        // would otherwise fail `Stream.runDrain` and stop all processing. Log it and keep
-        // going so `join` ends only on a fatal activation error (its documented contract),
-        // matching the Promise worker which swallows per-job ack failures. Two causes are
-        // re-raised instead of swallowed: a pure interruption (scope close / `interrupt`),
-        // so shutdown and the best-effort lease release in `processJob` still propagate;
-        // and a genuine defect (`die`), so an unexpected bug surfaces rather than hiding —
-        // note handler defects are already converted to a best-effort failJob inside
-        // `processJob`, so only truly unexpected defects reach here.
-        // NOTE: `Effect.catchAll` is avoided deliberately — under the effect 4.0.0-rc it
-        // suppresses `Stream.mapEffect` emission even on the success path; `catchCause`
-        // does not.
-        processJob(config, job).pipe(
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause) || Cause.hasDies(cause)
-              ? Effect.failCause(cause)
-              : Effect.logError(
-                  `effect-worker[${config.type}]: acknowledging job ${job.jobKey} failed; continuing`,
-                  cause
-                )
-          )
-        ),
-      { concurrency }
-    ),
-    Stream.runDrain
-  );
+  // Generations are allocated per execution (inside `suspend`), so concurrent runs of
+  // the same loop Effect never share them.
+  return Effect.suspend(() => {
+    const gens: ActivationGenerations = { counter: 0, latest: new Map() };
+    const activation = activationEffect<R>(config.type, { ...config, maxJobsToActivate }).pipe(
+      Effect.tap((jobs) =>
+        Effect.sync(() => {
+          for (const job of jobs) recordActivation(gens, job);
+        })
+      )
+    );
+    return Stream.fromIterableEffectRepeat(activation).pipe(
+      Stream.mapEffect(
+        (job) =>
+          // A per-job acknowledgement failure (completeJob/failJob/throwJobError raising a
+          // `DomainError`) must not tear down the worker: a transient ack outage on one job
+          // would otherwise fail `Stream.runDrain` and stop all processing. Log it and keep
+          // going so `join` ends only on a fatal activation error (its documented contract),
+          // matching the Promise worker which swallows per-job ack failures. Two causes are
+          // re-raised instead of swallowed: a pure interruption (scope close / `interrupt`),
+          // so shutdown and the best-effort lease release in `processJob` still propagate;
+          // and a genuine defect (`die`), so an unexpected bug surfaces rather than hiding —
+          // note handler defects are already converted to a best-effort failJob inside
+          // `processJob`, so only truly unexpected defects reach here.
+          // NOTE: `Effect.catchAll` is avoided deliberately — under the effect 4.0.0-rc it
+          // suppresses `Stream.mapEffect` emission even on the success path; `catchCause`
+          // does not.
+          processJob(config, job, gens).pipe(
+            Effect.catchCause((cause) =>
+              Cause.hasInterruptsOnly(cause) || Cause.hasDies(cause)
+                ? Effect.failCause(cause)
+                : Effect.logError(
+                    `effect-worker[${config.type}]: acknowledging job ${job.jobKey} failed; continuing`,
+                    cause
+                  )
+            )
+          ),
+        { concurrency }
+      ),
+      Stream.runDrain
+    );
+  });
 }
 
 /**

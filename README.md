@@ -369,7 +369,7 @@ Retries use the HTTP retry policy (`CAMUNDA_SDK_HTTP_RETRY_*`, or the per-call `
 **Switch for unfenced `failJob` / `throwJobError`.** A repeated unfenced failure can decrement the job's retries twice or act on a newer activation, so an unknown outcome is not retried by default:
 
 - `off` (default) — never retry them on an unknown outcome.
-- `within-lease` — retry until the job deadline minus a margin (`leaseMarginMs`, default `2000`). If the job deadline is unknown, no retry. The cutoff is checked again right before each retry is sent. A negative or non-finite margin disables these retries. After `job.modifyJobTimeout()` the activation deadline is stale, so that job's commands are no longer retried within the lease.
+- `within-lease` — retry until the job deadline minus a margin (`leaseMarginMs`, default `2000`). If the job deadline is unknown, no retry. The cutoff is checked again right before each retry is sent. A negative or non-finite margin disables these retries. After `job.modifyJobTimeout()` the activation deadline is stale, so that job's commands are no longer retried within the lease. The bound is the activation's original deadline: a timeout changed through `updateJob` (or `updateJobsBatchOperation`) is not tracked, so do not shorten a job's timeout that way while relying on `within-lease` retries (full lease tracking: https://github.com/camunda/orchestration-cluster-api-js/issues/940). In the Effect worker, once a newer activation of the same job key arrives, the older activation's commands are no longer retried.
 
 Precedence: per-worker option > client config > environment > default.
 
