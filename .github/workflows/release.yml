@@ -381,13 +381,28 @@ jobs:
           # [skip ci] is required: unlike GITHUB_TOKEN, a GitHub App token re-triggers
           # workflows, so without it this push would start another release run.
           git commit -m "chore(release): v${{ steps.next_version.outputs.version }} [skip ci]"
-          if git push origin "HEAD:${REF}"; then exit 0; fi
+          if PUSH_OUT=$(git push origin "HEAD:${REF}" 2>&1); then echo "$PUSH_OUT"; exit 0; fi
+          echo "$PUSH_OUT"
+          git fetch --quiet origin "refs/heads/${REF}"
+          REMOTE=$(git rev-parse FETCH_HEAD)
+          LOCAL=$(git rev-parse HEAD)
+          # Ambiguous failure (e.g. connection dropped after the server accepted the
+          # bump): if the remote already contains our bump commit, the push landed and
+          # this run must go on to publish — no successor run exists for a [skip ci] commit.
+          if git merge-base --is-ancestor "$LOCAL" "$REMOTE"; then
+            echo "::notice::Push reported failure but ${REF} already contains the bump ${LOCAL:0:10}; continuing."
+            exit 0
+          fi
+          # Only a non-fast-forward rejection can mean supersession; permission/ruleset
+          # rejections and other errors must fail the run.
+          if ! grep -qE '\[rejected\].*\((fetch first|non-fast-forward)\)' <<<"$PUSH_OUT"; then
+            echo "::error::Push to ${REF} failed and was not a non-fast-forward rejection."
+            exit 1
+          fi
           # Superseded: PRs merged while this run built and tested. The release must be
           # exactly the commit this run tested and scanned, so never rebase onto the newer
           # commits. Their push started a newer run (queued behind this one by the
           # concurrency group), which releases everything, so stand down.
-          git fetch --quiet origin "refs/heads/${REF}"
-          REMOTE=$(git rev-parse FETCH_HEAD)
           if [ "$REMOTE" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
             echo "::notice title=Release superseded::${REF} moved from ${GITHUB_SHA:0:10} to ${REMOTE:0:10} during this run. Nothing was published; the run for the newer commit releases these changes."
             echo "superseded=true" >> "$GITHUB_OUTPUT"
