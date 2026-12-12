@@ -36,7 +36,7 @@ import {
   Stream,
 } from 'effect';
 import { CamundaEffect, type DomainError } from './effect';
-import { CamundaMetrics, metricsEnabled } from './effect-observability';
+import { CamundaMetrics, metricsEnabled, tracingEnabled } from './effect-observability';
 import type { ActivatedJobResult, TenantFilterEnum, TenantId } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
 import { resolveWorkerTenantScope } from './runtime/workerTenants';
@@ -434,17 +434,24 @@ function processJob<A extends CompleteVars, R>(
       count(CamundaMetrics.jobsDefect).pipe(Effect.andThen(failJobOnDefect(job, defect)))
     ),
     Effect.onInterrupt(() => releaseLease(job)),
-    // One span per job: the handler's own spans and the acknowledgement call's span
-    // (`camunda.completeJob`, …) nest under it.
-    Effect.withSpan(`camunda.job ${config.type}`, {
-      kind: 'consumer',
-      attributes: {
-        'camunda.job.type': config.type,
-        'camunda.job.key': String(job.jobKey),
-        'camunda.process_instance.key': String(job.processInstanceKey),
-        'camunda.element.id': String(job.elementId),
-      },
-    })
+    // One span per job (unless the client opted out of tracing): the handler's own spans
+    // and the acknowledgement call's span (`camunda.completeJob`, …) nest under it.
+    (eff) =>
+      Effect.flatMap(CamundaEffect, (c) =>
+        tracingEnabled(c)
+          ? eff.pipe(
+              Effect.withSpan(`camunda.job ${config.type}`, {
+                kind: 'consumer',
+                attributes: {
+                  'camunda.job.type': config.type,
+                  'camunda.job.key': String(job.jobKey),
+                  'camunda.process_instance.key': String(job.processInstanceKey),
+                  'camunda.element.id': String(job.elementId),
+                },
+              })
+            )
+          : eff
+      )
   );
 }
 

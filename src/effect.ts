@@ -20,6 +20,7 @@ import {
   Metric,
   Schedule,
   Stream,
+  type Tracer,
 } from 'effect';
 import {
   type BackpressureStateLike,
@@ -37,6 +38,7 @@ import {
   CamundaValidationError as RuntimeValidationError,
 } from './runtime/errors';
 import type { ConsistencyOptions } from './runtime/eventual';
+import { OPERATION_KEY_HEADER } from './runtime/operationKeyHeader';
 import {
   nextPageRequest,
   type PaginationMode,
@@ -306,32 +308,71 @@ function isOperation(name: string | symbol): name is string {
   return typeof name === 'string' && !name.startsWith('_') && !NON_OPERATION_METHODS.has(name);
 }
 
-/** Merge a `traceparent` into the `OperationOptions` slot of an operation's arguments. */
-function withTraceparent(
+/**
+ * Merge headers into the `OperationOptions` slot of an operation's arguments. `fixed`
+ * always wins; `soft` headers never displace one the caller already set (any case).
+ */
+function withHeaders(
   fn: (...a: any[]) => any,
+  name: string,
   args: any[],
-  traceparent: string,
-  override = true
+  fixed: Record<string, string>,
+  soft: Record<string, string> = {}
 ): any[] {
   // Every generated operation method takes its `OperationOptions` as its last declared
   // parameter: `(arg, options)`, `(arg, consistencyManagement, options)`, or — for
-  // no-input operations — `(arg?, options?)`.
+  // no-input operations — `(arg?, options?)`, whose public signature is `(options?)`.
   const idx = fn.length - 1;
   if (idx < 0) return args;
   const out = args.slice();
+  // A no-input operation called with its public shape `(options)`: the client reads
+  // options from the second slot, so move them there before merging.
+  if (isNoInputOperation(name) && idx === 1 && out.length <= 1) {
+    out[1] = out[0];
+    out[0] = undefined;
+  }
   while (out.length < idx) out.push(undefined);
   const current = out[idx];
   const prev = current && typeof current === 'object' ? current : {};
-  // Without propagation the header is only a correlation key: never displace a
-  // `traceparent` the caller set themselves (it must reach the wire unchanged).
-  if (
-    !override &&
-    prev.headers &&
-    Object.keys(prev.headers).some((k) => k.toLowerCase() === 'traceparent')
-  )
-    return args;
-  out[idx] = { ...prev, headers: { ...(prev.headers ?? {}), traceparent } };
+  const headers: Record<string, string> = { ...(prev.headers ?? {}) };
+  const present = new Set(Object.keys(headers).map((k) => k.toLowerCase()));
+  for (const [k, v] of Object.entries(soft)) if (!present.has(k.toLowerCase())) headers[k] = v;
+  Object.assign(headers, fixed);
+  out[idx] = { ...prev, headers };
   return out;
+}
+
+/**
+ * Operations without input: public signature `(options?)`, implemented as
+ * `(arg?, options?)`. Hand-written for the same bundle-size reason as
+ * {@link NON_OPERATION_METHODS}; `tests/effect-observability.test.ts` fails when the
+ * generated operations gain or lose a no-input operation without this list following.
+ */
+export const NO_INPUT_OPERATIONS: ReadonlySet<string> = new Set([
+  'cancelClusterRebalance',
+  'deleteRuntimeBackupState',
+  'getAuthentication',
+  'getClock',
+  'getClusterExportingStatus',
+  'getClusterRebalance',
+  'getClusterStatus',
+  'getClusterTopology',
+  'getClusterUpgradeStatus',
+  'getExportingStatus',
+  'getLicense',
+  'getRestoreStatus',
+  'getRuntimeBackupState',
+  'getStatus',
+  'getSystemConfiguration',
+  'getTopology',
+  'resetClock',
+  'resumeClusterExporting',
+  'resumeExporting',
+  'syncRuntimeBackupState',
+]);
+
+function isNoInputOperation(name: string): boolean {
+  return NO_INPUT_OPERATIONS.has(name);
 }
 
 /**
@@ -377,10 +418,10 @@ function buildEffectClient(
     if (observed) {
       out.telemetry = { ...opts.telemetry, hooks: bridge.hooks(opts.telemetry?.hooks) };
     }
-    if (initial || opts.fetch) {
-      const f = bridge.stripFetch(opts.fetch);
-      if (f) out.fetch = f;
-    }
+    // Strip the SDK-internal operation-key header before the request is sent. Applied at
+    // construction and when `configure()` brings a new `fetch`; without one, `configure()`
+    // reuses the already-wrapped base fetch.
+    if (observed && (initial || opts.fetch)) out.fetch = bridge.stripFetch(opts.fetch);
     const transport = opts.log?.transport;
     const toEffect = initial
       ? logsToEffect
@@ -438,30 +479,47 @@ function buildEffectClient(
   function wrap(fn: (...a: any[]) => any, name: string | symbol) {
     const operation = isOperation(name) ? name : undefined;
 
+    /**
+     * Run the call registered with the bridge, so HTTP events find this operation's
+     * services (and span). Correlation uses an SDK-internal header that never reaches the
+     * wire; the span's `traceparent` is sent only when propagating (a caller-set one is
+     * otherwise left untouched).
+     */
+    const correlated = (args: any[], span: Tracer.Span | undefined) =>
+      Effect.gen(function* () {
+        const context = (yield* Effect.context<never>()) as Context.Context<never>;
+        const { key, untrack } = bridge.track(context, span);
+        const traceparent = span && bridge.propagate ? toTraceparent(span) : undefined;
+        return yield* invoke(
+          fn,
+          withHeaders(
+            fn,
+            operation as string,
+            args,
+            traceparent
+              ? { [OPERATION_KEY_HEADER]: key, traceparent }
+              : { [OPERATION_KEY_HEADER]: key }
+          )
+        ).pipe(Effect.ensuring(Effect.sync(untrack)));
+      });
+
     const traced = (args: any[]) => {
-      if (!operation || !bridge.tracing) return invoke(fn, args);
+      if (!operation) return invoke(fn, args);
+      if (!observed) return invoke(fn, withHeaders(fn, operation, args, {}));
+      if (!bridge.tracing) return correlated(args, undefined);
       return Effect.withSpan(
         Effect.gen(function* () {
           const span = yield* Effect.currentSpan.pipe(Effect.option);
-          if (span._tag === 'None') return yield* invoke(fn, args);
-          const context = (yield* Effect.context<never>()) as Context.Context<never>;
-          // The traceparent is attached even when propagation is off: it is how runtime
-          // HTTP events find this span. Without propagation, the transport wrapper from
-          // `bridge.stripFetch` removes it before the request is sent.
-          const traceparent = toTraceparent(span.value);
-          const untrack = bridge.track(span.value, context, traceparent);
-          return yield* invoke(
-            fn,
-            traceparent ? withTraceparent(fn, args, traceparent, bridge.propagate) : args
-          ).pipe(
+          const current = span._tag === 'Some' ? span.value : undefined;
+          return yield* correlated(args, current).pipe(
             Effect.tapError((e) =>
               Effect.sync(() => {
-                span.value.attribute('error.type', e._tag);
+                if (!current) return;
+                current.attribute('error.type', e._tag);
                 if (e._tag === 'HttpError' && e.status !== undefined)
-                  span.value.attribute('http.response.status_code', e.status);
+                  current.attribute('http.response.status_code', e.status);
               })
-            ),
-            Effect.ensuring(Effect.sync(untrack))
+            )
           );
         }),
         `camunda.${operation}`,
