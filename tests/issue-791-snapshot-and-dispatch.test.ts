@@ -84,11 +84,9 @@ describe('threaded ordered calls: dispatch is separate from outcome', () => {
       const ordered = createOrderedClient(job, createClientProxy(port2 as any));
       if (queueHelper) await job.complete({});
       void ordered.failJob({ jobKey: 'j1', errorMessage: 'x' }).catch(() => undefined);
-      const outcome = await Promise.race([
-        job._orderedCallsDispatched().then(() => 'dispatched'),
-        new Promise((r) => setTimeout(() => r('timeout'), 500)),
-      ]);
-      expect(outcome).toBe('dispatched');
+      // The failJob request never completes, so this resolves only if dispatch does not
+      // wait for the outcome (a regression hangs until the test runner's safety timeout).
+      await job._orderedCallsDispatched();
       expect(real.failJob).toHaveBeenCalledTimes(1);
       if (queueHelper) expect(real.completeJob).toHaveBeenCalledTimes(1);
       port1.close();

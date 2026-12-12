@@ -320,8 +320,13 @@ describe('ThreadedJobWorker releases the permit before terminal HTTP settles', (
     const { log } = captureLog();
     const { client } = stubClient(log);
     let calls = 0;
+    let entered!: () => void;
+    const reached = new Promise<void>((r) => {
+      entered = r;
+    });
     client.failJob = () => {
       calls++;
+      entered();
       return new Promise(() => {});
     };
     const { pool } = stubPool();
@@ -331,7 +336,8 @@ describe('ThreadedJobWorker releases the permit before terminal HTTP settles', (
       { jobKey: '91', retries: 3, variables: {}, customHeaders: {} },
       'boom'
     );
-    await vi.waitFor(() => expect(calls).toBe(1));
+    await reached;
+    expect(calls).toBe(1);
     expect(worker.activeJobs, 'a pending HTTP request must not hold the permit').toBe(0);
     expect(worker._backgroundSettlements.size, 'graceful stop still waits for it').toBeGreaterThan(
       0
@@ -370,6 +376,10 @@ describe('ThreadedJobWorker drains a large undispatchable queue without recursio
     expect(() => worker._drainQueue()).not.toThrow();
     expect(worker._jobQueue.length).toBe(0);
     expect(worker.activeJobs).toBe(0);
-    await vi.waitFor(() => expect(failed.length).toBe(n), { timeout: 20_000 });
+    // Every automatic failJob is tracked as background work: wait for exactly that.
+    while (worker._backgroundSettlements.size > 0) {
+      await Promise.all([...worker._backgroundSettlements]);
+    }
+    expect(failed.length).toBe(n);
   }, 30_000);
 });
