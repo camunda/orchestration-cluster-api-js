@@ -35,6 +35,7 @@ import {
 import { CamundaEffect, type DomainError } from './effect';
 import type { ActivatedJobResult } from './gen/types.gen';
 import { isPresentWhenUnsupportedError } from './runtime/errors';
+import { jobCommandCallOptions } from './runtime/jobActions';
 
 /**
  * Is this Effect `DomainError` a terminal dependent-presence contract mismatch?
@@ -265,11 +266,14 @@ function completeJob<A extends CompleteVars>(
 ): Effect.Effect<void, DomainError, CamundaEffect> {
   return Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    yield* camunda.completeJob({
-      jobKey: job.jobKey,
-      variables: (vars ?? {}) as { [key: string]: unknown },
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.completeJob(
+      {
+        jobKey: job.jobKey,
+        variables: (vars ?? {}) as { [key: string]: unknown },
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job)
+    );
   });
 }
 
@@ -279,14 +283,17 @@ function failJobRetryable(
 ): Effect.Effect<void, DomainError, CamundaEffect> {
   return Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    yield* camunda.failJob({
-      jobKey: job.jobKey,
-      errorMessage: error.message,
-      retries: Math.max(0, (job.retries ?? 1) - 1),
-      ...(error.retryBackoff !== undefined ? { retryBackOff: toMillis(error.retryBackoff) } : {}),
-      ...(error.variables ? { variables: { ...error.variables } } : {}),
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.failJob(
+      {
+        jobKey: job.jobKey,
+        errorMessage: error.message,
+        retries: Math.max(0, (job.retries ?? 1) - 1),
+        ...(error.retryBackoff !== undefined ? { retryBackOff: toMillis(error.retryBackoff) } : {}),
+        ...(error.variables ? { variables: { ...error.variables } } : {}),
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job)
+    );
   });
 }
 
@@ -296,13 +303,16 @@ function raiseIncident(
 ): Effect.Effect<void, DomainError, CamundaEffect> {
   return Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    yield* camunda.throwJobError({
-      jobKey: job.jobKey,
-      errorCode: error.code,
-      errorMessage: error.message,
-      ...(error.variables ? { variables: { ...error.variables } } : {}),
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.throwJobError(
+      {
+        jobKey: job.jobKey,
+        errorCode: error.code,
+        errorMessage: error.message,
+        ...(error.variables ? { variables: { ...error.variables } } : {}),
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job)
+    );
   });
 }
 
@@ -313,12 +323,15 @@ function raiseIncident(
 function releaseLease(job: Job): Effect.Effect<void, never, CamundaEffect> {
   return Effect.gen(function* () {
     const camunda = yield* CamundaEffect;
-    yield* camunda.failJob({
-      jobKey: job.jobKey,
-      errorMessage: 'worker interrupted; releasing lease for re-activation',
-      retries: job.retries ?? 1,
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.failJob(
+      {
+        jobKey: job.jobKey,
+        errorMessage: 'worker interrupted; releasing lease for re-activation',
+        retries: job.retries ?? 1,
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job)
+    );
   }).pipe(Effect.ignore);
 }
 
@@ -340,12 +353,15 @@ function failJobOnDefect(
       `effect-worker: handler for job ${job.jobKey} threw an unexpected defect; failing job with retries - 1`,
       defect
     );
-    yield* camunda.failJob({
-      jobKey: job.jobKey,
-      errorMessage: defect instanceof Error ? defect.message : 'Handler error',
-      retries: Math.max(0, (job.retries ?? 1) - 1),
-      ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
-    });
+    yield* camunda.failJob(
+      {
+        jobKey: job.jobKey,
+        errorMessage: defect instanceof Error ? defect.message : 'Handler error',
+        retries: Math.max(0, (job.retries ?? 1) - 1),
+        ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
+      },
+      jobCommandCallOptions(job)
+    );
   });
 }
 
