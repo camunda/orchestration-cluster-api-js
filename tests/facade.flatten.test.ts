@@ -47,7 +47,7 @@ describe('facade body-only operation flattening', () => {
       const sig = fnLines[0];
       // Parameter list portion after op(
       const params = sig.substring(sig.indexOf('(') + 1, sig.indexOf(')')); // crude but adequate
-      if (!/^body\s*:/.test(params.trim())) {
+      if (!/^body\??\s*:/.test(params.trim())) {
         violations.push(`${op}: first parameter is not 'body': ${params}`);
       }
       if (/options\s*:/.test(sig)) {

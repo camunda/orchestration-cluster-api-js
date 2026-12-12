@@ -461,8 +461,8 @@ type _createGroup_Body = CreateGroupData extends { body?: infer B } ? B : never;
  * @operationId createGroup
  * @tags Group
  */
-export function createGroup(body: _createGroup_Body): CancelablePromise<_DataOf<typeof _createGroup>> {
-  return toCancelable(signal => _createGroup({ body, signal }).then((r:any)=> (r as any).data));
+export function createGroup(body?: _createGroup_Body): CancelablePromise<_DataOf<typeof _createGroup>> {
+  return toCancelable(signal => _createGroup({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _createMappingRule_Body = CreateMappingRuleData extends { body?: infer B } ? B : never;
@@ -490,8 +490,8 @@ type _createMappingRule_Body = CreateMappingRuleData extends { body?: infer B } 
  * @operationId createMappingRule
  * @tags Mapping rule
  */
-export function createMappingRule(body: _createMappingRule_Body): CancelablePromise<_DataOf<typeof _createMappingRule>> {
-  return toCancelable(signal => _createMappingRule({ body, signal }).then((r:any)=> (r as any).data));
+export function createMappingRule(body?: _createMappingRule_Body): CancelablePromise<_DataOf<typeof _createMappingRule>> {
+  return toCancelable(signal => _createMappingRule({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _createProbe_Body = CreateProbeData extends { body?: infer B } ? B : never;
@@ -632,8 +632,8 @@ type _createRole_Body = CreateRoleData extends { body?: infer B } ? B : never;
  * @operationId createRole
  * @tags Role
  */
-export function createRole(body: _createRole_Body): CancelablePromise<_DataOf<typeof _createRole>> {
-  return toCancelable(signal => _createRole({ body, signal }).then((r:any)=> (r as any).data));
+export function createRole(body?: _createRole_Body): CancelablePromise<_DataOf<typeof _createRole>> {
+  return toCancelable(signal => _createRole({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _createTenant_Body = CreateTenantData extends { body?: infer B } ? B : never;
@@ -1036,9 +1036,9 @@ type _getProcessDefinitionInstanceStatistics_Body = GetProcessDefinitionInstance
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function getProcessDefinitionInstanceStatistics(body: _getProcessDefinitionInstanceStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionInstanceStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionInstanceStatistics>> {
+export function getProcessDefinitionInstanceStatistics(body: _getProcessDefinitionInstanceStatistics_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionInstanceStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionInstanceStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _getProcessDefinitionInstanceStatistics({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _getProcessDefinitionInstanceStatistics({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('getProcessDefinitionInstanceStatistics', false, invoke, ec.consistency);
 }
 
@@ -1113,9 +1113,9 @@ type _getProcessDefinitionMessageSubscriptionStatistics_Body = GetProcessDefinit
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function getProcessDefinitionMessageSubscriptionStatistics(body: _getProcessDefinitionMessageSubscriptionStatistics_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionMessageSubscriptionStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionMessageSubscriptionStatistics>> {
+export function getProcessDefinitionMessageSubscriptionStatistics(body: _getProcessDefinitionMessageSubscriptionStatistics_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessDefinitionMessageSubscriptionStatistics>> }): CancelablePromise<_DataOf<typeof _getProcessDefinitionMessageSubscriptionStatistics>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _getProcessDefinitionMessageSubscriptionStatistics({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _getProcessDefinitionMessageSubscriptionStatistics({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('getProcessDefinitionMessageSubscriptionStatistics', false, invoke, ec.consistency);
 }
 
@@ -1188,9 +1188,9 @@ type _getProcessInstanceStatisticsByError_Body = GetProcessInstanceStatisticsByE
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function getProcessInstanceStatisticsByError(body: _getProcessInstanceStatisticsByError_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceStatisticsByError>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceStatisticsByError>> {
+export function getProcessInstanceStatisticsByError(body: _getProcessInstanceStatisticsByError_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _getProcessInstanceStatisticsByError>> }): CancelablePromise<_DataOf<typeof _getProcessInstanceStatisticsByError>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _getProcessInstanceStatisticsByError({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _getProcessInstanceStatisticsByError({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('getProcessInstanceStatisticsByError', false, invoke, ec.consistency);
 }
 
@@ -1240,8 +1240,8 @@ type _listSecrets_Body = ListSecretsData extends { body?: infer B } ? B : never;
  * @operationId listSecrets
  * @tags Secret
  */
-export function listSecrets(body: _listSecrets_Body): CancelablePromise<_DataOf<typeof _listSecrets>> {
-  return toCancelable(signal => _listSecrets({ body, signal }).then((r:any)=> (r as any).data));
+export function listSecrets(body?: _listSecrets_Body): CancelablePromise<_DataOf<typeof _listSecrets>> {
+  return toCancelable(signal => _listSecrets({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _migrateProcessInstancesBatchOperation_Body = MigrateProcessInstancesBatchOperationData extends { body?: infer B } ? B : never;
@@ -1571,9 +1571,9 @@ type _searchAgentDefinitions_Body = SearchAgentDefinitionsData extends { body?: 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchAgentDefinitions(body: _searchAgentDefinitions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentDefinitions>> }): CancelablePromise<_DataOf<typeof _searchAgentDefinitions>> {
+export function searchAgentDefinitions(body: _searchAgentDefinitions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentDefinitions>> }): CancelablePromise<_DataOf<typeof _searchAgentDefinitions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchAgentDefinitions({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchAgentDefinitions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchAgentDefinitions', false, invoke, ec.consistency);
 }
 
@@ -1608,9 +1608,9 @@ type _searchAgentInstances_Body = SearchAgentInstancesData extends { body?: infe
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchAgentInstances(body: _searchAgentInstances_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentInstances>> }): CancelablePromise<_DataOf<typeof _searchAgentInstances>> {
+export function searchAgentInstances(body: _searchAgentInstances_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAgentInstances>> }): CancelablePromise<_DataOf<typeof _searchAgentInstances>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchAgentInstances({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchAgentInstances({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchAgentInstances', false, invoke, ec.consistency);
 }
 
@@ -1642,9 +1642,9 @@ type _searchAuditLogs_Body = SearchAuditLogsData extends { body?: infer B } ? B 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchAuditLogs(body: _searchAuditLogs_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAuditLogs>> }): CancelablePromise<_DataOf<typeof _searchAuditLogs>> {
+export function searchAuditLogs(body: _searchAuditLogs_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAuditLogs>> }): CancelablePromise<_DataOf<typeof _searchAuditLogs>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchAuditLogs({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchAuditLogs({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchAuditLogs', false, invoke, ec.consistency);
 }
 
@@ -1677,9 +1677,9 @@ type _searchAuthorizations_Body = SearchAuthorizationsData extends { body?: infe
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchAuthorizations(body: _searchAuthorizations_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAuthorizations>> }): CancelablePromise<_DataOf<typeof _searchAuthorizations>> {
+export function searchAuthorizations(body: _searchAuthorizations_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchAuthorizations>> }): CancelablePromise<_DataOf<typeof _searchAuthorizations>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchAuthorizations({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchAuthorizations({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchAuthorizations', false, invoke, ec.consistency);
 }
 
@@ -1711,9 +1711,9 @@ type _searchBatchOperationItems_Body = SearchBatchOperationItemsData extends { b
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchBatchOperationItems(body: _searchBatchOperationItems_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchBatchOperationItems>> }): CancelablePromise<_DataOf<typeof _searchBatchOperationItems>> {
+export function searchBatchOperationItems(body: _searchBatchOperationItems_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchBatchOperationItems>> }): CancelablePromise<_DataOf<typeof _searchBatchOperationItems>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchBatchOperationItems({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchBatchOperationItems({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchBatchOperationItems', false, invoke, ec.consistency);
 }
 
@@ -1745,9 +1745,9 @@ type _searchBatchOperations_Body = SearchBatchOperationsData extends { body?: in
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchBatchOperations(body: _searchBatchOperations_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchBatchOperations>> }): CancelablePromise<_DataOf<typeof _searchBatchOperations>> {
+export function searchBatchOperations(body: _searchBatchOperations_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchBatchOperations>> }): CancelablePromise<_DataOf<typeof _searchBatchOperations>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchBatchOperations({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchBatchOperations({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchBatchOperations', false, invoke, ec.consistency);
 }
 
@@ -1782,9 +1782,9 @@ type _searchCases_Body = SearchCasesData extends { body?: infer B } ? B : never;
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchCases(body: _searchCases_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchCases>> }): CancelablePromise<_DataOf<typeof _searchCases>> {
+export function searchCases(body: _searchCases_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchCases>> }): CancelablePromise<_DataOf<typeof _searchCases>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchCases({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchCases({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchCases', false, invoke, ec.consistency);
 }
 
@@ -1816,9 +1816,9 @@ type _searchCorrelatedMessageSubscriptions_Body = SearchCorrelatedMessageSubscri
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchCorrelatedMessageSubscriptions(body: _searchCorrelatedMessageSubscriptions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchCorrelatedMessageSubscriptions>> }): CancelablePromise<_DataOf<typeof _searchCorrelatedMessageSubscriptions>> {
+export function searchCorrelatedMessageSubscriptions(body: _searchCorrelatedMessageSubscriptions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchCorrelatedMessageSubscriptions>> }): CancelablePromise<_DataOf<typeof _searchCorrelatedMessageSubscriptions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchCorrelatedMessageSubscriptions({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchCorrelatedMessageSubscriptions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchCorrelatedMessageSubscriptions', false, invoke, ec.consistency);
 }
 
@@ -1850,9 +1850,9 @@ type _searchDecisionDefinitions_Body = SearchDecisionDefinitionsData extends { b
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchDecisionDefinitions(body: _searchDecisionDefinitions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionDefinitions>> }): CancelablePromise<_DataOf<typeof _searchDecisionDefinitions>> {
+export function searchDecisionDefinitions(body: _searchDecisionDefinitions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionDefinitions>> }): CancelablePromise<_DataOf<typeof _searchDecisionDefinitions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchDecisionDefinitions({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchDecisionDefinitions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchDecisionDefinitions', false, invoke, ec.consistency);
 }
 
@@ -1884,9 +1884,9 @@ type _searchDecisionInstances_Body = SearchDecisionInstancesData extends { body?
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchDecisionInstances(body: _searchDecisionInstances_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionInstances>> }): CancelablePromise<_DataOf<typeof _searchDecisionInstances>> {
+export function searchDecisionInstances(body: _searchDecisionInstances_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionInstances>> }): CancelablePromise<_DataOf<typeof _searchDecisionInstances>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchDecisionInstances({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchDecisionInstances({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchDecisionInstances', false, invoke, ec.consistency);
 }
 
@@ -1918,9 +1918,9 @@ type _searchDecisionRequirements_Body = SearchDecisionRequirementsData extends {
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchDecisionRequirements(body: _searchDecisionRequirements_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionRequirements>> }): CancelablePromise<_DataOf<typeof _searchDecisionRequirements>> {
+export function searchDecisionRequirements(body: _searchDecisionRequirements_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchDecisionRequirements>> }): CancelablePromise<_DataOf<typeof _searchDecisionRequirements>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchDecisionRequirements({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchDecisionRequirements({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchDecisionRequirements', false, invoke, ec.consistency);
 }
 
@@ -1955,9 +1955,9 @@ type _searchElementInstances_Body = SearchElementInstancesData extends { body?: 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchElementInstances(body: _searchElementInstances_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstances>> }): CancelablePromise<_DataOf<typeof _searchElementInstances>> {
+export function searchElementInstances(body: _searchElementInstances_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstances>> }): CancelablePromise<_DataOf<typeof _searchElementInstances>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchElementInstances({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchElementInstances({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchElementInstances', false, invoke, ec.consistency);
 }
 
@@ -2002,9 +2002,9 @@ type _searchElementInstanceWaitStates_Body = SearchElementInstanceWaitStatesData
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchElementInstanceWaitStates(body: _searchElementInstanceWaitStates_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstanceWaitStates>> }): CancelablePromise<_DataOf<typeof _searchElementInstanceWaitStates>> {
+export function searchElementInstanceWaitStates(body: _searchElementInstanceWaitStates_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchElementInstanceWaitStates>> }): CancelablePromise<_DataOf<typeof _searchElementInstanceWaitStates>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchElementInstanceWaitStates({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchElementInstanceWaitStates({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchElementInstanceWaitStates', false, invoke, ec.consistency);
 }
 
@@ -2036,9 +2036,9 @@ type _searchGlobalTaskListeners_Body = SearchGlobalTaskListenersData extends { b
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchGlobalTaskListeners(body: _searchGlobalTaskListeners_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGlobalTaskListeners>> }): CancelablePromise<_DataOf<typeof _searchGlobalTaskListeners>> {
+export function searchGlobalTaskListeners(body: _searchGlobalTaskListeners_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGlobalTaskListeners>> }): CancelablePromise<_DataOf<typeof _searchGlobalTaskListeners>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchGlobalTaskListeners({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchGlobalTaskListeners({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchGlobalTaskListeners', false, invoke, ec.consistency);
 }
 
@@ -2070,9 +2070,9 @@ type _searchGroups_Body = SearchGroupsData extends { body?: infer B } ? B : neve
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchGroups(body: _searchGroups_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGroups>> }): CancelablePromise<_DataOf<typeof _searchGroups>> {
+export function searchGroups(body: _searchGroups_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchGroups>> }): CancelablePromise<_DataOf<typeof _searchGroups>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchGroups({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchGroups({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchGroups', false, invoke, ec.consistency);
 }
 
@@ -2108,9 +2108,9 @@ type _searchIncidents_Body = SearchIncidentsData extends { body?: infer B } ? B 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchIncidents(body: _searchIncidents_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchIncidents>> }): CancelablePromise<_DataOf<typeof _searchIncidents>> {
+export function searchIncidents(body: _searchIncidents_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchIncidents>> }): CancelablePromise<_DataOf<typeof _searchIncidents>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchIncidents({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchIncidents({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchIncidents', false, invoke, ec.consistency);
 }
 
@@ -2143,9 +2143,9 @@ type _searchJobs_Body = SearchJobsData extends { body?: infer B } ? B : never;
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchJobs(body: _searchJobs_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchJobs>> }): CancelablePromise<_DataOf<typeof _searchJobs>> {
+export function searchJobs(body: _searchJobs_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchJobs>> }): CancelablePromise<_DataOf<typeof _searchJobs>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchJobs({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchJobs({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchJobs', false, invoke, ec.consistency);
 }
 
@@ -2178,9 +2178,9 @@ type _searchMappingRule_Body = SearchMappingRuleData extends { body?: infer B } 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchMappingRule(body: _searchMappingRule_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMappingRule>> }): CancelablePromise<_DataOf<typeof _searchMappingRule>> {
+export function searchMappingRule(body: _searchMappingRule_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMappingRule>> }): CancelablePromise<_DataOf<typeof _searchMappingRule>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchMappingRule({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchMappingRule({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchMappingRule', false, invoke, ec.consistency);
 }
 
@@ -2225,9 +2225,9 @@ type _searchMessageSubscriptions_Body = SearchMessageSubscriptionsData extends {
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchMessageSubscriptions(body: _searchMessageSubscriptions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMessageSubscriptions>> }): CancelablePromise<_DataOf<typeof _searchMessageSubscriptions>> {
+export function searchMessageSubscriptions(body: _searchMessageSubscriptions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchMessageSubscriptions>> }): CancelablePromise<_DataOf<typeof _searchMessageSubscriptions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchMessageSubscriptions({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchMessageSubscriptions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchMessageSubscriptions', false, invoke, ec.consistency);
 }
 
@@ -2260,9 +2260,9 @@ type _searchOwnAuthorizations_Body = SearchOwnAuthorizationsData extends { body?
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchOwnAuthorizations(body: _searchOwnAuthorizations_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchOwnAuthorizations>> }): CancelablePromise<_DataOf<typeof _searchOwnAuthorizations>> {
+export function searchOwnAuthorizations(body: _searchOwnAuthorizations_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchOwnAuthorizations>> }): CancelablePromise<_DataOf<typeof _searchOwnAuthorizations>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchOwnAuthorizations({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchOwnAuthorizations({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchOwnAuthorizations', false, invoke, ec.consistency);
 }
 
@@ -2294,9 +2294,9 @@ type _searchProcessDefinitions_Body = SearchProcessDefinitionsData extends { bod
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchProcessDefinitions(body: _searchProcessDefinitions_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessDefinitions>> }): CancelablePromise<_DataOf<typeof _searchProcessDefinitions>> {
+export function searchProcessDefinitions(body: _searchProcessDefinitions_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessDefinitions>> }): CancelablePromise<_DataOf<typeof _searchProcessDefinitions>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchProcessDefinitions({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchProcessDefinitions({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchProcessDefinitions', false, invoke, ec.consistency);
 }
 
@@ -2331,9 +2331,9 @@ type _searchProcessInstances_Body = SearchProcessInstancesData extends { body?: 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchProcessInstances(body: _searchProcessInstances_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessInstances>> }): CancelablePromise<_DataOf<typeof _searchProcessInstances>> {
+export function searchProcessInstances(body: _searchProcessInstances_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchProcessInstances>> }): CancelablePromise<_DataOf<typeof _searchProcessInstances>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchProcessInstances({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchProcessInstances({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchProcessInstances', false, invoke, ec.consistency);
 }
 
@@ -2369,9 +2369,9 @@ type _searchResources_Body = SearchResourcesData extends { body?: infer B } ? B 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchResources(body: _searchResources_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchResources>> }): CancelablePromise<_DataOf<typeof _searchResources>> {
+export function searchResources(body: _searchResources_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchResources>> }): CancelablePromise<_DataOf<typeof _searchResources>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchResources({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchResources({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchResources', false, invoke, ec.consistency);
 }
 
@@ -2403,9 +2403,9 @@ type _searchRoles_Body = SearchRolesData extends { body?: infer B } ? B : never;
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchRoles(body: _searchRoles_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchRoles>> }): CancelablePromise<_DataOf<typeof _searchRoles>> {
+export function searchRoles(body: _searchRoles_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchRoles>> }): CancelablePromise<_DataOf<typeof _searchRoles>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchRoles({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchRoles({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchRoles', false, invoke, ec.consistency);
 }
 
@@ -2437,9 +2437,9 @@ type _searchTenants_Body = SearchTenantsData extends { body?: infer B } ? B : ne
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchTenants(body: _searchTenants_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchTenants>> }): CancelablePromise<_DataOf<typeof _searchTenants>> {
+export function searchTenants(body: _searchTenants_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchTenants>> }): CancelablePromise<_DataOf<typeof _searchTenants>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchTenants({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchTenants({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchTenants', false, invoke, ec.consistency);
 }
 
@@ -2472,9 +2472,9 @@ type _searchUsers_Body = SearchUsersData extends { body?: infer B } ? B : never;
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchUsers(body: _searchUsers_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUsers>> }): CancelablePromise<_DataOf<typeof _searchUsers>> {
+export function searchUsers(body: _searchUsers_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUsers>> }): CancelablePromise<_DataOf<typeof _searchUsers>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchUsers({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchUsers({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchUsers', false, invoke, ec.consistency);
 }
 
@@ -2508,9 +2508,9 @@ type _searchUserTasks_Body = SearchUserTasksData extends { body?: infer B } ? B 
   *
  * Consistency: Eventually consistent – may return 404/empty until propagation.
  */
-export function searchUserTasks(body: _searchUserTasks_Body, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUserTasks>> }): CancelablePromise<_DataOf<typeof _searchUserTasks>> {
+export function searchUserTasks(body: _searchUserTasks_Body | undefined, ec: { consistency: ConsistencyOptions<_DataOf<typeof _searchUserTasks>> }): CancelablePromise<_DataOf<typeof _searchUserTasks>> {
   if (!ec || !ec.consistency) throw new Error('Missing consistency options (mandatory for eventually consistent endpoint)');
-  const invoke = () => toCancelable(signal => _searchUserTasks({ body, signal }).then((r:any)=> (r as any).data));
+  const invoke = () => toCancelable(signal => _searchUserTasks({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
   return eventualPoll('searchUserTasks', false, invoke, ec.consistency);
 }
 
@@ -2646,8 +2646,8 @@ type _takeRuntimeBackup_Body = TakeRuntimeBackupData extends { body?: infer B } 
  * @operationId takeRuntimeBackup
  * @tags Backup
  */
-export function takeRuntimeBackup(body: _takeRuntimeBackup_Body): CancelablePromise<_DataOf<typeof _takeRuntimeBackup>> {
-  return toCancelable(signal => _takeRuntimeBackup({ body, signal }).then((r:any)=> (r as any).data));
+export function takeRuntimeBackup(body?: _takeRuntimeBackup_Body): CancelablePromise<_DataOf<typeof _takeRuntimeBackup>> {
+  return toCancelable(signal => _takeRuntimeBackup({ ...(body !== undefined ? { body } : {}), signal }).then((r:any)=> (r as any).data));
 }
 
 type _updateJobsBatchOperation_Body = UpdateJobsBatchOperationData extends { body?: infer B } ? B : never;
@@ -7862,4 +7862,4 @@ export function updateUserTask(options?: Parameters<typeof _updateUserTask>[0]):
   return toCancelable(signal => _updateUserTask({ ...(options||{}), signal } as any).then((r:any)=> (r as any).data));
 }
 
-// SENTINEL_FACADE_PREWRITE hash=ebf59d08703f48ce totalWrappers=255 elements=1575 physicalLines=4164
+// SENTINEL_FACADE_PREWRITE hash=c43974ef2712e7f4 totalWrappers=255 elements=1575 physicalLines=4164
