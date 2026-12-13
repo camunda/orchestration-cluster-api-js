@@ -184,3 +184,68 @@ describe('jobCommandCallOptions: the superseded probe is live', () => {
     expect(opts.jobCommandRetry[JOB_DEADLINE_STALE_PROBE]()).toBe(true);
   });
 });
+
+// The same supersede invalidation applies on the defect (failJobOnDefect) and
+// interruption (releaseLease) acknowledgement paths, not only on complete/fail/incident.
+describe('a newer activation invalidates the deadline on the defect and interruption paths', () => {
+  const run = async (older: Effect.Effect<never, never, never>) => {
+    const fails: any[] = [];
+    let polls = 0;
+    let runs = 0;
+    const job = (): Job =>
+      ({
+        jobKey: '1',
+        type: 'test-job',
+        retries: 3,
+        deadline: DEADLINE,
+        jobLeaseToken: null,
+        variables: {},
+        customHeaders: {},
+        processInstanceKey: '10',
+      }) as unknown as Job;
+    const completes: any[] = [];
+    const methods: Record<string, unknown> = {
+      activateJobs: () =>
+        Effect.sync(() => {
+          polls++;
+          return polls <= 2 ? { jobs: [job()] } : { jobs: [] };
+        }),
+      completeJob: (_b: unknown, opts: any) => Effect.sync(() => void completes.push(opts)),
+      failJob: (_b: unknown, opts: any) => Effect.sync(() => void fails.push(opts)),
+    };
+    const client = new Proxy({}, { get: (_t, k) => methods[k as string] }) as CamundaEffectClient;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          runWorkerLoop<void>({
+            type: 'test-job',
+            concurrency: 2,
+            handler: () => Effect.suspend(() => (++runs === 1 ? older : Effect.void)),
+          })
+        );
+        yield* TestClock.adjust('2 seconds');
+        yield* Fiber.interrupt(fiber);
+      }).pipe(
+        Effect.provide(Layer.succeed(CamundaEffect, client)),
+        Effect.provide(TestClock.layer())
+      )
+    );
+    return { fails, completes };
+  };
+
+  const paths: Array<[string, Effect.Effect<never, never, never>]> = [
+    ['defect', Effect.andThen(Effect.sleep('1 second'), Effect.die(new Error('bug')))],
+    ['interrupt', Effect.never],
+  ];
+  for (const [path, older] of paths) {
+    it(`${path}: older activation's failJob omits the deadline and its stale probe fires`, async () => {
+      const { fails, completes } = await run(older);
+      expect(completes).toHaveLength(1);
+      expect(completes[0].jobCommandRetry.deadline).toBe(DEADLINE);
+      expect(fails).toHaveLength(1);
+      expect(fails[0].jobCommandRetry).toBeDefined();
+      expect(fails[0].jobCommandRetry).not.toHaveProperty('deadline');
+      expect(fails[0].jobCommandRetry[JOB_DEADLINE_STALE_PROBE]()).toBe(true);
+    });
+  }
+});
