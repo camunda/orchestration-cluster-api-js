@@ -1,3 +1,12 @@
+# [11.0.0-alpha.43](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.42...v11.0.0-alpha.43) (2026-12-13)
+
+
+### Bug Fixes
+
+* **redaction:** make the truncation cut exact at the cap boundary ([#943](https://github.com/camunda/orchestration-cluster-api-js/issues/943)) ([1365513](https://github.com/camunda/orchestration-cluster-api-js/commit/1365513154f75b347ae314ca8da4781e57e7cb2c)), closes [#937](https://github.com/camunda/orchestration-cluster-api-js/issues/937) [#937](https://github.com/camunda/orchestration-cluster-api-js/issues/937)
+* trim REST address trailing slashes in linear time ([#948](https://github.com/camunda/orchestration-cluster-api-js/issues/948)) ([901c04e](https://github.com/camunda/orchestration-cluster-api-js/commit/901c04e62de401803dc884d0cb217e75f80454be)), closes [#945](https://github.com/camunda/orchestration-cluster-api-js/issues/945) [#28](https://github.com/camunda/orchestration-cluster-api-js/issues/28) [#29](https://github.com/camunda/orchestration-cluster-api-js/issues/29) [28/#29](https://github.com/camunda/orchestration-cluster-api-js/issues/29)
+* vendor typed-env to drop its invalid sideEffects manifest ([#945](https://github.com/camunda/orchestration-cluster-api-js/issues/945)) ([fbfdd23](https://github.com/camunda/orchestration-cluster-api-js/commit/fbfdd230d4c98a6b9a24d5f07ddc2bffdb055df2)), closes [#665](https://github.com/camunda/orchestration-cluster-api-js/issues/665)
+
 # [11.0.0-alpha.42](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.41...v11.0.0-alpha.42) (2026-12-12)
 
 
