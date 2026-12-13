@@ -114,14 +114,14 @@
     "README.md",
     "CHANGELOG.md",
     "package.json",
-    "LICENSE"
+    "LICENSE",
+    "src/vendor/typed-env/LICENSE"
   ],
   "sideEffects": false,
   "publishConfig": {
     "access": "public"
   },
   "dependencies": {
-    "typed-env": "^2.0.0",
     "undici": "^6.29.2",
     "zod": "^4"
   },
