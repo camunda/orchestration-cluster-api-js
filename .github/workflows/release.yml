@@ -480,7 +480,9 @@ jobs:
           # npm publish returns before the new version is readable from all
           # registry replicas/CDN edges, so a naive install can hit ETARGET.
           # Poll `npm view` until the exact version resolves (or time out).
-          attempts=30
+          # 15 minutes: 10.4.8 took ~6 minutes to appear after `npm publish`
+          # returned (run 49185785269), past the old 5-minute window.
+          attempts=90
           delay=10
           for i in $(seq 1 "$attempts"); do
             # Capture stderr so we can distinguish "not visible yet" from a
