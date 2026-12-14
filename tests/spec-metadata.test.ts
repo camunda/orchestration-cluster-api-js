@@ -182,6 +182,14 @@ describe('spec metadata: getSchemaFields merge semantics', () => {
     expect([...fields.required].sort()).toEqual(['x', 'y']);
   });
 
+  it('re-applies a schema repeated in a later allOf branch (not a cycle)', () => {
+    const base = { properties: { page: { description: 'base' } } };
+    const fields = getSchemaFields({
+      allOf: [base, { properties: { page: { description: 'override' } } }, base],
+    });
+    expect(fields.properties.page?.description).toBe('base');
+  });
+
   it('returns no fields for an unresolvable or self-referencing $ref', () => {
     expect(getSchemaFields({ $ref: '#/components/schemas/__NoSuchSchema__' })).toEqual({
       properties: {},

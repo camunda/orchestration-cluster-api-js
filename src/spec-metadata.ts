@@ -108,6 +108,8 @@ export function getSchemaFields(schema: SpecJsonSchema | string): {
     for (const member of r.allOf ?? []) visit(member);
     Object.assign(properties, r.properties ?? {});
     for (const n of r.required ?? []) required.add(n);
+    // Active-path set: a schema repeated in a later allOf branch is not a cycle.
+    visiting.delete(r);
   };
   visit(typeof schema === 'string' ? getComponentSchema(schema) : schema);
   return { properties, required: [...required] };
