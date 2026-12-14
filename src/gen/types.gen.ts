@@ -12492,8 +12492,8 @@ export type UserTaskSearchQuery = SearchQueryRequest & {
      * An empty array returns an empty `variables` array for every user task. A name repeated
      * in the array still counts toward the limit, and its variable is returned once.
      *
-     * When this is set, the request is rejected with a 400 `INVALID_ARGUMENT` if it names
-     * more than 10 variables or if `page.limit` is greater than 100.
+     * The request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10
+     * variables or if `page.limit` is greater than 100. An empty array is not limited.
      *
      */
     includeVariables?: Array<string>;
@@ -12776,8 +12776,10 @@ export type UserTaskResult = {
      * Each `value` is the stored preview of the variable, at most 8,191 characters (4,000 on
      * Oracle), and `isTruncated` is `true` when the full value is longer. There is no
      * `truncateValues` parameter. A truncated object or array is not valid JSON, so do not
-     * parse it; to get the full value, call Get variable (`GET /v2/variables/{variableKey}`)
-     * with the `variableKey` of the entry.
+     * parse it; to get the full value, call Search user task effective variables
+     * (`POST /v2/user-tasks/{userTaskKey}/effective-variables/search`) with
+     * `truncateValues=false`, filtered on the `name` of the entry. That endpoint resolves the
+     * innermost scope the same way.
      *
      */
     variables: Array<VariableSearchResult>;
@@ -26129,7 +26131,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.2.0
-// specHash=sha256:1eb0a3621cd85bd48d18d687c684d19926d6501ff61ab64a962255dfdb2b2d0f
+// specHash=sha256:39e9d3b4197e6b5b8eda4351009760c1a3da9a035a799aa25dd887944043aa50
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
