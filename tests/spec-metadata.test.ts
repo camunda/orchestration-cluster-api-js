@@ -3,8 +3,11 @@ import path from 'node:path';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { operations } from '../src/operations';
 import {
+  getComponentSchema,
   getOperationMetadata,
+  getSchemaFields,
   hasOperationMetadata,
+  resolveSchemaRef,
   type SpecOperationCli,
   type SpecOperationId,
   specMetadata,
@@ -77,5 +80,63 @@ describe('spec metadata (./spec-metadata)', () => {
   it('./operations does not load the spec metadata', () => {
     const src = fs.readFileSync(path.join(root, 'src/operations.ts'), 'utf8');
     expect(src).not.toMatch(/specMetadata|spec-metadata/);
+  });
+});
+
+describe('spec metadata: component schemas and parameter docs', () => {
+  it('resolves every request/response schema ref of every operation', () => {
+    for (const op of specMetadata.operations) {
+      for (const ref of [
+        op.requestBodySchemaRef,
+        op.successResponseSchemaRef,
+        ...op.requestBodyUnionRefs.filter((r) => !r.startsWith('inline:')),
+      ]) {
+        if (ref) expect(getComponentSchema(ref), `${op.operationId}: ${ref}`).toBeDefined();
+      }
+    }
+  });
+
+  it('resolves every $ref inside every schema and parameter', () => {
+    const refs: string[] = [];
+    const walk = (n: unknown): void => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      const ref = (n as { $ref?: unknown }).$ref;
+      if (typeof ref === 'string') refs.push(ref);
+      Object.values(n).forEach(walk);
+    };
+    walk(specMetadata.schemas);
+    for (const op of specMetadata.operations) walk(op.parameters);
+    expect(refs.length).toBeGreaterThan(0);
+    for (const ref of refs) expect(getComponentSchema(ref), ref).toBeDefined();
+  });
+
+  it('resolves a search request body to its top-level fields, including inherited ones', () => {
+    const op = getOperationMetadata('searchProcessInstances');
+    const body = getSchemaFields(op.requestBodySchemaRef as string);
+    expect(Object.keys(body.properties)).toEqual(
+      expect.arrayContaining(['filter', 'sort', 'page'])
+    );
+    const result = getSchemaFields(op.successResponseSchemaRef as string);
+    expect(Object.keys(result.properties)).toEqual(expect.arrayContaining(['items', 'page']));
+    expect(resolveSchemaRef({ $ref: '#/components/schemas/NoSuchSchema' })).toBeUndefined();
+  });
+
+  it('documents every path and query parameter', () => {
+    for (const op of specMetadata.operations) {
+      expect(op.parameters.filter((p) => p.in === 'path').map((p) => p.name)).toEqual(
+        op.pathParams
+      );
+      expect(op.parameters.filter((p) => p.in === 'query').map((p) => p.name)).toEqual(
+        op.queryParams.map((q) => q.name)
+      );
+      for (const p of op.parameters) expect(p.schema, `${op.operationId}.${p.name}`).toBeDefined();
+    }
+    const verbose = getOperationMetadata('listHistoryBackups').parameters.find(
+      (p) => p.name === 'verbose'
+    );
+    expect(verbose?.in).toBe('query');
+    expect(verbose?.description).toBeTruthy();
+    expect(verbose?.schema?.type).toBe('boolean');
   });
 });
