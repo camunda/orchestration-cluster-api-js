@@ -1,3 +1,11 @@
+## [10.4.8](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.4.7...v10.4.8) (2026-12-14)
+
+
+### Bug Fixes
+
+* trim REST address trailing slashes in linear time (backport [#948](https://github.com/camunda/orchestration-cluster-api-js/issues/948) to stable/10) ([#952](https://github.com/camunda/orchestration-cluster-api-js/issues/952)) ([cdcb7b3](https://github.com/camunda/orchestration-cluster-api-js/commit/cdcb7b393c1b52d41ebf0e17b71827da4bc38e17)), closes [#945](https://github.com/camunda/orchestration-cluster-api-js/issues/945) [#949](https://github.com/camunda/orchestration-cluster-api-js/issues/949) [#28](https://github.com/camunda/orchestration-cluster-api-js/issues/28) [#29](https://github.com/camunda/orchestration-cluster-api-js/issues/29)
+* vendor typed-env to drop its invalid sideEffects manifest (backport [#945](https://github.com/camunda/orchestration-cluster-api-js/issues/945)) ([#949](https://github.com/camunda/orchestration-cluster-api-js/issues/949)) ([456f9d3](https://github.com/camunda/orchestration-cluster-api-js/commit/456f9d3ad70ed18f85541b21ce55dfbb4d038ea3))
+
 ## [10.4.7](https://github.com/camunda/orchestration-cluster-api-js/compare/v10.4.6...v10.4.7) (2026-12-10)
 
 
