@@ -8,6 +8,7 @@ import {
   getSchemaFields,
   hasOperationMetadata,
   resolveSchemaRef,
+  type SpecJsonSchema,
   type SpecOperationCli,
   type SpecOperationId,
   specMetadata,
@@ -170,14 +171,18 @@ describe('spec metadata: getSchemaFields merge semantics', () => {
   });
 
   it('terminates on a cyclic allOf graph and still collects every member', () => {
-    const a: { properties: object; required: string[]; allOf: object[] } = {
+    const a: {
+      properties: Record<string, { type: string }>;
+      required: string[];
+      allOf: unknown[];
+    } = {
       properties: { x: { type: 'string' } },
       required: ['x'],
       allOf: [],
     };
     const b = { properties: { y: { type: 'string' } }, required: ['y'], allOf: [a] };
     a.allOf.push(b, a);
-    const fields = getSchemaFields(a);
+    const fields = getSchemaFields(a as SpecJsonSchema);
     expect(Object.keys(fields.properties).sort()).toEqual(['x', 'y']);
     expect([...fields.required].sort()).toEqual(['x', 'y']);
   });
