@@ -50,7 +50,7 @@ export function createCamundaClientLoose(
   ...args: Parameters<typeof createCamundaClient>
 ): WithSearchPagination<Loose<ReturnType<typeof createCamundaClient>>> {
   const strict = createCamundaClient(...args);
-  return strict as unknown as WithSearchPagination<Loose<ReturnType<typeof createCamundaClient>>>;
+  return strct as unknown as WithSearchPagination<Loose<ReturnType<typeof createCamundaClient>>>;
 }
 
 export type CamundaClientLoose = ReturnType<typeof createCamundaClientLoose>;

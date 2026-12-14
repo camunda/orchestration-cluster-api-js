@@ -1,0 +1,64 @@
+# Throwaway end-to-end test of camunda/sdk-infra#159. Delete with the branch.
+name: Test release failure analysis
+
+on:
+  push:
+    branches: [test/release-failure-analysis]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24.x
+      - run: npm ci
+      - run: npm run typecheck
+
+  notify-release-failure:
+    needs: [publish]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    permissions:
+      actions: read
+      contents: read
+    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@367d3bccfe8c8a6ddb1e7b86530b11fbe16cc70d # feat/release-failure-analysis
+    with:
+      repo-name: orchestration-cluster-api-js
+      workflow-name: Release (TEST — please ignore)
+      sdk-infra-ref: 367d3bccfe8c8a6ddb1e7b86530b11fbe16cc70d
+      slack-channel-id: ${{ vars.SLACK_SDK_ALERTS_CHANNEL_ID }}
+    secrets:
+      slack-webhook-url: ${{ secrets.SLACK_SDK_ALERTS }}
+      slack-bot-token: ${{ secrets.SLACK_SDK_BOT_TOKEN }}
+
+  analyse-release-failure:
+    needs: notify-release-failure
+    if: ${{ !cancelled() && needs.notify-release-failure.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      copilot-requests: write
+      id-token: write
+    uses: camunda/sdk-infra/.github/workflows/sdk-release-failure-analysis.yml@367d3bccfe8c8a6ddb1e7b86530b11fbe16cc70d # feat/release-failure-analysis
+    with:
+      language: js
+      repo-name: orchestration-cluster-api-js
+      sdk-infra-ref: 367d3bccfe8c8a6ddb1e7b86530b11fbe16cc70d
+      verify-commands: |
+        npm run typecheck
+      slack-channel-id: ${{ vars.SLACK_SDK_ALERTS_CHANNEL_ID }}
+      slack-thread-ts: ${{ needs.notify-release-failure.outputs.slack-ts }}
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      slack-bot-token: ${{ secrets.SLACK_SDK_BOT_TOKEN }}
+      slack-webhook-url: ${{ secrets.SLACK_SDK_ALERTS }}
