@@ -1,3 +1,10 @@
+# [11.0.0-alpha.44](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.43...v11.0.0-alpha.44) (2026-12-14)
+
+
+### Features
+
+* export component schemas and parameter docs in ./spec-metadata ([#969](https://github.com/camunda/orchestration-cluster-api-js/issues/969)) ([4475abe](https://github.com/camunda/orchestration-cluster-api-js/commit/4475abe55bd7b3eeebc1643d7ad3bd9353e093cf)), closes [#967](https://github.com/camunda/orchestration-cluster-api-js/issues/967)
+
 # [11.0.0-alpha.43](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.42...v11.0.0-alpha.43) (2026-12-13)
 
 
