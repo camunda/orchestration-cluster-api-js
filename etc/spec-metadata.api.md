@@ -5,12 +5,62 @@
 ```ts
 
 // @public
+export function getComponentSchema(nameOrRef: string): SpecJsonSchema | undefined;
+
+// @public
 export function getOperationMetadata<Id extends SpecOperationId>(id: Id): SpecOperationMetadata<SpecOperationId> & {
     readonly operationId: Id;
 };
 
 // @public
+export function getSchemaFields(schema: SpecJsonSchema | string): {
+    readonly properties: {
+        readonly [name: string]: SpecJsonSchema;
+    };
+    readonly required: readonly string[];
+};
+
+// @public
 export function hasOperationMetadata(id: string): id is SpecOperationId;
+
+// @public
+export function resolveSchemaRef(schema: SpecJsonSchema): SpecJsonSchema | undefined;
+
+// @public
+export interface SpecJsonSchema {
+    // (undocumented)
+    readonly $ref?: string;
+    // (undocumented)
+    readonly [keyword: string]: unknown;
+    // (undocumented)
+    readonly additionalProperties?: boolean | SpecJsonSchema;
+    // (undocumented)
+    readonly allOf?: readonly SpecJsonSchema[];
+    // (undocumented)
+    readonly anyOf?: readonly SpecJsonSchema[];
+    // (undocumented)
+    readonly default?: unknown;
+    // (undocumented)
+    readonly description?: string;
+    // (undocumented)
+    readonly enum?: readonly unknown[];
+    // (undocumented)
+    readonly example?: unknown;
+    // (undocumented)
+    readonly format?: string;
+    // (undocumented)
+    readonly items?: SpecJsonSchema;
+    // (undocumented)
+    readonly oneOf?: readonly SpecJsonSchema[];
+    // (undocumented)
+    readonly properties?: {
+        readonly [name: string]: SpecJsonSchema;
+    };
+    // (undocumented)
+    readonly required?: readonly string[];
+    // (undocumented)
+    readonly type?: string | readonly string[];
+}
 
 // @public
 export interface SpecMetadata<Id extends string = string> {
@@ -19,6 +69,9 @@ export interface SpecMetadata<Id extends string = string> {
         readonly [counter: string]: number;
     };
     readonly operations: readonly SpecOperationMetadata<Id>[];
+    readonly schemas: {
+        readonly [name: string]: SpecJsonSchema;
+    };
     readonly schemaVersion: string;
     readonly specHash: string;
 }
@@ -61,6 +114,7 @@ export interface SpecOperationMetadata<Id extends string = string> {
     readonly optionalTenantIdInBodyVariants: readonly string[];
     // (undocumented)
     readonly optionalTenantIdsInBody: boolean;
+    readonly parameters: readonly SpecOperationParameter[];
     readonly path: string;
     readonly pathParams: readonly string[];
     // (undocumented)
@@ -83,13 +137,25 @@ export interface SpecOperationMetadata<Id extends string = string> {
 }
 
 // @public
+export interface SpecOperationParameter extends SpecOperationQueryParam {
+    // (undocumented)
+    readonly in: 'path' | 'query';
+}
+
+// @public
 export interface SpecOperationQueryParam {
     // (undocumented)
     readonly [field: string]: unknown;
+    readonly description?: string;
+    readonly example?: unknown;
+    readonly examples?: {
+        readonly [name: string]: unknown;
+    };
     // (undocumented)
     readonly name: string;
     // (undocumented)
     readonly required: boolean;
+    readonly schema?: SpecJsonSchema;
 }
 
 // (No @packageDocumentation comment for this package)

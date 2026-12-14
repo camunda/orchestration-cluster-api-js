@@ -44,7 +44,10 @@ const DEFAULT_BUDGET = 8 * 1024;
 // Raised to 640 KB when #470 (HTTP retry telemetry, traceparent, /effect observability)
 // merged with #469 (Config-based effect layer): together the effect client measured ~638 KB.
 const CLIENT_BUDGET = 640 * 1024;
-const SPEC_METADATA_BUDGET = 448 * 1024;
+// Raised to 1152 KB by #967: the metadata now carries every component schema
+// (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
+// measured ~916 KB min (~123 KB gz).
+const SPEC_METADATA_BUDGET = 1152 * 1024;
 /** Effect job-worker exports (see HEAVY): measured ~8.7 KB minified. */
 const EFFECT_WORKER_BUDGET = 10 * 1024;
 const HEAVY = {
@@ -80,10 +83,13 @@ const HEAVY = {
   './operations buildOperationRequest': 64 * 1024,
   // `./spec-metadata` (issue #795) is camunda-schema-bundler's spec-metadata.json
   // passed through verbatim; every export reaches that one data object. Measured
-  // ~322 KB min on introduction.
+  // ~322 KB min on introduction, ~916 KB with component schemas (#967).
   './spec-metadata specMetadata': SPEC_METADATA_BUDGET,
   './spec-metadata getOperationMetadata': SPEC_METADATA_BUDGET,
   './spec-metadata hasOperationMetadata': SPEC_METADATA_BUDGET,
+  './spec-metadata getComponentSchema': SPEC_METADATA_BUDGET,
+  './spec-metadata resolveSchemaRef': SPEC_METADATA_BUDGET,
+  './spec-metadata getSchemaFields': SPEC_METADATA_BUDGET,
 };
 
 /**
