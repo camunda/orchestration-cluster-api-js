@@ -95,8 +95,15 @@ describe('CAMUNDA_REST_ADDRESS trailing-slash trimming', () => {
   it('trims in linear time on a long run of slashes that is not trailing', () => {
     const address = `https://gateway.example/${'/'.repeat(100_000)}x`;
     const start = performance.now();
+    const exact = hydrateConfig({
+      env: { CAMUNDA_REST_ADDRESS: address, CAMUNDA_REST_ADDRESS_EXACT: 'true' },
+    }).config.restAddress;
     hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: address } });
-    hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: address, CAMUNDA_REST_ADDRESS_EXACT: 'true' } });
+    // Correctness: interior slashes are not trailing, so nothing is trimmed.
+    expect(exact).toBe(address);
+    // Safety net, not a correctness signal: the old quadratic regex takes seconds or more on
+    // 100k slashes, while the linear helper takes ~1ms, so this generous bound separates the
+    // two even on a heavily loaded CI runner. Do not tighten it.
     expect(performance.now() - start).toBeLessThan(500);
   });
 });
