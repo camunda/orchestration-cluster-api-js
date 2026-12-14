@@ -100,7 +100,10 @@ describe('spec metadata: component schemas and parameter docs', () => {
     const refs: string[] = [];
     const walk = (n: unknown): void => {
       if (!n || typeof n !== 'object') return;
-      if (Array.isArray(n)) return n.forEach(walk);
+      if (Array.isArray(n)) {
+        n.forEach(walk);
+        return;
+      }
       const ref = (n as { $ref?: unknown }).$ref;
       if (typeof ref === 'string') refs.push(ref);
       Object.values(n).forEach(walk);
@@ -138,5 +141,52 @@ describe('spec metadata: component schemas and parameter docs', () => {
     expect(verbose?.in).toBe('query');
     expect(verbose?.description).toBeTruthy();
     expect(verbose?.schema?.type).toBe('boolean');
+  });
+});
+
+describe('spec metadata: getSchemaFields merge semantics', () => {
+  it('unions required names across the schema and its allOf members, without duplicates', () => {
+    const fields = getSchemaFields({
+      required: ['a', 'b'],
+      properties: { a: { type: 'string' }, b: { type: 'string' } },
+      allOf: [
+        { required: ['b', 'c'], properties: { c: { type: 'string' } } },
+        { required: ['a', 'd'], properties: { d: { type: 'string' } } },
+      ],
+    });
+    expect([...fields.required].sort()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('lets own properties win over inherited allOf properties, later members over earlier', () => {
+    const fields = getSchemaFields({
+      properties: { shared: { type: 'string', description: 'own' } },
+      allOf: [
+        { properties: { shared: { type: 'integer' }, inner: { description: 'first' } } },
+        { properties: { inner: { description: 'second' } } },
+      ],
+    });
+    expect(fields.properties.shared).toEqual({ type: 'string', description: 'own' });
+    expect(fields.properties.inner?.description).toBe('second');
+  });
+
+  it('terminates on a cyclic allOf graph and still collects every member', () => {
+    const a: { properties: object; required: string[]; allOf: object[] } = {
+      properties: { x: { type: 'string' } },
+      required: ['x'],
+      allOf: [],
+    };
+    const b = { properties: { y: { type: 'string' } }, required: ['y'], allOf: [a] };
+    a.allOf.push(b, a);
+    const fields = getSchemaFields(a);
+    expect(Object.keys(fields.properties).sort()).toEqual(['x', 'y']);
+    expect([...fields.required].sort()).toEqual(['x', 'y']);
+  });
+
+  it('returns no fields for an unresolvable or self-referencing $ref', () => {
+    expect(getSchemaFields({ $ref: '#/components/schemas/__NoSuchSchema__' })).toEqual({
+      properties: {},
+      required: [],
+    });
+    expect(resolveSchemaRef({ $ref: '#/components/schemas/__NoSuchSchema__' })).toBeUndefined();
   });
 });
