@@ -9,6 +9,8 @@ export interface CancelablePromise<T> extends Promise<T> {
   cancel(): void;
 }
 
+const BODY_CACHE = Symbol.for('@camunda8/orchestration-cluster-api/bodyCache');
+
 /** @internal */
 export function toCancelable<T>(
   factory: (signal: AbortSignal) => Promise<T>,
@@ -41,6 +43,10 @@ export function toCancelable<T>(
     return e;
   };
   const ac = new AbortController();
+  // One signal per call, passed on every HTTP retry attempt: the generated client caches the
+  // serialized request body here so a retry does not serialize it again (#974,
+  // hooks/post/660-serialize-body-once.ts).
+  (ac.signal as unknown as Record<symbol, object>)[BODY_CACHE] = {};
   let settled = false;
   let rejectRef: (e: any) => void = () => {};
   const p: any = new Promise<T>((resolve, reject) => {
