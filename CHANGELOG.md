@@ -1,3 +1,10 @@
+# [11.0.0-alpha.45](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.44...v11.0.0-alpha.45) (2026-12-15)
+
+
+### Features
+
+* split spec metadata into operations and schemas so it tree-shakes ([#978](https://github.com/camunda/orchestration-cluster-api-js/issues/978)) ([26f5652](https://github.com/camunda/orchestration-cluster-api-js/commit/26f56522317b686fa6ffed878487c37a0e2c45a7)), closes [#975](https://github.com/camunda/orchestration-cluster-api-js/issues/975)
+
 # [11.0.0-alpha.44](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.43...v11.0.0-alpha.44) (2026-12-14)
 
 
