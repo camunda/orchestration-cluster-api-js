@@ -79,7 +79,20 @@ export const createClient = (config: Config = {}): Client => {
     }
 
     if (opts.body !== undefined && opts.bodySerializer) {
-      opts.serializedBody = opts.bodySerializer(opts.body) as string | undefined;
+      // #974: serialise the body once per call (hooks/post/660-serialize-body-once.ts)
+      const cache = (opts.signal as unknown as Record<symbol, __BodyCache974> | null | undefined)?.[
+        Symbol.for('@camunda8/orchestration-cluster-api/bodyCache')
+      ];
+      if (cache && cache.body === opts.body && cache.serializer === opts.bodySerializer) {
+        opts.serializedBody = cache.value;
+      } else {
+        opts.serializedBody = opts.bodySerializer(opts.body) as string | undefined;
+        if (cache && typeof opts.serializedBody === 'string') {
+          cache.body = opts.body;
+          cache.serializer = opts.bodySerializer;
+          cache.value = opts.serializedBody;
+        }
+      }
     }
 
     // remove Content-Type header if body is empty to avoid sending invalid requests
@@ -434,3 +447,7 @@ function __anySignal879(signals: AbortSignal[]): {
   };
   return { signal: controller.signal, dispose, track };
 }
+
+
+// #974: serialise the body once per call (hooks/post/660-serialize-body-once.ts)
+type __BodyCache974 = { body?: unknown; serializer?: unknown; value?: string };
