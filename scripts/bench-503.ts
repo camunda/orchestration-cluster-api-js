@@ -105,15 +105,23 @@ async function run(mode: '503' | '200') {
 await run('200');
 const ok = await run('200');
 const busy = await run('503');
+let failed = false;
+for (const r of [ok, busy]) {
+  if (!(r.requests > 0)) {
+    console.error(
+      `FAIL: mode ${r.mode} issued no HTTP requests (check --concurrency / client errors)`
+    );
+    failed = true;
+  }
+}
 const ratio = busy.cpuMsPerAttempt / ok.cpuMsPerAttempt;
 console.table([ok, busy]);
 console.log(`503/2xx CPU per attempt ratio: ${ratio.toFixed(2)}`);
-let failed = false;
 if (busy.socketsClosed > 0) {
   console.error(`FAIL: ${busy.socketsClosed} sockets closed under 503 load (connection churn)`);
   failed = true;
 }
-if (ratio > 2) {
+if (!Number.isFinite(ratio) || ratio > 2) {
   console.error('FAIL: a 503 attempt costs more than 2x a 2xx attempt');
   failed = true;
 }
