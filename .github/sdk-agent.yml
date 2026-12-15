@@ -1,0 +1,15 @@
+# Settings for camunda/sdk-infra's agent workflows (example coverage, PR follow-up,
+# release failure analysis). Schema: camunda/sdk-infra schema/sdk-agent.schema.json.
+# The workflows read this file from the base branch or the released commit, so a
+# change here takes effect once it is merged.
+language: js
+# Commands that define "verified": an agent's commits are published only if all pass.
+verify-commands: |
+  node scripts/check-example-coverage.cjs
+  node scripts/check-method-example-completeness.cjs
+  npm run format:check
+  npm run typecheck
+  npm test
+# Tracked files the verify commands may regenerate.
+verify-artifacts: |
+  json-body-assertions/responses.json
