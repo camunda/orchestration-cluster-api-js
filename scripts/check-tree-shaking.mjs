@@ -47,7 +47,15 @@ const CLIENT_BUDGET = 640 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).
+// Since #975 that is only the budget of the combined `specMetadata` object (~916.6 KB
+// min, ~123 KB gz): the operations and the schemas are separate generated modules.
 const SPEC_METADATA_BUDGET = 1152 * 1024;
+// #975: operation lookups reach only the operations module (no component schemas):
+// measured ~407 KB min (~46 KB gz).
+const SPEC_OPERATIONS_BUDGET = 448 * 1024;
+// #975: schema functions reach only the component-schemas module: measured ~510 KB
+// min (~78 KB gz).
+const SPEC_SCHEMAS_BUDGET = 576 * 1024;
 /** Effect job-worker exports (see HEAVY): measured ~8.7 KB minified. */
 const EFFECT_WORKER_BUDGET = 10 * 1024;
 const HEAVY = {
@@ -82,14 +90,22 @@ const HEAVY = {
   './operations buildOperationUrl': 64 * 1024,
   './operations buildOperationRequest': 64 * 1024,
   // `./spec-metadata` (issue #795) is camunda-schema-bundler's spec-metadata.json
-  // passed through verbatim; every export reaches that one data object. Measured
-  // ~322 KB min on introduction, ~916 KB with component schemas (#967).
+  // passed through verbatim. Measured ~322 KB min on introduction, ~916 KB with
+  // component schemas (#967). Since #975 it is split into an operations module and
+  // a schemas module; each export is budgeted for what it reaches. The operations
+  // budget is well under the combined size, so an operation lookup that pulled the
+  // schemas back in would trip it.
   './spec-metadata specMetadata': SPEC_METADATA_BUDGET,
-  './spec-metadata getOperationMetadata': SPEC_METADATA_BUDGET,
-  './spec-metadata hasOperationMetadata': SPEC_METADATA_BUDGET,
-  './spec-metadata getComponentSchema': SPEC_METADATA_BUDGET,
-  './spec-metadata resolveSchemaRef': SPEC_METADATA_BUDGET,
-  './spec-metadata getSchemaFields': SPEC_METADATA_BUDGET,
+  './spec-metadata getOperationMetadata': SPEC_OPERATIONS_BUDGET,
+  './spec-metadata hasOperationMetadata': SPEC_OPERATIONS_BUDGET,
+  './spec-metadata getComponentSchema': SPEC_SCHEMAS_BUDGET,
+  './spec-metadata resolveSchemaRef': SPEC_SCHEMAS_BUDGET,
+  './spec-metadata getSchemaFields': SPEC_SCHEMAS_BUDGET,
+  // `./spec-schemas` (#975): the component schemas alone.
+  './spec-schemas schemas': SPEC_SCHEMAS_BUDGET,
+  './spec-schemas getComponentSchema': SPEC_SCHEMAS_BUDGET,
+  './spec-schemas resolveSchemaRef': SPEC_SCHEMAS_BUDGET,
+  './spec-schemas getSchemaFields': SPEC_SCHEMAS_BUDGET,
 };
 
 /**
