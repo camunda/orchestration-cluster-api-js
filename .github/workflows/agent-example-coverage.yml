@@ -1,5 +1,8 @@
-# Resolves the auto-filed "Missing example coverage" issues (label `new-operations`)
-# by running the Copilot CLI in CI and opening a pull request with the result.
+# Resolves a "Missing example coverage" issue by running the Copilot CLI in CI and
+# opening a pull request with the result. Manual only: new operations reach this repo
+# through the Spec sync PR (spec-sync.yml), which adds their examples on its own branch
+# through the follow-up agent, so the auto-filed `new-operations` issues no longer
+# start a run that would refresh the spec in a second PR.
 #
 # The mechanics live in camunda/sdk-infra so all five SDKs share one implementation;
 # this file supplies only what is genuinely repo-specific: the toolchain to install
@@ -8,10 +11,6 @@
 name: Agent — example coverage
 
 on:
-  issues:
-    # `labeled` only: creating an issue with labels fires BOTH `opened` and
-    # `labeled`, which ran the agent twice for every auto-filed issue.
-    types: [labeled]
   workflow_dispatch:
     inputs:
       issue-number:
@@ -23,11 +22,6 @@ permissions: {}
 
 jobs:
   implement:
-    # Only for `new-operations` issues: on the label being added, or on an
-    # explicit manual dispatch.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'new-operations')
     # A reusable workflow cannot elevate beyond what the caller grants, and the
     # top-level `permissions: {}` above grants nothing, so the job's needs are
     # spelled out here — which also keeps them visible at the call site.
@@ -45,6 +39,4 @@ jobs:
       VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
       VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
     with:
-      # `github.event.issue.number` is a number and the dispatch input is a
-      # string; the reusable input is typed string so both coerce cleanly.
-      issue-number: ${{ github.event.issue.number || inputs.issue-number }}
+      issue-number: ${{ inputs.issue-number }}

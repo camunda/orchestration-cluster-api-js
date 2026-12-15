@@ -15,3 +15,11 @@ verify-commands: |
 # Tracked files the verify commands may regenerate.
 verify-artifacts: |
   json-body-assertions/responses.json
+# Refresh the committed spec from upstream. Only the Spec sync workflow
+# (camunda/sdk-infra sdk-spec-sync.yml) and the example-coverage agent run these;
+# `npm run build` and CI build from the committed spec. SPEC_REF defaults to this
+# branch's upstream ref in package.json's bundle:spec.
+spec-refresh-commands: |
+  npm run bundle:spec
+spec-refresh-artifacts: |
+  external-spec/**

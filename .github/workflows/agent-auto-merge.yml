@@ -54,3 +54,36 @@ jobs:
         json-body-assertions/*
         tests-integration/methods/*
         branding/branding-metadata.json
+
+  # Spec-sync PRs (spec-sync.yml): one per release branch, titled with the conventional
+  # commit that releases them. A feat on a stable branch, and any breaking change, waits
+  # for a human (camunda/sdk-infra#157).
+  auto-merge-spec-sync:
+    permissions:
+      contents: read
+      id-token: write        # mint GitHub OIDC token for Vault JWT auth
+      pull-requests: write   # enable/disable auto-merge
+      issues: write          # PR comments go through the Issues API
+    # TODO: re-pin to v1 once camunda/sdk-infra#165 (merge-policy) is released.
+    uses: camunda/sdk-infra/.github/workflows/sdk-agent-auto-merge.yml@ea517ed47ed900381022c4aaf0b7bc0bb1dcea47 # feat/agent-prefixes-and-merge-policy
+    secrets:
+      VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+      VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+      VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+      VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+    with:
+      agent-branch-prefix: spec-sync/
+      merge-policy: |
+        stable/*: chore fix
+        main: chore fix feat
+      # The generated paths in .github/backport.yml, plus the examples the follow-up
+      # agent adds for new operations.
+      allowed-paths: |
+        examples/*
+        external-spec/*
+        src/gen/*
+        src/facade/operations.gen.ts
+        json-body-assertions/*
+        tests-integration/methods/*
+        branding/branding-metadata.json
+        etc/*

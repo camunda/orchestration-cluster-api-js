@@ -36,7 +36,7 @@ Current policy:
 - Do **not** reintroduce wall‑clock timestamps, date banners, or build times into any committed generated file (TypeScript, JSON, Markdown) unless they are logically required for runtime behavior.
 - If you need provenance, prefer stable content hashes (already present: `specHash`, branding key hashes) or add a new hash field rather than a timestamp.
 - Where an external generator insists on stamping one — `assert-json-body extract` writes `metadata.generatedAt` into `json-body-assertions/responses.json` — strip it afterwards. `npm run responses:strip-timestamps` does this, and `tests/response-fixture-determinism.test.ts` fails if a regeneration script skips it.
-- The publish workflow sets `CAMUNDA_SDK_SKIP_FETCH_SPEC=1` to avoid pulling a moving upstream spec mid‑release.
+- Builds never fetch the upstream spec: they use the committed `external-spec/`. Upstream changes arrive through the Spec sync PR (`.github/workflows/spec-sync.yml`), so a release is exactly the commit its CI tested.
 
 Rationale:
 
@@ -56,7 +56,7 @@ If you inadvertently add a timestamp, the second local build will show a diff—
 
 ## Public API surface reports (`etc/*.api.md`)
 
-The package's public API surface is guarded by committed [API Extractor](https://api-extractor.com/) reports. `npm run api:check` extracts an API report from the built declarations of every public entry point (`index`, `logger`, `fn`, `effect`, and the `#platform` node/browser entries) and fails if it differs from the committed report in `etc/*.api.md`, printing the diff. The blocking check always runs against declarations regenerated from the **committed spec bundle** (`npm run build:local`; CI runs `generate:local && build:types && api:check` as a dedicated step) — never against a build that re-bundled the moving upstream spec, which would fail an unchanged PR on upstream drift.
+The package's public API surface is guarded by committed [API Extractor](https://api-extractor.com/) reports. `npm run api:check` extracts an API report from the built declarations of every public entry point (`index`, `logger`, `fn`, `effect`, and the `#platform` node/browser entries) and fails if it differs from the committed report in `etc/*.api.md`, printing the diff. The check runs against declarations regenerated from the **committed spec bundle** (`npm run build:local`; CI runs `generate && build:types && api:check` as a dedicated step), as every build does.
 
 A diff means the public API changed — types widened or narrowed, an optional field became required (or the reverse), a union variant or enum member was dropped, or exports were added, removed or renamed. Because the public types are generated from the bundled spec, this can come from a spec bump, a `camunda-schema-bundler` bump, or a generator/hook change — not just a hand edit.
 
