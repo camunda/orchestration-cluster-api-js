@@ -499,7 +499,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@4e1b12d4a6bfafd60da42b21c58b165193c99128 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
     with:
       repo-name: orchestration-cluster-api-js
       workflow-name: Release
@@ -521,18 +521,9 @@ jobs:
       pull-requests: read    # an earlier fix PR that is still open
       copilot-requests: write
       id-token: write        # Vault JWT for the App key that opens the fix PR
-    uses: camunda/sdk-infra/.github/workflows/sdk-release-failure-analysis.yml@4e1b12d4a6bfafd60da42b21c58b165193c99128 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-release-failure-analysis.yml@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
     with:
-      language: js
       repo-name: orchestration-cluster-api-js
-      verify-commands: |
-        node scripts/check-example-coverage.cjs
-        node scripts/check-method-example-completeness.cjs
-        npm run format:check
-        npm run typecheck
-        npm test
-      verify-artifacts: |
-        json-body-assertions/responses.json
       slack-channel-id: ${{ vars.SLACK_SDK_ALERTS_CHANNEL_ID }}
       slack-thread-ts: ${{ needs.notify-release-failure.outputs.slack-ts }}
     secrets:
