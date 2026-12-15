@@ -59,6 +59,7 @@ const PURE_CALLEES = new Set([
   'createConfig', // merges defaults into a plain object
   'createQuerySerializer', // returns a serializer closure
   'Object.entries', // over a module-local object literal
+  'combineSpecMetadata', // spreads two generated data objects into a new one (#975)
 ]);
 /** Constructors esbuild/rollup/webpack already treat as pure. */
 const BUNDLER_KNOWN_PURE = new Set(['new Set', 'new Map', 'new WeakMap', 'new WeakSet']);

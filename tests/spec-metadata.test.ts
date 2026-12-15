@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { operations } from '../src/operations';
+import * as SpecMetadataEntry from '../src/spec-metadata';
 import {
   getComponentSchema,
   getOperationMetadata,
@@ -13,6 +14,7 @@ import {
   type SpecOperationId,
   specMetadata,
 } from '../src/spec-metadata';
+import * as SpecSchemasEntry from '../src/spec-schemas';
 
 const root = path.join(__dirname, '..');
 const bundled = JSON.parse(
@@ -201,5 +203,45 @@ describe('spec metadata: getSchemaFields merge semantics', () => {
       required: [],
     });
     expect(resolveSchemaRef({ $ref: '#/components/schemas/__NoSuchSchema__' })).toBeUndefined();
+  });
+});
+
+describe('./spec-schemas entry point (split from ./spec-metadata, #975)', () => {
+  it('re-exports the same schema functions from ./spec-metadata', () => {
+    expect(SpecMetadataEntry.getComponentSchema).toBe(SpecSchemasEntry.getComponentSchema);
+    expect(SpecMetadataEntry.resolveSchemaRef).toBe(SpecSchemasEntry.resolveSchemaRef);
+    expect(SpecMetadataEntry.getSchemaFields).toBe(SpecSchemasEntry.getSchemaFields);
+  });
+
+  it('exports the component schemas, identical to specMetadata.schemas', () => {
+    expect(SpecSchemasEntry.schemas).toBe(specMetadata.schemas);
+    expect(SpecSchemasEntry.schemas).toEqual(bundled.schemas);
+    const name = Object.keys(bundled.schemas)[0] as string;
+    expect(SpecSchemasEntry.getComponentSchema(name)).toEqual(bundled.schemas[name]);
+    expect(SpecSchemasEntry.getComponentSchema(`#/components/schemas/${name}`)).toEqual(
+      bundled.schemas[name]
+    );
+  });
+
+  it('keeps every ./spec-metadata export', () => {
+    for (const name of [
+      'specMetadata',
+      'getOperationMetadata',
+      'hasOperationMetadata',
+      'getComponentSchema',
+      'resolveSchemaRef',
+      'getSchemaFields',
+    ]) {
+      expect(SpecMetadataEntry, name).toHaveProperty(name);
+    }
+  });
+
+  it('operation lookups do not import the schemas module', () => {
+    const src = fs.readFileSync(path.join(root, 'src/spec-metadata.ts'), 'utf8');
+    const ops = fs.readFileSync(path.join(root, 'src/gen/specMetadataOperations.gen.ts'), 'utf8');
+    expect(ops).not.toMatch(/^import .*specMetadataSchemas/m);
+    expect(src).not.toMatch(/^import .*specMetadataSchemas/m);
+    // The index of operations reads the schema-free module, not the combined object.
+    expect(src).toMatch(/specMetadataWithoutSchemas\.operations/);
   });
 });

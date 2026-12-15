@@ -35,6 +35,12 @@
       "import": "./dist/spec-metadata.js",
       "require": "./dist/spec-metadata.cjs",
       "default": "./dist/spec-metadata.js"
+    },
+    "./spec-schemas": {
+      "types": "./dist/spec-schemas.d.ts",
+      "import": "./dist/spec-schemas.js",
+      "require": "./dist/spec-schemas.cjs",
+      "default": "./dist/spec-schemas.js"
     }
   },
   "imports": {
