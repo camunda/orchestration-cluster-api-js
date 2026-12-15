@@ -1,3 +1,10 @@
+# [11.0.0-alpha.46](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.45...v11.0.0-alpha.46) (2026-12-15)
+
+
+### Performance Improvements
+
+* serialise request bodies once per call under backpressure retries ([#981](https://github.com/camunda/orchestration-cluster-api-js/issues/981)) ([4f3b0c5](https://github.com/camunda/orchestration-cluster-api-js/commit/4f3b0c58a6faf0ae2f898fd17a02db3d3bd65864)), closes [#974](https://github.com/camunda/orchestration-cluster-api-js/issues/974)
+
 # [11.0.0-alpha.45](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.44...v11.0.0-alpha.45) (2026-12-15)
 
 
