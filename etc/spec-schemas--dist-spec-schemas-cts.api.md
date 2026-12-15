@@ -18,10 +18,10 @@ export function getSchemaFields(schema: SpecJsonSchema | string): {
 // @public
 export function resolveSchemaRef(schema: SpecJsonSchema): SpecJsonSchema | undefined;
 
-// Warning: (ae-forgotten-export) The symbol "SpecMetadata" needs to be exported by the entry point spec-schemas.d.cts
-//
 // @public
-export const schemas: SpecMetadata['schemas'];
+export const schemas: {
+    readonly [name: string]: SpecJsonSchema;
+};
 
 // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "SpecMetadata"
 //
@@ -59,102 +59,6 @@ export interface SpecJsonSchema {
     readonly required?: readonly string[];
     // (undocumented)
     readonly type?: string | readonly string[];
-}
-
-// @public
-interface SpecMetadata<Id extends string = string> {
-    readonly [section: string]: unknown;
-    readonly integrity?: {
-        readonly [counter: string]: number;
-    };
-    // Warning: (ae-forgotten-export) The symbol "SpecOperationMetadata" needs to be exported by the entry point spec-schemas.d.cts
-    readonly operations: readonly SpecOperationMetadata<Id>[];
-    readonly schemas: {
-        readonly [name: string]: SpecJsonSchema;
-    };
-    readonly schemaVersion: string;
-    readonly specHash: string;
-}
-
-// @public
-interface SpecOperationCli {
-    // (undocumented)
-    readonly [field: string]: unknown;
-    readonly aliases: readonly (readonly string[])[];
-    readonly audience: 'public' | 'operator';
-    readonly command: readonly string[];
-    readonly positional: readonly string[];
-    readonly resource: string;
-    readonly verb: string;
-}
-
-// @public
-interface SpecOperationMetadata<Id extends string = string> {
-    // (undocumented)
-    readonly [field: string]: unknown;
-    readonly bodyOnly: boolean;
-    // Warning: (ae-forgotten-export) The symbol "SpecOperationCli" needs to be exported by the entry point spec-schemas.d.cts
-    readonly cli: SpecOperationCli | null;
-    // (undocumented)
-    readonly description?: string;
-    // (undocumented)
-    readonly eventuallyConsistent: boolean;
-    // (undocumented)
-    readonly hasRequestBody: boolean;
-    readonly method: string;
-    readonly operationId: Id;
-    // (undocumented)
-    readonly optionalTenantIdInBody: boolean;
-    // (undocumented)
-    readonly optionalTenantIdInBodyVariants: readonly string[];
-    // (undocumented)
-    readonly optionalTenantIdsInBody: boolean;
-    // Warning: (ae-forgotten-export) The symbol "SpecOperationParameter" needs to be exported by the entry point spec-schemas.d.cts
-    readonly parameters: readonly SpecOperationParameter[];
-    readonly path: string;
-    readonly pathParams: readonly string[];
-    // Warning: (ae-forgotten-export) The symbol "SpecOperationQueryParam" needs to be exported by the entry point spec-schemas.d.cts
-    //
-    // (undocumented)
-    readonly queryParams: readonly SpecOperationQueryParam[];
-    readonly requestBodyContentTypes: readonly string[];
-    readonly requestBodySchemaRef?: string;
-    // (undocumented)
-    readonly requestBodyUnion: boolean;
-    readonly requestBodyUnionRefs: readonly string[];
-    readonly sourceFile: string;
-    readonly successResponseSchemaRef?: string;
-    readonly successStatus?: number;
-    // (undocumented)
-    readonly summary?: string;
-    // (undocumented)
-    readonly tags: readonly string[];
-    readonly vendorExtensions?: {
-        readonly [key: string]: unknown;
-    };
-}
-
-// @public
-interface SpecOperationParameter extends SpecOperationQueryParam {
-    // (undocumented)
-    readonly in: 'path' | 'query';
-}
-
-// @public
-interface SpecOperationQueryParam {
-    // (undocumented)
-    readonly [field: string]: unknown;
-    readonly description?: string;
-    readonly example?: unknown;
-    readonly examples?: {
-        readonly [name: string]: unknown;
-    };
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly required: boolean;
-    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "SpecMetadata"
-    readonly schema?: SpecJsonSchema;
 }
 
 // (No @packageDocumentation comment for this package)

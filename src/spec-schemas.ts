@@ -20,7 +20,7 @@ import { specSchemas as schemas } from './gen/specMetadataSchemas.gen';
 import type { SpecJsonSchema } from './specMetadataTypes';
 
 export type { SpecJsonSchema } from './specMetadataTypes';
-/** The component schemas of the spec, by name (`SpecMetadata['schemas']`). */
+/** The component schemas of the spec, by name (`{ readonly [name: string]: SpecJsonSchema }`). */
 export { schemas };
 
 const REF_PREFIX = '#/components/schemas/';

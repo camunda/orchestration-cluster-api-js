@@ -68,10 +68,10 @@ function main(): void {
   const schemaModule = [
     ...header,
     '// The component schemas only (`schemas`).',
-    "import type { SpecMetadata } from '../specMetadataTypes';",
+    "import type { SpecJsonSchema } from '../specMetadataTypes';",
     '',
     '/** The component schemas of the spec, by name. */',
-    `export const specSchemas: SpecMetadata['schemas'] = ${JSON.stringify(schemas)};`,
+    `export const specSchemas: { readonly [name: string]: SpecJsonSchema } = ${JSON.stringify(schemas)};`,
     '',
   ];
   const combined = [
