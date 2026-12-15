@@ -65,7 +65,7 @@ jobs:
       pull-requests: write   # enable/disable auto-merge
       issues: write          # PR comments go through the Issues API
     # TODO: re-pin to v1 once camunda/sdk-infra#165 (merge-policy) is released.
-    uses: camunda/sdk-infra/.github/workflows/sdk-agent-auto-merge.yml@2585dba40d0678b59c372e6773d951f5b084680f # feat/agent-prefixes-and-merge-policy
+    uses: camunda/sdk-infra/.github/workflows/sdk-agent-auto-merge.yml@8c1b1a4338fc0876b12511efd0975a17e3abad4d # feat/agent-prefixes-and-merge-policy
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
       VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
