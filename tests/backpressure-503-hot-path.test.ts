@@ -30,7 +30,6 @@ describe('503 backpressure hot path (#974)', () => {
   let base: string;
   let sockets = 0;
   let closedSockets = 0;
-  let generation = 0;
   let requests = 0;
   /** Number of leading 503 answers per call before a 201; Infinity = always 503. */
   let rejectFirst = Number.POSITIVE_INFINITY;
@@ -61,9 +60,10 @@ describe('503 backpressure hot path (#974)', () => {
     server.keepAliveTimeout = 120_000;
     server.on('connection', (socket) => {
       sockets++;
-      const opened = generation;
+      // Count every close during the current test, including sockets reused from an earlier
+      // test's keep-alive pool: churn on a reused socket is still churn.
       socket.on('close', () => {
-        if (opened === generation) closedSockets++;
+        closedSockets++;
       });
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
@@ -74,7 +74,6 @@ describe('503 backpressure hot path (#974)', () => {
     await new Promise<void>((r) => server.close(() => r()));
   });
   beforeEach(() => {
-    generation++;
     sockets = 0;
     closedSockets = 0;
     requests = 0;
