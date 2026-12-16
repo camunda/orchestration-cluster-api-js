@@ -304,7 +304,23 @@ export class CamundaCore {
       const pinned =
         input && typeof input === 'object' ? this.#requestSecrets.get(input) : undefined;
       try {
-        return await inner(input, init);
+        if (!pinned) return await inner(input, init);
+        // Redact everything derived from this request while its values are still pinned:
+        // after release, window eviction could leave an echoed credential unredacted in a
+        // transport error or an error body that is parsed and logged later.
+        let res: Response;
+        try {
+          res = await inner(input, init);
+        } catch (e) {
+          throw CamundaCore.#redactErrorChain(e, this._outputRedactor());
+        }
+        if (res.ok || !res.body) return res;
+        const r = this._outputRedactor();
+        const text = r(await res.text());
+        const headers = new Headers(res.headers);
+        headers.delete('content-length'); // body length changes with redaction
+        headers.delete('content-encoding'); // text() already decoded it
+        return new Response(text, { status: res.status, statusText: r(res.statusText), headers });
       } finally {
         if (pinned) {
           this.#requestSecrets.delete(input);
@@ -318,6 +334,21 @@ export class CamundaCore {
         }
       }
     };
+  }
+  /** Redacts message/stack (and nested causes) of an error in place; returns it. */
+  static #redactErrorChain(e: unknown, r: (t: string) => string): unknown {
+    let cur: any = e;
+    for (let d = 0; d < 8 && cur && typeof cur === 'object'; d++) {
+      for (const k of ['message', 'stack'] as const) {
+        try {
+          if (typeof cur[k] === 'string') cur[k] = r(cur[k]);
+        } catch {
+          /* read-only: leave */
+        }
+      }
+      cur = cur.cause;
+    }
+    return e;
   }
   /** Called by the auth interceptor with the outgoing request and the provider secrets it carries. */
   static #providerValues(hdrs: Record<string, string> | undefined): string[] {

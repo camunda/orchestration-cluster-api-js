@@ -264,6 +264,11 @@ export async function detectNano(
     const res = await fetchImpl(`${stripTrailingSlashes(restAddress)}/topology`, {
       headers: { accept: 'application/json', ...headers },
       signal: deadline.signal,
+      // fetch strips only Authorization on a cross-origin redirect: with any other credential
+      // header (custom auth provider) a redirect fails the probe (REST fallback) instead.
+      ...(Object.keys(headers).some((k) => k.toLowerCase() !== 'authorization')
+        ? { redirect: 'error' as const }
+        : {}),
     });
     if (!res.ok) return null;
     const body: any = await res.json().catch(() => ({}));

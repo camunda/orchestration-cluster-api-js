@@ -274,4 +274,47 @@ describe('authProvider round-3 review fixes', () => {
     await client.getTopology();
     expect(seen).toEqual(['error']);
   });
+
+  it('redacts provider values from transport errors and error bodies before releasing pins', async () => {
+    for (const mode of ['throw', 'body'] as const) {
+      let n = 0;
+      const client = createCamundaClient({
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          const v = req.headers.get('x-access-token');
+          if (mode === 'throw') throw new Error(`boom ${v}`, { cause: new Error(`inner ${v}`) });
+          return new Response(JSON.stringify({ title: 'bad', detail: `echo ${v}` }), {
+            status: 400,
+            headers: { 'content-type': 'application/problem+json' },
+          });
+        },
+        env: {},
+        config: cfg,
+        authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': `pinval-${++n}-q` }) },
+      });
+      const err: any = await client.getTopology().then(
+        () => undefined,
+        (e) => e
+      );
+      // Roll the history window past the request's value, as concurrent lookups would.
+      for (let i = 0; i < 70; i++) await client.getAuthHeaders();
+      const dump =
+        JSON.stringify(err, Object.getOwnPropertyNames(err ?? {})) +
+        String(err?.stack) +
+        String(err?.cause?.message);
+      expect(dump, mode).not.toContain('pinval-1-q');
+    }
+  });
+
+  it('auto-transport topology probe does not follow redirects with custom headers', async () => {
+    const { detectNano } = await import('../src/runtime/falcon/selection');
+    const seen: (RequestRedirect | undefined)[] = [];
+    const f = (async (_u: any, init?: RequestInit) => {
+      seen.push(init?.redirect);
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    await detectNano('http://h/v2', f, { 'X-Access-Token': 'k' });
+    await detectNano('http://h/v2', f, { Authorization: 'Bearer k' });
+    expect(seen).toEqual(['error', undefined]);
+  });
 });
