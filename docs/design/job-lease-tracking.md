@@ -419,21 +419,25 @@ Rules:
      lost jobs are never handed to a handler by this call. The activation is **not** retried
      as "the same" call; the next poll is a fresh request that the broker answers with jobs
      it can activate at that moment. The lost jobs are held by nobody until their lease
-     expires (`requestSentAt` wall-clock + the request's `timeout`), after which the broker
+     expires (at most `requestSentAt` wall-clock + the long-poll `requestTimeout` + the job
+     lease `timeout`, since the broker may activate them at any point during the poll), after which the broker
      re-activates them and they are delivered once, through a normal registration. This is
      recovery by lease expiry; there is no double handling, because exactly one response
      (the later one) ever reaches a handler.
    - While a lost activation may hold a key, an older activation's unfenced retry on that
      key could fail the lost activation. So an unknown-outcome activation request leaves a
      per-job-type `lost:<seq>` fence entry, which `isRetryFenced` honours like an outstanding
-     request (rule 9), until `requestSentAtWall + requestTimeout + leaseMarginMs` has passed
-     — the latest moment the lost lease can still be held. This bound is finite (the
-     request's own `timeout` is known), so unlike `batch:unknown` it lowers by itself. The
+     request (rule 9), until `requestSentAtWall + requestTimeout + timeout + leaseMarginMs` has passed
+     — the latest moment the lost lease can still be held. `requestTimeout` is the long-poll
+     wait (the broker can activate K at any point up to it after send) and `timeout` is the
+     job lease that then runs; either term alone ends the fence early. This bound is finite
+     (both terms are known or have fallbacks), so unlike `batch:unknown` it lowers by itself. The
      outstanding-request table drops the call (rule 7/9 no longer counts it) only once the
      `lost:` entry is in place, so there is no instant where neither guards it.
-   - A request with no `timeout` (server default) uses the configured worker
-     `jobTimeoutMs`; when neither is known the entry is sticky until the reset rule (fail
-     closed).
+   - Fallbacks apply to each term: a request with no `timeout` uses the configured worker
+     `jobTimeoutMs`, and a request with no `requestTimeout` uses the server's maximum
+     long-poll duration. When a term has no value and no fallback, the entry is sticky
+     until the reset rule (fail closed).
 
 Failure cases handled:
 
@@ -561,7 +565,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
 | T11-poll-pending-before | P's long poll sent **before** Q's first fail attempt; that attempt applies but its response is lost; Q retry attempted while P held; P then delivers K | retry refused while P outstanding |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
-| T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll (timeout 30 s) is sent, the stub activates K and the response is lost (reset, and abort variant with a late body); fake clock advanced in steps; then a later poll returns K | handler never invoked for the lost response; A's retry refused until `sent + 30 s + margin`; after expiry the later poll delivers K exactly once (handler call count 1) with a higher generation; variant with no request `timeout` uses `jobTimeoutMs`, and with neither the fence stays up |
+| T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll (requestTimeout 20 s, timeout 30 s) is sent, the stub activates K late in the poll (at 19 s) and the response is lost (reset, and abort variant with a late body); fake clock advanced in steps; then a later poll returns K | handler never invoked for the lost response; A's retry still refused just before `sent + 20 s + 30 s + margin` and allowed after it (a bound of either term alone fails the test); after expiry the later poll delivers K exactly once (handler call count 1) with a higher generation; variants: no `timeout` uses `jobTimeoutMs`, no `requestTimeout` uses the server max, and a term with no value or fallback keeps the fence up |
 | T10 | hand-built raw job enriched | no handle; not retried |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
 
