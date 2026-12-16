@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import { CamundaCore } from '../src/runtime/camundaCore';
+import { DEFERRED_STACK } from '../src/runtime/errors';
 
 // #989: a retryable 429/503 that the SDK retries internally must not capture a stack trace
 // per attempt. The user-facing error built when retries run out must keep its type, fields and
@@ -114,8 +115,8 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
         expect(requests).toBe(4);
         expect(thrown).toHaveLength(4);
         // The three swallowed attempts never got a stack; the last one is surfaced to the caller.
-        for (const attemptErr of thrown.slice(0, -1))
-          expect(hasFrames(attemptErr.stack)).toBe(false);
+        // (checked via the deferred marker: reading `.stack` would materialize it lazily.)
+        for (const attemptErr of thrown.slice(0, -1)) expect(attemptErr[DEFERRED_STACK]).toBe(true);
         // The user-facing error is unchanged in shape and has a useful stack.
         expect(err).toBeInstanceOf(Error);
         expect(err.name).toBe('HttpSdkError');
@@ -141,12 +142,62 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
       );
     expect(requests).toBe(1);
     expect(thrown).toHaveLength(1);
-    expect(hasFrames(thrown[0].stack)).toBe(true);
     expect(err.name).toBe('HttpSdkError');
     expect(err.status).toBe(503);
     expect(err.title).toBe('UNAVAILABLE');
     expect(hasFrames(err.stack)).toBe(true);
   });
+
+  // Retry decisions belong to the operation's classifier, not to the builder's `nonRetryable`
+  // flag: these responses are flagged non-retryable by the builder yet retried, so they must
+  // also build no stack per attempt.
+  for (const [label, ans, invoke] of [
+    [
+      '500 with RESOURCE_EXHAUSTED title only (default classifier)',
+      {
+        status: 500,
+        body: { type: 'about:blank', title: 'RESOURCE_EXHAUSTED', status: 500, detail: 'x' },
+      },
+      (c: any) => c.getTopology(),
+    ],
+    [
+      '503 UNAVAILABLE on a job command',
+      other503,
+      (c: any) => c.completeJob({ jobKey: '2251799813685249' }),
+    ],
+  ] as const) {
+    it(`${label}: retried attempts carry no stack; the final error does`, async () => {
+      answer = ans as Answer;
+      const thrown = spyAttempts();
+      const err: any = await invoke(client(3)).then(
+        () => undefined,
+        (e: unknown) => e
+      );
+      expect(requests).toBe(3);
+      for (const attemptErr of thrown.slice(0, -1)) expect(attemptErr[DEFERRED_STACK]).toBe(true);
+      expect(err.name).toBe('HttpSdkError');
+      expect(hasFrames(err.stack)).toBe(true);
+    });
+  }
+
+  // Paths that surface the error without normalizeError (eventual-consistency polling) still
+  // give the caller a stack: it materializes lazily on first read.
+  for (const waitUpToMs of [0, 50]) {
+    it(`eventual search (waitUpToMs ${waitUpToMs}) surfaces a 503 with a stack`, async () => {
+      answer = exhausted503;
+      const err: any = await client(1)
+        .searchProcessInstances({}, { consistency: { waitUpToMs } })
+        .then(
+          () => undefined,
+          (e: unknown) => e
+        );
+      expect(err).toBeInstanceOf(Error);
+      expect(err.status).toBe(503);
+      expect(hasFrames(err.stack)).toBe(true);
+      expect(err.stack).toContain('RESOURCE_EXHAUSTED');
+      expect(err[DEFERRED_STACK]).toBeUndefined();
+    });
+  }
 
   it('restores Error.stackTraceLimit after evaluating a response', async () => {
     answer = exhausted503;

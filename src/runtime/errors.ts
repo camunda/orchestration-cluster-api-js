@@ -13,6 +13,8 @@ export const DEFERRED_STACK: unique symbol = Symbol.for(
 function captureDeferredStack(err: Error): void {
   try {
     delete (err as any)[DEFERRED_STACK];
+    // Drop the lazy accessor installed by responseEvaluation before capturing.
+    Object.defineProperty(err, 'stack', { value: undefined, writable: true, configurable: true });
     if (typeof Error.captureStackTrace === 'function') Error.captureStackTrace(err, normalizeError);
     else err.stack = new Error(err.message).stack;
   } catch {

@@ -37,19 +37,12 @@ export function evaluateSdkResponse(raw: any, opts: EvalOptions) {
   if (isCandidate) {
     const err = opts.buildBackpressureError && buildWithoutStack(opts.buildBackpressureError, raw);
     if (err) {
-      if ((err as any).nonRetryable) {
-        // Not retried: this error reaches the caller as-is, so give it a real stack now.
-        captureStack(err);
-      } else {
-        // Retryable (429 / backpressure 503/500): the retry loop usually swallows it, so it
-        // carries no stack. If retries run out, normalizeError builds the user-facing error
-        // (with a stack) once, instead of capturing a stack on every attempt (#989).
-        try {
-          Object.defineProperty(err, DEFERRED_STACK, { value: true, configurable: true });
-        } catch {
-          captureStack(err);
-        }
-      }
+      // Whether this error is retried depends on the operation's retry classifier (which can
+      // override `nonRetryable`), not on anything visible here. So never capture a stack per
+      // attempt: mark it deferred. normalizeError captures it when the error reaches a caller
+      // through the retry boundary; any other path that surfaces it (e.g. eventual-consistency
+      // polling) gets a stack lazily on first read of `stack` (#989).
+      deferStack(err);
       throw err;
     }
   } else if (status >= 400) {
@@ -89,12 +82,38 @@ function buildWithoutStack(build: (r: any) => Error | undefined, raw: any): Erro
   }
 }
 
-function captureStack(err: Error): void {
+function captureStack(err: Error, at: (...args: never) => unknown): void {
   try {
-    if (typeof Error.captureStackTrace === 'function')
-      Error.captureStackTrace(err, evaluateSdkResponse);
+    delete (err as any)[DEFERRED_STACK];
+    if (typeof Error.captureStackTrace === 'function') Error.captureStackTrace(err, at);
     else err.stack = new Error(err.message).stack;
   } catch {
     /* read-only stack */
+  }
+}
+
+/** Mark the error deferred and install a lazy `stack` that materializes on first read. */
+function deferStack(err: Error): void {
+  try {
+    const lazy = {
+      get(this: Error): string | undefined {
+        // Replace the accessor with a real captured stack (frames from the reader's site).
+        Object.defineProperty(this, 'stack', {
+          value: undefined,
+          writable: true,
+          configurable: true,
+        });
+        captureStack(this, lazy.get);
+        return this.stack;
+      },
+      set(this: Error, v: unknown) {
+        Object.defineProperty(this, 'stack', { value: v, writable: true, configurable: true });
+        delete (this as any)[DEFERRED_STACK];
+      },
+    };
+    Object.defineProperty(err, 'stack', { ...lazy, configurable: true, enumerable: false });
+    Object.defineProperty(err, DEFERRED_STACK, { value: true, configurable: true });
+  } catch {
+    captureStack(err, evaluateSdkResponse);
   }
 }
