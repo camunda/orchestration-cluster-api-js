@@ -9,7 +9,7 @@ import { enrichActivatedJob, EnrichedActivatedJob, EnrichedActivatedJobOf } from
 import * as Sdk from './sdk.gen';
 
 // Generated
-// Operations: 255
+// Operations: 256
 type _RawReturn<F> = F extends (...a:any)=>Promise<infer R> ? R : never;
 type _DataOf<F> = Exclude<_RawReturn<F> extends { data: infer D } ? D : _RawReturn<F>, undefined>;
 type activateAdHocSubProcessActivitiesOptions = Parameters<typeof Sdk.activateAdHocSubProcessActivities>[0];
@@ -306,6 +306,14 @@ export type getBatchOperationInput = { batchOperationKey: getBatchOperationPathP
 export type getBatchOperationConsistency = { 
 /** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
     consistency: ConsistencyOptions<_DataOf<typeof Sdk.getBatchOperation>> 
+};
+type getCaseOptions = Parameters<typeof Sdk.getCase>[0];
+type getCasePathParam_caseKey = (NonNullable<getCaseOptions> extends { path: { caseKey: infer P } } ? P : any);
+export type getCaseInput = { caseKey: getCasePathParam_caseKey };
+/** Management of eventual consistency **/
+export type getCaseConsistency = { 
+/** Management of eventual consistency tolerance. Set waitUpToMs to 0 to ignore eventual consistency. pollInterval is 500ms by default. */
+    consistency: ConsistencyOptions<_DataOf<typeof Sdk.getCase>> 
 };
 type getClockOptions = Parameters<typeof Sdk.getClock>[0];
 export type getClockInput = void;
@@ -6752,6 +6760,75 @@ export function getBatchOperation(core: CamundaCore, arg: any, /** Management of
     };
     const invoke = () => toCancelable(()=>call());
     if (useConsistency) return eventualPoll('getBatchOperation', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
+    return invoke();
+  });
+}
+
+/**
+ * Get case
+ *
+ * Returns the case with its stages and stage graph.
+  *
+ * @operationId getCase
+ * @tags Case
+ * @consistency eventual - this endpoint is backed by data that is eventually consistent with the system state.
+ */
+export function getCase(core: CamundaCore, input: getCaseInput, /** Management of eventual consistency **/ consistencyManagement: getCaseConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof Sdk.getCase>>;
+export function getCase(core: CamundaCore, arg: any, /** Management of eventual consistency **/ consistencyManagement: getCaseConsistency, options?: OperationOptions): CancelablePromise<any> {
+  const rt = core as unknown as OperationRuntime;
+  if (!consistencyManagement) throw new Error("Missing consistencyManagement parameter for eventually consistent endpoint");
+  const useConsistency = consistencyManagement.consistency;
+  return toCancelable(async signal => {
+    const { caseKey } = arg || {};
+    let envelope: any = {};
+    envelope.path = { caseKey };
+    if (rt._validation.settings.req !== 'none') {
+      const _schemas = await import('./zod/getCase.gen');
+      if (envelope.path !== undefined) {
+        const maybePath = await rt._validation.gateRequest('getCase', _schemas.zGetCasePath, envelope.path);
+        if (rt._validation.settings.req === 'strict') envelope.path = maybePath;
+      }
+    }
+    const opts: any = { client: rt._client, signal, throwOnError: false };
+    if (options?.headers) opts.headers = { ...options.headers };
+    if (envelope.path) opts.path = envelope.path;
+    const call = async () => {
+      try {
+      const _raw = await Sdk.getCase(opts);
+      let data = rt._evaluateResponse(_raw, 'getCase', (resp: any) => {
+        const st = resp.status ?? resp.response?.status;
+        if (!st) return undefined;
+        const candidate = st === 429 || st === 503 || st === 500;
+        if (!candidate) return undefined;
+        let prob: any = undefined;
+        if (resp.error && typeof resp.error === 'object') prob = resp.error;
+        const err: any = new Error((prob && (prob.title || prob.detail)) ? (prob.title || prob.detail) : ('HTTP ' + st));
+        err.status = st; err.name = 'HttpSdkError';
+        if (prob) { for (const k of ['type','title','detail','instance']) if (prob[k] !== undefined) err[k] = prob[k]; }
+        const isBp = (st === 429) || (st === 503 && err.title === 'RESOURCE_EXHAUSTED') || (st === 500 && (typeof err.detail === 'string' && /RESOURCE_EXHAUSTED/.test(err.detail)));
+        if (!isBp) err.nonRetryable = true;
+        return err;
+      });
+      const _respSchemaName = 'zGetCaseResponse';
+      if (_isVoidResponse(_respSchemaName)) {
+        data = undefined;
+      }
+      if (rt._validation.settings.res !== 'none') {
+        const _schemas = await import('./zod/getCase.gen');
+        const _schema = _schemas.zGetCaseResponse;
+        if (_schema) {
+          const maybeR = await rt._validation.gateResponse('getCase', _schema, data);
+          if (rt._validation.settings.res === 'strict') data = maybeR;
+        }
+      }
+      return data;
+      } catch(e) {
+        // Defer normalization to outer executeWithHttpRetry boundary
+        throw e;
+      }
+    };
+    const invoke = () => toCancelable(()=>call());
+    if (useConsistency) return eventualPoll('getCase', true, invoke, { ...useConsistency, logger: rt._log, clock: rt._clock, random: rt._random, pollDefaultMs: rt._config.eventual?.pollDefaultMs });
     return invoke();
   });
 }
