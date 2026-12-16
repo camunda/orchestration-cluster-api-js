@@ -221,3 +221,43 @@ export function logAuthEdge(
   else if (edge === 'reminder') log.error('activation.auth.still-rejected', base);
   else if (edge === 'recover') log.info('activation.auth.recovered', base);
 }
+
+/**
+ * Run an auth probe (credential refresh, then activation) as one cancelable unit.
+ * `cancel()` rejects at once with a CancelSdkError (so the caller frees the shared
+ * probe slot immediately), cancels the activation if it already started, and
+ * prevents it from starting if the refresh is still pending.
+ */
+export function cancelableProbe<T>(
+  refresh: () => unknown,
+  activate: () => PromiseLike<T> & { cancel?: () => void }
+): Promise<T> & { cancel: () => void } {
+  let cancelled = false;
+  let inner: (PromiseLike<T> & { cancel?: () => void }) | null = null;
+  let rejectOuter: (e: unknown) => void = () => {};
+  const outer = new Promise<T>((resolve, reject) => {
+    rejectOuter = reject;
+    Promise.resolve()
+      .then(refresh)
+      .catch(() => undefined)
+      .then(() => {
+        if (cancelled) return;
+        inner = activate();
+        inner.then(resolve, reject);
+      })
+      .catch(reject);
+  }) as Promise<T> & { cancel: () => void };
+  outer.cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    try {
+      inner?.cancel?.();
+    } catch {
+      /* ignore */
+    }
+    const err = new Error('Cancelled');
+    err.name = 'CancelSdkError';
+    rejectOuter(err);
+  };
+  return outer;
+}

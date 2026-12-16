@@ -7,6 +7,7 @@ import {
   type AuthFailureBackoffWorkerConfig,
   activationErrorStatus,
   authBackoffGateFor,
+  cancelableProbe,
   isAuthRejectionStatus,
   logAuthEdge,
   resolveAuthBackoffConfig,
@@ -744,9 +745,10 @@ export class ThreadedJobWorker {
       // A probe after a 401/403 first forces a credential refresh (OAuth re-fetches its
       // token; static strategies are a no-op), so a rotated credential is picked up.
       this._inFlightActivation = isProbe
-        ? Promise.resolve((this._client as any).forceAuthRefresh?.())
-            .catch(() => undefined)
-            .then(() => this._client.activateJobs(body))
+        ? cancelableProbe(
+            () => (this._client as any).forceAuthRefresh?.(),
+            () => this._client.activateJobs(body) as any
+          )
         : this._client.activateJobs(body);
       const activation = await this._inFlightActivation;
       this._inFlightActivation = null;

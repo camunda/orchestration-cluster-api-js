@@ -4,6 +4,7 @@ import {
   type AuthBackoffConfig,
   AuthBackoffGate,
   authBackoffStep,
+  cancelableProbe,
   INITIAL_AUTH_BACKOFF_STATE,
 } from '../src/runtime/authBackoff';
 
@@ -176,5 +177,34 @@ describe('job workers on one client against a 401 stub', () => {
     expect(h.calls()).toBe(6);
     expect(h.logs.filter((l) => l.args.includes('activation.auth.rejected')).length).toBe(0);
     for (const w of workers) w.stop();
+  });
+});
+
+describe('cancelableProbe', () => {
+  it('cancel during refresh rejects at once and never starts the activation', async () => {
+    let releaseRefresh: () => void = () => {};
+    const refresh = () => new Promise<void>((r) => (releaseRefresh = r));
+    const activate = vi.fn(() => Promise.resolve('jobs'));
+    const p = cancelableProbe(refresh, activate);
+    await Promise.resolve();
+    p.cancel();
+    await expect(p).rejects.toMatchObject({ name: 'CancelSdkError' });
+    releaseRefresh();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('cancel during activation cancels the inner request and rejects at once', async () => {
+    const innerCancel = vi.fn();
+    const activate = () => {
+      const pr = new Promise<string>(() => {}) as Promise<string> & { cancel: () => void };
+      pr.cancel = innerCancel;
+      return pr;
+    };
+    const p = cancelableProbe(() => undefined, activate);
+    await new Promise((r) => setTimeout(r, 0));
+    p.cancel();
+    await expect(p).rejects.toMatchObject({ name: 'CancelSdkError' });
+    expect(innerCancel).toHaveBeenCalledTimes(1);
   });
 });
