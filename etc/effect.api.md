@@ -2585,6 +2585,14 @@ type AuthorizationSearchResult = SearchQueryResponse & {
     items: Array<AuthorizationResult>;
 };
 
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "CamundaOptions"
+//
+// @public
+interface AuthProvider {
+    // (undocumented)
+    getAuthHeaders(): Promise<Record<string, string>>;
+}
+
 // @public (undocumented)
 type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC' | 'BEARER';
 
@@ -4206,6 +4214,8 @@ export const CamundaMetrics: {
 interface CamundaOptions {
     // @internal
     __camundaComponent?: 'CamundaCore' | 'CamundaClient';
+    // Warning: (ae-forgotten-export) The symbol "AuthProvider" needs to be exported by the entry point index.d.ts
+    authProvider?: AuthProvider;
     // (undocumented)
     clock?: Clock;
     // (undocumented)

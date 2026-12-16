@@ -2595,6 +2595,12 @@ export type AuthorizationSearchResult = SearchQueryResponse & {
     items: Array<AuthorizationResult>;
 };
 
+// @public
+export interface AuthProvider {
+    // (undocumented)
+    getAuthHeaders(): Promise<Record<string, string>>;
+}
+
 // @public (undocumented)
 interface AuthSdkError extends Error {
     // (undocumented)
@@ -3781,6 +3787,7 @@ export type CamundaKey<T extends string = string> = string & {
 export interface CamundaOptions {
     // @internal
     __camundaComponent?: 'CamundaCore' | 'CamundaClient';
+    authProvider?: AuthProvider;
     // (undocumented)
     clock?: Clock;
     // (undocumented)

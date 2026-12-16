@@ -2628,6 +2628,12 @@ type AuthorizationSearchResult = SearchQueryResponse & {
     items: Array<AuthorizationResult>;
 };
 
+// @public
+interface AuthProvider {
+    // (undocumented)
+    getAuthHeaders(): Promise<Record<string, string>>;
+}
+
 // @public (undocumented)
 type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC' | 'BEARER';
 
@@ -3817,6 +3823,8 @@ type CamundaKey<T extends string = string> = string & {
 export interface CamundaOptions {
     // @internal
     __camundaComponent?: 'CamundaCore' | 'CamundaClient';
+    // Warning: (ae-forgotten-export) The symbol "AuthProvider" needs to be exported by the entry point index.d.ts
+    authProvider?: AuthProvider;
     // (undocumented)
     clock?: Clock;
     // (undocumented)

@@ -1412,6 +1412,20 @@ CAMUNDA_REST_ADDRESS=http://nano.example:8080
 CAMUNDA_BEARER_TOKEN=<the NANOBPM_API_TOKEN value>
 ```
 
+Bring your own auth: pass an `authProvider` to plug in any scheme (custom token source, signed headers, etc.). Its `getAuthHeaders()` is called before every request, and each returned header the request does not already set is added. While a provider is set, `CAMUNDA_AUTH_STRATEGY` is not used for request headers (mTLS settings still apply). Caching and refreshing credentials is up to the provider.
+
+<!-- snippet-source: examples/readme.ts | regions: ReadmeCustomAuth -->
+```ts
+const camunda = createCamundaClient({
+  authProvider: {
+    // Called before every request; cache and refresh tokens here as needed.
+    async getAuthHeaders() {
+      return { Authorization: `Bearer ${await getMyToken()}` };
+    },
+  },
+});
+```
+
 OAuth (client credentials):
 
 ```

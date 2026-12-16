@@ -79,6 +79,24 @@ async function _readmeCustomFetch() {
 }
 
 // ---------------------------------------------------------------------------
+// Bring-your-own auth
+// ---------------------------------------------------------------------------
+
+async function _readmeCustomAuth(getMyToken: () => Promise<string>) {
+  //#region ReadmeCustomAuth
+  const camunda = createCamundaClient({
+    authProvider: {
+      // Called before every request; cache and refresh tokens here as needed.
+      async getAuthHeaders() {
+        return { Authorization: `Bearer ${await getMyToken()}` };
+      },
+    },
+  });
+  //#endregion ReadmeCustomAuth
+  void camunda;
+}
+
+// ---------------------------------------------------------------------------
 // Disable Retry
 // ---------------------------------------------------------------------------
 

@@ -617,7 +617,7 @@ export function createRedactor(
   } catch {
     prepared = undefined;
   }
-  return (text: string): string => {
+  const fn = (text: string): string => {
     const input = typeof text === 'string' ? text : '';
     if (!prepared) return REDACTED;
     try {
@@ -627,6 +627,9 @@ export function createRedactor(
       return REDACTED;
     }
   };
+  // Effective input cap (inputs longer than this are truncated), so callers can tell a
+  // secret match from truncation. 0 when preparation failed (every output is REDACTED).
+  return Object.assign(fn, { inputCap: prepared ? prepared.inputCap : 0 });
 }
 
 /** One-shot form of {@link createRedactor}. Never throws. */

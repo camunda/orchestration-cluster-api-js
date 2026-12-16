@@ -159,7 +159,13 @@ const FN = {
   // replaces a ReDoS-prone regex (code scanning #28/#29) took the core to ~188.05 KB.
   // 190 KB: deferred, lazily materialized stacks for retried/backpressure errors (#989)
   // took the core ~336 B over 189 KB (~189.3 KB).
-  coreBudget: 190 * 1024,
+  // 195 KB: bring-your-own auth provider (#4) — per-request provider headers, and the single
+  // redaction boundary that pins provider values for in-flight requests (SDK client and the
+  // Falcon topology probe) and sanitizes their errors/bodies — took the core to ~194.3 KB
+  // (198,960 B).
+  // 200 KB: merging main (Falcon leased activation, backpressure follow-ups) took the core to
+  // ~196 KB (200,756 B) with #4's changes.
+  coreBudget: 200 * 1024,
   opBudget: 96 * 1024,
 };
 
