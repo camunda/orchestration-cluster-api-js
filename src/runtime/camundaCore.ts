@@ -386,8 +386,18 @@ export class CamundaCore {
     const msg = read('message');
     const stack = read('stack');
     const cause = read('cause');
+    const name = read('name');
+    const code = read('code');
+    const errors = read('errors');
     const want: Record<string, unknown> = {};
     if (typeof msg === 'string') want.message = r(msg);
+    if (typeof name === 'string') want.name = r(name);
+    if (typeof code === 'string') want.code = r(code);
+    // Aggregate members are kept (retry classification inspects them) and sanitized recursively.
+    if (Array.isArray(errors)) {
+      const next = errors.map((x) => CamundaCore.#redactErrorChain(x, r, d + 1));
+      want.errors = next.every((x, i) => x === errors[i]) ? errors : next;
+    }
     if (typeof stack === 'string') want.stack = r(stack);
     if (cause !== undefined) want.cause = CamundaCore.#redactErrorChain(cause, r, d + 1);
     let ok = true;
@@ -402,10 +412,9 @@ export class CamundaCore {
     }
     if (ok) return e;
     const copy: any = new Error(typeof want.message === 'string' ? want.message : '');
-    const name = read('name');
-    if (typeof name === 'string') copy.name = r(name);
-    const code = read('code');
-    if (code !== undefined) copy.code = typeof code === 'string' ? r(code) : code;
+    if (typeof want.name === 'string') copy.name = want.name;
+    if (code !== undefined) copy.code = 'code' in want ? want.code : code;
+    if ('errors' in want) copy.errors = want.errors;
     copy.stack = typeof want.stack === 'string' ? want.stack : copy.stack;
     if ('cause' in want) copy.cause = want.cause;
     return copy;

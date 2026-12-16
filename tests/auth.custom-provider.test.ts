@@ -335,6 +335,53 @@ describe('authProvider round-3 review fixes', () => {
     }
   });
 
+  it('redacts name/code in place and keeps sanitized aggregate members on frozen errors', async () => {
+    for (const mode of ['inPlace', 'frozenAggregate'] as const) {
+      let n = 0;
+      const client = createCamundaClient({
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          const v = req.headers.get('x-access-token');
+          if (mode === 'inPlace') {
+            const e: any = new Error(`m ${v}`);
+            e.name = `N ${v}`;
+            e.code = `C ${v}`;
+            throw new Error('outer', { cause: e });
+          }
+          const a: any = new AggregateError(
+            [
+              Object.assign(new Error(`a ${v}`), { code: 'ECONNREFUSED' }),
+              Object.assign(new Error('b'), { code: 'ECONNRESET' }),
+            ],
+            `agg ${v}`
+          );
+          a.code = 'ECONNREFUSED';
+          throw new Error('outer', { cause: Object.freeze(a) });
+        },
+        env: {},
+        config: cfg,
+        authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': `nmval-${++n}-q` }) },
+      });
+      const err: any = await client.getTopology().then(
+        () => undefined,
+        (e) => e
+      );
+      for (let i = 0; i < 70; i++) await client.getAuthHeaders();
+      const c = err?.cause?.cause ?? err?.cause;
+      const dump = JSON.stringify([
+        c?.name,
+        c?.code,
+        c?.message,
+        c?.errors?.map((x: any) => x.message),
+      ]);
+      expect(dump, mode).not.toContain('nmval-1-q');
+      if (mode === 'frozenAggregate') {
+        expect(Array.isArray(c?.errors), mode).toBe(true);
+        expect(c.errors.map((x: any) => x.code)).toEqual(['ECONNREFUSED', 'ECONNRESET']);
+      }
+    }
+  });
+
   it('keeps large JSON error bodies valid and complete while redacting', async () => {
     const big = 'x'.repeat(200_000);
     const client = createCamundaClient({
