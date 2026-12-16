@@ -415,6 +415,35 @@ describe('authProvider round-3 review fixes', () => {
     };
     walk(err);
     expect(parts.join('|')).not.toContain('dpval-1-q');
+    // The subtree past the depth limit is a redacted placeholder, not the raw (or re-derived) error.
+    expect(parts.join('|')).toContain('[error chain truncated]');
+    expect(parts.join('|')).not.toContain('deep ');
+  });
+
+  it('redacts provider values on requests through client._fetch (Falcon topology probe path)', async () => {
+    let n = 0;
+    const client: any = createCamundaClient({
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const v = new Headers(init?.headers).get('x-access-token');
+        if (String(input).endsWith('/throw')) throw new Error(`probe ${v}`, { cause: `c ${v}` });
+        return new Response(JSON.stringify({ detail: `echo ${v}` }), { status: 500 });
+      },
+      env: {},
+      config: cfg,
+      authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': `prbval-${++n}-q` }) },
+    });
+    const h1 = await client.getAuthHeaders();
+    const err: any = await client._fetch('http://127.0.0.1:1/v2/throw', { headers: h1 }).then(
+      () => undefined,
+      (e: unknown) => e
+    );
+    const h2 = await client.getAuthHeaders();
+    const res: Response = await client._fetch('http://127.0.0.1:1/v2/topology', { headers: h2 });
+    const body = await res.text();
+    for (let i = 0; i < 70; i++) await client.getAuthHeaders();
+    expect(`${err?.message} ${err?.stack} ${String(err?.cause)}`).not.toContain('prbval-1-q');
+    expect(body).not.toContain('prbval-2-q');
+    expect(res.status).toBe(500);
   });
 
   it('sanitizes structured error metadata and keeps retry metadata', async () => {

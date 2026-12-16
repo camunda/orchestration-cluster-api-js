@@ -301,8 +301,18 @@ export class CamundaCore {
   /** Fetch wrapper (outermost) releasing a request's pinned provider secrets once it settles. */
   #pinningFetch(inner: (input: any, init?: any) => Promise<Response>) {
     return async (input: any, init?: any) => {
-      const pinned =
-        input && typeof input === 'object' ? this.#requestSecrets.get(input) : undefined;
+      let pinned = input && typeof input === 'object' ? this.#requestSecrets.get(input) : undefined;
+      // Requests that bypass the auth interceptor (Falcon's topology probe through
+      // `client._fetch`) carry provider headers too: pin the known provider values they hold.
+      if (!pinned && this.#authProvider) {
+        const vals = this.#providerValuesIn(input, init);
+        if (vals.length) {
+          const token = {};
+          this.#pinRequest(token, vals);
+          this.#requestSecrets.delete(token);
+          pinned = vals;
+        }
+      }
       try {
         if (!pinned) return await inner(input, init);
         // Redact everything derived from this request while its values are still pinned:
@@ -338,7 +348,7 @@ export class CamundaCore {
         return new Response(CamundaCore.#redactBody(raw, r), resInit);
       } finally {
         if (pinned) {
-          this.#requestSecrets.delete(input);
+          if (input && typeof input === 'object') this.#requestSecrets.delete(input);
           for (const v of pinned) {
             const n = (this.#pinnedSecrets.get(v) ?? 1) - 1;
             if (n <= 0) {
@@ -377,15 +387,8 @@ export class CamundaCore {
     if (!e || typeof e !== 'object') return e;
     const cur: any = e;
     if (d >= 8) {
-      // Beyond the depth limit: replace the subtree with a truncated, sanitized stand-in
-      // (no cause/errors/stack carried over) rather than returning it unsanitized.
-      let m: unknown;
-      try {
-        m = cur.message;
-      } catch {
-        m = undefined;
-      }
-      const t: any = new Error(`${typeof m === 'string' ? r(m) : ''} [error chain truncated]`);
+      // Beyond the depth limit: a redacted placeholder, never the raw subtree.
+      const t: any = new Error(`${REDACTED} [error chain truncated]`);
       t.stack = undefined;
       return t;
     }
@@ -505,6 +508,25 @@ export class CamundaCore {
       for (const x of CamundaCore.#secretVariants(v)) if (!values.includes(x)) values.push(x);
     }
     return values;
+  }
+  /** Known provider secret variants present in a request's headers (Request input and init). */
+  #providerValuesIn(input: any, init?: any): string[] {
+    const known = this.#knownProviderSecrets();
+    const out: string[] = [];
+    const scan = (h: unknown) => {
+      try {
+        if (!h) return;
+        new Headers(h as any).forEach((v) => {
+          for (const x of CamundaCore.#secretVariants(v))
+            if (known.includes(x) && !out.includes(x)) out.push(x);
+        });
+      } catch {
+        /* unreadable headers */
+      }
+    };
+    if (input instanceof Request) scan(input.headers);
+    scan(init?.headers);
+    return out;
   }
   #pinRequest(request: object, values: string[]): void {
     this.#requestSecrets.set(request, values);
@@ -672,9 +694,12 @@ export class CamundaCore {
         mirrorToLog: opts.telemetry?.mirrorToLog ?? autoMirror,
       });
     }
+    // Single redaction boundary for provider credentials: every request through `_fetch`
+    // (SDK client and Falcon's topology probe alike) is redacted here.
+    this._fetch = this.#pinningFetch(this._fetch ?? ((i: any, n: any) => fetch(i, n))) as any;
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: this.#pinningFetch(trackSend(this._fetch) as any) as any,
+      fetch: trackSend(this._fetch as any) as any,
       throwOnError: opts.throwOnError !== false,
       // Carry exact-address mode through to the path-level-servers resolver injected into
       // sdk.gen.ts (issue #573), so it never strips a user-supplied /v2 suffix. Not part of
@@ -849,9 +874,12 @@ export class CamundaCore {
         mirrorToLog: true,
       });
     }
+    // Single redaction boundary for provider credentials: every request through `_fetch`
+    // (SDK client and Falcon's topology probe alike) is redacted here.
+    this._fetch = this.#pinningFetch(this._fetch ?? ((i: any, n: any) => fetch(i, n))) as any;
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: this.#pinningFetch(trackSend(this._fetch) as any) as any,
+      fetch: trackSend(this._fetch as any) as any,
       throwOnError: next.throwOnError !== false,
       // See createClient() above: carry exact-address mode to the sdk.gen.ts resolver.
       restAddressExact: this._config.restAddressExact,
