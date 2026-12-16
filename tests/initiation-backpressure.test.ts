@@ -80,11 +80,15 @@ describe('initiating calls on 429/503', () => {
     for (const status of [429, 503]) {
       it(`${opId}: ${status} fails fast by default with a typed backpressure error`, async () => {
         const fetch = sequence([() => problem(status), () => ok(success)]);
-        const err: any = await call(client(fetch)).then(
+        const c = client(fetch);
+        expect(c.getBackpressureState().severity).toBe('healthy');
+        const err: any = await call(c).then(
           () => undefined,
           (e) => e
         );
         expect(fetch).toHaveBeenCalledTimes(1);
+        // Fail-fast still feeds the overload signal to the shared backpressure gate.
+        expect(c.getBackpressureState().severity).not.toBe('healthy');
         expect(isBackpressureSdkError(err)).toBe(true);
         expect(err.name).toBe('BackpressureSdkError');
         expect(err.status).toBe(status);

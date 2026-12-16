@@ -1190,6 +1190,8 @@ export class CamundaCore {
     // operation's outcome unknown, even if a later retry is answered (e.g. 400/503): the
     // generic retry executor surfaces only the last error, so record it here.
     let earlierAttemptMayHaveApplied = false;
+    // Error already fed to the backpressure gate by the classifier (avoid double counting).
+    let recordedErr: unknown;
     try {
       const result = await executeWithHttpRetry(
         async () => {
@@ -1205,8 +1207,14 @@ export class CamundaCore {
         this._log.scope(opId),
         (err) => {
           const decision = baseClassify(err) as any;
-          if (decision?.retryable && /backpressure|http-429/.test(decision.reason)) {
+          // Initiating 429/503 are overload signals whether or not they will be retried
+          // (fail-fast default), so feed them to the shared gate either way.
+          if (
+            (decision?.retryable && /backpressure|http-429/.test(decision.reason)) ||
+            (initiating && isInitiationBackpressureStatus(err))
+          ) {
             this._bp.recordBackpressure();
+            recordedErr = err;
           }
           return decision;
         },
@@ -1218,7 +1226,7 @@ export class CamundaCore {
       return result;
     } catch (e: any) {
       // Non-retryable or exhausted
-      if (e && (e as any).status && (e as any).status === 429) this._bp.recordBackpressure();
+      if (e && recordedErr !== e && (e as any).status === 429) this._bp.recordBackpressure();
       // Initiating call answered 429/503: typed backpressure error (fail fast by default, or
       // the opt-in retry budget was spent). An earlier attempt that may have been applied
       // makes the outcome unknown instead, which takes precedence.
