@@ -43,9 +43,11 @@ const DEFAULT_BUDGET = 8 * 1024;
 // measured ~625 KB.
 // Raised to 640 KB when #470 (HTTP retry telemetry, traceparent, /effect observability)
 // merged with #469 (Config-based effect layer): together the effect client measured ~638 KB.
-// Raised to 648 KB for the client-shared 401/403 activation backoff (#964): the effect
-// client measured ~642 KB.
-const CLIENT_BUDGET = 648 * 1024;
+// Raised to 672 KB when upstream added getCase (camunda/camunda c48a41876e): CI generates
+// from the live upstream spec, and ./effect layerFromConfig measured 655,509 B (640 KB + 149 B).
+// The extra headroom covers a few more upstream operations until the spec is synced by PR (#988).
+// The client-shared 401/403 activation backoff (#964) adds ~2 KB and fits in this headroom.
+const CLIENT_BUDGET = 672 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).

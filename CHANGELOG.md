@@ -1,3 +1,10 @@
+# [11.0.0-alpha.47](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.46...v11.0.0-alpha.47) (2026-12-16)
+
+
+### Features
+
+* add example coverage for getCase ([#996](https://github.com/camunda/orchestration-cluster-api-js/issues/996)) ([6e3d54e](https://github.com/camunda/orchestration-cluster-api-js/commit/6e3d54ebfdf2cad528c5aa6c0cb2483f62c3a8f2)), closes [#990](https://github.com/camunda/orchestration-cluster-api-js/issues/990) [#988](https://github.com/camunda/orchestration-cluster-api-js/issues/988)
+
 # [11.0.0-alpha.46](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.45...v11.0.0-alpha.46) (2026-12-15)
 
 
