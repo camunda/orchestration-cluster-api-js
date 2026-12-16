@@ -483,6 +483,58 @@ describe('authProvider round-3 review fixes', () => {
     expect(out).toContain('-104');
   });
 
+  it('does not leak secrets through inherited or own serialization hooks of custom errors', async () => {
+    const inspect = Symbol.for('nodejs.util.inspect.custom');
+    for (const mode of [
+      'inheritedToJSON',
+      'inheritedInspect',
+      'inheritedToString',
+      'ownToJSON',
+    ] as const) {
+      let n = 0;
+      const client = createCamundaClient({
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          const v = req.headers.get('x-access-token');
+          class Leaky extends Error {
+            #tok = v;
+            toJSON() {
+              return { tok: this.#tok };
+            }
+            [inspect]() {
+              return `tok ${this.#tok}`;
+            }
+            override toString() {
+              return `tok ${this.#tok}`;
+            }
+          }
+          const e: any = mode === 'ownToJSON' ? new Error('boom') : new Leaky('boom');
+          if (mode === 'ownToJSON') e.toJSON = () => ({ tok: v });
+          e.code = 'ECONNRESET';
+          throw new Error('outer', { cause: e });
+        },
+        env: {},
+        config: cfg,
+        authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': `hkval-${++n}-q` }) },
+      });
+      const err: any = await client.getTopology().then(
+        () => undefined,
+        (e) => e
+      );
+      for (let i = 0; i < 70; i++) await client.getAuthHeaders();
+      let out = '';
+      for (let c: any = err, d = 0; c && d < 8; c = c.cause, d++) {
+        const fn = c[inspect];
+        out += JSON.stringify(c) + String(c) + (typeof fn === 'function' ? String(fn.call(c)) : '');
+      }
+      expect(out, mode).not.toContain('hkval-1-q');
+      // Retry metadata survives somewhere in the sanitized chain.
+      const codes: unknown[] = [];
+      for (let x: any = err, d = 0; x && d < 8; x = x.cause, d++) codes.push(x.code);
+      expect(codes, mode).toContain('ECONNRESET');
+    }
+  });
+
   it('keeps large JSON error bodies valid and complete while redacting', async () => {
     const big = 'x'.repeat(200_000);
     const client = createCamundaClient({

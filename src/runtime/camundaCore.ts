@@ -537,7 +537,16 @@ export class CamundaCore {
       const safe = redactDeep(v, r);
       if (safe !== v) extra.push([k, safe]);
     }
-    let ok = true;
+    // Serialization/inspection hooks (own or inherited) and private state of user-defined
+    // Error subclasses can expose secrets the redaction above cannot see. Only plain built-in
+    // errors are rewritten in place; anything else becomes a sanitized plain-Error copy.
+    const hooks: (string | symbol)[] = [
+      'toJSON',
+      'toString',
+      Symbol.for('nodejs.util.inspect.custom'),
+    ];
+    for (const k of keys) if (hooks.includes(k) && !drop.includes(k)) drop.push(k);
+    let ok = CamundaCore.#isBuiltinError(cur);
     for (const k of drop) {
       try {
         delete cur[k];
@@ -583,6 +592,7 @@ export class CamundaCore {
     for (const [k, v] of extra) if (typeof k === 'string') copy[k] = v;
     for (const k of keys) {
       if (typeof k !== 'string' || handled.has(k) || drop.includes(k)) continue;
+      if (typeof cur[k] === 'function') continue;
       if (extra.some(([x]) => x === k)) continue;
       try {
         copy[k] = cur[k]; // already verified unchanged by redaction
@@ -591,6 +601,27 @@ export class CamundaCore {
       }
     }
     return copy;
+  }
+  /** True when `e`'s prototype is a built-in Error prototype (no user-defined hooks or private state). */
+  static #isBuiltinError(e: object): boolean {
+    let proto: unknown;
+    try {
+      proto = Object.getPrototypeOf(e);
+    } catch {
+      return false;
+    }
+    const builtins: unknown[] = [
+      Error.prototype,
+      TypeError.prototype,
+      RangeError.prototype,
+      SyntaxError.prototype,
+      ReferenceError.prototype,
+      EvalError.prototype,
+      URIError.prototype,
+    ];
+    if (typeof AggregateError !== 'undefined') builtins.push(AggregateError.prototype);
+    if (typeof DOMException !== 'undefined') builtins.push(DOMException.prototype);
+    return builtins.includes(proto);
   }
   /** Called by the auth interceptor with the outgoing request and the provider secrets it carries. */
   static #providerValues(hdrs: Record<string, string> | undefined): string[] {
