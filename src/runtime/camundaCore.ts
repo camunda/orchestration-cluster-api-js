@@ -339,37 +339,40 @@ export class CamundaCore {
         // Read through an explicit reader so cancel() can abort a pending read: once text()
         // locks the body, body.cancel() rejects and the stalled read (and r) would stay alive.
         let reader: ReadableStreamDefaultReader<Uint8Array> | undefined = res.body.getReader();
-        const body = new ReadableStream<Uint8Array>({
-          async pull(c) {
-            const rd = reader as ReadableStreamDefaultReader<Uint8Array>;
-            const red = r as (t: string) => string;
-            try {
-              const dec = new TextDecoder();
-              let raw = '';
-              for (;;) {
-                const { done, value } = await rd.read();
-                if (done) break;
-                raw += dec.decode(value, { stream: true });
+        const body = new ReadableStream<Uint8Array>(
+          {
+            async pull(c) {
+              const rd = reader as ReadableStreamDefaultReader<Uint8Array>;
+              const red = r as (t: string) => string;
+              try {
+                const dec = new TextDecoder();
+                let raw = '';
+                for (;;) {
+                  const { done, value } = await rd.read();
+                  if (done) break;
+                  raw += dec.decode(value, { stream: true });
+                }
+                raw += dec.decode();
+                if (reader === undefined) return; // cancelled while reading
+                c.enqueue(new TextEncoder().encode(CamundaCore.#redactBody(raw, red)));
+                c.close();
+              } catch (e) {
+                // Keep the status (retry / not-found classification): the body read rejects instead.
+                if (reader !== undefined) c.error(CamundaCore.#redactErrorChain(e, red));
+              } finally {
+                reader = undefined;
+                r = undefined;
               }
-              raw += dec.decode();
-              if (reader === undefined) return; // cancelled while reading
-              c.enqueue(new TextEncoder().encode(CamundaCore.#redactBody(raw, red)));
-              c.close();
-            } catch (e) {
-              // Keep the status (retry / not-found classification): the body read rejects instead.
-              if (reader !== undefined) c.error(CamundaCore.#redactErrorChain(e, red));
-            } finally {
+            },
+            cancel(reason) {
+              const rd = reader;
               reader = undefined;
               r = undefined;
-            }
+              return rd?.cancel(reason).catch(() => {});
+            },
           },
-          cancel(reason) {
-            const rd = reader;
-            reader = undefined;
-            r = undefined;
-            return rd?.cancel(reason).catch(() => {});
-          },
-        });
+          { highWaterMark: 0 }
+        ); // demand-driven: an unread body never reads the transport
         return new Response(body, resInit);
       } finally {
         if (pinned) this.#releasePins(pinned);
