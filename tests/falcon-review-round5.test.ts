@@ -22,9 +22,9 @@ async function connected() {
 
 describe('every REST job action of a Falcon socket stays on its endpoint', () => {
   it.each([
-    ['completeJob', { jobKey: '1', variables: {}, jobLeaseToken: 'L' }],
-    ['failJob', { jobKey: '1', retries: 1, errorMessage: 'x', jobLeaseToken: 'L' }],
-    ['throwJobError', { jobKey: '1', errorCode: 'E', jobLeaseToken: 'L' }],
+    ['completeJob', { jobKey: '1', variables: {}, unknownField: 'x' }],
+    ['failJob', { jobKey: '1', retries: 1, errorMessage: 'x', unknownField: 'x' }],
+    ['throwJobError', { jobKey: '1', errorCode: 'E', unknownField: 'x' }],
     ['cancelProcessInstance', { processInstanceKey: '9' }],
     ['updateJob', { jobKey: '1', changeset: { retries: 1 } }],
   ])('%s uses the address bound at selection, not the current one', async (op, req) => {
