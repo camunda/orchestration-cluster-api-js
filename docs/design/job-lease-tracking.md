@@ -26,8 +26,9 @@ Today (after https://github.com/camunda/orchestration-cluster-api-js/pull/917):
   `ActivationGenerations`): a newer activation of the same job key, received by the same
   worker, stops retries of the older one.
 
-Residual window (see rule 9 in section 3): fencing by this client stops it from *acting* on
-a newer activation, but an unfenced retry already sent with an unknown outcome can still
+Residual window (see rule 9 in section 3): fencing by this client stops it from *retrying*
+commands for a newer activation (the handler still runs and may send its first unfenced
+command), but an unfenced retry already sent with an unknown outcome can still
 apply server-side to a later activation of the same key, even one this client polls itself.
 Only lease-token (fenced) commands remove that window, for same-client and cross-client
 cases alike.
@@ -438,7 +439,10 @@ Rules:
    (REST poll of any worker kind on this client; Falcon subscribe) until that retry settles
    with a known outcome. If it never settles (unknown outcome), the gate converts into the
    sticky per-type `lost` fence of rule 10 and polling resumes, but every handle for that
-   type registers closed, so this client never *acts* on a later activation of K. That
+   type registers closed, so this client never *retries* a command for a later activation
+   of K. A closed handle is still dispatched (rule 3) and may send its first unfenced
+   command (section 3.2); registering closed only refuses retries, it does not suppress
+   the handler or that first command. That
    does **not** stop the timed-out retry itself: it is already on the wire and may still
    apply server-side after the resumed poll reactivated K, failing or completing the new
    activation. No client-side rule can prove an unknown-outcome request unable to apply
@@ -681,7 +685,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T9 | two manual activations of K, enrich newer first then older | older handle not latest; refused |
 | T11-newer-first | activation A held; plain `failJob` releases A; B activated and delivered; A delivered | both closed; neither retried |
 | T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
-| T11-retry-before-poll | Q's unfenced fail applies, reply lost; Q retry sent; a same-client poll for the type is due before the retry settles | poll send deferred until retry settles; on unknown outcome, `lost` fence raised and the later activation of K registers closed. Variant: the timed-out retry is then applied by the mock broker *after* the resumed poll reactivates K — assert the handler for the new activation is never invoked, no client command is sent for it, and the limitation is surfaced (warning log naming K and recommending lease tokens); the test documents that the server-side effect on the new activation is not prevented |
+| T11-retry-before-poll | Q's unfenced fail applies, reply lost; Q retry sent; a same-client poll for the type is due before the retry settles | poll send deferred until retry settles; on unknown outcome, `lost` fence raised and the later activation of K registers closed. Variant: the timed-out retry is then applied by the mock broker *after* the resumed poll reactivates K — assert the new activation's handle is closed (its handler is dispatched and its first command sent, but a retry of that command after 429/reset is refused), and the limitation is surfaced (warning log naming K and recommending lease tokens); the test documents that the server-side effect on the new activation is not prevented |
 | T11-poll-pending-before | P's long poll sent **before** Q's first fail attempt; that attempt applies but its response is lost; Q retry attempted while P held; P then delivers K | retry refused while P outstanding |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
 | T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll is sent, the stub activates K and the response is lost (reset, and abort variant with a late body); fake clock advanced 24 h; then a later poll returns K | handler never invoked for the lost response; A's retry refused before and after the clock advance (sticky `lost`); after the lost lease the later poll delivers K exactly once (handler call count 1) with a higher generation; different-address `configure()` lowers `lost`, same-address keeps it |
