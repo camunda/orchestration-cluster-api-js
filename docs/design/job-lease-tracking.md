@@ -432,8 +432,14 @@ Rules:
    (REST poll of any worker kind on this client; Falcon subscribe) until that retry settles
    with a known outcome. If it never settles (unknown outcome), the gate converts into the
    sticky per-type `lost` fence of rule 10 and polling resumes, but every handle for that
-   type registers closed, so no later activation can be the target of a stale unfenced
-   retry. Registration cannot retract a command already on the wire; deferring the send is
+   type registers closed, so this client never *acts* on a later activation of K. That
+   does **not** stop the timed-out retry itself: it is already on the wire and may still
+   apply server-side after the resumed poll reactivated K, failing or completing the new
+   activation. No client-side rule can prove an unknown-outcome request unable to apply
+   (keeping sends blocked forever would stall the type), so this residual window is a
+   **documented same-client limitation**: an unknown-outcome unfenced retry can land on a
+   later activation of the same key. Users who need that guarantee must use lease-token
+   (fenced) commands, which the broker rejects against a newer activation. Registration cannot retract a command already on the wire; deferring the send is
    the only client-side coordination, and it is per client: another client (or process)
    polling the same type is outside this guarantee and needs fenced commands (documented
    limitation).
@@ -665,7 +671,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T9 | two manual activations of K, enrich newer first then older | older handle not latest; refused |
 | T11-newer-first | activation A held; plain `failJob` releases A; B activated and delivered; A delivered | both closed; neither retried |
 | T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
-| T11-retry-before-poll | Q's unfenced fail applies, reply lost; Q retry sent; a same-client poll for the type is due before the retry settles | poll send deferred until retry settles; on unknown outcome, `lost` fence raised and the later activation of K registers closed |
+| T11-retry-before-poll | Q's unfenced fail applies, reply lost; Q retry sent; a same-client poll for the type is due before the retry settles | poll send deferred until retry settles; on unknown outcome, `lost` fence raised and the later activation of K registers closed. Variant: the timed-out retry is then applied by the mock broker *after* the resumed poll reactivates K — assert the handler for the new activation is never invoked, no client command is sent for it, and the limitation is surfaced (warning log naming K and recommending lease tokens); the test documents that the server-side effect on the new activation is not prevented |
 | T11-poll-pending-before | P's long poll sent **before** Q's first fail attempt; that attempt applies but its response is lost; Q retry attempted while P held; P then delivers K | retry refused while P outstanding |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
 | T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll is sent, the stub activates K and the response is lost (reset, and abort variant with a late body); fake clock advanced 24 h; then a later poll returns K | handler never invoked for the lost response; A's retry refused before and after the clock advance (sticky `lost`); after the lost lease the later poll delivers K exactly once (handler call count 1) with a higher generation; different-address `configure()` lowers `lost`, same-address keeps it |
