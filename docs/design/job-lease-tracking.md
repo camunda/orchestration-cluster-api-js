@@ -509,6 +509,22 @@ Rules:
      retries on activation handles of that job type are refused for the client's lifetime
      (until the reset rule). Fenced commands are unaffected, and handle-less direct commands
      keep their compatibility path (3.4).
+11. **Response-processing failures never lose track of activations.** A response that
+   arrives (HTTP success) but whose processing throws — body parse/validation error,
+   enrichment or registration error, a throwing dispatch/queue step, a worker callback that
+   throws — must not leave activated keys untracked. Design:
+   - As soon as a body is read, the **raw job keys** (and job type) are extracted with a
+     minimal, non-validating scan and recorded against the attempt's `seq` **before** schema
+     validation, enrichment or dispatch. Registration of handles then proceeds per rule 1.
+   - Processing runs in a `try/finally`. In the `finally`, every recorded key that did not
+     reach a registered handle is handled as a lost activation (rule 10): the per-type sticky
+     `lost` reason is raised, **then** the attempt is dropped from the outstanding table (same
+     ordering as rule 10, so no instant is unguarded). If the key scan itself fails (body not
+     parseable at all), the attempt is treated as unknown outcome and raises `lost` for the
+     request's job type.
+   - Any retry decision taken after such a failure (the worker's next poll, an unfenced
+     fail/error retry on an older handle of the same type) therefore goes through the
+     per-type loss fence (`isRetryFenced`); nothing on this path is fail-open.
 
 Failure cases handled:
 
@@ -526,6 +542,7 @@ Failure cases handled:
 | T11 | A's activation response delayed; B (newer) received first; A arrives before its deadline | overlap detection → both closed (rule 7); retry attempted before the held response → refused (rule 9) |
 | T12 | Falcon push activation of a key an older REST handle holds | registered at frame receipt on the client registry (rule 8) |
 | T13 | Activation response lost (timeout/abort/reset) after the broker activated K, including a lost first attempt followed by a successful retry attempt of the same call | no handler gets K from that call; K recovered by lease expiry and delivered once by a later activation; per-attempt tracking raises the coalesced sticky `lost` reason for K's type, so older unfenced unknown-outcome retries are refused until the reset rule (rule 10) |
+| T15 | Activation response received but processing throws (parse/validation, enrichment, registration, dispatch, callback) | keys recorded before processing; `finally` raises sticky `lost` for the type before dropping the attempt (rule 11); later retries fenced |
 | T10 | Raw job object built by the caller, not from the client | no handle → fail closed on the unknown-outcome path; a 429/503 uses the bare-key lookup (3.4) |
 
 Alternatives considered:
@@ -715,6 +732,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T13-delayed-server | attempt with `requestTimeout` 20 s and a 15 s simulated admission delay, K activated at 19 s of the poll, lease 30 s; also `requestTimeout: 0`, missing and negative values | A's retry refused at every fake-clock point (including 51 s and 64 s after send): no client-computed expiry lowers the fence |
 | T14-falcon-stop-before-frame | Falcon stream activates K on the broker, stream stopped before the frame is delivered; older REST handle of K gets 429/reset | not retried: stop raised the sticky `lost` fence before the stream guard was removed |
 | T13-bounded | 10 000 failed polls over a few job types, then over more job types than the cap | one coalesced `lost` reason per type (storage independent of failure count); past the cap a single `lost:overflow` reason fences every type |
+| T15-process-throws | gen 1 of K held by A; A's unfenced fail resets; B's poll returns K but the response handler is made to throw after activation (variants: schema validation throws, enrichment throws, dispatch/queue throws, body unparseable) | K recorded for the attempt before the throw; `lost` raised for K's type before the attempt leaves the outstanding table; A's retry refused; B's next poll proceeds and a later activation of K registers closed for older handles; no handler invoked twice |
 | T10 | hand-built raw job enriched, key never seen | reset: not retried; 429: retried as today (compatibility path); key previously tracked: resolved by lookup, fenced |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
 
