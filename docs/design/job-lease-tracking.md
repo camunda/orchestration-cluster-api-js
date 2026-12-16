@@ -209,11 +209,12 @@ Rules:
    one counts until its results are registered or the call has failed/been aborted, so it
    can no longer register anything. Time alone
    (`max(old deadlines)`) never retires it. `uncertain` is cleared only by confirmed
-   **permanent removal** of the job: a successful `complete`, a `throwError` that was
-   caught, or a `fail` acknowledged with `retries: 0` and no retry back-off. A successful
-   `fail` with retries left (or with a back-off) only releases the activation — the job can
-   be re-activated and an unknown update can still apply — so it does **not** clear
-   `uncertain` or by `configure()`; otherwise the entry stays until the pending-map cap, which
+   **permanent removal** of the job: a successful `complete`, or a `throwError` that was
+   caught by a boundary event. **No `fail` acknowledgement clears it**: a `fail` with
+   retries left (or a back-off) lets the job be re-activated, and a `fail` with
+   `retries: 0` raises a recoverable incident (`jobs.yaml`; `incidents.yaml`), after which
+   restoring retries and resolving the incident reopens the same key while an unknown
+   update may still apply. `uncertain` is otherwise cleared only by `configure()`; otherwise the entry stays until the pending-map cap, which
    raises the barrier (rule 6). A closed handle still works for fenced commands and
    for the first unfenced attempt; only retries after an unknown outcome are refused.
 4. A failed `updateJob` (proven not applied: 4xx before the change, or 429/503) still
@@ -230,10 +231,12 @@ Rules:
    until it reports **all items processed** — a terminal state alone is not enough, since
    `COMPLETED`/`PARTIALLY_COMPLETED`/`FAILED` may be reported with a null `endDate` while
    items remain (`batch-operations.yaml`); completion evidence is a non-null `endDate`
-   and processed + failed item counts equal to the total. A `CANCELED` (or suspended)
-   batch is not completion: items already processed may have applied and the rest never
-   will, but which is unknown to us, so the reason is kept for one full activation timeout
-   after the cancel is observed with no items in flight, then lowered) **and** rule 3's "request sent before settle" check passes for
+   and processed + failed item counts equal to the total. A `CANCELED` batch is not
+   completion: items already processed may have applied and the rest never will, but which
+   is unknown to us, so the reason is kept for one full activation timeout after the cancel
+   is observed with no items in flight, then lowered. A **suspended** batch can resume and
+   apply its remaining updates (`batch-operations.yaml`), so suspension never starts that
+   timer: the reason is kept until confirmed completion or confirmed cancellation) **and** rule 3's "request sent before settle" check passes for
    each handle. If the submission outcome is unknown (no batch key), completion can never
    be established: the barrier stays up until `configure()` or client disposal. This
    over-closes, which only disables unfenced retries after unknown outcomes.
@@ -270,7 +273,8 @@ Failure cases handled:
 | S15 | Batch completes; activation requested afterwards | barrier lowered; handle open |
 | S16 | Handle registered while the barrier is up, checked after it is lowered | stays closed (rule 6) |
 | S17 | Two batches outstanding, or a batch plus pending-map overflow; one reason clears | barrier stays up until every reason clears (rule 6) |
-| S18 | Unknown update, then a successful `fail` with retries left; key re-activated | `fail` releases but does not remove the job → `uncertain` kept → closed |
+| S18 | Unknown update, then a successful `fail` (retries left, or retries 0 → incident); key re-activated after retries restored / incident resolved | no `fail` removes the job → `uncertain` kept → closed |
+| S18a | Batch suspended, then resumed after more than one activation timeout | suspension keeps the `batch:<key>` reason → new handles closed until completion or confirmed cancel |
 | S19 | Batch reports terminal state with null `endDate` / unprocessed items | barrier kept until all items processed |
 
 Alternatives considered:
@@ -384,7 +388,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S6 | `updateJob` 400 | still closed |
 | S7 | timeout extended | closed (documented) |
 | S9 | job released, then re-activated before retirement | new gen closed |
-| S10 | `updateJob` reset (unknown); advance clock past all old deadlines; re-activate K | closed; stays closed until K is permanently removed (complete, caught `throwError`, or `fail` with retries 0 and no back-off); `fail` with retries left does not clear it |
+| S10 | `updateJob` reset (unknown); advance clock past all old deadlines; re-activate K | closed; stays closed until K is permanently removed (complete or caught `throwError`); no `fail` clears it |
 | S11 | activation request sent; `updateJob` succeeds; retirement attempted with **no** existing handles; activation response delivered after | pending invalidation not retired; registered closed |
 | S12 | `updateJob` succeeds; activation request sent after; old handles released | registered open |
 | S13 | batch created (status RUNNING); new key K2 activated | K2 closed |
@@ -392,7 +396,8 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S15 | batch status polled to COMPLETED; activation requested afterwards | open |
 | S16 | batch RUNNING; K3 activated (registered closed); batch polled to COMPLETED; K3 fail gets a reset | K3 not retried |
 | S17 | batches B1 and B2 running; B1 completes; new activation; then B2 completes; new activation | first closed, second open; same with B1 + overflow reason |
-| S18 | `updateJob` reset (unknown); `fail` K with retries 2 succeeds; re-activate K | closed (`uncertain` kept); `fail` retries 0 → cleared |
+| S18 | `updateJob` reset (unknown); `fail` K with retries 2 succeeds; re-activate K; then `fail` retries 0, restore retries, resolve incident, re-activate K | closed both times (`uncertain` kept after every `fail`) |
+| S18a | batch update; mock status SUSPENDED for 2× activation timeout, then ACTIVE, then completed | barrier up throughout suspension; new handle closed; lowered only after completion evidence |
 | S19 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; cancel lowers only after one activation timeout |
 | order: invalidate before send | fetch stub asserts registry state when the `updateJob` request arrives | already invalidated |
 | class: every timeout-changing path | parameterized over `job.modifyJobTimeout`, `client.updateJob`, thread `clientProxy` `updateJob`, `updateJobsBatchOperation`, Effect client `updateJob` | each invalidates |
