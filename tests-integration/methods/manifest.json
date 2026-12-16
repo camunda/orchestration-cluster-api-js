@@ -1,6 +1,6 @@
 {
-  "operations": 255,
-  "tests": 258,
+  "operations": 256,
+  "tests": 259,
   "missing": [],
   "ignored": [],
   "files": [
@@ -83,6 +83,7 @@
     "getAuthentication.test.ts",
     "getAuthorization.test.ts",
     "getBatchOperation.test.ts",
+    "getCase.test.ts",
     "getClock.test.ts",
     "getClusterExportingStatus.test.ts",
     "getClusterRebalance.test.ts",
