@@ -1,3 +1,10 @@
+# [11.0.0-alpha.50](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.49...v11.0.0-alpha.50) (2026-12-16)
+
+
+### Features
+
+* **falcon:** support leased activation over Falcon ([#1020](https://github.com/camunda/orchestration-cluster-api-js/issues/1020)) ([3be7586](https://github.com/camunda/orchestration-cluster-api-js/commit/3be7586e9e8cf33c85c5338d782698ff53b2f93e))
+
 # [11.0.0-alpha.49](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.48...v11.0.0-alpha.49) (2026-12-16)
 
 
