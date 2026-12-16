@@ -3688,8 +3688,6 @@ class CamundaCore {
     // (undocumented)
     protected _auth: ReturnType<typeof createAuthFacade>;
     // (undocumented)
-    protected _authProvider?: AuthProvider;
-    // (undocumented)
     protected _baseFetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "BackpressureManager" needs to be exported by the entry point index.d.ts
     //

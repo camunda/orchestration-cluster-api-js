@@ -4037,10 +4037,6 @@ class CamundaCore {
     //
     // (undocumented)
     protected _auth: ReturnType<typeof createAuthFacade>;
-    // Warning: (ae-forgotten-export) The symbol "AuthProvider" needs to be exported by the entry point index.d.cts
-    //
-    // (undocumented)
-    protected _authProvider?: AuthProvider;
     // (undocumented)
     protected _baseFetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "BackpressureManager" needs to be exported by the entry point index.d.cts
@@ -4214,6 +4210,7 @@ export const CamundaMetrics: {
 interface CamundaOptions {
     // @internal
     __camundaComponent?: 'CamundaCore' | 'CamundaClient';
+    // Warning: (ae-forgotten-export) The symbol "AuthProvider" needs to be exported by the entry point index.d.cts
     authProvider?: AuthProvider;
     // (undocumented)
     clock?: Clock;

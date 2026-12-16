@@ -140,3 +140,57 @@ describe('authProvider review fixes', () => {
     for (const e of errs) expect(e).not.toMatch(/secret-token-\d-xyz/);
   });
 });
+
+describe('authProvider round-2 review fixes', () => {
+  const ok = async () =>
+    new Response(
+      JSON.stringify({
+        brokers: [],
+        clusterSize: 1,
+        partitionsCount: 1,
+        replicationFactor: 1,
+        gatewayVersion: '8.9.0',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  const cfg = { CAMUNDA_REST_ADDRESS: 'http://127.0.0.1:1/v2' } as any;
+
+  it('does not expose a stateful provider via inspection or serialization', () => {
+    const provider = { cached: 'stateful-secret-xyz', getAuthHeaders: async () => ({ A: 'v' }) };
+    const client = createCamundaClient({ fetch: ok, config: cfg, authProvider: provider });
+    const { inspect } = require('node:util');
+    expect(inspect(client, { depth: 6, showHidden: true })).not.toContain('stateful-secret-xyz');
+    expect(Object.values(client as any)).not.toContain(provider);
+    let json = '';
+    try {
+      json = JSON.stringify(client);
+    } catch {}
+    expect(json).not.toContain('stateful-secret-xyz');
+  });
+
+  it('redacts whitespace-normalized provider values', async () => {
+    const client = createCamundaClient({
+      fetch: ok,
+      config: cfg,
+      authProvider: { getAuthHeaders: async () => ({ 'X-Key': '  padded-cred-123  ' }) },
+    });
+    await client.getAuthHeaders();
+    const redact = (client as any)._outputRedactor();
+    expect(redact('echo padded-cred-123 end')).not.toContain('padded-cred-123');
+  });
+
+  it('keeps every concurrent request secret redacted', async () => {
+    let n = 0;
+    const client = createCamundaClient({
+      fetch: ok,
+      config: cfg,
+      authProvider: {
+        getAuthHeaders: async () => ({ Authorization: `Custom concurrent-tok-${++n}` }),
+      },
+    });
+    await Promise.all([client.getAuthHeaders(), client.getAuthHeaders(), client.getAuthHeaders()]);
+    const redact = (client as any)._outputRedactor();
+    for (const i of [1, 2, 3])
+      expect(redact(`x Custom concurrent-tok-${i} y`)).not.toContain(`concurrent-tok-${i}`);
+  });
+});

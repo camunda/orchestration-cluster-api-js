@@ -233,14 +233,16 @@ export class CamundaCore {
     oauth: { oauthUrl: '', timeoutMs: 0, retry: { max: 0, baseDelayMs: 0 } } as any,
     tokenAudience: '',
   } as any);
-  protected _authProvider?: AuthProvider;
+  /** ECMAScript-private so a stateful provider's cached credentials never surface via inspection/serialization. */
+  #authProvider?: AuthProvider;
   /**
-   * Header values the auth provider returned recently (current + previous set, so a value
-   * rotated out mid-flight is still redacted). Replaced, never mutated, so identity
+   * Header values the auth provider returned recently: a bounded window of the most recent
+   * distinct values (raw and HTTP-whitespace-trimmed, since `Headers.set()` trims), so values
+   * from concurrent in-flight requests stay redacted. Replaced, never mutated, so identity
    * changes invalidate the redactor cache.
    */
   #providerSecrets: readonly string[] = [];
-  #providerLastSet: readonly string[] = [];
+  static readonly #PROVIDER_SECRET_WINDOW = 64;
 
   /** With a provider set, built-in strategy credentials are unused: hydrate as NONE so they are not required. */
   private static _providerOverrides<T extends object>(overrides: T, provider?: AuthProvider): T {
@@ -368,7 +370,7 @@ export class CamundaCore {
       redactor: () => this._outputRedactor(),
     });
     this._telemetryHooks = opts.telemetry?.hooks;
-    this._authProvider = opts.authProvider;
+    this.#authProvider = opts.authProvider;
     const baseFetch = opts.fetch;
     this._baseFetch = baseFetch;
     // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
@@ -418,7 +420,7 @@ export class CamundaCore {
     const authedClient = this._client;
     installAuthInterceptor(
       authedClient,
-      () => (this._authProvider ? 'CUSTOM' : this._config.auth.strategy),
+      () => (this.#authProvider ? 'CUSTOM' : this._config.auth.strategy),
       () => this.getAuthHeaders(),
       () => this._client === authedClient
     );
@@ -524,7 +526,7 @@ export class CamundaCore {
       ? wrapSecretOverrides({ ...this._getOverrides(), ...(next.config ?? {}), ...structured })
       : this._getOverrides();
     const { config } = hydrateConfig({
-      overrides: CamundaCore._providerOverrides(candidate, next.authProvider ?? this._authProvider),
+      overrides: CamundaCore._providerOverrides(candidate, next.authProvider ?? this.#authProvider),
       env: next.env,
     });
     if (merged) this._setOverrides(candidate);
@@ -532,7 +534,7 @@ export class CamundaCore {
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
-    if (next.authProvider) this._authProvider = next.authProvider;
+    if (next.authProvider) this.#authProvider = next.authProvider;
     if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;
     // Update logger level / transport if provided, else apply config log level. Done before the
     // mTLS dispatcher is built so its weak-key warning goes to the new logger settings.
@@ -585,7 +587,7 @@ export class CamundaCore {
     const authedClient = this._client;
     installAuthInterceptor(
       authedClient,
-      () => (this._authProvider ? 'CUSTOM' : this._config.auth.strategy),
+      () => (this.#authProvider ? 'CUSTOM' : this._config.auth.strategy),
       () => this.getAuthHeaders(),
       () => this._client === authedClient
     );
@@ -632,17 +634,19 @@ export class CamundaCore {
 
   // Auth helpers
   async getAuthHeaders(): Promise<Record<string, string>> {
-    if (this._authProvider) {
-      const hdrs = await this._authProvider.getAuthHeaders();
-      const values = Object.values(hdrs ?? {}).filter(
-        (v): v is string => typeof v === 'string' && v.length > 0
-      );
-      const same =
-        values.length === this.#providerLastSet.length &&
-        values.every((v, i) => v === this.#providerLastSet[i]);
-      if (!same) {
-        this.#providerSecrets = [...new Set([...values, ...this.#providerLastSet])];
-        this.#providerLastSet = values;
+    if (this.#authProvider) {
+      const hdrs = await this.#authProvider.getAuthHeaders();
+      const values: string[] = [];
+      for (const v of Object.values(hdrs ?? {})) {
+        if (typeof v !== 'string') continue;
+        for (const x of [v, v.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '')]) {
+          if (x.length > 0 && !values.includes(x)) values.push(x);
+        }
+      }
+      const known = this.#providerSecrets;
+      if (values.some((v) => !known.includes(v))) {
+        const merged = [...values, ...known.filter((k) => !values.includes(k))];
+        this.#providerSecrets = merged.slice(0, CamundaCore.#PROVIDER_SECRET_WINDOW);
       }
       return hdrs;
     }
