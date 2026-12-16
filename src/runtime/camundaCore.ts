@@ -100,7 +100,9 @@ export interface CamundaOptions {
    * Bring-your-own authentication. When set, the SDK calls `authProvider.getAuthHeaders()`
    * before every HTTP request and adds each returned header that the request does not
    * already carry. The configured `CAMUNDA_AUTH_STRATEGY` (BASIC / BEARER / OAUTH / NONE) is
-   * not used for request headers while a provider is set; mTLS settings still apply.
+   * not used while a provider is set (its credentials are not required, and the hydrated
+   * config reports `NONE`); mTLS settings still apply. Returned header values are redacted
+   * from logs and telemetry.
    * Caching and refreshing credentials is the provider's job. `configure()` keeps the
    * provider unless a new one is passed.
    */
@@ -232,6 +234,18 @@ export class CamundaCore {
     tokenAudience: '',
   } as any);
   protected _authProvider?: AuthProvider;
+  /**
+   * Header values the auth provider returned recently (current + previous set, so a value
+   * rotated out mid-flight is still redacted). Replaced, never mutated, so identity
+   * changes invalidate the redactor cache.
+   */
+  #providerSecrets: readonly string[] = [];
+  #providerLastSet: readonly string[] = [];
+
+  /** With a provider set, built-in strategy credentials are unused: hydrate as NONE so they are not required. */
+  private static _providerOverrides<T extends object>(overrides: T, provider?: AuthProvider): T {
+    return provider ? ({ ...overrides, CAMUNDA_AUTH_STRATEGY: 'NONE' } as T) : overrides;
+  }
   protected _baseFetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   protected _fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   protected _validation: ValidationManager = new ValidationManager({ req: 'none', res: 'none' });
@@ -263,7 +277,12 @@ export class CamundaCore {
     },
   };
 
-  #redactorCache?: { cfg: object; token: string | undefined; fn: (t: string) => string };
+  #redactorCache?: {
+    cfg: object;
+    token: string | undefined;
+    prov: readonly string[];
+    fn: (t: string) => string;
+  };
   /**
    * The redactor for every output sink (logger, support log): all configured credentials
    * (client secret, password, mTLS key + passphrase, id:secret pairs) plus the bearer token the
@@ -274,9 +293,10 @@ export class CamundaCore {
       const cfg = this._config as object;
       const token = currentAccessTokenForRedaction(this._auth);
       const c = this.#redactorCache;
-      if (c && c.cfg === cfg && c.token === token) return c.fn;
-      const fn = createRedactor([...configuredSecretsForRedaction(this._config), token]);
-      this.#redactorCache = { cfg, token, fn };
+      const prov = this.#providerSecrets;
+      if (c && c.cfg === cfg && c.token === token && c.prov === prov) return c.fn;
+      const fn = createRedactor([...configuredSecretsForRedaction(this._config), token, ...prov]);
+      this.#redactorCache = { cfg, token, prov, fn };
       return fn;
     } catch {
       return () => REDACTED;
@@ -336,7 +356,10 @@ export class CamundaCore {
     this._setOverrides({ ...(opts.config ?? {}), ...jobCommandRetryOverrides(opts) });
     this._clock = opts.clock ?? createLiveClock();
     this._random = opts.random ?? liveRandom;
-    const { config } = hydrateConfig({ overrides: this._getOverrides(), env: opts.env });
+    const { config } = hydrateConfig({
+      overrides: CamundaCore._providerOverrides(this._getOverrides(), opts.authProvider),
+      env: opts.env,
+    });
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     // Initialize per-client logger
     this._log = createLogger({
@@ -369,7 +392,10 @@ export class CamundaCore {
             : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
-        knownSecrets: () => configuredSecretsForRedaction(this._config),
+        knownSecrets: () => [
+          ...configuredSecretsForRedaction(this._config),
+          ...this.#providerSecrets,
+        ],
         mirrorToLog: opts.telemetry?.mirrorToLog ?? autoMirror,
       });
     }
@@ -497,7 +523,10 @@ export class CamundaCore {
     const candidate = merged
       ? wrapSecretOverrides({ ...this._getOverrides(), ...(next.config ?? {}), ...structured })
       : this._getOverrides();
-    const { config } = hydrateConfig({ overrides: candidate, env: next.env });
+    const { config } = hydrateConfig({
+      overrides: CamundaCore._providerOverrides(candidate, next.authProvider ?? this._authProvider),
+      env: next.env,
+    });
     if (merged) this._setOverrides(candidate);
     // Track the env source this hydration used so telemetry auto-enable reads the same one.
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
@@ -527,7 +556,10 @@ export class CamundaCore {
             : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
-        knownSecrets: () => configuredSecretsForRedaction(this._config),
+        knownSecrets: () => [
+          ...configuredSecretsForRedaction(this._config),
+          ...this.#providerSecrets,
+        ],
         mirrorToLog: next.telemetry.mirrorToLog ?? this._autoMirrorPolicy(),
       });
     } else if (this._autoMirrorPolicy()) {
@@ -536,7 +568,10 @@ export class CamundaCore {
         correlation: this._config.telemetry?.correlation ? () => getCorrelation() : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
-        knownSecrets: () => configuredSecretsForRedaction(this._config),
+        knownSecrets: () => [
+          ...configuredSecretsForRedaction(this._config),
+          ...this.#providerSecrets,
+        ],
         mirrorToLog: true,
       });
     }
@@ -597,7 +632,20 @@ export class CamundaCore {
 
   // Auth helpers
   async getAuthHeaders(): Promise<Record<string, string>> {
-    if (this._authProvider) return this._authProvider.getAuthHeaders();
+    if (this._authProvider) {
+      const hdrs = await this._authProvider.getAuthHeaders();
+      const values = Object.values(hdrs ?? {}).filter(
+        (v): v is string => typeof v === 'string' && v.length > 0
+      );
+      const same =
+        values.length === this.#providerLastSet.length &&
+        values.every((v, i) => v === this.#providerLastSet[i]);
+      if (!same) {
+        this.#providerSecrets = [...new Set([...values, ...this.#providerLastSet])];
+        this.#providerLastSet = values;
+      }
+      return hdrs;
+    }
     return this._auth.getAuthHeaders();
   }
   async forceAuthRefresh() {
