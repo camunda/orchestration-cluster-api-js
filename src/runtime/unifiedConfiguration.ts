@@ -187,6 +187,26 @@ function trimTrailingSlashes(s: string): string {
   return s.slice(0, end);
 }
 
+/**
+ * Mask URL userinfo (`user:password@`) in any config value (#987). Applies to every key,
+ * not just declared URL keys, so a new address key is covered without a schema change.
+ * Works on the raw string (no URL normalization). Fails closed: a scheme-less value whose
+ * authority-like prefix contains `@` (e.g. `user:pw@host`) has that prefix masked too.
+ */
+export function redactUrlUserinfo(v: string): string {
+  if (!v.includes('@')) return v;
+  return v
+    .split(',')
+    .map((part) => {
+      const withScheme = /^(\s*[a-z][a-z0-9+.-]*:\/\/)([^/?#]*)@/i.exec(part);
+      if (withScheme) return `${withScheme[1]}***@${part.slice(withScheme[0].length)}`;
+      const bare = /^(\s*)([^/?#\s]*)@/.exec(part);
+      if (bare) return `${bare[1]}***@${part.slice(bare[0].length)}`;
+      return part;
+    })
+    .join(',');
+}
+
 // Secrets redaction (keep length, mask all but last 4; <=4 => all masked).
 // The 4-character rule applies to the credential itself, not to any whitespace padding
 // around it: keeping the last four characters of a padded short credential would show it.
@@ -667,7 +687,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
   const redacted: Record<string, string> = {};
   for (const [k, v] of Object.entries(effective)) {
     if (isSecret(k as EnvVarKey) && v) redacted[k] = redactSecret(v);
-    else redacted[k] = v;
+    else redacted[k] = typeof v === 'string' ? redactUrlUserinfo(v) : v;
   }
 
   // Normalize restAddress to ensure it ends with /v2 (idempotent), unless the user

@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { createCamundaClient } from '../src';
+import { allKeys } from '../src/runtime/configSchema';
+import { hydrateConfig, redactUrlUserinfo } from '../src/runtime/unifiedConfiguration';
+
+/**
+ * #987: a password in the userinfo of a URL-valued config value must not appear in the
+ * redacted configuration (toRedactedObject / toDisplayString) nor in the `config.hydrated`
+ * and `config.reconfigured` debug lines. Redaction is applied to every key, so the
+ * class-scoped check below injects a userinfo password into every config key at once.
+ */
+const PW = 'SNTNLpw987xyz';
+const USER = 'SNTNLuser987';
+const REST = `http://${USER}:${PW}@127.0.0.1:9`;
+const OAUTH = `http://${USER}:${PW}@127.0.0.1:9/token`;
+
+function capture() {
+  const lines: string[] = [];
+  const transport = (e: any) => lines.push(JSON.stringify(e));
+  return { lines, transport };
+}
+
+const baseOauth = {
+  CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+  CAMUNDA_CLIENT_ID: 'x',
+  CAMUNDA_CLIENT_SECRET: 'y-secret-value',
+  CAMUNDA_OAUTH_URL: OAUTH,
+};
+
+describe('URL userinfo redaction (#987)', () => {
+  it('masks userinfo, fails closed for scheme-less values, leaves plain values', () => {
+    expect(redactUrlUserinfo(REST)).toBe('http://***@127.0.0.1:9');
+    expect(redactUrlUserinfo(`${USER}:${PW}@host:1`)).toBe('***@host:1');
+    expect(redactUrlUserinfo('https://a.b/c?x=1')).toBe('https://a.b/c?x=1');
+    expect(redactUrlUserinfo(`https://a.b,http://u:${PW}@c`)).toBe('https://a.b,http://***@c');
+  });
+
+  it('redacted object and display string contain no userinfo for REST and OAuth URLs', () => {
+    const cfg = hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: REST, ...baseOauth } as any });
+    const red = cfg.toRedactedObject();
+    const text = JSON.stringify(red) + cfg.toDisplayString();
+    expect(text).not.toContain(PW);
+    expect(text).not.toContain(USER);
+    expect(red.CAMUNDA_REST_ADDRESS).toBe('http://***@127.0.0.1:9');
+    expect(red.CAMUNDA_OAUTH_URL).toBe('http://***@127.0.0.1:9/token');
+  });
+
+  it('every non-secret config key is covered', () => {
+    for (const k of allKeys()) {
+      let red: Record<string, string> | undefined;
+      try {
+        red = hydrateConfig({
+          env: { CAMUNDA_REST_ADDRESS: 'http://h:1', [k]: `http://${USER}:${PW}@h:1` } as any,
+        }).toRedactedObject();
+      } catch {
+        // typed keys (booleans, numbers, enums) reject the value; nothing to redact then
+      }
+      if (red) expect(JSON.stringify(red), k).not.toContain(PW);
+    }
+  });
+
+  for (const [name, config] of [
+    ['CAMUNDA_REST_ADDRESS', { CAMUNDA_REST_ADDRESS: REST, CAMUNDA_AUTH_STRATEGY: 'NONE' }],
+    ['CAMUNDA_OAUTH_URL', { CAMUNDA_REST_ADDRESS: 'http://127.0.0.1:9', ...baseOauth }],
+  ] as const) {
+    it(`config.hydrated and config.reconfigured do not leak ${name} userinfo`, () => {
+      const { lines, transport } = capture();
+      const client = createCamundaClient({
+        config: config as any,
+        log: { level: 'debug', transport },
+      });
+      client.configure({ config: config as any, log: { level: 'debug', transport } } as any);
+      const hydrated = lines.filter((l) => l.includes('config.hydrated'));
+      const reconf = lines.filter((l) => l.includes('config.reconfigured'));
+      expect(hydrated.length).toBeGreaterThan(0);
+      expect(reconf.length).toBeGreaterThan(0);
+      for (const l of [...hydrated, ...reconf]) {
+        expect(l).not.toContain(PW);
+        expect(l).toContain('***@127.0.0.1:9');
+      }
+    });
+  }
+});
