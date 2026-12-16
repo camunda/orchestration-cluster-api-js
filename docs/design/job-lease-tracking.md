@@ -126,7 +126,9 @@ Pending invalidations are stored **separately** from activation records, in a
 the activation cap may evict. Re-registering a key consults this map first, so evicting the
 activation record cannot produce a clean, open entry while an update is outstanding. The
 pending map has its own cap; on overflow the registry raises the client-wide barrier
-(3.2 rule 6) instead of dropping an entry, so overflow over-closes and never under-closes.
+(3.2 rule 6, reason `overflow`) instead of dropping an entry, so overflow over-closes and never under-closes.
+The overflow reason is cleared when the pending map drops below a low-water mark (e.g. 90 %
+of the cap) through retirement or confirmed terminal commands, or by `configure()`.
 
 Failure cases handled:
 
@@ -210,6 +212,17 @@ Rules:
    be established: the barrier stays up until `configure()` or client disposal. This
    over-closes, which only disables unfenced retries after unknown outcomes.
 
+   The barrier is a **set of reasons**, not a flag: one `batch:<batchKey>` (or
+   `batch:unknown:<n>`) entry per outstanding batch and one `overflow` entry (see 3.1).
+   It is up while the set is non-empty; each reason is removed only by its own lowering
+   condition, so completing one batch never lowers a barrier held by another batch or by
+   overflow. `configure()` and disposal clear the whole set.
+
+   Handles registered while the barrier is up are closed **permanently**: lowering the
+   barrier never reopens them, because their activation request was sent before the batch
+   completed and may carry a pre-batch deadline. Only activations whose request is sent
+   after the barrier is lowered register open.
+
 Failure cases handled:
 
 | # | Case | Handled by |
@@ -217,7 +230,7 @@ Failure cases handled:
 | S1 | `updateJob(timeout)` on activation 1, retry of activation 1's unfenced fail | watermark closes gen 1 (as today) |
 | S2 | Activation 2 of the same key already received when activation 1's timeout is changed | watermark covers all generations ≤ latest |
 | S3 | Activation 2 arrives while the `updateJob` is in flight | `updatesInFlight > 0` → registered closed |
-| S4 | Shortened timeout expires the job, it is re-activated as gen 2, then gen 1's retry would fire | gen 1 closed by watermark; gen 2 registered closed while `now < pendingUntilMs` |
+| S4 | Shortened timeout expires the job, it is re-activated as gen 2, then gen 1's retry would fire | gen 1 closed by watermark; gen 2 registered closed when its `requestSentAt < lastSettledAt`, or while the pending invalidation is not retired (rule 3) |
 | S5 | `updateJob` response lost (unknown outcome) | invalidation happened before send; never rolled back |
 | S6 | `updateJob` rejected | stays closed (rule 4) |
 | S7 | Timeout *extended* | same handling: deadline unknown → closed. Documented trade-off |
@@ -229,6 +242,8 @@ Failure cases handled:
 | S13 | Batch changes timeouts; a key first activated after batch creation but before completion | client-wide barrier closes it |
 | S14 | Batch submission outcome unknown | barrier stays up (rule 6) |
 | S15 | Batch completes; activation requested afterwards | barrier lowered; handle open |
+| S16 | Handle registered while the barrier is up, checked after it is lowered | stays closed (rule 6) |
+| S17 | Two batches outstanding, or a batch plus pending-map overflow; one reason clears | barrier stays up until every reason clears (rule 6) |
 
 Alternatives considered:
 
@@ -316,6 +331,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R3-batch | `updateJobsBatchOperation` with a timeout change | barrier up before send; every open handle on the client closed |
 | R9-evict-reregister | update for K held in flight; evict K's activation record (cap and sweep variants); re-register K | new handle closed; pending invalidation still present |
 | R9-pending-overflow | fill the pending-invalidation map past its cap | barrier raised; no pending entry dropped |
+| R9-overflow-lower | after overflow, retire entries until below the low-water mark; activate a new key | `overflow` reason cleared; new handle open; handles registered during overflow stay closed |
 | R10-off-429 / R10-off-503 | default `'off'`, fail/error gets 429 or 503, job with no deadline and with an invalid margin | retried exactly as today; registry not consulted |
 | R10-within-lease-429 | `within-lease`, 429 on a closed handle | retried (proven not applied); only unknown outcomes consult the registry |
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
@@ -344,6 +360,8 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S13 | batch created (status RUNNING); new key K2 activated | K2 closed |
 | S14 | batch submit reset (no batch key) | barrier stays up across clock advance; lowered only by `configure()` |
 | S15 | batch status polled to COMPLETED; activation requested afterwards | open |
+| S16 | batch RUNNING; K3 activated (registered closed); batch polled to COMPLETED; K3 fail gets a reset | K3 not retried |
+| S17 | batches B1 and B2 running; B1 completes; new activation; then B2 completes; new activation | first closed, second open; same with B1 + overflow reason |
 | order: invalidate before send | fetch stub asserts registry state when the `updateJob` request arrives | already invalidated |
 | class: every timeout-changing path | parameterized over `job.modifyJobTimeout`, `client.updateJob`, thread `clientProxy` `updateJob`, `updateJobsBatchOperation`, Effect client `updateJob` | each invalidates |
 
