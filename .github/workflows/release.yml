@@ -36,7 +36,7 @@ jobs:
       contents: read
       security-events: read
       id-token: write   # Vault login in the gate's read-only collect job
-    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-security-gate.yml@49adcac7cf8049933541272bb39dbc0c0bb7e805 # v1
     with:
       override-reason: ${{ vars.SECURITY_GATE_OVERRIDE_REASON }}
       override-expires: ${{ vars.SECURITY_GATE_OVERRIDE_EXPIRES }}
@@ -82,7 +82,7 @@ jobs:
         run: npm test
 
       - name: Start Integration Stack
-        uses: camunda/sdk-infra/actions/start-camunda@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
+        uses: camunda/sdk-infra/actions/start-camunda@49adcac7cf8049933541272bb39dbc0c0bb7e805 # v1
         with:
           stack: ${{ matrix.stack }}
           docker-dir: docker
@@ -142,7 +142,7 @@ jobs:
 
       - name: Stop Integration Stack
         if: always()
-        uses: camunda/sdk-infra/actions/stop-camunda@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
+        uses: camunda/sdk-infra/actions/stop-camunda@49adcac7cf8049933541272bb39dbc0c0bb7e805 # v1
         with:
           stack: ${{ matrix.stack }}
           docker-dir: docker
@@ -436,7 +436,7 @@ jobs:
           node-version: 24.x
 
       - name: Start Camunda
-        uses: camunda/sdk-infra/actions/start-camunda@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
+        uses: camunda/sdk-infra/actions/start-camunda@49adcac7cf8049933541272bb39dbc0c0bb7e805 # v1
         with:
           docker-dir: docker
 
@@ -486,7 +486,7 @@ jobs:
 
       - name: Stop Camunda
         if: always()
-        uses: camunda/sdk-infra/actions/stop-camunda@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
+        uses: camunda/sdk-infra/actions/stop-camunda@49adcac7cf8049933541272bb39dbc0c0bb7e805 # v1
         with:
           docker-dir: docker
           artifact-name: post-release-smoke-docker-logs
@@ -499,7 +499,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-slack-notify.yml@49adcac7cf8049933541272bb39dbc0c0bb7e805 # v1
     with:
       repo-name: orchestration-cluster-api-js
       workflow-name: Release
@@ -521,7 +521,7 @@ jobs:
       pull-requests: read    # an earlier fix PR that is still open
       copilot-requests: write
       id-token: write        # Vault JWT for the App key that opens the fix PR
-    uses: camunda/sdk-infra/.github/workflows/sdk-release-failure-analysis.yml@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-release-failure-analysis.yml@49adcac7cf8049933541272bb39dbc0c0bb7e805 # v1
     with:
       repo-name: orchestration-cluster-api-js
       slack-channel-id: ${{ vars.SLACK_SDK_ALERTS_CHANNEL_ID }}
