@@ -139,7 +139,7 @@ crashes in a handler does not leak. A hard cap (e.g. 100 000 keys) evicts the ol
 activation records, and an evicted key fails closed (no handle → no retry). Eviction keeps
 the key's header (generation counter, `evicted` flag), so an evicted key is always told apart
 from a never-seen key; a header removed by the empty-header sweep is replaced by a bounded
-`evictedKeys` tombstone set (overflow raises the `overflow` barrier), never by silence. The sweep
+`evictedKeys` tombstone set (overflow sets the sticky client-wide `historyOverflow` state, kept until a different-address `configure()` or disposal; see 3.4), never by silence. The sweep
 works per **activation record**, not per key: each record whose deadline has passed is
 removed individually even while other activations of the same key are live, and the cap
 counts activation records as well as keys (a per-key record cap, e.g. 16, evicts the oldest
@@ -583,7 +583,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R10-direct-superseded-key | A superseded by open B; A's handler calls `client.failJob({ jobKey: A.jobKey })`; reset and 429 variants | neither retried: key-only call on a multi-generation key is fenced; B's own handle-bound retry unaffected |
 | R10-direct-key-unknown-outcome | single open record, bare-key `failJob` gets a reset under `within-lease` | not retried (activation-bound handle required) |
 | R10-cutoff-margin | 429/503 backoff landing inside the margin of a known deadline, `'off'` and `within-lease`; invalid-margin (zero fallback) and missing-deadline variants | inside margin: not retried; invalid margin uses 0; missing deadline retried as today |
-| R10-history-overflow | sweep more distinct keys than the tombstone cap, then bare-key 429 on a swept key and on a truly new key; advance past the horizon | both refused; still both refused after the fake clock advances 24 h and after pending-update drain; same-address `configure()` keeps it; only different-address `configure()` clears it |
+| R10-history-overflow | sweep more distinct keys than the tombstone cap, then bare-key 429 on a swept key and on a truly new key; advance the fake clock 24 h | both refused; still both refused after the fake clock advances 24 h and after pending-update drain; same-address `configure()` keeps it; only different-address `configure()` clears it |
 | R10-closed-429 | `'off'` and `within-lease`, 429 on a closed handle (invalidated, superseded, barrier) | not retried: `isRetryFenced` applies to proven-not-applied retries too (3.4) |
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
