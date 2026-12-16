@@ -316,11 +316,26 @@ export class CamundaCore {
         }
         if (res.ok || !res.body) return res;
         const r = this._outputRedactor();
-        const text = r(await res.text());
         const headers = new Headers(res.headers);
         headers.delete('content-length'); // body length changes with redaction
         headers.delete('content-encoding'); // text() already decoded it
-        return new Response(text, { status: res.status, statusText: r(res.statusText), headers });
+        const resInit = { status: res.status, statusText: r(res.statusText), headers };
+        let raw: string;
+        try {
+          raw = await res.text();
+        } catch (e) {
+          // Keep the status (retry / not-found classification): the body read rejects instead.
+          const err = CamundaCore.#redactErrorChain(e, r);
+          return new Response(
+            new ReadableStream({
+              start(c) {
+                c.error(err);
+              },
+            }),
+            resInit
+          );
+        }
+        return new Response(CamundaCore.#redactBody(raw, r), resInit);
       } finally {
         if (pinned) {
           this.#requestSecrets.delete(input);
@@ -335,20 +350,65 @@ export class CamundaCore {
       }
     };
   }
-  /** Redacts message/stack (and nested causes) of an error in place; returns it. */
-  static #redactErrorChain(e: unknown, r: (t: string) => string): unknown {
-    let cur: any = e;
-    for (let d = 0; d < 8 && cur && typeof cur === 'object'; d++) {
-      for (const k of ['message', 'stack'] as const) {
-        try {
-          if (typeof cur[k] === 'string') cur[k] = r(cur[k]);
-        } catch {
-          /* read-only: leave */
-        }
-      }
-      cur = cur.cause;
+  /** Redacts a body; JSON is redacted per string (keys and values) so it stays valid and untruncated. */
+  static #redactBody(text: string, r: (t: string) => string): string {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return r(text);
     }
-    return e;
+    const walk = (v: unknown, d: number): unknown => {
+      if (typeof v === 'string') return r(v);
+      if (!v || typeof v !== 'object' || d > 64) return d > 64 ? null : v;
+      if (Array.isArray(v)) return v.map((x) => walk(x, d + 1));
+      const o: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v)) o[r(k)] = walk(x, d + 1);
+      return o;
+    };
+    return JSON.stringify(walk(parsed, 0));
+  }
+  /**
+   * Redacts message/stack and nested causes (including string causes). Errors that cannot be
+   * rewritten in place (frozen, read-only) are replaced by a sanitized copy keeping name/code.
+   */
+  static #redactErrorChain(e: unknown, r: (t: string) => string, d = 0): unknown {
+    if (typeof e === 'string') return r(e);
+    if (!e || typeof e !== 'object' || d >= 8) return e;
+    const cur: any = e;
+    const read = (k: string) => {
+      try {
+        return cur[k];
+      } catch {
+        return undefined;
+      }
+    };
+    const msg = read('message');
+    const stack = read('stack');
+    const cause = read('cause');
+    const want: Record<string, unknown> = {};
+    if (typeof msg === 'string') want.message = r(msg);
+    if (typeof stack === 'string') want.stack = r(stack);
+    if (cause !== undefined) want.cause = CamundaCore.#redactErrorChain(cause, r, d + 1);
+    let ok = true;
+    for (const [k, v] of Object.entries(want)) {
+      if (read(k) === v) continue;
+      try {
+        cur[k] = v;
+      } catch {
+        /* read-only */
+      }
+      if (read(k) !== v) ok = false;
+    }
+    if (ok) return e;
+    const copy: any = new Error(typeof want.message === 'string' ? want.message : '');
+    const name = read('name');
+    if (typeof name === 'string') copy.name = r(name);
+    const code = read('code');
+    if (code !== undefined) copy.code = typeof code === 'string' ? r(code) : code;
+    copy.stack = typeof want.stack === 'string' ? want.stack : copy.stack;
+    if ('cause' in want) copy.cause = want.cause;
+    return copy;
   }
   /** Called by the auth interceptor with the outgoing request and the provider secrets it carries. */
   static #providerValues(hdrs: Record<string, string> | undefined): string[] {

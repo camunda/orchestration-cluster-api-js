@@ -306,6 +306,60 @@ describe('authProvider round-3 review fixes', () => {
     }
   });
 
+  it('sanitizes frozen errors and string causes from a custom fetch', async () => {
+    for (const mode of ['frozen', 'stringCause'] as const) {
+      let n = 0;
+      const client = createCamundaClient({
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          const v = req.headers.get('x-access-token');
+          if (mode === 'frozen') throw Object.freeze(new TypeError(`frozen ${v}`));
+          throw new Error('outer', { cause: `str ${v}` });
+        },
+        env: {},
+        config: cfg,
+        authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': `frzval-${++n}-q` }) },
+      });
+      const err: any = await client.getTopology().then(
+        () => undefined,
+        (e) => e
+      );
+      for (let i = 0; i < 70; i++) await client.getAuthHeaders();
+      const parts: string[] = [];
+      let c: any = err;
+      for (let d = 0; d < 8 && c !== undefined; d++) {
+        parts.push(typeof c === 'string' ? c : `${c?.message} ${c?.stack} ${c?.name}`);
+        c = typeof c === 'object' && c ? c.cause : undefined;
+      }
+      expect(parts.join('|'), mode).not.toContain('frzval-1-q');
+    }
+  });
+
+  it('keeps large JSON error bodies valid and complete while redacting', async () => {
+    const big = 'x'.repeat(200_000);
+    const client = createCamundaClient({
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        const v = req.headers.get('x-access-token');
+        return new Response(
+          JSON.stringify({ title: 'bad', pad: big, detail: `echo ${v}`, type: 'urn:t' }),
+          { status: 400, headers: { 'content-type': 'application/problem+json' } }
+        );
+      },
+      env: {},
+      config: cfg,
+      authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': 'bigval-q' }) },
+    });
+    const err: any = await client.getTopology().then(
+      () => undefined,
+      (e) => e
+    );
+    const dump = JSON.stringify(err, Object.getOwnPropertyNames(err ?? {}));
+    expect(dump).not.toContain('bigval-q');
+    expect(dump).toContain('urn:t');
+    expect(dump).toContain('echo ');
+  });
+
   it('auto-transport topology probe does not follow redirects with custom headers', async () => {
     const { detectNano } = await import('../src/runtime/falcon/selection');
     const seen: (RequestRedirect | undefined)[] = [];
