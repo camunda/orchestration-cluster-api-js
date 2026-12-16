@@ -21,6 +21,8 @@ describe('http retry', () => {
         CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 3,
         CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
         CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 5,
+        // createDeployment is an initiating call: opt in to its 429 retry (#1023).
+        CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: true,
       } as any,
       fetch: fetchMock as any,
     });

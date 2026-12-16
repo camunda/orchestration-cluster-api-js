@@ -1,0 +1,177 @@
+// Initiating calls on 429/503 (https://github.com/camunda/orchestration-cluster-api-js/issues/1023,
+// Ada contract rows `initiate.fail-fast` / `initiate.retry-backpressure`,
+// https://github.com/camunda/orchestration-cluster-api-ada/issues/99):
+// - default: sent once, typed BackpressureSdkError;
+// - opt-in (CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE / retryInitiationBackpressure): retried
+//   with the HTTP retry backoff and budget; a spent budget still raises BackpressureSdkError.
+import { describe, expect, it, vi } from 'vitest';
+import { createCamundaClient, isBackpressureSdkError } from '../src';
+import {
+  defaultHttpClassifier,
+  INITIATING_OPERATIONS,
+  initiationClassifier,
+} from '../src/runtime/retry';
+
+const problem = (status: number, title = 'RESOURCE_EXHAUSTED') =>
+  new Response(JSON.stringify({ title, status, detail: 'busy' }), {
+    status,
+    headers: { 'content-type': 'application/problem+json' },
+  });
+
+const ok = (body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+
+function sequence(responses: Array<() => Response>) {
+  let i = 0;
+  return vi.fn(async () => responses[Math.min(i++, responses.length - 1)]());
+}
+
+function client(
+  fetch: any,
+  extra: Record<string, unknown> = {},
+  opts: Record<string, unknown> = {}
+) {
+  return createCamundaClient({
+    config: {
+      CAMUNDA_REST_ADDRESS: 'https://example.com',
+      CAMUNDA_AUTH_STRATEGY: 'NONE',
+      CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 3,
+      CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
+      CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
+      ...extra,
+    } as any,
+    fetch,
+    ...opts,
+  } as any);
+}
+
+/** Every initiating operation, with a minimal call and a success body. */
+const CALLS: Record<string, { call: (c: any) => Promise<unknown>; success: unknown }> = {
+  createProcessInstance: {
+    call: (c) => c.createProcessInstance({ processDefinitionId: 'p' }),
+    success: { processInstanceKey: '2251799813685249', processDefinitionKey: '1' },
+  },
+  createDeployment: {
+    call: (c) =>
+      c.createDeployment({
+        resources: [new File(['<xml/>'], 'p.bpmn', { type: 'application/xml' })],
+      }),
+    success: { deploymentKey: '1', tenantId: '<default>', deployments: [] },
+  },
+  publishMessage: {
+    call: (c) => c.publishMessage({ name: 'm', correlationKey: 'k' }),
+    success: { messageKey: '1', tenantId: '<default>' },
+  },
+  broadcastSignal: {
+    call: (c) => c.broadcastSignal({ signalName: 's' }),
+    success: { signalKey: '1', tenantId: '<default>' },
+  },
+};
+
+describe('initiating calls on 429/503', () => {
+  it('covers exactly the initiating operations', () => {
+    expect([...INITIATING_OPERATIONS].sort()).toEqual(Object.keys(CALLS).sort());
+  });
+
+  for (const [opId, { call, success }] of Object.entries(CALLS)) {
+    for (const status of [429, 503]) {
+      it(`${opId}: ${status} fails fast by default with a typed backpressure error`, async () => {
+        const fetch = sequence([() => problem(status), () => ok(success)]);
+        const err: any = await call(client(fetch)).then(
+          () => undefined,
+          (e) => e
+        );
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(isBackpressureSdkError(err)).toBe(true);
+        expect(err.name).toBe('BackpressureSdkError');
+        expect(err.status).toBe(status);
+        expect(err.operationId).toBe(opId);
+        expect(err.attempts).toBe(1);
+        expect(err.exhausted).toBeUndefined();
+        expect(err.outcomeUnknown).toBeUndefined();
+      });
+
+      it(`${opId}: ${status} is retried with the opt-in env var and succeeds on recovery`, async () => {
+        const fetch = sequence([() => problem(status), () => problem(status), () => ok(success)]);
+        await expect(
+          call(client(fetch, { CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: true }))
+        ).resolves.toBeDefined();
+        expect(fetch).toHaveBeenCalledTimes(3);
+      });
+    }
+
+    it(`${opId}: opt-in client option; spent budget still raises the backpressure error`, async () => {
+      const fetch = sequence([() => problem(503)]);
+      const err: any = await call(client(fetch, {}, { retryInitiationBackpressure: true })).then(
+        () => undefined,
+        (e) => e
+      );
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(isBackpressureSdkError(err)).toBe(true);
+      expect(err.attempts).toBe(3);
+      expect(err.exhausted).toBe(true);
+    });
+  }
+
+  it('the client option wins over the env-style config', async () => {
+    const fetch = sequence([() => problem(429), () => ok(CALLS.publishMessage.success)]);
+    const c = client(
+      fetch,
+      { CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: true },
+      { retryInitiationBackpressure: false }
+    );
+    await expect(CALLS.publishMessage.call(c)).rejects.toSatisfy(isBackpressureSdkError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a per-call retry override bounds the opt-in budget', async () => {
+    const fetch = sequence([() => problem(429)]);
+    const c: any = client(fetch, { CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: true });
+    await expect(
+      c.createProcessInstance({ processDefinitionId: 'p' }, { retry: { maxAttempts: 2 } })
+    ).rejects.toSatisfy(isBackpressureSdkError);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('non-initiating calls keep retrying 429 by default', async () => {
+    const fetch = sequence([() => problem(429), () => ok({ brokers: [] })]);
+    await (client(fetch) as any).getTopology();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('other statuses on an initiating call are not backpressure errors', async () => {
+    const fetch = sequence([() => problem(400, 'INVALID_ARGUMENT')]);
+    const err: any = await CALLS.createProcessInstance.call(client(fetch)).then(
+      () => undefined,
+      (e) => e
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(err.name).toBe('HttpSdkError');
+  });
+});
+
+// Decision cases from Ada spec/traces/initiation.json (`step` events, at
+// https://github.com/camunda/orchestration-cluster-api-ada/commit/73f2d5999358bc5237595f630a50d010be9f26b4).
+describe('initiationClassifier — Ada initiation decision cases', () => {
+  const err = (status: number) => ({ status });
+  it('default (retryBackpressure=false): 429/503 give up', () => {
+    const c = initiationClassifier(defaultHttpClassifier, false);
+    expect(c(err(429)).retryable).toBe(false);
+    expect(c(err(503)).retryable).toBe(false);
+  });
+  it('opt-in (retryBackpressure=true): 429/503 retry', () => {
+    const c = initiationClassifier(defaultHttpClassifier, true);
+    expect(c(err(429)).retryable).toBe(true);
+    expect(c(err(503)).retryable).toBe(true);
+  });
+  it('other statuses follow the base classifier', () => {
+    for (const flag of [false, true]) {
+      const c = initiationClassifier(defaultHttpClassifier, flag);
+      expect(c(err(400)).retryable).toBe(false);
+      expect(c(err(500))).toEqual(defaultHttpClassifier(err(500)));
+    }
+  });
+});

@@ -89,6 +89,8 @@ describe('503 backpressure hot path (#974)', () => {
         CAMUNDA_AUTH_STRATEGY: 'NONE',
         CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
         CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: maxAttempts,
+        // These ops are initiating calls: opt in to their 429/503 retry (#1023).
+        CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: true,
         CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
         CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
         CAMUNDA_SDK_LOG_LEVEL: 'silent',

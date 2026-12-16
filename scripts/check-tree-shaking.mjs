@@ -166,6 +166,8 @@ const FN = {
   // (198,960 B).
   // 200 KB: merging main (Falcon leased activation, backpressure follow-ups) took the core to
   // ~196 KB (200,756 B) with #4's changes.
+  // 192 KB: fail-fast initiating calls on 429/503 with a typed BackpressureSdkError and the
+  // CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE opt-in (#1023) took the core to ~191.2 KB.
   coreBudget: 200 * 1024,
   opBudget: 96 * 1024,
 };

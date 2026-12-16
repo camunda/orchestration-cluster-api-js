@@ -75,8 +75,37 @@ export interface PresentWhenUnsupportedError extends Error {
   name: 'PresentWhenUnsupportedError';
 }
 
+/**
+ * Raised by an initiating call (`createProcessInstance`, `createDeployment` / deploy,
+ * `publishMessage`, `broadcastSignal`) that the cluster answered with **429 or 503**
+ * (backpressure). The request was not applied, so it is safe to retry, but the SDK does
+ * not retry it by default: initiating calls fail fast so no hidden queue builds up on the
+ * producer path (Ada contract `initiate.fail-fast`). Opt in to retries with
+ * `CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE=true` (or the `retryInitiationBackpressure`
+ * client option, Ada `initiate.retry-backpressure`); a spent retry budget still raises
+ * this error.
+ *
+ * Distinct from {@link HttpSdkError} (terminal / other statuses) and from errors marked
+ * `outcomeUnknown` (the request may have been applied).
+ */
+export interface BackpressureSdkError extends Error {
+  status: number;
+  operationId?: string;
+  /** Number of attempts that were sent (1 unless the opt-in retry is on). */
+  attempts?: number;
+  /** `true` when the opt-in retry was on and its budget was spent. */
+  exhausted?: boolean;
+  cause?: unknown;
+  type?: string;
+  title?: string;
+  detail?: string;
+  instance?: string;
+  name: 'BackpressureSdkError';
+}
+
 export type SdkError =
   | HttpSdkError
+  | BackpressureSdkError
   | ValidationSdkError
   | AuthSdkError
   | NetworkSdkError
@@ -90,6 +119,7 @@ export function isSdkError(e: unknown): e is SdkError {
     'name' in e &&
     [
       'HttpSdkError',
+      'BackpressureSdkError',
       'ValidationSdkError',
       'AuthSdkError',
       'NetworkSdkError',
@@ -107,6 +137,35 @@ export function isSdkError(e: unknown): e is SdkError {
  */
 export function isPresentWhenUnsupportedError(e: unknown): e is PresentWhenUnsupportedError {
   return !!e && typeof e === 'object' && (e as any).name === 'PresentWhenUnsupportedError';
+}
+
+/** Discriminates the typed backpressure error of an initiating call (see {@link BackpressureSdkError}). */
+export function isBackpressureSdkError(e: unknown): e is BackpressureSdkError {
+  return !!e && typeof e === 'object' && (e as any).name === 'BackpressureSdkError';
+}
+
+/** Build a {@link BackpressureSdkError} from a 429/503 response error. */
+export function toBackpressureSdkError(
+  err: any,
+  ctx: { opId?: string; attempts?: number; exhausted?: boolean }
+): BackpressureSdkError {
+  const status = err?.status ?? err?.response?.status;
+  const msg = err?.message || err?.title || err?.detail || `HTTP ${status} (backpressure)`;
+  const bErr = new Error(msg) as BackpressureSdkError;
+  bErr.name = 'BackpressureSdkError';
+  bErr.status = status;
+  bErr.operationId = ctx.opId;
+  if (ctx.attempts !== undefined) bErr.attempts = ctx.attempts;
+  if (ctx.exhausted) bErr.exhausted = true;
+  for (const k of ['type', 'title', 'detail', 'instance'] as const) {
+    if (err?.[k] !== undefined) bErr[k] = err[k];
+  }
+  if (err && typeof err === 'object') bErr.cause = err;
+  // A deferred-stack error (#989) keeps the stack captured here; never read its lazy `stack`.
+  if (err && typeof err === 'object' && !err[DEFERRED_STACK] && typeof err.stack === 'string') {
+    bErr.stack = err.stack;
+  }
+  return bErr;
 }
 
 // Attempt to classify any thrown value to a stable SdkError.

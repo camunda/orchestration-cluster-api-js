@@ -22,7 +22,7 @@ import {
 import { BackpressureManager } from './backpressure';
 import { type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
-import { normalizeError } from './errors';
+import { normalizeError, toBackpressureSdkError } from './errors';
 import { setFalconAuthIdentity } from './falcon/selection';
 import { installAuthInterceptor } from './installAuthInterceptor';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
@@ -33,6 +33,9 @@ import {
   executeJobCommandWithRetry,
   executeWithHttpRetry,
   type HttpRetryPolicy,
+  initiationClassifier,
+  isInitiatingOperation,
+  isInitiationBackpressureStatus,
   isJobCommandOperation,
   isJobCommandOutcomeUnknown,
   JOB_COMMAND_NO_ACK_PROBE,
@@ -86,6 +89,13 @@ export interface CamundaOptions {
    * https://github.com/camunda/orchestration-cluster-api-js/issues/940).
    */
   jobCommandRetry?: Partial<JobCommandRetryConfig>;
+  /**
+   * Retry initiating calls (`createProcessInstance`, `createDeployment`, `publishMessage`,
+   * `broadcastSignal`) on HTTP 429/503 with the normal HTTP retry backoff and budget
+   * (`CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE`; wins over `config` and the environment).
+   * Default `false`: such a call is sent once and raises a `BackpressureSdkError`.
+   */
+  retryInitiationBackpressure?: boolean;
   /**
    * Transport-injection seam (public, stable API). When set, this function fully replaces the
    * network: every outbound HTTP request — generated operations, job-worker activation and job
@@ -211,6 +221,9 @@ function jobCommandRetryOverrides(opts: CamundaOptions): EnvOverrides {
   }
   if (j?.leaseMarginMs !== undefined)
     out.CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS = j.leaseMarginMs;
+  if (opts.retryInitiationBackpressure !== undefined) {
+    out.CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE = opts.retryInitiationBackpressure;
+  }
   return out;
 }
 
@@ -1164,8 +1177,13 @@ export class CamundaCore {
           ? { ...this._config.httpRetry, ...retryOverride }
           : this._config.httpRetry;
     const jobCommand = isJobCommandOperation(opId);
+    const initiating = isInitiatingOperation(opId);
+    const retryBackpressure = this._config.initiationRetryBackpressure === true;
+    const defaultClassify = jobCommand ? jobCommandHttpClassifier : defaultHttpClassifier;
     const baseClassify =
-      classify ?? (jobCommand ? jobCommandHttpClassifier : defaultHttpClassifier);
+      classify ??
+      (initiating ? initiationClassifier(defaultClassify, retryBackpressure) : defaultClassify);
+    let attempts = 0;
     const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
     const permit = exempt ? undefined : await this._bp.acquire(signal);
     // An attempt that failed without an HTTP response after it may have been sent leaves the
@@ -1175,6 +1193,7 @@ export class CamundaCore {
     try {
       const result = await executeWithHttpRetry(
         async () => {
+          attempts++;
           try {
             return await op();
           } catch (attemptErr) {
@@ -1200,6 +1219,16 @@ export class CamundaCore {
     } catch (e: any) {
       // Non-retryable or exhausted
       if (e && (e as any).status && (e as any).status === 429) this._bp.recordBackpressure();
+      // Initiating call answered 429/503: typed backpressure error (fail fast by default, or
+      // the opt-in retry budget was spent). An earlier attempt that may have been applied
+      // makes the outcome unknown instead, which takes precedence.
+      if (initiating && !earlierAttemptMayHaveApplied && isInitiationBackpressureStatus(e)) {
+        throw toBackpressureSdkError(e, {
+          opId,
+          attempts,
+          exhausted: retryBackpressure && attempts >= policy.maxAttempts,
+        });
+      }
       const normalized = normalizeError(e, { opId });
       if (jobCommand && normalized && typeof normalized === 'object') {
         try {

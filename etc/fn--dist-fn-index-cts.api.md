@@ -3658,6 +3658,7 @@ interface CamundaConfig {
         baseDelayMs: number;
         maxDelayMs: number;
     };
+    initiationRetryBackpressure: boolean;
     jobCommandRetry: {
         unfencedFailAndError: 'off' | 'within-lease';
         leaseMarginMs: number;
@@ -3853,6 +3854,7 @@ export interface CamundaOptions {
     };
     // (undocumented)
     random?: RandomSource;
+    retryInitiationBackpressure?: boolean;
     // (undocumented)
     supportLogger?: SupportLogger;
     // (undocumented)
@@ -16270,6 +16272,11 @@ const SCHEMA: {
         readonly type: "boolean";
         readonly default: false;
         readonly doc: "Alias for CAMUNDA_SUPPORT_LOG_ENABLED (deprecated).";
+    };
+    readonly CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: {
+        readonly type: "boolean";
+        readonly default: false;
+        readonly doc: "Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.";
     };
     readonly CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
         readonly type: "enum";

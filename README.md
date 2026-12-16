@@ -20,7 +20,7 @@ Type‑safe, promise‑based client for the Camunda 8 Orchestration Cluster REST
 - Eventual consistency helper for polling endpoints
 - Immutable, deep‑frozen configuration accessible through a factory‑created client instance
 - Automatic body-level tenantId defaulting: if a request body supports an optional tenantId and you omit it, the SDK fills it from CAMUNDA_DEFAULT_TENANT_ID (path params are never auto-filled)
-- Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY\*). Non-retryable 500s fail fast. Job commands are retried only when not applied (see [Job Command Retries](#job-command-retries-complete--fail--error)).
+- Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY\*). Non-retryable 500s fail fast. Initiating calls (create process instance, deploy, publish message, broadcast signal) fail fast on 429/503 with a typed `BackpressureSdkError` unless you opt in (see [Initiating Calls Under Backpressure](#initiating-calls-under-backpressure-429--503)). Job commands are retried only when not applied (see [Job Command Retries](#job-command-retries-complete--fail--error)).
 - Per-method retry override: disable or customize retry policy on any individual API call without changing global settings
 
 ## Install
@@ -345,6 +345,37 @@ The `HttpRetryPolicy` fields available for override:
 | `maxAttempts` | `number` | Total attempts (initial + retries)      |
 | `baseDelayMs` | `number` | Base delay for exponential backoff (ms) |
 | `maxDelayMs`  | `number` | Maximum delay cap (ms)                  |
+
+## Initiating Calls Under Backpressure (429 / 503)
+
+Initiating calls start new work on the cluster: `createProcessInstance`, `createDeployment` (including `deployResourcesFromFiles`), `publishMessage` and `broadcastSignal`. When the cluster answers one of them with HTTP `429` or `503`, the SDK **does not retry it by default**. The call is sent once and rejects with a typed `BackpressureSdkError`, so no hidden queue builds up inside the SDK on the producer path. The request was not applied, so your code can decide to wait, shed load or retry.
+
+`BackpressureSdkError` is distinct from `HttpSdkError` (terminal and other statuses) and from errors marked `outcomeUnknown: true` (the request may have been applied, for example after a 504). It carries `status`, `operationId`, `attempts` and, when the opt-in budget was spent, `exhausted: true`.
+
+To have the SDK retry initiating calls on 429/503, opt in. Retries then use the normal HTTP retry backoff and budget (`CAMUNDA_SDK_HTTP_RETRY_*`, or a per-call `retry` override); a spent budget still raises `BackpressureSdkError`.
+
+| Setting                         | Client option                         | Environment variable                         |
+| ------------------------------- | ------------------------------------- | -------------------------------------------- |
+| Retry initiating calls on 429/503 (default `false`) | `retryInitiationBackpressure: true` | `CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE=true` |
+
+<!-- snippet-exempt: short configuration and error-handling illustration -->
+```ts
+import { createCamundaClient, isBackpressureSdkError } from '@camunda8/orchestration-cluster-api';
+
+const client = createCamundaClient(); // default: fail fast on 429/503
+try {
+  await client.createProcessInstance({ processDefinitionId: 'order' as any });
+} catch (e) {
+  if (isBackpressureSdkError(e)) {
+    // Not applied: back off and try again later, or shed load.
+  }
+}
+
+// Opt in to SDK retries for initiating calls:
+const retrying = createCamundaClient({ retryInitiationBackpressure: true });
+```
+
+Job commands and all other calls keep their own retry rules. This follows the Camunda SDK contract rows `initiate.fail-fast` and `initiate.retry-backpressure` (https://github.com/camunda/orchestration-cluster-api-ada/issues/99).
 
 ## Job Command Retries (complete / fail / error)
 
