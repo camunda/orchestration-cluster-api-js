@@ -10,7 +10,7 @@
  * twice the 2xx path. CPU time includes the in-process mock server, which does the same work
  * in both modes. This is a benchmark, not a unit test: run it on an otherwise idle machine.
  *
- *   npm run bench:503 [-- --calls 4000 --concurrency 50 --attempts 5]
+ *   npm run bench:503 [-- --calls 4000 --concurrency 50 --attempts 5 --close]
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -23,6 +23,9 @@ const arg = (name: string, dflt: number) => {
 const CALLS = arg('calls', 4000);
 const CONCURRENCY = arg('concurrency', 50);
 const ATTEMPTS = arg('attempts', 5);
+// --close: answer 503 with `Connection: close`, as the Camunda gateway does under backpressure
+// (camunda/camunda#73697). Socket churn is then expected and not a failure.
+const CLOSE = process.argv.includes('--close');
 
 const PROBLEM = JSON.stringify({
   type: 'about:blank',
@@ -50,7 +53,10 @@ async function run(mode: '503' | '200') {
     req.on('end', () => {
       requests++;
       if (mode === '503') {
-        res.writeHead(503, { 'content-type': 'application/problem+json' });
+        res.writeHead(503, {
+          'content-type': 'application/problem+json',
+          ...(CLOSE ? { connection: 'close' } : {}),
+        });
         res.end(PROBLEM);
       } else {
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -98,6 +104,7 @@ async function run(mode: '503' | '200') {
     socketsOpened: opened,
     socketsClosed: closedDuringRun,
     cpuMsPerAttempt: (cpu.user + cpu.system) / 1000 / requests,
+    cpuMsPerCall: (cpu.user + cpu.system) / 1000 / CALLS,
   };
 }
 
@@ -117,7 +124,7 @@ for (const r of [ok, busy]) {
 const ratio = busy.cpuMsPerAttempt / ok.cpuMsPerAttempt;
 console.table([ok, busy]);
 console.log(`503/2xx CPU per attempt ratio: ${ratio.toFixed(2)}`);
-if (busy.socketsClosed > 0) {
+if (!CLOSE && busy.socketsClosed > 0) {
   console.error(`FAIL: ${busy.socketsClosed} sockets closed under 503 load (connection churn)`);
   failed = true;
 }

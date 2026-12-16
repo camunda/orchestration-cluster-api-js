@@ -325,22 +325,28 @@ describe('CAMUNDA_WORKER_TRANSPORT', () => {
 });
 
 describe('Falcon worker contracts (review round 2)', () => {
-  it('auto: a withLease worker stays on REST even against Nano', async () => {
+  it('auto: a withLease worker stays on REST against a Nano that does not advertise leases', async () => {
+    // nanoTopology carries no version: lease support cannot be shown, so withLease is never sent.
     const { c, calls, releaseProbe } = client('auto', nanoTopology);
     releaseProbe();
     const w = c.createJobWorker({ jobType: 'a', withLease: true, jobHandler: (j) => j.complete() });
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
     await vi.waitFor(() => expect(w.transport).toBe('rest'));
     await vi.waitFor(() => expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(true));
-    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(ws.sentOfType('subscribe')).toHaveLength(0);
     c.stopAllWorkers();
   });
 
-  it('falcon: a withLease worker is rejected, not silently unfenced', async () => {
-    const { c, calls } = client('falcon', {});
+  it('falcon: a withLease worker is rejected by a server without lease support, not silently unfenced', async () => {
+    const { c, calls, releaseProbe } = client('falcon', {});
+    releaseProbe();
     const w = c.createJobWorker({ jobType: 'a', withLease: true, jobHandler: (j) => j.complete() });
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
     await new Promise((r) => setTimeout(r, 30));
     expect(w.transport).toBe('pending');
-    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(ws.sentOfType('subscribe')).toHaveLength(0);
     expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(false);
     c.stopAllWorkers();
   });

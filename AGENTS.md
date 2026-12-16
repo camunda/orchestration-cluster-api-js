@@ -262,6 +262,15 @@ npx biome check
 
 Never skip the lint and type-check steps before pushing.
 
+### Running tests: targeted while iterating, full suite once
+
+- **While iterating, run only the test files for the code you changed:** `npx vitest run tests/<file>.test.ts`. A typical file finishes in seconds (`tests/threaded-job-worker.test.ts` ≈ 15 s).
+- **Run the full `npm test` once, at the end, before opening the PR.** Expect **~20–25 min wall time on a 2-core machine** (measured) and roughly half that on 4 cores. Almost all of it is two files that shell out to the TypeScript compiler / API Extractor: `tests/api-report.test.ts` (~11 min) and `tests/api-compat.test.ts` (~7 min). Everything else runs in a few minutes.
+- `npm run test:fast` runs the full suite minus those two files (~5 min on 2 cores). Run them explicitly (`npx vitest run tests/api-report.test.ts tests/api-compat.test.ts`) when you touch `scripts/api-report.ts`, `scripts/api-compat.ts` or the public API.
+- CI runs the full matrix on every PR, so a long local run is a pre-push check, not the only gate.
+- Unit runs compile `dist/threadWorkerEntry.js` in a vitest `globalSetup` (`tests/setup/build-thread-worker-entry.ts`), so threaded-worker tests work on a fresh checkout without `npm run build`. Before this, those tests waited out every `waitFor` timeout and looked hung.
+- `vitest.config.js` sets `testTimeout` (15 s), `hookTimeout` (30 s) and `teardownTimeout` (10 s). A hang fails fast with the test's name. Slow tests set their own `{ timeout }`; do not raise the global values to hide a hang.
+
 ## Dependabot alerts in npm-bundled release tooling (accepted risk)
 
 Standing decision (operator, 2026-12-07, see https://github.com/jwulf/friction/issues/18):

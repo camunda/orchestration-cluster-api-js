@@ -187,6 +187,34 @@ function trimTrailingSlashes(s: string): string {
   return s.slice(0, end);
 }
 
+/**
+ * Mask URL userinfo (`user:password@`) in any config value (#987). Applies to every key,
+ * not just declared URL keys, so a new address key is covered without a schema change.
+ * Works on the raw string (no URL parsing, no list splitting) and fails closed: for every
+ * `@`, the run of characters before it back to the nearest `/`, `?`, `#` or
+ * start of string is masked. Backslash is not a boundary: non-special schemes (e.g.
+ * `postgres:`) allow a literal `\\` in userinfo, so it must stay masked. Whitespace is not a boundary: WHATWG URL parsing strips tab/CR/LF
+ * and other parsers vary, so whitespace inside userinfo must stay masked. Commas are deliberately not boundaries (they are legal in
+ * userinfo), and scheme shape is not required, so `//u:p@h`, `http:/u:p@h`,
+ * `https:///u:p@h` and scheme-less `u:p@h` are all covered. Linear time.
+ */
+export function redactUrlUserinfo(v: string): string {
+  if (!v.includes('@')) return v;
+  let out = '';
+  let segStart = 0; // start of the current unmasked run since the last boundary or '@'
+  for (let i = 0; i < v.length; i++) {
+    const c = v[i];
+    if (c === '@') {
+      out += '***@';
+      segStart = i + 1;
+    } else if (c === '/' || c === '?' || c === '#') {
+      out += v.slice(segStart, i + 1);
+      segStart = i + 1;
+    }
+  }
+  return out + v.slice(segStart);
+}
+
 // Secrets redaction (keep length, mask all but last 4; <=4 => all masked).
 // The 4-character rule applies to the credential itself, not to any whitespace padding
 // around it: keeping the last four characters of a padded short credential would show it.
@@ -255,7 +283,7 @@ function parseBoolean(raw: string, key: string, errors: ConfigErrorDetail[]): bo
   errors.push({
     code: ConfigErrorCode.CONFIG_INVALID_BOOLEAN,
     key,
-    message: `Invalid boolean value '${raw}'. Expected one of true,false,yes,no,1,0,on,off.`,
+    message: `Invalid boolean value '${redactUrlUserinfo(raw)}'. Expected one of true,false,yes,no,1,0,on,off.`,
   });
   return undefined;
 }
@@ -268,7 +296,7 @@ function parseInteger(raw: string, key: string, errors: ConfigErrorDetail[]): nu
   errors.push({
     code: ConfigErrorCode.CONFIG_INVALID_INTEGER,
     key,
-    message: `Invalid integer '${raw}'. Only unsigned base-10 integers allowed.`,
+    message: `Invalid integer '${redactUrlUserinfo(raw)}'. Only unsigned base-10 integers allowed.`,
   });
   return undefined;
 }
@@ -285,7 +313,7 @@ function parseSignedInteger(
   errors.push({
     code: ConfigErrorCode.CONFIG_INVALID_INTEGER,
     key,
-    message: `Invalid integer '${raw}'. Only base-10 integers (optionally negative) allowed.`,
+    message: `Invalid integer '${redactUrlUserinfo(raw)}'. Only base-10 integers (optionally negative) allowed.`,
   });
   return undefined;
 }
@@ -419,7 +447,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
         parseErrors.push({
           code: ConfigErrorCode.CONFIG_INVALID_ENUM,
           key,
-          message: `Invalid value '${v}' (expected one of ${choices.join('|')}).`,
+          message: `Invalid value '${redactUrlUserinfo(v)}' (expected one of ${choices.join('|')}).`,
         });
         return undefined;
       }
@@ -571,7 +599,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     errors.push({
       code: ConfigErrorCode.CONFIG_INVALID_ENUM,
       key: 'CAMUNDA_AUTH_STRATEGY',
-      message: `Invalid auth strategy '${authStrategyRaw}'. Expected NONE|OAUTH|BASIC|BEARER.`,
+      message: `Invalid auth strategy '${redactUrlUserinfo(authStrategyRaw)}'. Expected NONE|OAUTH|BASIC|BEARER.`,
     });
   }
 
@@ -667,7 +695,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
   const redacted: Record<string, string> = {};
   for (const [k, v] of Object.entries(effective)) {
     if (isSecret(k as EnvVarKey) && v) redacted[k] = redactSecret(v);
-    else redacted[k] = v;
+    else redacted[k] = typeof v === 'string' ? redactUrlUserinfo(v) : v;
   }
 
   // Normalize restAddress to ensure it ends with /v2 (idempotent), unless the user

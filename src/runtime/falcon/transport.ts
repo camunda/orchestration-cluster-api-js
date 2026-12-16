@@ -136,6 +136,12 @@ export interface Subscription {
   credits: number;
   timeoutMs: number;
   fetchVariables: string[] | null;
+  /**
+   * Activate pushed jobs under a lease: each pushed job then carries a `jobLeaseToken` that
+   * its completeJob/failJob/throwError must echo. Only sent when true, so a server without
+   * lease support never receives the field.
+   */
+  withLease?: boolean;
   onJob: (job: JobFrame) => void;
 }
 
@@ -597,6 +603,7 @@ export class FalconTransport {
       worker: sub.worker,
       timeout: sub.timeoutMs,
       fetchVariable: sub.fetchVariables,
+      ...(sub.withLease ? { withLease: true } : {}),
     });
   }
 
@@ -865,15 +872,32 @@ export class FalconTransport {
     return ack;
   }
 
-  completeJob(jobKey: string, variables?: Record<string, unknown>, ackTimeoutMs = ACK_TIMEOUT_MS) {
+  completeJob(
+    jobKey: string,
+    variables?: Record<string, unknown>,
+    ackTimeoutMs = ACK_TIMEOUT_MS,
+    jobLeaseToken?: string | null
+  ) {
     return this.jobCommand(
-      { type: 'completeJob', jobKey, variables: variables ?? null },
+      { type: 'completeJob', jobKey, variables: variables ?? null, ...leaseField(jobLeaseToken) },
       ackTimeoutMs
     );
   }
-  failJob(jobKey: string, retries?: number, errorMessage?: string, ackTimeoutMs = ACK_TIMEOUT_MS) {
+  failJob(
+    jobKey: string,
+    retries?: number,
+    errorMessage?: string,
+    ackTimeoutMs = ACK_TIMEOUT_MS,
+    jobLeaseToken?: string | null
+  ) {
     return this.jobCommand(
-      { type: 'failJob', jobKey, retries: retries ?? 0, errorMessage: errorMessage ?? null },
+      {
+        type: 'failJob',
+        jobKey,
+        retries: retries ?? 0,
+        errorMessage: errorMessage ?? null,
+        ...leaseField(jobLeaseToken),
+      },
       ackTimeoutMs
     );
   }
@@ -881,10 +905,17 @@ export class FalconTransport {
     jobKey: string,
     errorCode: string,
     errorMessage?: string,
-    ackTimeoutMs = ACK_TIMEOUT_MS
+    ackTimeoutMs = ACK_TIMEOUT_MS,
+    jobLeaseToken?: string | null
   ) {
     return this.jobCommand(
-      { type: 'throwError', jobKey, errorCode, errorMessage: errorMessage ?? null },
+      {
+        type: 'throwError',
+        jobKey,
+        errorCode,
+        errorMessage: errorMessage ?? null,
+        ...leaseField(jobLeaseToken),
+      },
       ackTimeoutMs
     );
   }
@@ -906,6 +937,14 @@ export class FalconTransport {
       /* ignore */
     }
   }
+}
+
+/**
+ * The `jobLeaseToken` field of a job-command frame: present only for a leased activation, so
+ * an unleased command (and a server without lease support) never sees the field.
+ */
+function leaseField(jobLeaseToken: string | null | undefined): Json {
+  return jobLeaseToken != null ? { jobLeaseToken } : {};
 }
 
 /** Bound on waiting for Nano's `commandResult` to a job command. */
@@ -1066,8 +1105,9 @@ export function falconCommandClient<C extends object>(
   };
   /**
    * Fields Falcon frames cannot carry stay in `extra`, so such a request goes over REST
-   * intact (as does every command while request validation is enabled). A non-null `jobLeaseToken` (the activation fence) is one of them; only an
-   * absent/null token is dropped.
+   * intact (as does every command while request validation is enabled). The activation fence
+   * `jobLeaseToken` is carried by the completeJob/failJob/throwError frames, so it is not one
+   * of them.
    */
   const unsupported = (extra: Record<string, unknown>): boolean => {
     // Request validation runs inside the generated REST operations; Falcon frames would skip
@@ -1075,8 +1115,12 @@ export function falconCommandClient<C extends object>(
     const req = rest._validation?.settings?.req;
     if (req !== undefined && req !== 'none') return true;
     const { jobLeaseToken, ...others } = extra;
-    return jobLeaseToken != null || Object.keys(others).length > 0;
+    // A token Falcon cannot encode as a string fence goes over REST, as sent.
+    if (jobLeaseToken != null && typeof jobLeaseToken !== 'string') return true;
+    return Object.keys(others).length > 0;
   };
+  const leaseOf = (extra: Record<string, unknown>): string | undefined =>
+    typeof extra.jobLeaseToken === 'string' ? extra.jobLeaseToken : undefined;
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
     completeJob: (req, opts) => {
       const viaRest = (prior?: unknown) =>
@@ -1085,7 +1129,8 @@ export function falconCommandClient<C extends object>(
         )();
       const { jobKey, variables, ...extra } = req ?? {};
       const ack =
-        !unsupported(extra) && transport.completeJob(String(jobKey), variables ?? undefined);
+        !unsupported(extra) &&
+        transport.completeJob(String(jobKey), variables ?? undefined, undefined, leaseOf(extra));
       return ack ? settle('completeJob', String(jobKey), ack, viaRest) : viaRest();
     },
     failJob: (req, opts) => {
@@ -1094,7 +1139,9 @@ export function falconCommandClient<C extends object>(
           rest.failJob.call(pinned, req, withPriorAttempt(opts, prior))
         )();
       const { jobKey, retries, errorMessage, ...extra } = req ?? {};
-      const ack = !unsupported(extra) && transport.failJob(String(jobKey), retries, errorMessage);
+      const ack =
+        !unsupported(extra) &&
+        transport.failJob(String(jobKey), retries, errorMessage, undefined, leaseOf(extra));
       return ack ? settle('failJob', String(jobKey), ack, viaRest) : viaRest();
     },
     throwJobError: (req, opts) => {
@@ -1104,7 +1151,8 @@ export function falconCommandClient<C extends object>(
         )();
       const { jobKey, errorCode, errorMessage, ...extra } = req ?? {};
       const ack =
-        !unsupported(extra) && transport.throwError(String(jobKey), errorCode, errorMessage);
+        !unsupported(extra) &&
+        transport.throwError(String(jobKey), errorCode, errorMessage, undefined, leaseOf(extra));
       return ack ? settle('throwJobError', String(jobKey), ack, viaRest) : viaRest();
     },
     // Other job actions on this socket's jobs (cancelWorkflow, modifyJobTimeout, modifyRetries)

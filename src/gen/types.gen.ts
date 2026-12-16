@@ -2955,6 +2955,8 @@ export type CaseFilter = {
     /**
      * Filters cases by their stages. A case matches an entry when at least one of its
      * stages matches all properties of that entry. The case must match all entries.
+     * At most 10 entries are allowed; a request with more is rejected with a 400
+     * `INVALID_ARGUMENT`.
      *
      */
     stages?: Array<CaseStageFilter>;
@@ -8251,6 +8253,7 @@ export const JobKindEnum = {
   EXECUTION_LISTENER: 'EXECUTION_LISTENER',
   TASK_LISTENER: 'TASK_LISTENER',
   AD_HOC_SUB_PROCESS: 'AD_HOC_SUB_PROCESS',
+  CALL_ACTIVITY_STUB: 'CALL_ACTIVITY_STUB',
 } as const;
 export type JobKindEnum = (typeof JobKindEnum)[keyof typeof JobKindEnum];
 /**
@@ -13440,9 +13443,13 @@ export type SetVariableRequest = {
         [key: string]: unknown;
     };
     /**
-     * If set to `true`, the variables are merged strictly into the local scope (as specified
-     * by the `elementInstanceKey`). Otherwise, the variables are propagated to upper scopes
-     * and set at the outermost one.
+     * If set to `true`, the variables are written only to the scope given by the
+     * `elementInstanceKey`. Parent scopes are not changed.
+     *
+     * If set to `false`, each variable is written to the closest scope that already has a
+     * variable with that name. The search starts at the given scope and continues through its
+     * parent scopes up to the process instance. If no scope has such a variable, it is created
+     * in the process instance scope.
      *
      * Let's consider the following example:
      * There are two scopes '1' and '2'. Scope '1' is the parent scope of '2'. The effective
@@ -16392,6 +16399,52 @@ export type SearchCasesResponses = {
 };
 
 export type SearchCasesResponse = SearchCasesResponses[keyof SearchCasesResponses];
+
+export type GetCaseData = {
+    body?: never;
+    path: {
+        /**
+         * The key of the case to retrieve.
+         */
+        caseKey: CaseKeyWritable;
+    };
+    query?: never;
+    url: '/cases/{caseKey}';
+};
+
+export type GetCaseErrors = {
+    /**
+     * The provided data is not valid.
+     */
+    400: ProblemDetail;
+    /**
+     * The request lacks valid authentication credentials.
+     */
+    401: ProblemDetail;
+    /**
+     * Forbidden. The request is not allowed.
+     */
+    403: ProblemDetail;
+    /**
+     * The case with the given key was not found.
+     */
+    404: ProblemDetail;
+    /**
+     * An internal error occurred while processing the request.
+     */
+    500: ProblemDetail;
+};
+
+export type GetCaseError = GetCaseErrors[keyof GetCaseErrors];
+
+export type GetCaseResponses = {
+    /**
+     * The requested case.
+     */
+    200: CaseResult;
+};
+
+export type GetCaseResponse = GetCaseResponses[keyof GetCaseResponses];
 
 export type GetClockData = {
     body?: never;
@@ -26131,7 +26184,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.2.0
-// specHash=sha256:39e9d3b4197e6b5b8eda4351009760c1a3da9a035a799aa25dd887944043aa50
+// specHash=sha256:f309efb6f4f5d814b6d75e7e286f399a1a0c003804c59a28446b2106c90dd087
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
