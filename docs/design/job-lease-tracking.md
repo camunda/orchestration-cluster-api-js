@@ -103,7 +103,9 @@ API (internal):
   generations, so delayed worker processing cannot promote an older activation.
 - `isRetryFenced(handle): boolean` — true if the handle is closed, invalidated (watermark,
   pending invalidation, sticky window or barrier) **or superseded** (its generation is not
-  the latest for the key, or its record is gone). No deadline or margin input.
+  the latest for the key, or its record is gone). No deadline or margin input. For a
+  handle-less call the registry first resolves one by key (3.4); only a key the registry
+  has never tracked has no handle at all.
 - `mayRetryUnfenced(handle, now, margin): boolean` — true only if the handle's generation
   is the latest for the key, `generation > invalidatedBefore`, state is `open`, the deadline
   is known and `now < deadlineMs - margin`.
@@ -124,8 +126,8 @@ unknown-outcome retry path (the `within-lease` branch). Proven-not-applied retri
 read the registry's deadline/margin eligibility, so `'off'` behaviour is unchanged for
 missing deadlines. They **do** keep a fence check (`isRetryFenced`: invalidation, supersession, overlap guard), replacing today's
 timeout-change check **and** today's `supersededProbe` in `retryFenceBroken()`:
-`isRetryFenced(handle)` is consulted before **every** unfenced fail/error retry, including
-429/503 under `'off'`, so a timeout change during backoff, or a newer activation of the
+`isRetryFenced(handle)` is consulted before **every** unfenced fail/error retry on a
+tracked key (see the never-seen-key exception in 3.4), including 429/503 under `'off'`, so a timeout change during backoff, or a newer activation of the
 same key received during backoff, still stops the retry. It also checks the overlap guard
 below (3.3 rule 9). `isRetryFenced` never looks at deadlines or margins. The Effect worker's `ActivationGenerations` and the
 per-object stale marks are replaced by the registry.
@@ -133,7 +135,10 @@ per-object stale marks are replaced by the registry.
 Bounded memory: entries are removed on release; an entry whose every deadline is past is
 evictable on the next registry operation (a lazy sweep, O(expired)), so a worker that
 crashes in a handler does not leak. A hard cap (e.g. 100 000 keys) evicts the oldest
-activation records, and an evicted key fails closed (no handle → no retry). The sweep
+activation records, and an evicted key fails closed (no handle → no retry). Eviction keeps
+the key's header (generation counter, `evicted` flag), so an evicted key is always told apart
+from a never-seen key; a header removed by the empty-header sweep is replaced by a bounded
+`evictedKeys` tombstone set (overflow raises the `overflow` barrier), never by silence. The sweep
 works per **activation record**, not per key: each record whose deadline has passed is
 removed individually even while other activations of the same key are live, and the cap
 counts activation records as well as keys (a per-key record cap, e.g. 16, evicts the oldest
@@ -468,7 +473,7 @@ Failure cases handled:
 | T11 | A's activation response delayed; B (newer) received first; A arrives before its deadline | overlap detection → both closed (rule 7); retry attempted before the held response → refused (rule 9) |
 | T12 | Falcon push activation of a key an older REST handle holds | registered at frame receipt on the client registry (rule 8) |
 | T13 | Activation response lost (timeout/abort/reset) after the broker activated K, including a lost first attempt followed by a successful retry attempt of the same call | no handler gets K from that call; K recovered by lease expiry and delivered once by a later activation; per-attempt tracking raises the coalesced sticky `lost` reason for K's type, so older unfenced unknown-outcome retries are refused until the reset rule (rule 10) |
-| T10 | Raw job object built by the caller, not from the client | no handle → fail closed |
+| T10 | Raw job object built by the caller, not from the client | no handle → fail closed on the unknown-outcome path; a 429/503 uses the bare-key lookup (3.4) |
 
 Alternatives considered:
 
@@ -482,9 +487,11 @@ Alternatives considered:
 
 Two checks, with distinct scopes (the tests in section 4 follow this split):
 
-- `isRetryFenced(handle)` — consulted before **every** unfenced fail/error retry, under
-  every policy (including 429/503 under `'off'` and under `within-lease`). True (stop)
-  when: no handle; registry dropped; record evicted; generation not latest; generation ≤
+- `isRetryFenced(handle)` — consulted before **every** unfenced fail/error retry on a
+  **tracked** key, under every policy (including 429/503 under `'off'` and under
+  `within-lease`). Handle resolution: a job object carries its handle; a bare `jobKey`
+  (direct `client.failJob({ jobKey })`) is looked up in the registry and resolves to the
+  key's **latest** record. True (stop) when: no handle on the unknown-outcome path; registry dropped; record evicted; generation not latest; generation ≤
   watermark; handle registered closed (pending invalidation, sticky window, barrier,
   overlap); any barrier reason up; an outstanding activation attempt or a `lost` /
   `lost:overflow` reason for the job type (rules 9, 10). Never looks at deadlines or margins.
@@ -492,16 +499,23 @@ Two checks, with distinct scopes (the tests in section 4 follow this split):
   unknown-outcome retry path under `within-lease`. False when `isRetryFenced` is true, the
   deadline is missing, `now >= deadline - margin`, or the margin is invalid (existing rule).
 
-**Handle-less direct commands (compatibility path).** `client.failJob(...)` /
-`client.throwJobError(...)` called with a bare `jobKey` (no activation-derived handle, e.g.
-a key from another process) keep today's behaviour for **proven-not-applied** 429/503
+**Never-seen keys (compatibility path, the only exception to the rule above).**
+`client.failJob(...)` / `client.throwJobError(...)` called with a bare `jobKey` that the
+registry has **never tracked** (no record, no header, no tombstone, e.g. a key from another
+process) keep today's behaviour for **proven-not-applied** 429/503
 retries under every policy: the registry has no knowledge of such a key, so it neither
 grants nor refuses the retry, and the unchanged-`'off'` goal and the existing direct-call
 case in `tests/job-command-lease-retry.test.ts` hold. "No handle → fenced" applies only to
 the **unknown-outcome** path (`mayRetryUnfenced` false): a handle-less unknown-outcome
 retry is still refused (T10). A job object that *was* received through this client is never
 handle-less (it is registered at receipt, 3.3), so the compatibility path cannot bypass the
-registry for tracked jobs.
+registry for tracked jobs. A bare key the registry knows (live record, invalidated,
+superseded, overlap-guarded, or evicted via header/tombstone) is **not** handle-less: the
+lookup yields the latest record (or "evicted"), and `isRetryFenced` applies to 429/503 as to
+any tracked handle. So passing `job.jobKey` to the direct method cannot skip the fence.
+Summary of "no handle":
+proven-not-applied + never-seen → `isRetryFenced` not consulted, retried as today;
+unknown outcome + never-seen → refused; evicted/tombstoned → refused on both paths.
 
 So a proven-not-applied (429/503) retry on a **closed** handle is refused, whatever the
 policy; a 429/503 retry on an open handle with a missing deadline or invalid margin
@@ -527,6 +541,8 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R9-overflow-lower | after overflow, retire entries until below the low-water mark; activate a new key | `overflow` reason cleared; new handle open; handles registered during overflow stay closed |
 | R10-off-429 / R10-off-503 | default `'off'`, fail/error gets 429 or 503, open handle with no deadline and with an invalid margin | retried exactly as today; `mayRetryUnfenced` (deadline/margin) not consulted, `isRetryFenced` consulted and passes |
 | R10-direct-429 / R10-direct-503 | `'off'` and `within-lease`, direct `client.failJob` / `client.throwJobError` with a bare key (no handle) gets 429 or 503 | retried exactly as today (compatibility path, 3.4); the same call on the unknown-outcome path (reset) is not retried |
+| R10-direct-tracked-429 | `'off'` and `within-lease`, K activated through this client; K invalidated by `updateJob` (and superseded, overlap-guard, evicted variants); direct `client.failJob({ jobKey: job.jobKey })` gets 429 | not retried: bare key resolved to the latest record, `isRetryFenced` true |
+| R10-direct-never-seen-vs-evicted | bare key never seen vs. key whose record and header were swept (tombstone) | never-seen: 429 retried; evicted: 429 not retried |
 | R10-closed-429 | `'off'` and `within-lease`, 429 on a closed handle (invalidated, superseded, barrier) | not retried: `isRetryFenced` applies to proven-not-applied retries too (3.4) |
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
@@ -594,7 +610,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T13-attempt-retry | B's call: attempt 1 activates K and loses its response, `_invokeWithRetry` attempt 2 returns an empty success | `lost` raised for K's type despite the successful call; A's retry refused |
 | T13-delayed-server | attempt with `requestTimeout` 20 s and a 15 s simulated admission delay, K activated at 19 s of the poll, lease 30 s; also `requestTimeout: 0`, missing and negative values | A's retry refused at every fake-clock point (including 51 s and 64 s after send): no client-computed expiry lowers the fence |
 | T13-bounded | 10 000 failed polls over a few job types, then over more job types than the cap | one coalesced `lost` reason per type (storage independent of failure count); past the cap a single `lost:overflow` reason fences every type |
-| T10 | hand-built raw job enriched | no handle; not retried |
+| T10 | hand-built raw job enriched, key never seen | reset: not retried; 429: retried as today (compatibility path); key previously tracked: resolved by lookup, fenced |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
 
 ### 4.4 Regression guards kept
