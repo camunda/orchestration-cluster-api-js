@@ -1,0 +1,159 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createCamundaClient } from '../src';
+import { CamundaCore } from '../src/runtime/camundaCore';
+
+// #989: a retryable 429/503 that the SDK retries internally must not capture a stack trace
+// per attempt. The user-facing error built when retries run out must keep its type, fields and
+// message, and still carry a useful stack. Every generated operation evaluates its response
+// through CamundaCore._evaluateResponse, so the spy below sees each attempt's error for any
+// operation; several different operations (POST with a body, GETs) are exercised.
+
+type Answer = { status: number; body: Record<string, unknown> };
+const exhausted503: Answer = {
+  status: 503,
+  body: {
+    type: 'about:blank',
+    title: 'RESOURCE_EXHAUSTED',
+    status: 503,
+    detail: 'Expected to handle REST API request, but request was rejected due to backpressure',
+    instance: '/v2/x',
+  },
+};
+const tooMany429: Answer = {
+  status: 429,
+  body: { type: 'about:blank', title: 'TOO_MANY_REQUESTS', status: 429, detail: 'slow down' },
+};
+const other503: Answer = {
+  status: 503,
+  body: { type: 'about:blank', title: 'UNAVAILABLE', status: 503, detail: 'down' },
+};
+
+const hasFrames = (stack: unknown) => typeof stack === 'string' && /\n\s+at /.test(stack);
+
+describe('retryable HTTP errors build no stack per retried attempt (#989)', () => {
+  let server: http.Server;
+  let base: string;
+  let answer: Answer = exhausted503;
+  let requests = 0;
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        requests++;
+        res.writeHead(answer.status, { 'content-type': 'application/problem+json' });
+        res.end(JSON.stringify(answer.body));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v2`;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    requests = 0;
+  });
+
+  function client(maxAttempts: number) {
+    return createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: base,
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: maxAttempts,
+        CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
+        CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
+        CAMUNDA_SDK_LOG_LEVEL: 'silent',
+      } as any,
+    });
+  }
+
+  /** Records the error each attempt's response evaluation throws. */
+  function spyAttempts() {
+    const thrown: any[] = [];
+    const original = (CamundaCore.prototype as any)._evaluateResponse;
+    vi.spyOn(CamundaCore.prototype as any, '_evaluateResponse').mockImplementation(function (
+      this: unknown,
+      ...args: unknown[]
+    ) {
+      try {
+        return original.apply(this, args);
+      } catch (e) {
+        thrown.push(e);
+        throw e;
+      }
+    });
+    return thrown;
+  }
+
+  const operations: [string, (c: any) => Promise<unknown>][] = [
+    ['createProcessInstance', (c) => c.createProcessInstance({ processDefinitionId: 'p' })],
+    ['publishMessage', (c) => c.publishMessage({ name: 'm', correlationKey: 'k' })],
+    ['getTopology', (c) => c.getTopology()],
+    ['getLicense', (c) => c.getLicense()],
+  ];
+
+  for (const [label, retryable] of [
+    ['503 RESOURCE_EXHAUSTED', exhausted503],
+    ['429', tooMany429],
+  ] as const) {
+    it.each(operations)(
+      `%s: ${label} attempts carry no stack; the final error does`,
+      async (_op, invoke) => {
+        answer = retryable;
+        const thrown = spyAttempts();
+        const err: any = await invoke(client(4)).then(
+          () => undefined,
+          (e) => e
+        );
+        expect(requests).toBe(4);
+        expect(thrown).toHaveLength(4);
+        // The three swallowed attempts never got a stack; the last one is surfaced to the caller.
+        for (const attemptErr of thrown.slice(0, -1))
+          expect(hasFrames(attemptErr.stack)).toBe(false);
+        // The user-facing error is unchanged in shape and has a useful stack.
+        expect(err).toBeInstanceOf(Error);
+        expect(err.name).toBe('HttpSdkError');
+        expect(err.status).toBe(retryable.status);
+        expect(err.title).toBe(retryable.body.title);
+        expect(err.detail).toBe(retryable.body.detail);
+        expect(err.type).toBe('about:blank');
+        expect(err.message).toBe(retryable.body.title);
+        expect(hasFrames(err.stack)).toBe(true);
+        expect(err.stack).toContain(String(retryable.body.title));
+      }
+    );
+  }
+
+  it('a non-retryable 503 keeps its stack (it is not retried)', async () => {
+    answer = other503;
+    const thrown = spyAttempts();
+    const err: any = await client(4)
+      .getTopology()
+      .then(
+        () => undefined,
+        (e) => e
+      );
+    expect(requests).toBe(1);
+    expect(thrown).toHaveLength(1);
+    expect(hasFrames(thrown[0].stack)).toBe(true);
+    expect(err.name).toBe('HttpSdkError');
+    expect(err.status).toBe(503);
+    expect(err.title).toBe('UNAVAILABLE');
+    expect(hasFrames(err.stack)).toBe(true);
+  });
+
+  it('restores Error.stackTraceLimit after evaluating a response', async () => {
+    answer = exhausted503;
+    const before = Error.stackTraceLimit;
+    await client(2)
+      .getTopology()
+      .catch(() => undefined);
+    expect(Error.stackTraceLimit).toBe(before);
+  });
+});
