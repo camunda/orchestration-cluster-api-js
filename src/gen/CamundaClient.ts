@@ -3,7 +3,7 @@
 import type * as Sdk from '../gen/sdk.gen';
 import type { ProcessInstanceKey, ScopeKey, TenantId, VariableFilter } from '../gen/types.gen';
 import type { ActivatedJobResultWithJobLeaseToken, ActivatedJobResultWithoutJobLeaseToken } from '../gen/types.gen'; // present-when projection imports
-import { CamundaCore, type CamundaOptions } from '../runtime/camundaCore';
+import { type AuthProvider, CamundaCore, type CamundaOptions } from '../runtime/camundaCore';
 import { type CancelablePromise, toCancelable } from '../runtime/cancelable';
 import { closeFalconTransport } from '../runtime/falcon/selection';
 import { JobWorker, type JobWorkerConfig } from '../runtime/jobWorker';
@@ -39,7 +39,7 @@ export class CancelError extends Error {
     this.name = 'CancelError';
   }
 }
-export type { CamundaOptions, CancelablePromise };
+export type { AuthProvider, CamundaOptions, CancelablePromise };
 
 export function createCamundaClient(options?: CamundaOptions): CamundaClient {
   return new CamundaClient(options);
