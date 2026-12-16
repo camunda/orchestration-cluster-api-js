@@ -553,7 +553,12 @@ with a superseded, invalidated or evicted history fences key-only retries on bot
 set overflows, a swept key's history is lost and it would look never-seen. The registry
 then sets a client-wide `historyOverflow` state (separate from the pending-update
 `overflow` barrier): while it is set, the never-seen compatibility path is closed and
-bare-key 429/503 retries on unknown keys are refused. It is **sticky**: no time bound
+bare-key 429/503 retries on unknown keys are refused. It also closes the
+`activationCount == 1` exception for **every** key, tracked or not: a key swept from the
+tombstones and then reactivated gets a fresh header with `activationCount == 1` and no
+eviction flag, indistinguishable from a genuinely first activation, so an old handler's
+bare-key retry could reach the new activation. While `historyOverflow` is set, any
+key-only retry is therefore fenced (only activation-bound handles retry). It is **sticky**: no time bound
 clears it (rule 10 rejects finite horizons because broker processing can be delayed and
 lease expiry does not permanently retire a key), only the reset rule (`configure()` to a
 different cluster address) or disposal. It never clears on pending-update drain.
@@ -583,7 +588,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R10-direct-superseded-key | A superseded by open B; A's handler calls `client.failJob({ jobKey: A.jobKey })`; reset and 429 variants | neither retried: key-only call on a multi-generation key is fenced; B's own handle-bound retry unaffected |
 | R10-direct-key-unknown-outcome | single open record, bare-key `failJob` gets a reset under `within-lease` | not retried (activation-bound handle required) |
 | R10-cutoff-margin | 429/503 backoff landing inside the margin of a known deadline, `'off'` and `within-lease`; invalid-margin (zero fallback) and missing-deadline variants | inside margin: not retried; invalid margin uses 0; missing deadline retried as today |
-| R10-history-overflow | sweep more distinct keys than the tombstone cap, then bare-key 429 on a swept key and on a truly new key; advance the fake clock 24 h | both refused; still both refused after the fake clock advances 24 h and after pending-update drain; same-address `configure()` keeps it; only different-address `configure()` clears it |
+| R10-history-overflow | sweep more distinct keys than the tombstone cap, then bare-key 429 on a swept key and on a truly new key; advance the fake clock 24 h | both refused; a swept key reactivated (fresh header, `activationCount == 1`) before the old handler's bare-key 429 is also refused, and a bare-key 429 on a first-ever activation of a new key is refused while the state holds; activation-bound handle retries still pass; still all refused after the fake clock advances 24 h and after pending-update drain; same-address `configure()` keeps it; only different-address `configure()` clears it |
 | R10-closed-429 | `'off'` and `within-lease`, 429 on a closed handle (invalidated, superseded, barrier) | not retried: `isRetryFenced` applies to proven-not-applied retries too (3.4) |
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
