@@ -209,8 +209,10 @@ Rules:
    one counts until its results are registered or the call has failed/been aborted, so it
    can no longer register anything. Time alone
    (`max(old deadlines)`) never retires it. `uncertain` is cleared only by confirmed
-   **permanent removal** of the job: a successful `complete`, or a `throwError` that was
-   caught by a boundary event. **No `fail` acknowledgement clears it**: a `fail` with
+   **permanent removal** of the job: a successful `complete`. **No `fail` or `throwError`
+   acknowledgement clears it**: the `throwError` 204 looks the same whether a boundary
+   event caught the error or not, and an uncaught error raises a recoverable incident
+   that, once resolved, re-activates the same key (as `fail` with retries 0 does). a `fail` with
    retries left (or a back-off) lets the job be re-activated, and a `fail` with
    `retries: 0` raises a recoverable incident (`jobs.yaml`; `incidents.yaml`), after which
    restoring retries and resolving the incident reopens the same key while an unknown
@@ -273,7 +275,7 @@ Failure cases handled:
 | S15 | Batch completes; activation requested afterwards | barrier lowered; handle open |
 | S16 | Handle registered while the barrier is up, checked after it is lowered | stays closed (rule 6) |
 | S17 | Two batches outstanding, or a batch plus pending-map overflow; one reason clears | barrier stays up until every reason clears (rule 6) |
-| S18 | Unknown update, then a successful `fail` (retries left, or retries 0 → incident); key re-activated after retries restored / incident resolved | no `fail` removes the job → `uncertain` kept → closed |
+| S18 | Unknown update, then a successful `fail` (retries left, or retries 0 → incident) or `throwError` (uncaught → incident); key re-activated after retries restored / incident resolved | neither proves removal → `uncertain` kept → closed |
 | S18a | Batch suspended, then resumed after more than one activation timeout | suspension keeps the `batch:<key>` reason → new handles closed until completion or confirmed cancel |
 | S19 | Batch reports terminal state with null `endDate` / unprocessed items | barrier kept until all items processed |
 
@@ -388,7 +390,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S6 | `updateJob` 400 | still closed |
 | S7 | timeout extended | closed (documented) |
 | S9 | job released, then re-activated before retirement | new gen closed |
-| S10 | `updateJob` reset (unknown); advance clock past all old deadlines; re-activate K | closed; stays closed until K is permanently removed (complete or caught `throwError`); no `fail` clears it |
+| S10 | `updateJob` reset (unknown); advance clock past all old deadlines; re-activate K | closed; stays closed until K is permanently removed (successful `complete` only); no `fail` or `throwError` clears it |
 | S11 | activation request sent; `updateJob` succeeds; retirement attempted with **no** existing handles; activation response delivered after | pending invalidation not retired; registered closed |
 | S12 | `updateJob` succeeds; activation request sent after; old handles released | registered open |
 | S13 | batch created (status RUNNING); new key K2 activated | K2 closed |
@@ -396,7 +398,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S15 | batch status polled to COMPLETED; activation requested afterwards | open |
 | S16 | batch RUNNING; K3 activated (registered closed); batch polled to COMPLETED; K3 fail gets a reset | K3 not retried |
 | S17 | batches B1 and B2 running; B1 completes; new activation; then B2 completes; new activation | first closed, second open; same with B1 + overflow reason |
-| S18 | `updateJob` reset (unknown); `fail` K with retries 2 succeeds; re-activate K; then `fail` retries 0, restore retries, resolve incident, re-activate K | closed both times (`uncertain` kept after every `fail`) |
+| S18 | `updateJob` reset (unknown); `fail` K with retries 2 succeeds; re-activate K; then `fail` retries 0, restore retries, resolve incident, re-activate K; then `throwError` K (204, uncaught → incident), resolve, re-activate K | closed every time (`uncertain` kept after every `fail` and `throwError`) |
 | S18a | batch update; mock status SUSPENDED for 2× activation timeout, then ACTIVE, then completed | barrier up throughout suspension; new handle closed; lowered only after completion evidence |
 | S19 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; cancel lowers only after one activation timeout |
 | order: invalidate before send | fetch stub asserts registry state when the `updateJob` request arrives | already invalidated |
