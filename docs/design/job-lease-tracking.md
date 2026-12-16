@@ -194,7 +194,7 @@ Failure cases handled:
 | R16 | Newer activation of the key received while an older one's 429/503 retry backs off | `isRetryFenced` includes supersession → retry stopped |
 | R8 | Job key formatting differences (`bigint`, string, `JobKey` brand) | key normalized with `String()` in one place |
 | R9 | Activation record evicted (cap or sweep) while a timeout update is outstanding, then the key is re-registered | pending invalidation kept in the non-evictable map; new handle registered closed |
-| R10 | Default `'off'` policy, 429/503 on fail/error with a missing deadline | registry not consulted on proven-not-applied retries; retry proceeds as today |
+| R10 | Default `'off'` policy, 429/503 on fail/error with a missing deadline | deadline/margin eligibility not consulted on proven-not-applied retries; `isRetryFenced` still applies (3.4); an open handle retries as today |
 | R11 | Sustained overflow of unknown-outcome updates for distinct keys | bounded overflow mode: no new per-key records, barrier up, counter-based clearing |
 | R13 | `configure()` with the same cluster address (e.g. logging change) while an update is uncertain or a barrier reason is up | registry kept; all state preserved (reset rule) |
 | R14 | Hot key re-activated many times with at least one live deadline | per-record sweep + per-key record cap; header (generation, watermark, pending) kept |
@@ -411,6 +411,29 @@ Rules:
    job type counts as such a request for its whole life, so while one is open unfenced
    retries for that job type are refused (fail closed; fenced commands are unaffected).
    Documented trade-off: Falcon users get no unfenced unknown-outcome retries.
+10. **Lost activation responses.** An `activateJobs` call (manual, Promise, Threaded or
+   Effect worker) whose outcome is unknown (timeout, abort, reset, lost response) may have
+   activated jobs on the broker that this client never receives. Design:
+   - The SDK never replays or recovers a lost response: an aborted/failed call can no longer
+     register or deliver anything (its fetch is aborted, a late body is discarded), so the
+     lost jobs are never handed to a handler by this call. The activation is **not** retried
+     as "the same" call; the next poll is a fresh request that the broker answers with jobs
+     it can activate at that moment. The lost jobs are held by nobody until their lease
+     expires (`requestSentAt` wall-clock + the request's `timeout`), after which the broker
+     re-activates them and they are delivered once, through a normal registration. This is
+     recovery by lease expiry; there is no double handling, because exactly one response
+     (the later one) ever reaches a handler.
+   - While a lost activation may hold a key, an older activation's unfenced retry on that
+     key could fail the lost activation. So an unknown-outcome activation request leaves a
+     per-job-type `lost:<seq>` fence entry, which `isRetryFenced` honours like an outstanding
+     request (rule 9), until `requestSentAtWall + requestTimeout + leaseMarginMs` has passed
+     — the latest moment the lost lease can still be held. This bound is finite (the
+     request's own `timeout` is known), so unlike `batch:unknown` it lowers by itself. The
+     outstanding-request table drops the call (rule 7/9 no longer counts it) only once the
+     `lost:` entry is in place, so there is no instant where neither guards it.
+   - A request with no `timeout` (server default) uses the configured worker
+     `jobTimeoutMs`; when neither is known the entry is sticky until the reset rule (fail
+     closed).
 
 Failure cases handled:
 
@@ -427,6 +450,7 @@ Failure cases handled:
 | T9 | Manual activations A (older) and B (newer) of one key enriched in reverse order | generations from receipt order; A stays non-latest |
 | T11 | A's activation response delayed; B (newer) received first; A arrives before its deadline | overlap detection → both closed (rule 7); retry attempted before the held response → refused (rule 9) |
 | T12 | Falcon push activation of a key an older REST handle holds | registered at frame receipt on the client registry (rule 8) |
+| T13 | Activation response lost (timeout/abort/reset) after the broker activated K | no handler gets K from that call; K recovered by lease expiry and delivered once by a later activation; older unfenced retries on K's type refused until the lost lease expires (rule 10) |
 | T10 | Raw job object built by the caller, not from the client | no handle → fail closed |
 
 Alternatives considered:
@@ -439,9 +463,22 @@ Alternatives considered:
 
 ### 3.4 Fail-closed summary
 
-`mayRetryUnfenced` returns `false` when: no handle; registry dropped; key evicted;
-generation not latest; generation ≤ watermark; registered during a pending invalidation;
-deadline missing; `now >= deadline - margin`; margin invalid (existing rule).
+Two checks, with distinct scopes (the tests in section 4 follow this split):
+
+- `isRetryFenced(handle)` — consulted before **every** unfenced fail/error retry, under
+  every policy (including 429/503 under `'off'` and under `within-lease`). True (stop)
+  when: no handle; registry dropped; record evicted; generation not latest; generation ≤
+  watermark; handle registered closed (pending invalidation, sticky window, barrier,
+  overlap); any barrier reason up; an outstanding or `lost:` activation request for the job
+  type (rules 9, 10). Never looks at deadlines or margins.
+- `mayRetryUnfenced(handle, now, margin)` — consulted **additionally**, only on the
+  unknown-outcome retry path under `within-lease`. False when `isRetryFenced` is true, the
+  deadline is missing, `now >= deadline - margin`, or the margin is invalid (existing rule).
+
+So a proven-not-applied (429/503) retry on a **closed** handle is refused, whatever the
+policy; a 429/503 retry on an open handle with a missing deadline or invalid margin
+proceeds as today. The legacy `JOB_DEADLINE_STALE_PROBE` and `supersededProbe` are removed,
+not fed from the registry; the kernel reads `JOB_LEASE_HANDLE` only.
 
 ## 4. Test matrix
 
@@ -460,8 +497,8 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R9-evict-reregister | update for K held in flight; evict K's activation record (cap and sweep variants); re-register K | new handle closed; pending invalidation still present |
 | R9-pending-overflow | fill the pending-invalidation map past its cap | barrier raised; no pending entry dropped |
 | R9-overflow-lower | after overflow, retire entries until below the low-water mark; activate a new key | `overflow` reason cleared; new handle open; handles registered during overflow stay closed |
-| R10-off-429 / R10-off-503 | default `'off'`, fail/error gets 429 or 503, job with no deadline and with an invalid margin | retried exactly as today; registry not consulted |
-| R10-within-lease-429 | `within-lease`, 429 on a closed handle | retried (proven not applied); only unknown outcomes consult the registry |
+| R10-off-429 / R10-off-503 | default `'off'`, fail/error gets 429 or 503, open handle with no deadline and with an invalid margin | retried exactly as today; `mayRetryUnfenced` (deadline/margin) not consulted, `isRetryFenced` consulted and passes |
+| R10-closed-429 | `'off'` and `within-lease`, 429 on a closed handle (invalidated, superseded, barrier) | not retried: `isRetryFenced` applies to proven-not-applied retries too (3.4) |
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
 | R6-configure | `configure()` to another address between activation and retry | not retried |
@@ -475,7 +512,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R14-hot-key | K activated 1 000× with one live handle kept; others expire | records for K ≤ per-key cap; generation monotonic; pending invalidation intact |
 | R12 | timeout `updateJob` during 429 backoff of a `fail` under `'off'` | retry suppressed; same with no timeout change retries as today |
 | class: every activation path registers | parameterized over Promise, Threaded, Effect, Falcon, `enrichActivatedJob` | each job object carries a handle before the handler starts |
-| class: every job command uses the registry | parameterized over all `isJobCommandOperation` methods | stale probe comes from the registry |
+| class: every job command uses the registry | parameterized over all `isJobCommandOperation` methods | each call carries `JOB_LEASE_HANDLE`; the kernel calls `isRetryFenced` before every unfenced retry and `mayRetryUnfenced` only on the unknown-outcome path; the legacy stale/superseded probes are never read |
 
 ### 4.2 Sticky invalidation (area 2)
 
@@ -524,13 +561,17 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
 | T11-poll-pending-before | P's long poll sent **before** Q's first fail attempt; that attempt applies but its response is lost; Q retry attempted while P held; P then delivers K | retry refused while P outstanding |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
+| T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll (timeout 30 s) is sent, the stub activates K and the response is lost (reset, and abort variant with a late body); fake clock advanced in steps; then a later poll returns K | handler never invoked for the lost response; A's retry refused until `sent + 30 s + margin`; after expiry the later poll delivers K exactly once (handler call count 1) with a higher generation; variant with no request `timeout` uses `jobTimeoutMs`, and with neither the fence stays up |
 | T10 | hand-built raw job enriched | no handle; not retried |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
 
 ### 4.4 Regression guards kept
 
-- Existing `executeJobCommand` tests (deadline cutoff, margin, stale probe) stay unchanged:
-  the registry plugs into the existing probe.
+- Existing `executeJobCommand` tests for the deadline cutoff and margin stay unchanged
+  (they now read the deadline through the handle). Tests that drive the legacy stale
+  probe or `supersededProbe` directly are **rewritten** to drive the registry
+  (`invalidate`, a newer `register`) because those probes are removed (3.1, 3.4); the
+  asserted outcome (retry stopped) is the same.
 - `tests/effect-worker-job-command-options.test.ts` keeps passing with the generation
   counter replaced.
 - Leased commands: parameterized test that no registry state ever blocks a command that
