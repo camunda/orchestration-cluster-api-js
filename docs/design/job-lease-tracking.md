@@ -95,7 +95,15 @@ API (internal):
 
 - `register(job): ActivationHandle` — called at activation time. Assigns the next
   generation, stores the deadline, returns a handle that is attached to the job object
-  (symbol, as `JOB_DEADLINE_STALE` is today) and to the raw result.
+  (symbol, as `JOB_DEADLINE_STALE` is today) and to the raw result. Registration is
+  **idempotent per raw job object**: the registry keeps a `WeakMap<rawJob, handle>`, and a
+  second `register` call for an object that already has a handle (the worker after the
+  `client.activateJobs` wrapper, or enrichment after either) returns that handle unchanged
+  and assigns no new generation. Only the first registration — in receipt order — orders
+  generations, so delayed worker processing cannot promote an older activation.
+- `isRetryFenced(handle): boolean` — true if the handle is closed, invalidated (watermark,
+  pending invalidation, sticky window or barrier) **or superseded** (its generation is not
+  the latest for the key, or its record is gone). No deadline or margin input.
 - `mayRetryUnfenced(handle, now, margin): boolean` — true only if the handle's generation
   is the latest for the key, `generation > invalidatedBefore`, state is `open`, the deadline
   is known and `now < deadlineMs - margin`.
@@ -115,10 +123,11 @@ unchanged-`'off'` non-goal. Instead `jobCommandCallOptions` passes a separate
 unknown-outcome retry path (the `within-lease` branch). Proven-not-applied retries never
 read the registry's deadline/margin eligibility, so `'off'` behaviour is unchanged for
 missing deadlines. They **do** keep an invalidation-only check, replacing today's
-timeout-change check in `retryFenceBroken()`: `isInvalidated(handle)` (watermark, pending
-invalidation, sticky window or barrier) is consulted before **every** unfenced fail/error
-retry, including 429/503 under `'off'`, so a timeout change during backoff still stops the
-retry against a possibly re-activated job. `isInvalidated` never looks at deadlines or margins. The Effect worker's `ActivationGenerations` and the
+timeout-change check **and** today's `supersededProbe` in `retryFenceBroken()`:
+`isRetryFenced(handle)` is consulted before **every** unfenced fail/error retry, including
+429/503 under `'off'`, so a timeout change during backoff, or a newer activation of the
+same key received during backoff, still stops the retry. It also checks the overlap guard
+below (3.3 rule 9). `isRetryFenced` never looks at deadlines or margins. The Effect worker's `ActivationGenerations` and the
 per-object stale marks are replaced by the registry.
 
 Bounded memory: entries are removed on release; an entry whose every deadline is past is
@@ -131,6 +140,14 @@ counts activation records as well as keys (a per-key record cap, e.g. 16, evicts
 generations of a hot key first). Eviction never touches the key's `generation` counter,
 its `invalidatedBefore` watermark or its pending invalidation: those live in a small
 per-key header, so an evicted older generation can never re-appear as latest.
+
+Headers are themselves reclaimed: a header with no activation records, no pending
+invalidation and no outstanding activation request that could still deliver the key is
+removed by the same sweep, so header storage is bounded by live records + pending
+invalidations. Reclaiming cannot revive an old handle: generations come from one
+**registry-wide** monotonic counter (never reset per key), a re-registration always gets
+a higher generation, and a handle whose record is missing is treated as superseded
+(fail closed).
 
 Pending invalidations are stored **separately** from activation records, in a
 `pendingInvalidations: Map<jobKey, PendingInvalidation>` that neither the deadline sweep nor
@@ -164,7 +181,9 @@ Failure cases handled:
 | R4 | Re-activation of a key received by a different worker on the same client | `register` bumps `generation`; older handles are no longer latest |
 | R5 | Two clients / two processes | out of scope; original-deadline bound still applies; documented |
 | R6 | Registry lost by `configure()` to another cluster | old handles reference the dropped registry, which answers `false` |
-| R7 | Memory growth with crashing handlers | lazy sweep of expired entries + cap; evicted → fail closed |
+| R7 | Memory growth with crashing handlers | lazy sweep of expired records and empty headers + cap; evicted → fail closed |
+| R8 | Worker re-registers a job the `activateJobs` wrapper already registered | idempotent per raw object; no new generation |
+| R9 | Newer activation of the key received while an older one's 429/503 retry backs off | `isRetryFenced` includes supersession → retry stopped |
 | R8 | Job key formatting differences (`bigint`, string, `JobKey` brand) | key normalized with `String()` in one place |
 | R9 | Activation record evicted (cap or sweep) while a timeout update is outstanding, then the key is re-registered | pending invalidation kept in the non-evictable map; new handle registered closed |
 | R10 | Default `'off'` policy, 429/503 on fail/error with a missing deadline | registry not consulted on proven-not-applied retries; retry proceeds as today |
@@ -375,7 +394,14 @@ Rules:
    `src/runtime/jobWorker.ts`). They register at frame receipt on the owning client's
    registry, before enrichment, and enrichment reuses that handle, so a Falcon activation
    invalidates older REST handles of the same key and vice versa. A Falcon stream counts as
-   a permanently outstanding activation request for rule 7.
+   a permanently outstanding activation request for rule 7 and rule 9.
+9. **Overlap guard for retries.** Rule 7 only detects overlap once both responses are
+   received. Until then, an unfenced retry of a command on key K is refused while **any**
+   activation request for K's job type that was sent after that command's first attempt
+   is still outstanding (its response might re-activate K). An open Falcon stream for the
+   job type counts as such a request for its whole life, so while one is open unfenced
+   retries for that job type are refused (fail closed; fenced commands are unaffected).
+   Documented trade-off: Falcon users get no unfenced unknown-outcome retries.
 
 Failure cases handled:
 
@@ -390,7 +416,7 @@ Failure cases handled:
 | T7 | Thread handler calls `updateJob` through `clientProxy` | proxy calls the client wrapper → registry `invalidate` (3.2 rule 1) |
 | T8 | Raw job from manual `activateJobs` never enriched | registered at receipt; invalidations and generations apply |
 | T9 | Manual activations A (older) and B (newer) of one key enriched in reverse order | generations from receipt order; A stays non-latest |
-| T11 | A's activation response delayed; B (newer) received first; A arrives before its deadline | overlap detection → both closed (rule 7) |
+| T11 | A's activation response delayed; B (newer) received first; A arrives before its deadline | overlap detection → both closed (rule 7); retry attempted before the held response → refused (rule 9) |
 | T12 | Falcon push activation of a key an older REST handle holds | registered at frame receipt on the client registry (rule 8) |
 | T10 | Raw job object built by the caller, not from the client | no handle → fail closed |
 
@@ -430,7 +456,9 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
 | R6-configure | `configure()` to another address between activation and retry | not retried |
-| R7-sweep | 10 000 activations, handlers throw without settling, advance clock past deadlines | registry size returns to 0; evicted key not retried |
+| R7-sweep | 10 000 activations, handlers throw without settling, advance clock past deadlines | record **and header** counts return to 0; evicted key not retried; old handle stays closed after the key is re-registered |
+| R8-idempotent | Promise, Effect and threaded workers via `client.activateJobs`; delay worker processing of A past receipt of B | one generation per raw job; A never latest |
+| R9-superseded-backoff | A's `failJob` gets 429 under `'off'`; B for the same key received during backoff | A's retry not sent |
 | R8-key-forms | register as string, check as `bigint` / branded key | same entry |
 | R11 | sustained unknown-outcome updates for distinct keys past the cap | pending map size stays ≤ cap; unfenced retries suppressed throughout; clears only after counters drain |
 | R13-same-address | uncertain update + batch reason up; `configure()` changing only logging; new activation | registry instance unchanged; handle closed; then `configure()` to new address clears |
@@ -483,6 +511,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T8 | manual `activateJobs` raw job, never enriched; invalidate key | handle exists from receipt; closed |
 | T9 | two manual activations of K, enrich newer first then older | older handle not latest; refused |
 | T11-newer-first | activation A held; plain `failJob` releases A; B activated and delivered; A delivered | both closed; neither retried |
+| T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
 | T10 | hand-built raw job enriched | no handle; not retried |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
