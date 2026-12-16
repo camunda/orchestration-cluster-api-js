@@ -157,7 +157,9 @@ const FN = {
   // tracing consume, took the core to ~185 KB.
   // 189 KB: the vendored typed-env (#945) and the linear-time REST address trim that
   // replaces a ReDoS-prone regex (code scanning #28/#29) took the core to ~188.05 KB.
-  coreBudget: 189 * 1024,
+  // 190 KB: deferred, lazily materialized stacks for retried/backpressure errors (#989)
+  // took the core ~336 B over 189 KB (~189.3 KB).
+  coreBudget: 190 * 1024,
   opBudget: 96 * 1024,
 };
 
