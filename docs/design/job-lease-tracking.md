@@ -522,9 +522,9 @@ Rules:
      ordering as rule 10, so no instant is unguarded). If the key scan itself fails (body not
      parseable at all), the attempt is treated as unknown outcome and raises `lost` for the
      request's job type.
-   - Any retry decision taken after such a failure (the worker's next poll, an unfenced
-     fail/error retry on an older handle of the same type) therefore goes through the
-     per-type loss fence (`isRetryFenced`); nothing on this path is fail-open.
+   - Polling is unaffected: the worker's next poll proceeds normally. Only unfenced
+     fail/error retries on older handles of the same type go through the per-type loss
+     fence (`isRetryFenced`) and are refused; nothing on this path is fail-open.
 
 Failure cases handled:
 
