@@ -194,3 +194,84 @@ describe('authProvider round-2 review fixes', () => {
       expect(redact(`x Custom concurrent-tok-${i} y`)).not.toContain(`concurrent-tok-${i}`);
   });
 });
+
+describe('authProvider round-3 review fixes', () => {
+  const ok = async () =>
+    new Response(JSON.stringify({ brokers: [], clusterSize: 1 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  const cfg = {
+    CAMUNDA_REST_ADDRESS: 'http://127.0.0.1:1/v2',
+    CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: '1',
+  } as any;
+
+  it('changes the Falcon selection key when the provider is replaced, not otherwise', async () => {
+    const { falconSelectionKey } = await import('../src/runtime/falcon/selection');
+    const p1 = { getAuthHeaders: async () => ({ A: 'one' }) };
+    const client = createCamundaClient({ fetch: ok, config: cfg, authProvider: p1 });
+    const k1 = falconSelectionKey(client as any);
+    client.configure({ authProvider: p1 } as any);
+    expect(falconSelectionKey(client as any)).toBe(k1);
+    client.configure({ authProvider: { getAuthHeaders: async () => ({ A: 'two' }) } } as any);
+    expect(falconSelectionKey(client as any)).not.toBe(k1);
+  });
+
+  it.each([
+    ['bearer payload', { Authorization: 'Bearer bare-tok-123' }, ['bare-tok-123']],
+    [
+      'decoded Basic credentials',
+      { Authorization: `Basic ${btoa('basic-user:basic-pass-456')}` },
+      ['basic-user:basic-pass-456', 'basic-pass-456'],
+    ],
+    ['custom scheme payload', { 'X-Auth': 'Token  custom-tok-789 ' }, ['custom-tok-789']],
+  ])('redacts the %s of a provider header', async (_n, hdrs, secrets) => {
+    const client = createCamundaClient({
+      fetch: ok,
+      config: cfg,
+      authProvider: { getAuthHeaders: async () => hdrs as Record<string, string> },
+    });
+    await client.getAuthHeaders();
+    const redact = (client as any)._outputRedactor();
+    for (const s of secrets) expect(redact(`echo ${s} end`)).not.toContain(s);
+  });
+
+  it('keeps in-flight request secrets redacted beyond the history window', async () => {
+    let n = 0;
+    const errs: string[] = [];
+    const logged: string[] = [];
+    const client = createCamundaClient({
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        // While this request is in flight, other lookups roll the bounded history window.
+        for (let i = 0; i < 70; i++) await client.getAuthHeaders();
+        logged.push((client as any)._outputRedactor()(`log ${req.headers.get('x-access-token')}`));
+        throw new Error(`boom ${req.headers.get('x-access-token')}`);
+      },
+      env: {},
+      config: cfg,
+      telemetry: { hooks: { requestError: (e: any) => errs.push(JSON.stringify(e)) } },
+      authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': `inflight-${++n}-xyz` }) },
+    });
+    await client.getTopology().catch(() => {});
+    expect(errs.length).toBeGreaterThan(0);
+    for (const e of errs) expect(e).not.toContain('inflight-1-xyz');
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).not.toContain('inflight-1-xyz');
+    expect(logged[0]).toMatch(/^log /); // targeted redaction, not the fail-closed fallback
+  });
+
+  it('does not follow redirects with provider credentials', async () => {
+    const seen: RequestRedirect[] = [];
+    const client = createCamundaClient({
+      fetch: async (input: RequestInfo | URL) => {
+        seen.push((input as Request).redirect);
+        return ok();
+      },
+      config: cfg,
+      authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': 'redir-tok' }) },
+    });
+    await client.getTopology();
+    expect(seen).toEqual(['error']);
+  });
+});

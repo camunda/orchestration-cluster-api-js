@@ -16,7 +16,8 @@ export function installAuthInterceptor(
   client: Client,
   getStrategy: () => string,
   getAuthHeaders: () => Promise<Record<string, string>>,
-  isCurrent: () => boolean = () => true
+  isCurrent: () => boolean = () => true,
+  onCustomRequest?: (request: Request, headers: Record<string, string>) => void
 ) {
   const check = () => {
     if (!isCurrent()) throw new Error('client configuration changed; request refused');
@@ -48,7 +49,15 @@ export function installAuthInterceptor(
           changed = true;
         }
       }
-      return changed ? new Request(request, { headers: h }) : request;
+      // Never follow redirects with provider credentials: fetch strips Authorization on a
+      // cross-origin redirect but not custom headers (e.g. X-Access-Token). A redirect fails
+      // the request instead of forwarding the credentials to another origin.
+      const out =
+        changed || request.redirect !== 'error'
+          ? new Request(request, { headers: h, redirect: 'error' })
+          : request;
+      onCustomRequest?.(out, hdrs ?? {});
+      return out;
     }
     try {
       const auth = hdrs?.Authorization;

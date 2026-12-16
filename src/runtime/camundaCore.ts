@@ -23,6 +23,7 @@ import { BackpressureManager } from './backpressure';
 import { type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
 import { normalizeError } from './errors';
+import { setFalconAuthIdentity } from './falcon/selection';
 import { installAuthInterceptor } from './installAuthInterceptor';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
 import { liveRandom, type RandomSource } from './random';
@@ -243,6 +244,98 @@ export class CamundaCore {
    */
   #providerSecrets: readonly string[] = [];
   static readonly #PROVIDER_SECRET_WINDOW = 64;
+  /** Provider values pinned by in-flight requests (refcounted), so window eviction cannot unredact them. */
+  #pinnedSecrets = new Map<string, number>();
+  /** Secrets of each provider-authenticated request, released when its fetch settles. */
+  #requestSecrets = new WeakMap<object, string[]>();
+  /** Bumped when the provider object changes; part of the Falcon selection key. */
+  #providerRevision = 0;
+  #knownCache?: { base: readonly string[]; pins: number; list: readonly string[] };
+  #pinVersion = 0;
+  /** Window values plus every value pinned by an in-flight request. Identity-stable while unchanged. */
+  #knownProviderSecrets(): readonly string[] {
+    const base = this.#providerSecrets;
+    if (this.#pinnedSecrets.size === 0) return base;
+    const c = this.#knownCache;
+    if (c && c.base === base && c.pins === this.#pinVersion) return c.list;
+    const extra = [...this.#pinnedSecrets.keys()].filter((k) => !base.includes(k));
+    const list = extra.length ? [...base, ...extra] : base;
+    this.#knownCache = { base, pins: this.#pinVersion, list };
+    return list;
+  }
+  #setProvider(p: AuthProvider | undefined): void {
+    if (p === this.#authProvider) return;
+    this.#authProvider = p;
+    this.#providerRevision++;
+    setFalconAuthIdentity(this, p ? `custom#${this.#providerRevision}` : undefined);
+  }
+  /** Values to redact for one provider header value: raw, trimmed, scheme payload, decoded Basic parts. */
+  static #secretVariants(v: string): string[] {
+    const out: string[] = [];
+    const add = (x: string | undefined) => {
+      if (x && x.length > 0 && !out.includes(x)) out.push(x);
+    };
+    add(v);
+    const t = v.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
+    add(t);
+    const m = /^([A-Za-z][A-Za-z0-9!#$%&'*+.^_`|~-]*)[ \t]+(\S.*)$/.exec(t);
+    if (m) {
+      const payload = m[2].replace(/[\t ]+$/, '');
+      add(payload);
+      if (m[1].toLowerCase() === 'basic') {
+        try {
+          const decoded = atob(payload);
+          add(decoded);
+          const i = decoded.indexOf(':');
+          if (i >= 0) {
+            add(decoded.slice(0, i));
+            add(decoded.slice(i + 1));
+          }
+        } catch {
+          /* not base64 */
+        }
+      }
+    }
+    return out;
+  }
+  /** Fetch wrapper (outermost) releasing a request's pinned provider secrets once it settles. */
+  #pinningFetch(inner: (input: any, init?: any) => Promise<Response>) {
+    return async (input: any, init?: any) => {
+      const pinned =
+        input && typeof input === 'object' ? this.#requestSecrets.get(input) : undefined;
+      try {
+        return await inner(input, init);
+      } finally {
+        if (pinned) {
+          this.#requestSecrets.delete(input);
+          for (const v of pinned) {
+            const n = (this.#pinnedSecrets.get(v) ?? 1) - 1;
+            if (n <= 0) {
+              this.#pinnedSecrets.delete(v);
+              this.#pinVersion++;
+            } else this.#pinnedSecrets.set(v, n);
+          }
+        }
+      }
+    };
+  }
+  /** Called by the auth interceptor with the outgoing request and the provider secrets it carries. */
+  static #providerValues(hdrs: Record<string, string> | undefined): string[] {
+    const values: string[] = [];
+    for (const v of Object.values(hdrs ?? {})) {
+      if (typeof v !== 'string') continue;
+      for (const x of CamundaCore.#secretVariants(v)) if (!values.includes(x)) values.push(x);
+    }
+    return values;
+  }
+  #pinRequest(request: object, values: string[]): void {
+    this.#requestSecrets.set(request, values);
+    for (const v of values) {
+      const n = this.#pinnedSecrets.get(v) ?? 0;
+      if (n === 0) this.#pinVersion++;
+      this.#pinnedSecrets.set(v, n + 1);
+    }
+  }
 
   /** With a provider set, built-in strategy credentials are unused: hydrate as NONE so they are not required. */
   private static _providerOverrides<T extends object>(overrides: T, provider?: AuthProvider): T {
@@ -295,7 +388,7 @@ export class CamundaCore {
       const cfg = this._config as object;
       const token = currentAccessTokenForRedaction(this._auth);
       const c = this.#redactorCache;
-      const prov = this.#providerSecrets;
+      const prov = this.#knownProviderSecrets();
       if (c && c.cfg === cfg && c.token === token && c.prov === prov) return c.fn;
       const fn = createRedactor([...configuredSecretsForRedaction(this._config), token, ...prov]);
       this.#redactorCache = { cfg, token, prov, fn };
@@ -370,7 +463,7 @@ export class CamundaCore {
       redactor: () => this._outputRedactor(),
     });
     this._telemetryHooks = opts.telemetry?.hooks;
-    this.#authProvider = opts.authProvider;
+    this.#setProvider(opts.authProvider);
     const baseFetch = opts.fetch;
     this._baseFetch = baseFetch;
     // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
@@ -396,14 +489,14 @@ export class CamundaCore {
         supportLogger: this._supportLogSink,
         knownSecrets: () => [
           ...configuredSecretsForRedaction(this._config),
-          ...this.#providerSecrets,
+          ...this.#knownProviderSecrets(),
         ],
         mirrorToLog: opts.telemetry?.mirrorToLog ?? autoMirror,
       });
     }
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: trackSend(this._fetch),
+      fetch: this.#pinningFetch(trackSend(this._fetch) as any) as any,
       throwOnError: opts.throwOnError !== false,
       // Carry exact-address mode through to the path-level-servers resolver injected into
       // sdk.gen.ts (issue #573), so it never strips a user-supplied /v2 suffix. Not part of
@@ -422,7 +515,8 @@ export class CamundaCore {
       authedClient,
       () => (this.#authProvider ? 'CUSTOM' : this._config.auth.strategy),
       () => this.getAuthHeaders(),
-      () => this._client === authedClient
+      () => this._client === authedClient,
+      (req, hdrs) => this.#pinRequest(req, CamundaCore.#providerValues(hdrs))
     );
     // After the auth interceptor: it replaces the request (see installSendTracking).
     installSendTracking(this._client);
@@ -534,7 +628,7 @@ export class CamundaCore {
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
-    if (next.authProvider) this.#authProvider = next.authProvider;
+    if (next.authProvider) this.#setProvider(next.authProvider);
     if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;
     // Update logger level / transport if provided, else apply config log level. Done before the
     // mTLS dispatcher is built so its weak-key warning goes to the new logger settings.
@@ -560,7 +654,7 @@ export class CamundaCore {
         supportLogger: this._supportLogSink,
         knownSecrets: () => [
           ...configuredSecretsForRedaction(this._config),
-          ...this.#providerSecrets,
+          ...this.#knownProviderSecrets(),
         ],
         mirrorToLog: next.telemetry.mirrorToLog ?? this._autoMirrorPolicy(),
       });
@@ -572,14 +666,14 @@ export class CamundaCore {
         supportLogger: this._supportLogSink,
         knownSecrets: () => [
           ...configuredSecretsForRedaction(this._config),
-          ...this.#providerSecrets,
+          ...this.#knownProviderSecrets(),
         ],
         mirrorToLog: true,
       });
     }
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: trackSend(this._fetch),
+      fetch: this.#pinningFetch(trackSend(this._fetch) as any) as any,
       throwOnError: next.throwOnError !== false,
       // See createClient() above: carry exact-address mode to the sdk.gen.ts resolver.
       restAddressExact: this._config.restAddressExact,
@@ -589,7 +683,8 @@ export class CamundaCore {
       authedClient,
       () => (this.#authProvider ? 'CUSTOM' : this._config.auth.strategy),
       () => this.getAuthHeaders(),
-      () => this._client === authedClient
+      () => this._client === authedClient,
+      (req, hdrs) => this.#pinRequest(req, CamundaCore.#providerValues(hdrs))
     );
     installSendTracking(this._client);
     this._auth = createAuthFacade(this._config, {
@@ -636,13 +731,7 @@ export class CamundaCore {
   async getAuthHeaders(): Promise<Record<string, string>> {
     if (this.#authProvider) {
       const hdrs = await this.#authProvider.getAuthHeaders();
-      const values: string[] = [];
-      for (const v of Object.values(hdrs ?? {})) {
-        if (typeof v !== 'string') continue;
-        for (const x of [v, v.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '')]) {
-          if (x.length > 0 && !values.includes(x)) values.push(x);
-        }
-      }
+      const values = CamundaCore.#providerValues(hdrs);
       const known = this.#providerSecrets;
       if (values.some((v) => !known.includes(v))) {
         const merged = [...values, ...known.filter((k) => !values.includes(k))];
