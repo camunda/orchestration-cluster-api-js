@@ -144,7 +144,14 @@ per-key header, so an evicted older generation can never re-appear as latest.
 Headers are themselves reclaimed: a header with no activation records, no pending
 invalidation and no outstanding activation request that could still deliver the key is
 removed by the same sweep, so header storage is bounded by live records + pending
-invalidations. Reclaiming cannot revive an old handle: generations come from one
+invalidations. A Falcon stream (3.3 rule 8) does **not** pin headers: it is tracked as an
+outstanding request in the per-type request table, not per key, so it never blocks header
+reclaim. Order is still preserved because the sweep only drops a header whose `generation`
+is below the registry-wide counter's value at the stream's open (a later Falcon delivery
+always gets a fresh, higher generation) and the per-type overlap guard (rule 9) keeps
+unfenced retries refused while the stream is open. A hard header cap backs this up: past it,
+the oldest empty headers are dropped and the next registration of that key is registered
+closed (fail closed). Reclaiming cannot revive an old handle: generations come from one
 **registry-wide** monotonic counter (never reset per key), a re-registration always gets
 a higher generation, and a handle whose record is missing is treated as superseded
 (fail closed).
@@ -181,7 +188,7 @@ Failure cases handled:
 | R4 | Re-activation of a key received by a different worker on the same client | `register` bumps `generation`; older handles are no longer latest |
 | R5 | Two clients / two processes | out of scope; original-deadline bound still applies; documented |
 | R6 | Registry lost by `configure()` to another cluster | old handles reference the dropped registry, which answers `false` |
-| R7 | Memory growth with crashing handlers | lazy sweep of expired records and empty headers + cap; evicted → fail closed |
+| R7 | Memory growth with crashing handlers, including under a persistent Falcon stream | lazy sweep of expired records and empty headers (not pinned by the stream) + record and header caps; evicted → fail closed |
 | R15 | Worker re-registers a job the `activateJobs` wrapper already registered | idempotent per raw object; no new generation |
 | R16 | Newer activation of the key received while an older one's 429/503 retry backs off | `isRetryFenced` includes supersession → retry stopped |
 | R8 | Job key formatting differences (`bigint`, string, `JobKey` brand) | key normalized with `String()` in one place |
@@ -397,8 +404,9 @@ Rules:
    a permanently outstanding activation request for rule 7 and rule 9.
 9. **Overlap guard for retries.** Rule 7 only detects overlap once both responses are
    received. Until then, an unfenced retry of a command on key K is refused while **any**
-   activation request for K's job type that was sent after that command's first attempt
-   is still outstanding (its response might re-activate K). An open Falcon stream for the
+   activation request for K's job type is still outstanding, **regardless of send order**
+   (a long poll sent before the first attempt can still answer after that attempt applied
+   and lost its response) (its response might re-activate K). An open Falcon stream for the
    job type counts as such a request for its whole life, so while one is open unfenced
    retries for that job type are refused (fail closed; fenced commands are unaffected).
    Documented trade-off: Falcon users get no unfenced unknown-outcome retries.
@@ -457,6 +465,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
 | R6-configure | `configure()` to another address between activation and retry | not retried |
 | R7-sweep | 10 000 activations, handlers throw without settling, advance clock past deadlines | record **and header** counts return to 0; evicted key not retried; old handle stays closed after the key is re-registered |
+| R7-sweep-falcon | same as R7-sweep with a Falcon stream for the job type open throughout | header count returns to 0 while the stream stays open; re-delivered key gets a higher generation; unfenced retries still refused |
 | R15-idempotent | Promise, Effect and threaded workers via `client.activateJobs`; delay worker processing of A past receipt of B | one generation per raw job; A never latest |
 | R16-superseded-backoff | A's `failJob` gets 429 under `'off'`; B for the same key received during backoff | A's retry not sent |
 | R8-key-forms | register as string, check as `bigint` / branded key | same entry |
@@ -512,6 +521,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T9 | two manual activations of K, enrich newer first then older | older handle not latest; refused |
 | T11-newer-first | activation A held; plain `failJob` releases A; B activated and delivered; A delivered | both closed; neither retried |
 | T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
+| T11-poll-pending-before | P's long poll sent **before** Q's first fail attempt; that attempt applies but its response is lost; Q retry attempted while P held; P then delivers K | retry refused while P outstanding |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
 | T10 | hand-built raw job enriched | no handle; not retried |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
