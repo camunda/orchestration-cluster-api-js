@@ -126,16 +126,19 @@ describe('URL userinfo redaction (#987)', () => {
         ...pairedMtls,
         [k]: `http://${USER}:${PW}@h:1`,
       } as any;
+      let red: Record<string, unknown> | undefined;
       try {
-        const red = hydrateConfig({ env }).toRedactedObject();
-        expect(leaks(JSON.stringify(red)), k).toBe(false);
-        // the paired mTLS keys were redacted, not skipped
-        for (const m of Object.keys(pairedMtls)) expect(red[m], `${k}/${m}`).toBeDefined();
+        red = hydrateConfig({ env }).toRedactedObject() as Record<string, unknown>;
       } catch (e: any) {
         // typed keys (booleans, numbers, enums) reject the value; the error must not leak it
         const text = `${e?.message ?? ''} ${JSON.stringify(e?.errors ?? e?.issues ?? '')}`;
         expect(leaks(text), k).toBe(false);
+        continue;
       }
+      // success-path assertions live outside the try so their failures are not swallowed
+      expect(leaks(JSON.stringify(red)), k).toBe(false);
+      // the paired mTLS keys were redacted, not skipped
+      for (const m of Object.keys(pairedMtls)) expect(red[m], `${k}/${m}`).toBeDefined();
     }
   });
 
