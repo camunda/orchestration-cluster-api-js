@@ -308,10 +308,17 @@ describe('withLease: configure() while the lease capability probe is pending', (
       (e: Error) => e.message
     );
     // Welcome every socket the selection opens.
+    // The loop's last pending next() may time out after `stop`; it is caught
+    // and awaited below so no rejection escapes the test.
     let stop = false;
-    void (async () => {
+    const welcomer = (async () => {
       while (!stop) {
-        const ws = await FakeWebSocket.next();
+        let ws: FakeWebSocket;
+        try {
+          ws = await FakeWebSocket.next();
+        } catch {
+          return;
+        }
         ws.serverSend({ type: 'welcome' });
       }
     })();
@@ -322,5 +329,6 @@ describe('withLease: configure() while the lease capability probe is pending', (
     stop = true;
     expect(result).not.toMatch(/leased activation over Falcon/);
     c.stopAllWorkers();
+    await welcomer;
   });
 });
