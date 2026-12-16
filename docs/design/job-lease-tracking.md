@@ -122,7 +122,7 @@ unchanged-`'off'` non-goal. Instead `jobCommandCallOptions` passes a separate
 `JOB_LEASE_HANDLE` option, and the kernel consults `mayRetryUnfenced` **only** on the
 unknown-outcome retry path (the `within-lease` branch). Proven-not-applied retries never
 read the registry's deadline/margin eligibility, so `'off'` behaviour is unchanged for
-missing deadlines. They **do** keep an invalidation-only check, replacing today's
+missing deadlines. They **do** keep a fence check (`isRetryFenced`: invalidation, supersession, overlap guard), replacing today's
 timeout-change check **and** today's `supersededProbe` in `retryFenceBroken()`:
 `isRetryFenced(handle)` is consulted before **every** unfenced fail/error retry, including
 429/503 under `'off'`, so a timeout change during backoff, or a newer activation of the
@@ -182,15 +182,15 @@ Failure cases handled:
 | R5 | Two clients / two processes | out of scope; original-deadline bound still applies; documented |
 | R6 | Registry lost by `configure()` to another cluster | old handles reference the dropped registry, which answers `false` |
 | R7 | Memory growth with crashing handlers | lazy sweep of expired records and empty headers + cap; evicted → fail closed |
-| R8 | Worker re-registers a job the `activateJobs` wrapper already registered | idempotent per raw object; no new generation |
-| R9 | Newer activation of the key received while an older one's 429/503 retry backs off | `isRetryFenced` includes supersession → retry stopped |
+| R15 | Worker re-registers a job the `activateJobs` wrapper already registered | idempotent per raw object; no new generation |
+| R16 | Newer activation of the key received while an older one's 429/503 retry backs off | `isRetryFenced` includes supersession → retry stopped |
 | R8 | Job key formatting differences (`bigint`, string, `JobKey` brand) | key normalized with `String()` in one place |
 | R9 | Activation record evicted (cap or sweep) while a timeout update is outstanding, then the key is re-registered | pending invalidation kept in the non-evictable map; new handle registered closed |
 | R10 | Default `'off'` policy, 429/503 on fail/error with a missing deadline | registry not consulted on proven-not-applied retries; retry proceeds as today |
 | R11 | Sustained overflow of unknown-outcome updates for distinct keys | bounded overflow mode: no new per-key records, barrier up, counter-based clearing |
 | R13 | `configure()` with the same cluster address (e.g. logging change) while an update is uncertain or a barrier reason is up | registry kept; all state preserved (reset rule) |
 | R14 | Hot key re-activated many times with at least one live deadline | per-record sweep + per-key record cap; header (generation, watermark, pending) kept |
-| R12 | fail/error rejected 429/503 under `'off'` after a timeout change during backoff | invalidation-only check on every unfenced retry |
+| R12 | fail/error rejected 429/503 under `'off'` after a timeout change during backoff | `isRetryFenced` (invalidation, supersession, rule-9 overlap guard) on every unfenced retry |
 
 Alternatives considered:
 
@@ -457,8 +457,8 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
 | R6-configure | `configure()` to another address between activation and retry | not retried |
 | R7-sweep | 10 000 activations, handlers throw without settling, advance clock past deadlines | record **and header** counts return to 0; evicted key not retried; old handle stays closed after the key is re-registered |
-| R8-idempotent | Promise, Effect and threaded workers via `client.activateJobs`; delay worker processing of A past receipt of B | one generation per raw job; A never latest |
-| R9-superseded-backoff | A's `failJob` gets 429 under `'off'`; B for the same key received during backoff | A's retry not sent |
+| R15-idempotent | Promise, Effect and threaded workers via `client.activateJobs`; delay worker processing of A past receipt of B | one generation per raw job; A never latest |
+| R16-superseded-backoff | A's `failJob` gets 429 under `'off'`; B for the same key received during backoff | A's retry not sent |
 | R8-key-forms | register as string, check as `bigint` / branded key | same entry |
 | R11 | sustained unknown-outcome updates for distinct keys past the cap | pending map size stays ≤ cap; unfenced retries suppressed throughout; clears only after counters drain |
 | R13-same-address | uncertain update + batch reason up; `configure()` changing only logging; new activation | registry instance unchanged; handle closed; then `configure()` to new address clears |
