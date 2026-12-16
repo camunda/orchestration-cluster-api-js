@@ -248,7 +248,7 @@ Rules:
    retries left (or a back-off) lets the job be re-activated, and a `fail` with
    `retries: 0` raises a recoverable incident (`jobs.yaml`; `incidents.yaml`), after which
    restoring retries and resolving the incident reopens the same key while an unknown
-   update may still apply. `uncertain` is otherwise cleared only by `configure()`; otherwise the entry stays until the pending-map cap, which
+   update may still apply. `uncertain` is otherwise cleared only by `configure()` to a different address (reset rule) or disposal; otherwise the entry stays until the pending-map cap, which
    raises the barrier (rule 6). A closed handle still works for fenced commands and
    for the first unfenced attempt; only retries after an unknown outcome are refused.
 4. A failed `updateJob` (proven not applied: 4xx before the change, or 429/503) still
@@ -272,7 +272,7 @@ Rules:
    apply its remaining updates (`batch-operations.yaml`), so suspension never starts that
    timer: the reason is kept until confirmed completion or confirmed cancellation) **and** rule 3's "request sent before settle" check passes for
    each handle. If the submission outcome is unknown (no batch key), completion can never
-   be established: the barrier stays up until `configure()` or client disposal. This
+   be established: the barrier stays up until `configure()` to a different address (reset rule) or client disposal. This
    over-closes, which only disables unfenced retries after unknown outcomes.
 
    The barrier is a **set of reasons**, not a flag: one `batch:<batchKey>` (or
@@ -283,7 +283,13 @@ Rules:
    rule. The reason set is therefore bounded by cap + 3.
    It is up while the set is non-empty; each reason is removed only by its own lowering
    condition, so completing one batch never lowers a barrier held by another batch or by
-   overflow. `configure()` and disposal clear the whole set.
+   overflow. `configure()` to a different address (reset rule) and disposal clear the whole set; a same-address `configure()` keeps it (R13).
+
+   **Accepted trade-off (S23):** sticky `batch:unknown` / `batch:overflow` have no
+   time-based lowering. A long-lived client that never changes address keeps the barrier
+   up for its lifetime, so unfenced retries stay disabled (fenced commands still work).
+   A drain-plus-timeout lowering was rejected: an unknown batch may still apply after any
+   finite wait we could observe client-side, so lowering would re-open the S14 hole.
 
    Handles registered while the barrier is up are closed **permanently**: lowering the
    barrier never reopens them, because their activation request was sent before the batch
@@ -297,14 +303,14 @@ Failure cases handled:
 | S1 | `updateJob(timeout)` on activation 1, retry of activation 1's unfenced fail | watermark closes gen 1 (as today) |
 | S2 | Activation 2 of the same key already received when activation 1's timeout is changed | watermark covers all generations ≤ latest |
 | S3 | Activation 2 arrives while the `updateJob` is in flight | `updatesInFlight > 0` → registered closed |
-| S4 | Shortened timeout expires the job, it is re-activated as gen 2, then gen 1's retry would fire | gen 1 closed by watermark; gen 2 registered closed when its `requestSentAt < lastSettledAt`, or while the pending invalidation is not retired (rule 3) |
+| S4 | Shortened timeout expires the job, it is re-activated as gen 2, then gen 1's retry would fire | gen 1 closed by watermark; gen 2 registered closed when its `requestSeq <= lastSettledSeq`, or while the pending invalidation is not retired (rule 3) |
 | S5 | `updateJob` response lost (unknown outcome) | invalidation happened before send; never rolled back |
 | S6 | `updateJob` rejected | stays closed (rule 4) |
 | S7 | Timeout *extended* | same handling: deadline unknown → closed. Documented trade-off |
 | S8 | `updateJob` that changes only `retries` | no invalidation (`changeset.timeout` absent) |
 | S9 | Job settled and released, then the update lands later | pending invalidation kept until retirement (rule 5) |
 | S10 | `updateJob` outcome unknown; old deadlines expire; key re-activated | `uncertain` set → new handle closed; time never retires it |
-| S11 | Activation request sent before a successful update, response arrives after it settles (stale deadline) | `requestSentAt < lastSettledAt` → registered closed; retirement waits for that request even with no existing handles |
+| S11 | Activation request sent before a successful update, response arrives after it settles (stale deadline) | `requestSeq <= lastSettledSeq` → registered closed; retirement waits for that request even with no existing handles |
 | S12 | Activation request sent after the update settled | registered open (no over-closing once retired) |
 | S13 | Batch changes timeouts; a key first activated after batch creation but before completion | client-wide barrier closes it |
 | S14 | Batch submission outcome unknown | barrier stays up (rule 6) |
@@ -316,6 +322,7 @@ Failure cases handled:
 | S20 | Activation request and update settlement in the same clock millisecond | `seq` ordering; equal or earlier → closed, request kept in retirement |
 | S21 | First update attempt times out, generic retry succeeds; first attempt may still apply | per-attempt tracking → `uncertain` (batch: `batch:unknown`) |
 | S22 | Sustained failed batch submissions | coalesced `batch:unknown` + batch cap; reason set bounded |
+| S23 | Long-lived same-address client after an unknown/overflow batch | barrier stays up for client lifetime (accepted trade-off); unfenced retries disabled, fenced commands unaffected |
 | S19 | Batch reports terminal state with null `endDate` / unprocessed items | barrier kept until all items processed |
 
 Alternatives considered:
@@ -448,7 +455,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S11 | activation request sent; `updateJob` succeeds; retirement attempted with **no** existing handles; activation response delivered after | pending invalidation not retired; registered closed |
 | S12 | `updateJob` succeeds; activation request sent after; old handles released | registered open |
 | S13 | batch created (status RUNNING); new key K2 activated | K2 closed |
-| S14 | batch submit reset (no batch key) | barrier stays up across clock advance; lowered only by `configure()` |
+| S14 | batch submit reset (no batch key) | barrier stays up across clock advance; lowered only by `configure()` to a different address (reset rule) or disposal |
 | S15 | batch status polled to COMPLETED; activation requested afterwards | open |
 | S16 | batch RUNNING; K3 activated (registered closed); batch polled to COMPLETED; K3 fail gets a reset | K3 not retried |
 | S17 | batches B1 and B2 running; B1 completes; new activation; then B2 completes; new activation | first closed, second open; same with B1 + overflow reason |
@@ -457,6 +464,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S20-same-ms | frozen clock; activation request sent, `updateJob` settles, response delivered, all in one ms | registered closed; pending not retired while request outstanding |
 | S21-retry-hides | `updateJob` attempt 1 hangs/resets, attempt 2 succeeds (both update wrappers) | `uncertain` set / `batch:unknown` up; new activation closed |
 | S22-bounded-reasons | 10 000 batch submissions that reset, plus > cap known batches | reason set size ≤ cap + 3 |
+| S23-sticky-lifetime | unknown batch then 24 h fake-clock advance, same-address `configure()`, tracked count drained | `batch:unknown` still up; new activation closed; fenced complete succeeds; different-address `configure()` lowers it |
 | S19 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; cancel lowers only after one activation timeout |
 | order: invalidate before send | fetch stub asserts registry state when the `updateJob` request arrives | already invalidated |
 | class: every timeout-changing path | parameterized over `job.modifyJobTimeout`, `client.updateJob`, thread `clientProxy` `updateJob`, `updateJobsBatchOperation`, Effect client `updateJob` | each invalidates |
