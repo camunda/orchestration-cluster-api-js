@@ -283,7 +283,7 @@ function parseBoolean(raw: string, key: string, errors: ConfigErrorDetail[]): bo
   errors.push({
     code: ConfigErrorCode.CONFIG_INVALID_BOOLEAN,
     key,
-    message: `Invalid boolean value '${raw}'. Expected one of true,false,yes,no,1,0,on,off.`,
+    message: `Invalid boolean value '${redactUrlUserinfo(raw)}'. Expected one of true,false,yes,no,1,0,on,off.`,
   });
   return undefined;
 }
@@ -296,7 +296,7 @@ function parseInteger(raw: string, key: string, errors: ConfigErrorDetail[]): nu
   errors.push({
     code: ConfigErrorCode.CONFIG_INVALID_INTEGER,
     key,
-    message: `Invalid integer '${raw}'. Only unsigned base-10 integers allowed.`,
+    message: `Invalid integer '${redactUrlUserinfo(raw)}'. Only unsigned base-10 integers allowed.`,
   });
   return undefined;
 }
@@ -313,7 +313,7 @@ function parseSignedInteger(
   errors.push({
     code: ConfigErrorCode.CONFIG_INVALID_INTEGER,
     key,
-    message: `Invalid integer '${raw}'. Only base-10 integers (optionally negative) allowed.`,
+    message: `Invalid integer '${redactUrlUserinfo(raw)}'. Only base-10 integers (optionally negative) allowed.`,
   });
   return undefined;
 }
@@ -447,7 +447,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
         parseErrors.push({
           code: ConfigErrorCode.CONFIG_INVALID_ENUM,
           key,
-          message: `Invalid value '${v}' (expected one of ${choices.join('|')}).`,
+          message: `Invalid value '${redactUrlUserinfo(v)}' (expected one of ${choices.join('|')}).`,
         });
         return undefined;
       }
@@ -599,7 +599,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
     errors.push({
       code: ConfigErrorCode.CONFIG_INVALID_ENUM,
       key: 'CAMUNDA_AUTH_STRATEGY',
-      message: `Invalid auth strategy '${authStrategyRaw}'. Expected NONE|OAUTH|BASIC|BEARER.`,
+      message: `Invalid auth strategy '${redactUrlUserinfo(authStrategyRaw)}'. Expected NONE|OAUTH|BASIC|BEARER.`,
     });
   }
 

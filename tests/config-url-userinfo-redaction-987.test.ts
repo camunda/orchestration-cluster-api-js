@@ -102,18 +102,57 @@ describe('URL userinfo redaction (#987)', () => {
     expect(red.CAMUNDA_OAUTH_URL).toBe('http://***@127.0.0.1:9/token');
   });
 
-  it('every non-secret config key is covered', () => {
+  // A valid paired mTLS configuration whose every value carries userinfo: validation
+  // succeeds, so no key is skipped by a validation error.
+  const ui = (h: string) => `https://${USER}:${PW}@${h}`;
+  const pairedMtls = {
+    CAMUNDA_MTLS_CERT: ui('cert.example/cert.pem'),
+    CAMUNDA_MTLS_KEY: ui('key.example/key.pem'),
+    CAMUNDA_MTLS_KEY_PASSPHRASE: ui('pass.example'),
+    CAMUNDA_MTLS_CA: ui('ca.example/ca.pem'),
+    CAMUNDA_MTLS_CERT_PATH: ui('certpath.example/c.pem'),
+    CAMUNDA_MTLS_KEY_PATH: ui('keypath.example/k.pem'),
+    CAMUNDA_MTLS_CA_PATH: ui('capath.example/ca.pem'),
+  };
+
+  function leaks(s: string) {
+    return s.includes(PW) || s.includes(USER);
+  }
+
+  it('every config key is covered, alongside a valid paired mTLS config, in logs and errors', () => {
     for (const k of allKeys()) {
-      let red: Record<string, string> | undefined;
+      const env = {
+        CAMUNDA_REST_ADDRESS: 'http://h:1',
+        ...pairedMtls,
+        [k]: `http://${USER}:${PW}@h:1`,
+      } as any;
       try {
-        red = hydrateConfig({
-          env: { CAMUNDA_REST_ADDRESS: 'http://h:1', [k]: `http://${USER}:${PW}@h:1` } as any,
-        }).toRedactedObject();
-      } catch {
-        // typed keys (booleans, numbers, enums) reject the value; nothing to redact then
+        const red = hydrateConfig({ env }).toRedactedObject();
+        expect(leaks(JSON.stringify(red)), k).toBe(false);
+        // the paired mTLS keys were redacted, not skipped
+        for (const m of Object.keys(pairedMtls)) expect(red[m], `${k}/${m}`).toBeDefined();
+      } catch (e: any) {
+        // typed keys (booleans, numbers, enums) reject the value; the error must not leak it
+        const text = `${e?.message ?? ''} ${JSON.stringify(e?.errors ?? e?.issues ?? '')}`;
+        expect(leaks(text), k).toBe(false);
       }
-      if (red) expect(JSON.stringify(red), k).not.toContain(PW);
     }
+  });
+
+  it('config.hydrated and config.reconfigured do not leak userinfo of a valid paired mTLS config', () => {
+    const { lines, transport } = capture();
+    const config = { CAMUNDA_REST_ADDRESS: REST, CAMUNDA_AUTH_STRATEGY: 'NONE', ...pairedMtls };
+    const client = createCamundaClient({
+      config: config as any,
+      log: { level: 'debug', transport },
+    });
+    client.configure({ config: config as any, log: { level: 'debug', transport } } as any);
+    const hydrated = lines.filter((l) => l.includes('config.hydrated'));
+    const reconf = lines.filter((l) => l.includes('config.reconfigured'));
+    expect(hydrated.length).toBeGreaterThan(0);
+    expect(reconf.length).toBeGreaterThan(0);
+    for (const l of lines) expect(leaks(l), l).toBe(false);
+    for (const l of [...hydrated, ...reconf]) expect(l).toContain('CAMUNDA_MTLS_CA_PATH');
   });
 
   for (const [name, config] of [
