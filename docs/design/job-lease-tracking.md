@@ -105,15 +105,28 @@ API (internal):
   dropped). Removes the activation; removes the key when no activation is left and no
   invalidation is pending (see 3.2).
 
-`executeJobCommand` keeps its signature: `jobCommandCallOptions` builds the existing
-`JOB_DEADLINE_STALE_PROBE` from `!registry.mayRetryUnfenced(...)`, so the retry kernel and
-its existing tests stay as they are. The Effect worker's `ActivationGenerations` and the
+`executeJobCommand` keeps its signature, but the registry is **not** mapped onto the
+existing `JOB_DEADLINE_STALE_PROBE`. That probe is consulted by `retryFenceBroken()` for
+every unfenced fail/error retry, including proven-not-applied 429/503 retries under the
+default `'off'` policy (`src/runtime/retry.ts`). Mapping `!mayRetryUnfenced` onto it would
+suppress those retries for missing deadlines or invalid margins, contradicting the
+unchanged-`'off'` non-goal. Instead `jobCommandCallOptions` passes a separate
+`JOB_LEASE_HANDLE` option, and the kernel consults `mayRetryUnfenced` **only** on the
+unknown-outcome retry path (the `within-lease` branch). Proven-not-applied retries never
+read the registry, so `'off'` behaviour is byte-for-byte unchanged. The Effect worker's `ActivationGenerations` and the
 per-object stale marks are replaced by the registry.
 
 Bounded memory: entries are removed on release; an entry whose every deadline is past is
 evictable on the next registry operation (a lazy sweep, O(expired)), so a worker that
 crashes in a handler does not leak. A hard cap (e.g. 100 000 keys) evicts the oldest
-entries, and an evicted key fails closed (no handle → no retry).
+activation records, and an evicted key fails closed (no handle → no retry).
+
+Pending invalidations are stored **separately** from activation records, in a
+`pendingInvalidations: Map<jobKey, PendingInvalidation>` that neither the deadline sweep nor
+the activation cap may evict. Re-registering a key consults this map first, so evicting the
+activation record cannot produce a clean, open entry while an update is outstanding. The
+pending map has its own cap; on overflow the registry raises the client-wide barrier
+(3.2 rule 6) instead of dropping an entry, so overflow over-closes and never under-closes.
 
 Failure cases handled:
 
@@ -126,6 +139,8 @@ Failure cases handled:
 | R5 | Two clients / two processes | out of scope; original-deadline bound still applies; documented |
 | R6 | Registry lost by `configure()` to another cluster | old handles reference the dropped registry, which answers `false` |
 | R7 | Memory growth with crashing handlers | lazy sweep of expired entries + cap; evicted → fail closed |
+| R9 | Activation record evicted (cap or sweep) while a timeout update is outstanding, then the key is re-registered | pending invalidation kept in the non-evictable map; new handle registered closed |
+| R10 | Default `'off'` policy, 429/503 on fail/error with a missing deadline | registry not consulted on proven-not-applied retries; retry proceeds as today |
 | R8 | Job key formatting differences (`bigint`, string, `JobKey` brand) | key normalized with `String()` in one place |
 
 Alternatives considered:
@@ -151,6 +166,7 @@ Rules:
 1. `invalidate` is called **before** the `updateJob` request is sent (the request may land
    even if its response is lost), from one place: the client's `updateJob` /
    `updateJobsBatchOperation` operation wrapper, when the changeset carries `timeout`.
+   The batch wrapper does not invalidate keys; it raises the client-wide barrier (rule 6).
    The job helpers and `clientProxy` thread path go through it, so no caller can bypass it.
 2. Invalidation is **sticky over time**: `invalidatedBefore` is a watermark, not a flag on
    one object. It covers every activation registered so far, including those received
@@ -159,15 +175,40 @@ Rules:
    the invalidation is also closed until the update has settled **and** a full activation
    deadline has elapsed since, because the shortened timeout may already have expired the
    job and a later activation can be that re-activation receiving the old command's retry.
-   Implementation: the entry records `pendingUntilMs = max(old deadlines)` and
-   `updatesInFlight`; `register` while `updatesInFlight > 0` or `now < pendingUntilMs`
-   creates the handle already closed. A closed handle still works for fenced commands and
+   Implementation: the pending invalidation records `updatesInFlight`, `uncertain`
+   (some update for this key ended with an unknown outcome) and `lastSettledAt` (the time
+   the last update for the key settled with a known outcome). `register` creates the handle
+   already closed when any of these holds:
+   - `updatesInFlight > 0`;
+   - `uncertain` is set — an update whose outcome is unknown may still apply later, so no
+     amount of elapsed time proves the deadline is current;
+   - the activation **request** was sent before `lastSettledAt` — its response may carry a
+     deadline computed before the update shortened it, even though it arrives later. Each
+     activation call records `requestSentAt` and passes it to `register`.
+
+   Retirement (removing the pending invalidation): all updates for the key settled with a
+   known outcome, `uncertain` is clear, and every handle registered from an activation
+   request sent before `lastSettledAt` is released or past its deadline. Time alone
+   (`max(old deadlines)`) never retires it. `uncertain` is cleared only by a later
+   confirmed terminal command for the key (the job no longer exists, so no update can
+   apply) or by `configure()`; otherwise the entry stays until the pending-map cap, which
+   raises the barrier (rule 6). A closed handle still works for fenced commands and
    for the first unfenced attempt; only retries after an unknown outcome are refused.
 4. A failed `updateJob` (proven not applied: 4xx before the change, or 429/503) still
    leaves the watermark in place. We cannot always distinguish "not applied" from "unknown",
    and over-closing is the safe side.
-5. The entry with a pending invalidation is not removed on `release` until `pendingUntilMs`
-   passes, so a re-activation shortly after release is still closed.
+5. A pending invalidation is not removed on `release`; only the retirement condition in
+   rule 3 removes it, so a re-activation shortly after release is still closed.
+6. **Client-wide barrier.** `updateJobsBatchOperation` returns once the batch is *created*,
+   not completed (`jobs.yaml` batch response), and its filter is server-side, so the
+   affected keys — including keys first activated while the batch runs — are unknown. The
+   wrapper therefore raises a barrier **before** sending: every handle, existing or
+   registered later, is closed while the barrier is up. The barrier is lowered only once
+   server-side completion is established (the wrapper polls the batch operation's status
+   until a terminal state) **and** rule 3's "request sent before settle" check passes for
+   each handle. If the submission outcome is unknown (no batch key), completion can never
+   be established: the barrier stays up until `configure()` or client disposal. This
+   over-closes, which only disables unfenced retries after unknown outcomes.
 
 Failure cases handled:
 
@@ -181,7 +222,13 @@ Failure cases handled:
 | S6 | `updateJob` rejected | stays closed (rule 4) |
 | S7 | Timeout *extended* | same handling: deadline unknown → closed. Documented trade-off |
 | S8 | `updateJob` that changes only `retries` | no invalidation (`changeset.timeout` absent) |
-| S9 | Job settled and released, then the update lands later | entry kept until `pendingUntilMs` (rule 5) |
+| S9 | Job settled and released, then the update lands later | pending invalidation kept until retirement (rule 5) |
+| S10 | `updateJob` outcome unknown; old deadlines expire; key re-activated | `uncertain` set → new handle closed; time never retires it |
+| S11 | Activation request sent before a successful update, response arrives after it settles (stale deadline) | `requestSentAt < lastSettledAt` → registered closed |
+| S12 | Activation request sent after the update settled | registered open (no over-closing once retired) |
+| S13 | Batch changes timeouts; a key first activated after batch creation but before completion | client-wide barrier closes it |
+| S14 | Batch submission outcome unknown | barrier stays up (rule 6) |
+| S15 | Batch completes; activation requested afterwards | barrier lowered; handle open |
 
 Alternatives considered:
 
@@ -216,8 +263,13 @@ Rules:
    lazy sweep.
 6. The Effect worker and the Promise worker register at the same point (directly after
    `activateJobs` returns, before the handler fiber / handler call). The manual path
-   (`enrichActivatedJob`) registers on enrichment; a raw job never enriched has no handle
-   and fails closed (no unfenced retry), matching today's "no deadline → no retry".
+   (`client.activateJobs`) registers every returned job in the operation wrapper, in
+   receipt order, before the result is returned to the caller; `enrichActivatedJob` looks
+   up and reuses that handle instead of registering. Generation order is therefore receipt
+   order, not enrichment order: delayed or reversed enrichment cannot make an older
+   activation "latest". A raw job that is never enriched still has a handle (so it can be
+   invalidated and later activations order correctly); a raw object not obtained through
+   the client wrapper has no handle and fails closed.
 
 Failure cases handled:
 
@@ -230,7 +282,9 @@ Failure cases handled:
 | T5 | Dispatch to thread fails, job auto-failed | handle exists already; release after the fail settles |
 | T6 | Thread crashes mid-handler | lazy sweep (R7) |
 | T7 | Thread handler calls `updateJob` through `clientProxy` | proxy calls the client wrapper → registry `invalidate` (3.2 rule 1) |
-| T8 | Raw job from manual `activateJobs` never enriched | no handle → fail closed |
+| T8 | Raw job from manual `activateJobs` never enriched | registered at receipt; invalidations and generations apply |
+| T9 | Manual activations A (older) and B (newer) of one key enriched in reverse order | generations from receipt order; A stays non-latest |
+| T10 | Raw job object built by the caller, not from the client | no handle → fail closed |
 
 Alternatives considered:
 
@@ -259,7 +313,11 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R1-cross-worker | two `JobWorker`s on one client; A's handler shortens timeout of key K; B holds K (older gen) and its fail gets a reset | B not retried |
 | R2-plain-updateJob | handler calls `client.updateJob` directly (not the helper) with `timeout` | own fail not retried |
 | R2-retries-only | `updateJob` with `retries` only (S8) | retried |
-| R3-batch | `updateJobsBatchOperation` with a timeout change | every open handle on the client closed |
+| R3-batch | `updateJobsBatchOperation` with a timeout change | barrier up before send; every open handle on the client closed |
+| R9-evict-reregister | update for K held in flight; evict K's activation record (cap and sweep variants); re-register K | new handle closed; pending invalidation still present |
+| R9-pending-overflow | fill the pending-invalidation map past its cap | barrier raised; no pending entry dropped |
+| R10-off-429 / R10-off-503 | default `'off'`, fail/error gets 429 or 503, job with no deadline and with an invalid margin | retried exactly as today; registry not consulted |
+| R10-within-lease-429 | `within-lease`, 429 on a closed handle | retried (proven not applied); only unknown outcomes consult the registry |
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
 | R6-configure | `configure()` to another address between activation and retry | not retried |
@@ -275,11 +333,17 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S1 | modify timeout, then own fail resets | not retried |
 | S2 | gen 2 of K received, then gen 1's handler modifies timeout | gen 2 and gen 1 not retried |
 | S3 | `updateJob` held open by fetch stub; gen 2 activated meanwhile | gen 2 registered closed |
-| S4 | timeout shortened, clock advanced, K re-activated as gen 2 within `pendingUntilMs` | gen 1 and gen 2 not retried; gen 3 after `pendingUntilMs` retried |
+| S4 | timeout shortened (known outcome), K re-activated as gen 2 from a request sent before settle | gen 1 and gen 2 not retried; gen 3 from a request sent after retirement retried |
 | S5 | `updateJob` response is a reset | still closed |
 | S6 | `updateJob` 400 | still closed |
 | S7 | timeout extended | closed (documented) |
-| S9 | job released, then re-activated before `pendingUntilMs` | new gen closed |
+| S9 | job released, then re-activated before retirement | new gen closed |
+| S10 | `updateJob` reset (unknown); advance clock past all old deadlines; re-activate K | closed; stays closed until a confirmed terminal command for K |
+| S11 | activation request sent; `updateJob` succeeds; activation response delivered after | registered closed |
+| S12 | `updateJob` succeeds; activation request sent after; old handles released | registered open |
+| S13 | batch created (status RUNNING); new key K2 activated | K2 closed |
+| S14 | batch submit reset (no batch key) | barrier stays up across clock advance; lowered only by `configure()` |
+| S15 | batch status polled to COMPLETED; activation requested afterwards | open |
 | order: invalidate before send | fetch stub asserts registry state when the `updateJob` request arrives | already invalidated |
 | class: every timeout-changing path | parameterized over `job.modifyJobTimeout`, `client.updateJob`, thread `clientProxy` `updateJob`, `updateJobsBatchOperation`, Effect client `updateJob` | each invalidates |
 
@@ -294,7 +358,9 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T5 | dispatch failure | auto-fail uses existing handle; released after settle |
 | T6 | thread terminated mid-handler | swept after deadline |
 | T7 | thread handler `updateJob(timeout)` via proxy | invalidates on main thread |
-| T8 | manual raw job | no handle, not retried |
+| T8 | manual `activateJobs` raw job, never enriched; invalidate key | handle exists from receipt; closed |
+| T9 | two manual activations of K, enrich newer first then older | older handle not latest; refused |
+| T10 | hand-built raw job enriched | no handle; not retried |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
 
 ### 4.4 Regression guards kept
