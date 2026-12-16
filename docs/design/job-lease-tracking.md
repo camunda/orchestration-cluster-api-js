@@ -146,10 +146,11 @@ invalidation and no outstanding activation request that could still deliver the 
 removed by the same sweep, so header storage is bounded by live records + pending
 invalidations. A Falcon stream (3.3 rule 8) does **not** pin headers: it is tracked as an
 outstanding request in the per-type request table, not per key, so it never blocks header
-reclaim. Order is still preserved because the sweep only drops a header whose `generation`
-is below the registry-wide counter's value at the stream's open (a later Falcon delivery
-always gets a fresh, higher generation) and the per-type overlap guard (rule 9) keeps
-unfenced retries refused while the stream is open. A hard header cap backs this up: past it,
+reclaim. The reclaim condition is local to the key: no live record and no pending
+invalidation is enough, whatever the header's generation and whenever the stream opened.
+Order is still preserved because any later Falcon (or REST) delivery of the key gets a
+fresh, higher generation from the registry-wide counter, and the per-type overlap guard
+(rule 9) keeps unfenced retries refused while the stream is open. A hard header cap backs this up: past it,
 the oldest empty headers are dropped and the next registration of that key is registered
 closed (fail closed). Reclaiming cannot revive an old handle: generations come from one
 **registry-wide** monotonic counter (never reset per key), a re-registration always gets
@@ -405,8 +406,8 @@ Rules:
 9. **Overlap guard for retries.** Rule 7 only detects overlap once both responses are
    received. Until then, an unfenced retry of a command on key K is refused while **any**
    activation request for K's job type is still outstanding, **regardless of send order**
-   (a long poll sent before the first attempt can still answer after that attempt applied
-   and lost its response) (its response might re-activate K). An open Falcon stream for the
+   (a long poll sent before the first attempt can still answer, and re-activate K, after
+   that attempt applied and lost its response). An open Falcon stream for the
    job type counts as such a request for its whole life, so while one is open unfenced
    retries for that job type are refused (fail closed; fenced commands are unaffected).
    Documented trade-off: Falcon users get no unfenced unknown-outcome retries.
