@@ -162,7 +162,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.2",
-    "@camunda8/sdk-infra": "^2.8.0",
+    "@camunda8/sdk-infra": "^2.12.0",
     "@commitlint/cli": "^21.1.0",
     "@commitlint/config-conventional": "^21.0.1",
     "@hey-api/openapi-ts": "^0.99.0",

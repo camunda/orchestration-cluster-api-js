@@ -116,11 +116,9 @@ We use Conventional Commits.
 Format:
 
 ```
-<type>(optional scope): <subject>
+<type>(optional scope)[!]: <subject>
 
 <body>
-
-BREAKING CHANGE: <explanation>
 ```
 
 Allowed type values (common set):
@@ -144,7 +142,7 @@ Rules:
 - Use imperative mood ("add support", not "added support").
 - Lowercase subject (except proper nouns). No PascalCase subjects.
 - Keep subject concise; body can include details, rationale, links.
-- Prefix breaking changes with `BREAKING CHANGE:` either in body or footer.
+- Mark a breaking change with `!` before the colon (`feat!:`, `feat(api)!:`) and explain the break in the body. It releases a new major version and needs the `breaking-change-approved` label. A `BREAKING CHANGE:` footer no longer counts, and the breaking-change guard rejects it.
 
 ### Review-comment fix-ups
 
@@ -232,7 +230,7 @@ Every public entry point — derived from `package.json` (`exports` → `index`,
 
 The comparison runs against declarations generated from the **committed spec bundle**, which is all any build uses. `npm run build:local` and `npm run build:ci` end with `api:check`; plain `npm run build` does not. CI runs `generate && build:types && api:check` as a dedicated step, and the release job runs it again on the build it publishes. A Spec sync PR updates the reports along with the spec.
 
-When it fails on an intentional change: run `npm run api:update`, review the `etc/*.api.md` diff (that diff **is** the public API review surface), and commit it with the PR. If the diff removes or narrows anything, the change is breaking — say so with a `BREAKING CHANGE:` footer. Reports are LF-normalized, timestamp-free, include the full definitions of reachable-but-unexported helper types (`includeForgottenExports`), and have diagnostic source locations (`dist/<hash>.d.ts:line:col`) stripped, so a no-op dependency bump or a declaration-comment-only change produces no diff. `api:update` rewrites the committed reports byte-for-byte from the freshly extracted ones (it never relies on API Extractor's whitespace-insensitive localBuild auto-write), so update ⇒ check is a true round trip — even for a whitespace-only change inside a string literal. Tests: `tests/api-report.test.ts`.
+When it fails on an intentional change: run `npm run api:update`, review the `etc/*.api.md` diff (that diff **is** the public API review surface), and commit it with the PR. If the diff removes or narrows anything, the change is breaking: mark it with `!` in the PR title (`feat!:`). Reports are LF-normalized, timestamp-free, include the full definitions of reachable-but-unexported helper types (`includeForgottenExports`), and have diagnostic source locations (`dist/<hash>.d.ts:line:col`) stripped, so a no-op dependency bump or a declaration-comment-only change produces no diff. `api:update` rewrites the committed reports byte-for-byte from the freshly extracted ones (it never relies on API Extractor's whitespace-insensitive localBuild auto-write), so update ⇒ check is a true round trip — even for a whitespace-only change inside a string literal. Tests: `tests/api-report.test.ts`.
 
 ## Pre-push checklist
 
