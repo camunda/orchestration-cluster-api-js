@@ -152,11 +152,11 @@ Failure cases handled:
 | R5 | Two clients / two processes | out of scope; original-deadline bound still applies; documented |
 | R6 | Registry lost by `configure()` to another cluster | old handles reference the dropped registry, which answers `false` |
 | R7 | Memory growth with crashing handlers | lazy sweep of expired entries + cap; evicted → fail closed |
-| R11 | Sustained overflow of unknown-outcome updates for distinct keys | bounded overflow mode: no new per-key records, barrier up, counter-based clearing |
-| R12 | fail/error rejected 429/503 under `'off'` after a timeout change during backoff | invalidation-only check on every unfenced retry |
+| R8 | Job key formatting differences (`bigint`, string, `JobKey` brand) | key normalized with `String()` in one place |
 | R9 | Activation record evicted (cap or sweep) while a timeout update is outstanding, then the key is re-registered | pending invalidation kept in the non-evictable map; new handle registered closed |
 | R10 | Default `'off'` policy, 429/503 on fail/error with a missing deadline | registry not consulted on proven-not-applied retries; retry proceeds as today |
-| R8 | Job key formatting differences (`bigint`, string, `JobKey` brand) | key normalized with `String()` in one place |
+| R11 | Sustained overflow of unknown-outcome updates for distinct keys | bounded overflow mode: no new per-key records, barrier up, counter-based clearing |
+| R12 | fail/error rejected 429/503 under `'off'` after a timeout change during backoff | invalidation-only check on every unfenced retry |
 
 Alternatives considered:
 
@@ -264,14 +264,14 @@ Failure cases handled:
 | S9 | Job settled and released, then the update lands later | pending invalidation kept until retirement (rule 5) |
 | S10 | `updateJob` outcome unknown; old deadlines expire; key re-activated | `uncertain` set → new handle closed; time never retires it |
 | S11 | Activation request sent before a successful update, response arrives after it settles (stale deadline) | `requestSentAt < lastSettledAt` → registered closed; retirement waits for that request even with no existing handles |
-| S12 | Unknown update, then a successful `fail` with retries left; key re-activated | `fail` releases but does not remove the job → `uncertain` kept → closed |
-| S13 | Batch reports terminal state with null `endDate` / unprocessed items | barrier kept until all items processed |
 | S12 | Activation request sent after the update settled | registered open (no over-closing once retired) |
 | S13 | Batch changes timeouts; a key first activated after batch creation but before completion | client-wide barrier closes it |
 | S14 | Batch submission outcome unknown | barrier stays up (rule 6) |
 | S15 | Batch completes; activation requested afterwards | barrier lowered; handle open |
 | S16 | Handle registered while the barrier is up, checked after it is lowered | stays closed (rule 6) |
 | S17 | Two batches outstanding, or a batch plus pending-map overflow; one reason clears | barrier stays up until every reason clears (rule 6) |
+| S18 | Unknown update, then a successful `fail` with retries left; key re-activated | `fail` releases but does not remove the job → `uncertain` kept → closed |
+| S19 | Batch reports terminal state with null `endDate` / unprocessed items | barrier kept until all items processed |
 
 Alternatives considered:
 
@@ -367,6 +367,8 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R6-configure | `configure()` to another address between activation and retry | not retried |
 | R7-sweep | 10 000 activations, handlers throw without settling, advance clock past deadlines | registry size returns to 0; evicted key not retried |
 | R8-key-forms | register as string, check as `bigint` / branded key | same entry |
+| R11 | sustained unknown-outcome updates for distinct keys past the cap | pending map size stays ≤ cap; unfenced retries suppressed throughout; clears only after counters drain |
+| R12 | timeout `updateJob` during 429 backoff of a `fail` under `'off'` | retry suppressed; same with no timeout change retries as today |
 | class: every activation path registers | parameterized over Promise, Threaded, Effect, `enrichActivatedJob` | each job object carries a handle before the handler starts |
 | class: every job command uses the registry | parameterized over all `isJobCommandOperation` methods | stale probe comes from the registry |
 
@@ -382,18 +384,16 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S6 | `updateJob` 400 | still closed |
 | S7 | timeout extended | closed (documented) |
 | S9 | job released, then re-activated before retirement | new gen closed |
-| S10 | `updateJob` reset (unknown); advance clock past all old deadlines; re-activate K | closed; stays closed until a confirmed terminal command for K |
+| S10 | `updateJob` reset (unknown); advance clock past all old deadlines; re-activate K | closed; stays closed until K is permanently removed (complete, caught `throwError`, or `fail` with retries 0 and no back-off); `fail` with retries left does not clear it |
 | S11 | activation request sent; `updateJob` succeeds; retirement attempted with **no** existing handles; activation response delivered after | pending invalidation not retired; registered closed |
-| S12 | `updateJob` reset (unknown); `fail` K with retries 2 succeeds; re-activate K | closed (`uncertain` kept); `fail` retries 0 → cleared |
-| S13 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; cancel lowers only after one activation timeout |
-| R11 | sustained unknown-outcome updates for distinct keys past the cap | pending map size stays ≤ cap; unfenced retries suppressed throughout; clears only after counters drain |
-| R12 | timeout `updateJob` during 429 backoff of a `fail` under `'off'` | retry suppressed; same with no timeout change retries as today |
 | S12 | `updateJob` succeeds; activation request sent after; old handles released | registered open |
 | S13 | batch created (status RUNNING); new key K2 activated | K2 closed |
 | S14 | batch submit reset (no batch key) | barrier stays up across clock advance; lowered only by `configure()` |
 | S15 | batch status polled to COMPLETED; activation requested afterwards | open |
 | S16 | batch RUNNING; K3 activated (registered closed); batch polled to COMPLETED; K3 fail gets a reset | K3 not retried |
 | S17 | batches B1 and B2 running; B1 completes; new activation; then B2 completes; new activation | first closed, second open; same with B1 + overflow reason |
+| S18 | `updateJob` reset (unknown); `fail` K with retries 2 succeeds; re-activate K | closed (`uncertain` kept); `fail` retries 0 → cleared |
+| S19 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; cancel lowers only after one activation timeout |
 | order: invalidate before send | fetch stub asserts registry state when the `updateJob` request arrives | already invalidated |
 | class: every timeout-changing path | parameterized over `job.modifyJobTimeout`, `client.updateJob`, thread `clientProxy` `updateJob`, `updateJobsBatchOperation`, Effect client `updateJob` | each invalidates |
 
