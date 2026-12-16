@@ -12,9 +12,9 @@ afterEach(() => {
 
 describe('REST fallbacks check the endpoint when they send, not only when called', () => {
   it.each([
-    ['completeJob', { jobKey: '1', variables: {}, jobLeaseToken: 'L' }],
-    ['failJob', { jobKey: '1', retries: 1, jobLeaseToken: 'L' }],
-    ['throwJobError', { jobKey: '1', errorCode: 'E', jobLeaseToken: 'L' }],
+    ['completeJob', { jobKey: '1', variables: {}, unknownField: 'x' }],
+    ['failJob', { jobKey: '1', retries: 1, unknownField: 'x' }],
+    ['throwJobError', { jobKey: '1', errorCode: 'E', unknownField: 'x' }],
     ['updateJob', { jobKey: '1', changeset: {} }],
     ['cancelProcessInstance', { processInstanceKey: '1' }],
   ])(

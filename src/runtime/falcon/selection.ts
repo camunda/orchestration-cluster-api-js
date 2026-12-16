@@ -22,6 +22,13 @@ export interface FalconWorkerTransportSelection {
   module: typeof import('./transport');
   /** The REST address this socket was selected for. */
   restAddress: string;
+  /**
+   * Whether the server advertises leased activation over Falcon (`subscribe.withLease`, and a
+   * `jobLeaseToken` on the job-command frames). Resolved from the `/v2/topology` probe (made on
+   * first call under `CAMUNDA_WORKER_TRANSPORT=falcon`, which skips the probe otherwise) and
+   * memoized; false when the server cannot be shown to support it.
+   */
+  leaseSupport: () => Promise<boolean>;
 }
 
 export type WorkerTransportSelection =
@@ -42,6 +49,24 @@ export interface NanoInfo {
   engine: string;
   version?: string;
   falconPath: string;
+  /** Explicit protocol capabilities the gateway advertises (`nano.capabilities`). */
+  capabilities?: string[];
+}
+
+/**
+ * The capability a Nano gateway lists in `nano.capabilities` on `/v2/topology` when its Falcon
+ * protocol carries leases: `subscribe.withLease`, and `jobLeaseToken` on pushed jobs and on
+ * completeJob/failJob/throwError.
+ */
+export const FALCON_LEASE_CAPABILITY = 'falconLease';
+
+/**
+ * Whether a Nano gateway supports leased activation over Falcon. Decided only from the explicit
+ * capability it advertises, never inferred from its version string (dev, snapshot and prerelease
+ * builds do not order reliably). Unknown means unsupported, so `withLease` is never sent blind.
+ */
+export function nanoSupportsFalconLease(nano: NanoInfo | null | undefined): boolean {
+  return nano?.capabilities?.includes(FALCON_LEASE_CAPABILITY) === true;
 }
 
 /** The client surface selection needs (kept structural to avoid a dependency on the generated client). */
@@ -241,17 +266,25 @@ export async function detectNano(
   restAddress: string,
   fetchImpl: typeof fetch,
   headers: Record<string, string> = {},
-  timeoutMs: number = PROBE_TIMEOUT_MS
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+  signal?: AbortSignal
 ): Promise<NanoInfo | null> {
+  // Shutdown already ran: send nothing.
+  if (signal?.aborted) return null;
   // A liveness bound: it must fire even when the client's clock is pinned.
   const deadline = liveClock.deadline(timeoutMs);
+  // Shutdown/supersession cancels a pending probe like the deadline does.
+  const cancel = new AbortController();
+  const onAbort = () => cancel.abort();
+  deadline.signal.addEventListener('abort', onAbort, { once: true });
+  signal?.addEventListener('abort', onAbort, { once: true });
   const timedOut = new Promise<null>((resolve) =>
-    deadline.signal.addEventListener('abort', () => resolve(null))
+    cancel.signal.addEventListener('abort', () => resolve(null))
   );
   const probe = async (): Promise<NanoInfo | null> => {
     const res = await fetchImpl(`${stripTrailingSlashes(restAddress)}/topology`, {
       headers: { accept: 'application/json', ...headers },
-      signal: deadline.signal,
+      signal: cancel.signal,
     });
     if (!res.ok) return null;
     const body: any = await res.json().catch(() => ({}));
@@ -261,6 +294,9 @@ export async function detectNano(
         engine: String(nano.engine ?? 'nanobpmn'),
         version: nano.version ? String(nano.version) : undefined,
         falconPath: nano.falconPath,
+        capabilities: Array.isArray(nano.capabilities)
+          ? nano.capabilities.filter((c: unknown): c is string => typeof c === 'string')
+          : undefined,
       };
     }
     return null;
@@ -272,6 +308,7 @@ export async function detectNano(
     /* unreachable or not Nano: stay on REST */
     return null;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     deadline.dispose();
   }
 }
@@ -400,6 +437,8 @@ async function select(
     if (entry.closed) return { kind: 'rest' };
   }
   let path = DEFAULT_FALCON_PATH;
+  /** The probe's answer (auto mode); forced `falcon` probes lazily, for leased workers only. */
+  let probed: NanoInfo | null | undefined;
   if (mode === 'auto') {
     // configure() may have run during the asynchronous `ws` check: the probe would pair this
     // selection's endpoint with the client's new fetch (and its new mTLS identity).
@@ -415,7 +454,13 @@ async function select(
     // configure() may have run while credentials were looked up: the client's fetch could now
     // carry a replacement mTLS identity that must never reach this selection's old endpoint.
     if (entry.closed || entry.retired || endpointChanged() || ineligible()) return { kind: 'rest' };
-    const nano = await detectNano(cfg.restAddress, clientFetch(client), probeHeaders);
+    const nano = await detectNano(
+      cfg.restAddress,
+      clientFetch(client),
+      probeHeaders,
+      PROBE_TIMEOUT_MS,
+      entry.abort.signal
+    );
     // The probe answered for the endpoint this selection started with; a reconfigure
     // since then means this result (and any socket to that endpoint) no longer applies.
     if (endpointChanged()) return { kind: 'rest' };
@@ -424,7 +469,32 @@ async function select(
       return { kind: 'rest' };
     }
     path = nano.falconPath;
+    probed = nano;
   }
+  let leaseSupport: Promise<boolean> | undefined;
+  const leaseSupportOf = (): Promise<boolean> => {
+    leaseSupport ??= (async () => {
+      if (probed !== undefined) return nanoSupportsFalconLease(probed);
+      // After shutdown (or supersession) no topology request may be issued.
+      if (entry.closed || entry.retired || endpointChanged()) return false;
+      const probeHeaders = await within(
+        boundHeaders().catch(() => ({})),
+        PROBE_TIMEOUT_MS,
+        () => ({}),
+        entry.abort.signal
+      );
+      if (entry.closed || entry.retired || endpointChanged()) return false;
+      const nano = await detectNano(
+        cfg.restAddress,
+        clientFetch(client),
+        probeHeaders,
+        PROBE_TIMEOUT_MS,
+        entry.abort.signal
+      );
+      return !entry.closed && !entry.retired && !endpointChanged() && nanoSupportsFalconLease(nano);
+    })().catch(() => false);
+    return leaseSupport;
+  };
   // Shutdown (stopAllWorkers) ran while the probe was in flight: open nothing.
   if (entry.closed) return { kind: 'rest' };
   const url = (mod: typeof import('./transport')) =>
@@ -468,7 +538,13 @@ async function select(
       // Recorded before the handshake so shutdown (closeEntry) can close a pending socket at once.
       entry.transport = transport;
       await transport.connect();
-      return { kind: 'falcon', transport, module: mod, restAddress: boundAddress };
+      return {
+        kind: 'falcon',
+        transport,
+        module: mod,
+        restAddress: boundAddress,
+        leaseSupport: leaseSupportOf,
+      };
     } catch (e) {
       transport?.close();
       if (entry.transport === transport) entry.transport = undefined;
