@@ -1,3 +1,10 @@
+# [11.0.0-alpha.49](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.48...v11.0.0-alpha.49) (2026-12-16)
+
+
+### Bug Fixes
+
+* **config:** redact URL userinfo in every config value of the redacted copy ([#1001](https://github.com/camunda/orchestration-cluster-api-js/issues/1001)) ([3ebce3d](https://github.com/camunda/orchestration-cluster-api-js/commit/3ebce3de925afb21bb8e33162656f94088e859ca)), closes [#987](https://github.com/camunda/orchestration-cluster-api-js/issues/987)
+
 # [11.0.0-alpha.48](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.47...v11.0.0-alpha.48) (2026-12-16)
 
 
