@@ -2525,6 +2525,9 @@ interface Auth {
 }
 
 // @public
+type AuthBackoffJitter = 'equal' | 'full' | 'none';
+
+// @public
 type AuthenticationConfigurationResponse = {
     canLogout: boolean;
     isLoginDelegated: boolean;
@@ -2547,6 +2550,15 @@ interface AuthFacade {
     //
     // (undocumented)
     registerHeadersHook(h: HeadersHook): void;
+}
+
+// @public
+interface AuthFailureBackoffWorkerConfig {
+    // Warning: (ae-forgotten-export) The symbol "AuthBackoffJitter" needs to be exported by the entry point index.d.ts
+    authFailureBackoffJitter?: AuthBackoffJitter;
+    authFailureBackoffMaxMs?: number;
+    authFailureBackoffMinMs?: number;
+    authFailureReminderMs?: number;
 }
 
 // @public (undocumented)
@@ -12790,8 +12802,10 @@ class JobWorker {
     get transport(): WorkerTransportKind;
 }
 
+// Warning: (ae-forgotten-export) The symbol "AuthFailureBackoffWorkerConfig" needs to be exported by the entry point index.d.ts
+//
 // @public (undocumented)
-interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> {
+interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> extends AuthFailureBackoffWorkerConfig {
     autoStart?: boolean;
     customHeadersSchema?: Headers;
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
@@ -20289,7 +20303,7 @@ class ThreadedJobWorker {
 }
 
 // @public
-interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> {
+interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> extends AuthFailureBackoffWorkerConfig {
     autoStart?: boolean;
     customHeadersSchema?: Headers;
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];

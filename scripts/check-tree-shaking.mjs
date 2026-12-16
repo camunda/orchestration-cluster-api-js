@@ -43,7 +43,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // measured ~625 KB.
 // Raised to 640 KB when #470 (HTTP retry telemetry, traceparent, /effect observability)
 // merged with #469 (Config-based effect layer): together the effect client measured ~638 KB.
-const CLIENT_BUDGET = 640 * 1024;
+// Raised to 648 KB for the client-shared 401/403 activation backoff (#964): the effect
+// client measured ~642 KB.
+const CLIENT_BUDGET = 648 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).

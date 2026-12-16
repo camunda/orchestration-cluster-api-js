@@ -1,6 +1,16 @@
 import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, TenantFilterEnum, TenantId } from '../gen/types.gen';
+import {
+  type AuthBackoffConfig,
+  type AuthBackoffGate,
+  type AuthFailureBackoffWorkerConfig,
+  activationErrorStatus,
+  authBackoffGateFor,
+  isAuthRejectionStatus,
+  logAuthEdge,
+  resolveAuthBackoffConfig,
+} from './authBackoff';
 import { TERMINAL_COMMAND } from './clientProxy';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
@@ -69,7 +79,7 @@ export interface ThreadedJobWorkerConfig<
   In extends z.ZodTypeAny = any,
   Out extends z.ZodTypeAny = any,
   Headers extends z.ZodTypeAny = any,
-> {
+> extends AuthFailureBackoffWorkerConfig {
   /** Absolute or relative path to a JS/TS module that exports a default handler function.
    *  The function signature must be: `(job, client) => Promise<JobActionReceipt>` */
   handlerModule: string;
@@ -203,6 +213,9 @@ export class ThreadedJobWorker {
   private _inFlightActivation: any = null;
   /** Consecutive failed activation requests; drives the retry backoff, reset on success. */
   private _consecutiveActivationErrors = 0;
+  /** Client-shared 401/403 state: one probe per window across all of the client's workers. */
+  private _authGate: AuthBackoffGate;
+  private _authCfg: AuthBackoffConfig;
   private _log: ReturnType<CamundaClient['logger']>;
   private _jobQueue: Array<{ raw: ActivatedJobResult & Partial<EnrichedActivatedJob> }> = [];
   private _startGate: WorkerStartGate;
@@ -226,6 +239,8 @@ export class ThreadedJobWorker {
       tenantIds: cfg.tenantIds ? [...cfg.tenantIds] : [],
     };
     this._maxParallelJobs = this._cfg.maxParallelJobs;
+    this._authGate = authBackoffGateFor(client);
+    this._authCfg = resolveAuthBackoffConfig(cfg);
     this._activation = new WorkerActivation({
       capacity: this._maxParallelJobs,
       observeOnly: workerActivationObserveOnly(client),
@@ -717,20 +732,40 @@ export class ThreadedJobWorker {
       // Tenant scope: explicit tenantIds → CAMUNDA_TENANT_IDS → [CAMUNDA_DEFAULT_TENANT_ID].
       ...resolveWorkerTenantScope(this._cfg, (this._client as any).getConfig?.()),
     };
-    this._log.debug(() => ['activation.request', { batchSize }]);
+    const admission = this._authGate.admit(this._client.clock.now());
+    if (!admission.ok) {
+      this._scheduleNext(admission.waitMs);
+      return;
+    }
+    const isProbe = admission.probe;
+    this._log.debug(() => ['activation.request', { batchSize, authProbe: isProbe }]);
     let result: ActivatedJobResult[] = [];
     try {
-      this._inFlightActivation = this._client.activateJobs(body);
+      // A probe after a 401/403 first forces a credential refresh (OAuth re-fetches its
+      // token; static strategies are a no-op), so a rotated credential is picked up.
+      this._inFlightActivation = isProbe
+        ? Promise.resolve((this._client as any).forceAuthRefresh?.())
+            .catch(() => undefined)
+            .then(() => this._client.activateJobs(body))
+        : this._client.activateJobs(body);
       const activation = await this._inFlightActivation;
       this._inFlightActivation = null;
       // A successful poll (jobs or an empty long-poll) proves connectivity —
       // clear the failure streak so the next error starts backoff from the floor.
       this._consecutiveActivationErrors = 0;
+      logAuthEdge(
+        this._log,
+        this._authGate.onSuccess(this._client.clock.now(), this._authCfg, isProbe),
+        {}
+      );
       this._activation.onActivationSuccess();
       result = activation?.jobs || [];
       this._log.debug(() => ['activation.response', { jobs: result.length }]);
     } catch (e) {
       this._inFlightActivation = null;
+      const status = activationErrorStatus(e);
+      const authRejected = isAuthRejectionStatus(status);
+      if (!authRejected || this._stopped) this._authGate.onOtherOutcome(isProbe);
       if (this._stopped) return;
       // Suppress logging + backoff for intentional cancellation (user-initiated stop).
       if ((e as any)?.name === 'CancelSdkError') {
@@ -747,6 +782,30 @@ export class ThreadedJobWorker {
       if (isPresentWhenUnsupportedError(e)) {
         this._log.error('activation.fatal', e);
         this.stop();
+        return;
+      }
+      if (authRejected) {
+        // 401/403: not fixed by polling sooner. Back off on the client-shared auth
+        // window (one probe per window across workers) and log once per episode,
+        // instead of the per-worker transient backoff below.
+        const r = this._authGate.onRejected(
+          this._client.clock.now(),
+          status,
+          isProbe,
+          this._authCfg,
+          () => this._client.random.next()
+        );
+        logAuthEdge(this._log, r.logEdge, {
+          status,
+          authStrategy: (this._client as any).getConfig?.()?.auth?.strategy,
+          attempt: r.attempt,
+          retryInMs: r.waitMs,
+        });
+        this._log.debug(() => [
+          'activation.auth.retry',
+          { attempt: r.attempt, retryInMs: r.waitMs },
+        ]);
+        this._scheduleNext(r.waitMs);
         return;
       }
       this._consecutiveActivationErrors += 1;
