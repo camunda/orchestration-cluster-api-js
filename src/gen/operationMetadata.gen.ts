@@ -787,6 +787,16 @@ export const operations = {
     requestBodyContentTypes: [],
     successStatus: 200,
   },
+  getCase: {
+    operationId: "getCase",
+    method: "GET",
+    server: "rest",
+    path: "/cases/{caseKey}",
+    pathParams: ["caseKey"],
+    queryParams: [],
+    requestBodyContentTypes: [],
+    successStatus: 200,
+  },
   getClock: {
     operationId: "getClock",
     method: "GET",

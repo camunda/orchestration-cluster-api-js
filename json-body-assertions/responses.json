@@ -3,7 +3,7 @@
     "sourceRepo": "https://github.com/camunda/camunda",
     "commit": "local",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "fa8c3193b0473983b4e94132677309de3a68058f0679278bf781204e391706ea"
+    "specSha256": "f0fc459dc85745e6eef4651d187c690ec3846d12bc582d6d9366bc6acb4f064f"
   },
   "responses": [
     {
@@ -2562,7 +2562,7 @@
         "required": [
           {
             "name": "items",
-            "type": "array<object>",
+            "type": "array<schema>",
             "children": {
               "required": [
                 {
@@ -2670,6 +2670,91 @@
               ],
               "optional": []
             }
+          }
+        ],
+        "optional": []
+      }
+    },
+    {
+      "path": "/cases/{caseKey}",
+      "method": "GET",
+      "status": "200",
+      "schema": {
+        "required": [
+          {
+            "name": "businessId",
+            "type": "string",
+            "nullable": true
+          },
+          {
+            "name": "caseKey",
+            "type": "string"
+          },
+          {
+            "name": "processDefinitionId",
+            "type": "string"
+          },
+          {
+            "name": "processInstanceKey",
+            "type": "string"
+          },
+          {
+            "name": "stages",
+            "type": "array<object>",
+            "children": {
+              "required": [
+                {
+                  "name": "alternative",
+                  "type": "boolean"
+                },
+                {
+                  "name": "elementId",
+                  "type": "string"
+                },
+                {
+                  "name": "name",
+                  "type": "string"
+                },
+                {
+                  "name": "nextStageIds",
+                  "type": "array<string>"
+                },
+                {
+                  "name": "start",
+                  "type": "boolean"
+                },
+                {
+                  "name": "state",
+                  "type": "string",
+                  "enumValues": [
+                    "NOT_STARTED",
+                    "ACTIVE",
+                    "COMPLETED",
+                    "TERMINATED"
+                  ]
+                }
+              ],
+              "optional": []
+            }
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "enumValues": [
+              "ACTIVE",
+              "SUSPENDED",
+              "COMPLETED",
+              "TERMINATED"
+            ]
+          },
+          {
+            "name": "tenantId",
+            "type": "string"
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "nullable": true
           }
         ],
         "optional": []
@@ -6017,7 +6102,8 @@
                     "BPMN_ELEMENT",
                     "EXECUTION_LISTENER",
                     "TASK_LISTENER",
-                    "AD_HOC_SUB_PROCESS"
+                    "AD_HOC_SUB_PROCESS",
+                    "CALL_ACTIVITY_STUB"
                   ],
                   "underlyingPrimitive": "string",
                   "rawRefName": "kind",
@@ -6239,7 +6325,8 @@
                     "BPMN_ELEMENT",
                     "EXECUTION_LISTENER",
                     "TASK_LISTENER",
-                    "AD_HOC_SUB_PROCESS"
+                    "AD_HOC_SUB_PROCESS",
+                    "CALL_ACTIVITY_STUB"
                   ]
                 },
                 {

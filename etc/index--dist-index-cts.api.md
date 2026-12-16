@@ -3195,6 +3195,8 @@ export class CamundaClientBase extends CamundaCore {
     getAuthorization(input: getAuthorizationInput, consistencyManagement: getAuthorizationConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getAuthorization$1>>;
     // Warning: (ae-forgotten-export) The symbol "getBatchOperation$1" needs to be exported by the entry point index.d.cts
     getBatchOperation(input: getBatchOperationInput, consistencyManagement: getBatchOperationConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getBatchOperation$1>>;
+    // Warning: (ae-forgotten-export) The symbol "getCase$1" needs to be exported by the entry point index.d.cts
+    getCase(input: getCaseInput, consistencyManagement: getCaseConsistency, options?: OperationOptions): CancelablePromise<_DataOf<typeof getCase$1>>;
     // Warning: (ae-forgotten-export) The symbol "getClock$1" needs to be exported by the entry point index.d.cts
     getClock(options?: OperationOptions): CancelablePromise<_DataOf<typeof getClock$1>>;
     // Warning: (ae-forgotten-export) The symbol "getClusterExportingStatus$1" needs to be exported by the entry point index.d.cts
@@ -8722,6 +8724,61 @@ export type GetBatchOperationResponses = {
 };
 
 // @public
+const getCase$1: <ThrowOnError extends boolean = true>(options: Options<GetCaseData, ThrowOnError>) => RequestResult<GetCaseResponses, GetCaseErrors, ThrowOnError>;
+
+// @public
+export type getCaseConsistency = {
+    consistency: ConsistencyOptions<_DataOf$1<typeof getCase$1>>;
+};
+
+// @public (undocumented)
+export type GetCaseData = {
+    body?: never;
+    path: {
+        caseKey: CaseKeyWritable;
+    };
+    query?: never;
+    url: '/cases/{caseKey}';
+};
+
+// @public (undocumented)
+export type GetCaseError = GetCaseErrors[keyof GetCaseErrors];
+
+// @public (undocumented)
+export type GetCaseErrors = {
+    400: ProblemDetail;
+    401: ProblemDetail;
+    403: ProblemDetail;
+    404: ProblemDetail;
+    500: ProblemDetail;
+};
+
+// @public (undocumented)
+export type getCaseInput = {
+    caseKey: getCasePathParam_caseKey;
+};
+
+// @public (undocumented)
+type getCaseOptions = Parameters<typeof getCase$1>[0];
+
+// Warning: (ae-forgotten-export) The symbol "getCaseOptions" needs to be exported by the entry point index.d.cts
+//
+// @public (undocumented)
+type getCasePathParam_caseKey = (NonNullable<getCaseOptions> extends {
+    path: {
+        caseKey: infer P;
+    };
+} ? P : any);
+
+// @public (undocumented)
+export type GetCaseResponse = GetCaseResponses[keyof GetCaseResponses];
+
+// @public (undocumented)
+export type GetCaseResponses = {
+    200: CaseResult;
+};
+
+// @public
 const getClock$1: <ThrowOnError extends boolean = true>(options?: Options<GetClockData, ThrowOnError>) => RequestResult<GetClockResponses, GetClockErrors, ThrowOnError>;
 
 // @public (undocumented)
@@ -12584,6 +12641,7 @@ export const JobKindEnum: {
     readonly EXECUTION_LISTENER: "EXECUTION_LISTENER";
     readonly TASK_LISTENER: "TASK_LISTENER";
     readonly AD_HOC_SUB_PROCESS: "AD_HOC_SUB_PROCESS";
+    readonly CALL_ACTIVITY_STUB: "CALL_ACTIVITY_STUB";
 };
 
 // @public (undocumented)
@@ -19362,7 +19420,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:39e9d3b4197e6b5b8eda4351009760c1a3da9a035a799aa25dd887944043aa50";
+export const SPEC_HASH: "sha256:f309efb6f4f5d814b6d75e7e286f399a1a0c003804c59a28446b2106c90dd087";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //
@@ -22951,6 +23009,7 @@ export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "getAuditLogPathParam_auditLogKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getAuthorizationPathParam_authorizationKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getBatchOperationPathParam_batchOperationKey" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "getCasePathParam_caseKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getDecisionDefinitionPathParam_decisionDefinitionKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getDecisionDefinitionXmlPathParam_decisionDefinitionKey" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "getDecisionInstancePathParam_decisionEvaluationInstanceKey" needs to be exported by the entry point index.d.cts

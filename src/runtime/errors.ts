@@ -1,6 +1,27 @@
 // Unified SDK error typing utilities.
 // Goal: Allow user code to discriminate errors in catch blocks with strong typing.
 
+/**
+ * Internal marker on a retryable HTTP error built without a stack trace (#989). Such an
+ * error is normally swallowed by the retry loop; when it does reach the caller (retries
+ * exhausted), normalizeError captures its stack there, once.
+ */
+export const DEFERRED_STACK: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/deferredStack'
+) as any;
+
+function captureDeferredStack(err: Error): void {
+  try {
+    delete (err as any)[DEFERRED_STACK];
+    // Drop the lazy accessor installed by responseEvaluation before capturing.
+    Object.defineProperty(err, 'stack', { value: undefined, writable: true, configurable: true });
+    if (typeof Error.captureStackTrace === 'function') Error.captureStackTrace(err, normalizeError);
+    else err.stack = new Error(err.message).stack;
+  } catch {
+    /* frozen error object: keep it as is */
+  }
+}
+
 // RFC 9457 / RFC 7807 style Problem Details passthrough (type, title, status, detail, instance)
 export interface HttpSdkError extends Error {
   status: number;
@@ -106,7 +127,10 @@ function isInvalidRequestMessage(message: unknown): boolean {
 }
 
 export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError {
-  if (isSdkError(err)) return err as SdkError;
+  if (isSdkError(err)) {
+    if ((err as any)[DEFERRED_STACK]) captureDeferredStack(err as Error);
+    return err as SdkError;
+  }
   const e: any = err || {};
   // A failed credential lookup is classified by its type, before the message heuristics
   // below: the message of a token request that timed out contains "aborted", which must
