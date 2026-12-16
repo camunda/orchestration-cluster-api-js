@@ -74,14 +74,26 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
     });
   }
 
-  /** Records the error each attempt's response evaluation throws. */
+  /**
+   * Records the error each attempt's response evaluation throws, and the `stack` each error had
+   * straight out of the generated builder (before the lazy accessor replaces it) in `builtStacks`.
+   */
   function spyAttempts() {
     const thrown: any[] = [];
+    const builtStacks: unknown[] = [];
     const original = (CamundaCore.prototype as any)._evaluateResponse;
     vi.spyOn(CamundaCore.prototype as any, '_evaluateResponse').mockImplementation(function (
       this: unknown,
       ...args: unknown[]
     ) {
+      const build = args[2] as ((r: unknown) => Error | undefined) | undefined;
+      if (typeof build === 'function') {
+        args[2] = (r: unknown) => {
+          const e = build(r);
+          if (e) builtStacks.push(e.stack);
+          return e;
+        };
+      }
       try {
         return original.apply(this, args);
       } catch (e) {
@@ -89,7 +101,7 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
         throw e;
       }
     });
-    return thrown;
+    return Object.assign(thrown, { builtStacks });
   }
 
   const operations: [string, (c: any) => Promise<unknown>][] = [
@@ -117,6 +129,9 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
         // The three swallowed attempts never got a stack; the last one is surfaced to the caller.
         // (checked via the deferred marker: reading `.stack` would materialize it lazily.)
         for (const attemptErr of thrown.slice(0, -1)) expect(attemptErr[DEFERRED_STACK]).toBe(true);
+        // Construction itself captured no frames (guards the stackTraceLimit suppression).
+        expect(thrown.builtStacks.length).toBe(thrown.length);
+        for (const st of thrown.builtStacks) expect(hasFrames(st)).toBe(false);
         // The user-facing error is unchanged in shape and has a useful stack.
         expect(err).toBeInstanceOf(Error);
         expect(err.name).toBe('HttpSdkError');
@@ -175,6 +190,9 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
       );
       expect(requests).toBe(3);
       for (const attemptErr of thrown.slice(0, -1)) expect(attemptErr[DEFERRED_STACK]).toBe(true);
+      // Construction itself captured no frames (guards the stackTraceLimit suppression).
+      expect(thrown.builtStacks.length).toBe(thrown.length);
+      for (const st of thrown.builtStacks) expect(hasFrames(st)).toBe(false);
       expect(err.name).toBe('HttpSdkError');
       expect(hasFrames(err.stack)).toBe(true);
     });
