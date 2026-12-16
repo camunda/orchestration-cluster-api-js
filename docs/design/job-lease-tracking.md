@@ -516,8 +516,10 @@ retry is still refused (T10). A job object that *was* received through this clie
 handle-less (it is registered at receipt, 3.3), so the compatibility path cannot bypass the
 registry for tracked jobs. A bare key the registry knows (live record, invalidated,
 superseded, overlap-guarded, or evicted via header/tombstone) is **not** handle-less: the
-lookup yields the latest record (or "evicted"), and `isRetryFenced` applies to 429/503 as to
-any tracked handle. So passing `job.jobKey` to the direct method cannot skip the fence.
+lookup goes through the conservative key-only resolution ("Key-only calls" below): it is
+fenced unless the key's history holds exactly one generation, still open and never evicted,
+and `isRetryFenced` applies to 429/503 as to any tracked handle. It never borrows the latest
+record's handle. So passing `job.jobKey` to the direct method cannot skip the fence.
 Summary of "no handle":
 proven-not-applied + never-seen → `isRetryFenced` not consulted, retried as today;
 unknown outcome + never-seen → refused; evicted/tombstoned → refused on both paths.
@@ -573,7 +575,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R9-overflow-lower | after overflow, retire entries until below the low-water mark; activate a new key | `overflow` reason cleared; new handle open; handles registered during overflow stay closed |
 | R10-off-429 / R10-off-503 | default `'off'`, fail/error gets 429 or 503, open handle with no deadline and with an invalid margin | retried exactly as today; `mayRetryUnfenced` (deadline/margin) not consulted, `isRetryFenced` consulted and passes |
 | R10-direct-429 / R10-direct-503 | `'off'` and `within-lease`, direct `client.failJob` / `client.throwJobError` with a bare key (no handle) gets 429 or 503 | retried exactly as today (compatibility path, 3.4); the same call on the unknown-outcome path (reset) is not retried |
-| R10-direct-tracked-429 | `'off'` and `within-lease`, K activated through this client; K invalidated by `updateJob` (and superseded, overlap-guard, evicted variants); direct `client.failJob({ jobKey: job.jobKey })` gets 429 | not retried: bare key resolved to the latest record, `isRetryFenced` true |
+| R10-direct-tracked-429 | `'off'` and `within-lease`, K activated through this client; K invalidated by `updateJob` (and superseded, overlap-guard, evicted variants); direct `client.failJob({ jobKey: job.jobKey })` gets 429 | not retried: key-only resolution fences it (invalidated record; or, for superseded/evicted variants, the key's history has more than one generation or was evicted), `isRetryFenced` true |
 | R10-direct-never-seen-vs-evicted | bare key never seen vs. key whose record and header were swept (tombstone) | never-seen: 429 retried; evicted: 429 not retried |
 | R10-direct-superseded-key | A superseded by open B; A's handler calls `client.failJob({ jobKey: A.jobKey })`; reset and 429 variants | neither retried: key-only call on a multi-generation key is fenced; B's own handle-bound retry unaffected |
 | R10-direct-key-unknown-outcome | single open record, bare-key `failJob` gets a reset under `within-lease` | not retried (activation-bound handle required) |
