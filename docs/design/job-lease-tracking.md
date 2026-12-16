@@ -305,8 +305,8 @@ Rules:
    "no items in flight" signal (`endDate` is set at cancellation). The `batch:<key>`
    reason of a cancelled batch is therefore **sticky**: it is lowered only by the reset rule
    (`configure()` to a different address) or disposal, never by a timer. A **suspended** batch can resume and
-   apply its remaining updates (`batch-operations.yaml`), so suspension never starts that
-   timer: the reason is kept until confirmed completion or confirmed cancellation) **and** rule 3's "request sent before settle" check passes for
+   apply its remaining updates (`batch-operations.yaml`), so suspension keeps the reason until
+   confirmed completion; a cancel, suspended or not, makes it sticky until reset or disposal) **and** rule 3's "request sent before settle" check passes for
    each handle. If the submission outcome is unknown (no batch key), completion can never
    be established: the barrier stays up until `configure()` to a different address (reset rule) or client disposal. This
    over-closes, which only disables unfenced retries after unknown outcomes.
@@ -354,7 +354,7 @@ Failure cases handled:
 | S16 | Handle registered while the barrier is up, checked after it is lowered | stays closed (rule 6) |
 | S17 | Two batches outstanding, or a batch plus pending-map overflow; one reason clears | barrier stays up until every reason clears (rule 6) |
 | S18 | Unknown update, then a successful `fail` (retries left, or retries 0 → incident) or `throwError` (uncaught → incident); key re-activated after retries restored / incident resolved | neither proves removal → `uncertain` kept → closed |
-| S18a | Batch suspended, then resumed after more than one activation timeout | suspension keeps the `batch:<key>` reason → new handles closed until completion or confirmed cancel |
+| S18a | Batch suspended, then resumed after more than one activation timeout | suspension keeps the `batch:<key>` reason → new handles closed until completion; a cancel keeps it sticky until reset |
 | S20 | Activation request and update settlement in the same clock millisecond | `seq` ordering; equal or earlier → closed, request kept in retirement |
 | S21 | First update attempt times out, generic retry succeeds; first attempt may still apply | per-attempt tracking → `uncertain` (batch: `batch:unknown`) |
 | S22 | Sustained failed batch submissions | coalesced `batch:unknown` + batch cap; reason set bounded |
