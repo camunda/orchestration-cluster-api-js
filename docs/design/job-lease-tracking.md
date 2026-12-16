@@ -124,7 +124,13 @@ per-object stale marks are replaced by the registry.
 Bounded memory: entries are removed on release; an entry whose every deadline is past is
 evictable on the next registry operation (a lazy sweep, O(expired)), so a worker that
 crashes in a handler does not leak. A hard cap (e.g. 100 000 keys) evicts the oldest
-activation records, and an evicted key fails closed (no handle → no retry).
+activation records, and an evicted key fails closed (no handle → no retry). The sweep
+works per **activation record**, not per key: each record whose deadline has passed is
+removed individually even while other activations of the same key are live, and the cap
+counts activation records as well as keys (a per-key record cap, e.g. 16, evicts the oldest
+generations of a hot key first). Eviction never touches the key's `generation` counter,
+its `invalidatedBefore` watermark or its pending invalidation: those live in a small
+per-key header, so an evicted older generation can never re-appear as latest.
 
 Pending invalidations are stored **separately** from activation records, in a
 `pendingInvalidations: Map<jobKey, PendingInvalidation>` that neither the deadline sweep nor
@@ -139,7 +145,14 @@ dropped below a low-water mark (e.g. 90 % of the cap), and the unrecorded update
 accounted for — `unrecordedInFlight == 0`, none ended with an unknown outcome (one unknown
 unrecorded update keeps the reason up until `configure()`), and only activations whose
 request was sent after the last unrecorded update settled register open. `configure()`
-clears it unconditionally.
+clears it only under the reset rule below.
+
+**Reset rule (applies to every "cleared by `configure()`" in this document).** `configure()`
+also handles same-cluster changes such as logging (`src/runtime/camundaCore.ts`). The
+registry is replaced, and pending invalidations, `uncertain` flags and barrier reasons are
+dropped, **only** when the normalized cluster address changes. A `configure()` call that
+keeps the address keeps the registry instance and all its state, because an earlier
+unknown-outcome update can still apply on that cluster. Client disposal always drops it.
 
 Failure cases handled:
 
@@ -156,6 +169,8 @@ Failure cases handled:
 | R9 | Activation record evicted (cap or sweep) while a timeout update is outstanding, then the key is re-registered | pending invalidation kept in the non-evictable map; new handle registered closed |
 | R10 | Default `'off'` policy, 429/503 on fail/error with a missing deadline | registry not consulted on proven-not-applied retries; retry proceeds as today |
 | R11 | Sustained overflow of unknown-outcome updates for distinct keys | bounded overflow mode: no new per-key records, barrier up, counter-based clearing |
+| R13 | `configure()` with the same cluster address (e.g. logging change) while an update is uncertain or a barrier reason is up | registry kept; all state preserved (reset rule) |
+| R14 | Hot key re-activated many times with at least one live deadline | per-record sweep + per-key record cap; header (generation, watermark, pending) kept |
 | R12 | fail/error rejected 429/503 under `'off'` after a timeout change during backoff | invalidation-only check on every unfenced retry |
 
 Alternatives considered:
@@ -197,9 +212,26 @@ Rules:
    - `updatesInFlight > 0`;
    - `uncertain` is set — an update whose outcome is unknown may still apply later, so no
      amount of elapsed time proves the deadline is current;
-   - the activation **request** was sent before `lastSettledAt` — its response may carry a
+   - the activation **request** was not sent strictly after `lastSettledAt` — its response may carry a
      deadline computed before the update shortened it, even though it arrives later. Each
      activation call records `requestSentAt` and passes it to `register`.
+
+   **Ordering uses a monotonic sequence, not wall-clock.** The SDK clock can return equal
+   readings (`src/runtime/clock.ts`), so timestamps cannot order two events in the same
+   millisecond. The registry keeps one counter `seq`, incremented on every activation send,
+   update send and update settlement; `requestSentAt` and `lastSettledAt` are `seq` values,
+   and a request counts as "after" only when `requestSeq > lastSettledSeq`, in both the
+   registration check and the retirement check. Wall-clock is used only for deadlines and
+   the sticky window. Wherever this document writes "sent before `lastSettledAt`", read
+   "`requestSeq <= lastSettledSeq`".
+
+   **Unknown outcome is tracked per HTTP attempt.** Both update wrappers retry through the
+   generic retry layer (`src/runtime/camundaCore.ts`). The registry hooks every
+   **attempt**, not the logical call: each attempt increments `updatesInFlight` before send;
+   an attempt that times out, is aborted or loses its response sets `uncertain` (for a batch:
+   adds the `batch:unknown` reason) even if a later attempt succeeds, because the earlier
+   request may still apply. Only an attempt with a known outcome decrements without setting
+   `uncertain`.
 
    Retirement (removing the pending invalidation): all updates for the key settled with a
    known outcome, `uncertain` is clear, every handle registered from an activation
@@ -244,7 +276,11 @@ Rules:
    over-closes, which only disables unfenced retries after unknown outcomes.
 
    The barrier is a **set of reasons**, not a flag: one `batch:<batchKey>` (or
-   `batch:unknown:<n>`) entry per outstanding batch and one `overflow` entry (see 3.1).
+   `batch:unknown`) entry per outstanding batch and one `overflow` entry (see 3.1). Unknown
+   batch submissions are **coalesced** into one sticky `batch:unknown` reason (a counter,
+   not one entry each). Known batches are capped (e.g. 1 000 tracked batch keys); beyond the
+   cap, further batches join one sticky `batch:overflow` reason, lowered only by the reset
+   rule. The reason set is therefore bounded by cap + 3.
    It is up while the set is non-empty; each reason is removed only by its own lowering
    condition, so completing one batch never lowers a barrier held by another batch or by
    overflow. `configure()` and disposal clear the whole set.
@@ -277,6 +313,9 @@ Failure cases handled:
 | S17 | Two batches outstanding, or a batch plus pending-map overflow; one reason clears | barrier stays up until every reason clears (rule 6) |
 | S18 | Unknown update, then a successful `fail` (retries left, or retries 0 → incident) or `throwError` (uncaught → incident); key re-activated after retries restored / incident resolved | neither proves removal → `uncertain` kept → closed |
 | S18a | Batch suspended, then resumed after more than one activation timeout | suspension keeps the `batch:<key>` reason → new handles closed until completion or confirmed cancel |
+| S20 | Activation request and update settlement in the same clock millisecond | `seq` ordering; equal or earlier → closed, request kept in retirement |
+| S21 | First update attempt times out, generic retry succeeds; first attempt may still apply | per-attempt tracking → `uncertain` (batch: `batch:unknown`) |
+| S22 | Sustained failed batch submissions | coalesced `batch:unknown` + batch cap; reason set bounded |
 | S19 | Batch reports terminal state with null `endDate` / unprocessed items | barrier kept until all items processed |
 
 Alternatives considered:
@@ -319,6 +358,17 @@ Rules:
    activation "latest". A raw job that is never enriched still has a handle (so it can be
    invalidated and later activations order correctly); a raw object not obtained through
    the client wrapper has no handle and fails closed.
+7. **Receipt order is not activation order.** A's response can be delayed while a plain
+   unfenced `failJob` releases A and B is activated and received first. The registry tracks
+   outstanding activation requests by `seq` (3.2): when two activation requests on the
+   registry overlapped (each was sent before the other's response was received) and their
+   responses carry the same key, both handles are registered **closed** — ambiguous order
+   fails closed. Only non-overlapping activations use receipt order as generation order.
+8. **Falcon push activations** bypass `client.activateJobs` (`JobWorker._onFalconJob`,
+   `src/runtime/jobWorker.ts`). They register at frame receipt on the owning client's
+   registry, before enrichment, and enrichment reuses that handle, so a Falcon activation
+   invalidates older REST handles of the same key and vice versa. A Falcon stream counts as
+   a permanently outstanding activation request for rule 7.
 
 Failure cases handled:
 
@@ -333,6 +383,8 @@ Failure cases handled:
 | T7 | Thread handler calls `updateJob` through `clientProxy` | proxy calls the client wrapper → registry `invalidate` (3.2 rule 1) |
 | T8 | Raw job from manual `activateJobs` never enriched | registered at receipt; invalidations and generations apply |
 | T9 | Manual activations A (older) and B (newer) of one key enriched in reverse order | generations from receipt order; A stays non-latest |
+| T11 | A's activation response delayed; B (newer) received first; A arrives before its deadline | overlap detection → both closed (rule 7) |
+| T12 | Falcon push activation of a key an older REST handle holds | registered at frame receipt on the client registry (rule 8) |
 | T10 | Raw job object built by the caller, not from the client | no handle → fail closed |
 
 Alternatives considered:
@@ -374,8 +426,10 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R7-sweep | 10 000 activations, handlers throw without settling, advance clock past deadlines | registry size returns to 0; evicted key not retried |
 | R8-key-forms | register as string, check as `bigint` / branded key | same entry |
 | R11 | sustained unknown-outcome updates for distinct keys past the cap | pending map size stays ≤ cap; unfenced retries suppressed throughout; clears only after counters drain |
+| R13-same-address | uncertain update + batch reason up; `configure()` changing only logging; new activation | registry instance unchanged; handle closed; then `configure()` to new address clears |
+| R14-hot-key | K activated 1 000× with one live handle kept; others expire | records for K ≤ per-key cap; generation monotonic; pending invalidation intact |
 | R12 | timeout `updateJob` during 429 backoff of a `fail` under `'off'` | retry suppressed; same with no timeout change retries as today |
-| class: every activation path registers | parameterized over Promise, Threaded, Effect, `enrichActivatedJob` | each job object carries a handle before the handler starts |
+| class: every activation path registers | parameterized over Promise, Threaded, Effect, Falcon, `enrichActivatedJob` | each job object carries a handle before the handler starts |
 | class: every job command uses the registry | parameterized over all `isJobCommandOperation` methods | stale probe comes from the registry |
 
 ### 4.2 Sticky invalidation (area 2)
@@ -400,6 +454,9 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S17 | batches B1 and B2 running; B1 completes; new activation; then B2 completes; new activation | first closed, second open; same with B1 + overflow reason |
 | S18 | `updateJob` reset (unknown); `fail` K with retries 2 succeeds; re-activate K; then `fail` retries 0, restore retries, resolve incident, re-activate K; then `throwError` K (204, uncaught → incident), resolve, re-activate K | closed every time (`uncertain` kept after every `fail` and `throwError`) |
 | S18a | batch update; mock status SUSPENDED for 2× activation timeout, then ACTIVE, then completed | barrier up throughout suspension; new handle closed; lowered only after completion evidence |
+| S20-same-ms | frozen clock; activation request sent, `updateJob` settles, response delivered, all in one ms | registered closed; pending not retired while request outstanding |
+| S21-retry-hides | `updateJob` attempt 1 hangs/resets, attempt 2 succeeds (both update wrappers) | `uncertain` set / `batch:unknown` up; new activation closed |
+| S22-bounded-reasons | 10 000 batch submissions that reset, plus > cap known batches | reason set size ≤ cap + 3 |
 | S19 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; cancel lowers only after one activation timeout |
 | order: invalidate before send | fetch stub asserts registry state when the `updateJob` request arrives | already invalidated |
 | class: every timeout-changing path | parameterized over `job.modifyJobTimeout`, `client.updateJob`, thread `clientProxy` `updateJob`, `updateJobsBatchOperation`, Effect client `updateJob` | each invalidates |
@@ -417,6 +474,8 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T7 | thread handler `updateJob(timeout)` via proxy | invalidates on main thread |
 | T8 | manual `activateJobs` raw job, never enriched; invalidate key | handle exists from receipt; closed |
 | T9 | two manual activations of K, enrich newer first then older | older handle not latest; refused |
+| T11-newer-first | activation A held; plain `failJob` releases A; B activated and delivered; A delivered | both closed; neither retried |
+| T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
 | T10 | hand-built raw job enriched | no handle; not retried |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
 
