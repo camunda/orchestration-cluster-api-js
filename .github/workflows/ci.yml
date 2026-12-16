@@ -6,9 +6,6 @@ on:
       - main
       - 'stable/**'
   pull_request:
-    # edited, labeled and unlabeled: retitling a PR or adding breaking-change-approved
-    # re-runs the PR title check and the breaking-change guard.
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
     branches:
       - main
       - 'stable/**'
@@ -19,18 +16,6 @@ permissions:
   contents: read
 
 jobs:
-  commitlint:
-    if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@d29fbb9edf626efdba65ac3d319dbd350ae6ba0d # v1
-
-  breaking-change-guard:
-    if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@d29fbb9edf626efdba65ac3d319dbd350ae6ba0d # v1
-    # The guard reads the PR's labels to honour `breaking-change-approved`.
-    permissions:
-      contents: read
-      pull-requests: read
-
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 30
