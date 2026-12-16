@@ -437,7 +437,17 @@ Rules:
    gate**: while an unfenced retry of a command on key K is in flight or its outcome is
    unknown, the registry defers sending any new activation request for K's job type
    (REST poll of any worker kind on this client; Falcon subscribe) until that retry settles
-   with a known outcome. If it never settles (unknown outcome), the gate converts into the
+   with a known outcome. "Never settles" has a defined, bounded trigger: when the retry is
+   sent the registry arms a **gate watchdog** for it, due at the command's per-call deadline
+   cutoff (rule 8) capped by `CAMUNDA_SDK_GATE_WATCHDOG_MS` (default 30 s; the retry loop's
+   own `op()` await has no timer, so this watchdog is the only bound). On expiry the
+   registry (a) raises the sticky `lost` fence for the type, (b) aborts the retry's fetch via
+   its `AbortController` (best effort — an abort cannot unsend bytes, so the outcome stays
+   unknown), and only then (c) releases the gate. A retry that settles first disarms the
+   watchdog. Cancellation: if the caller cancels the retry (`toCancelable` / client
+   `close()`), the outcome is equally unknown, so cancellation takes the same expiry path
+   (fence raised before release) rather than simply releasing the gate; a late settlement
+   after expiry is ignored for gate purposes. If it never settles (unknown outcome), the gate converts into the
    sticky per-type `lost` fence of rule 10 and polling resumes, but every handle for that
    type registers closed, so this client never *retries* a command for a later activation
    of K. A closed handle is still dispatched (rule 3) and may send its first unfenced
@@ -695,6 +705,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T11-newer-first | activation A held; plain `failJob` releases A; B activated and delivered; A delivered | both closed; neither retried |
 | T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
 | T11-retry-before-poll | Q's unfenced fail applies, reply lost; Q retry sent; a same-client poll for the type is due before the retry settles | poll send deferred until retry settles; on unknown outcome, `lost` fence raised and the later activation of K registers closed. Variant: the timed-out retry is then applied by the mock broker *after* the resumed poll reactivates K — assert the new activation's handle is closed (its handler is dispatched and its first command sent, but a retry of that command after 429/reset is refused), and the limitation is surfaced (warning log naming K and recommending lease tokens); the test documents that the server-side effect on the new activation is not prevented |
+| T11-retry-never-settles | Q's unfenced retry fetch never resolves (mock holds the socket open); a same-type poll is due | poll deferred until the gate watchdog fires at the bounded cutoff (fake timers); `lost` fence raised before the gate releases; fetch aborted; poll then resumes and K's later activation registers closed. Variant: caller cancels the retry before expiry → same ordering (fence before release); a late settlement after expiry does not re-open or re-close the gate |
 | T11-poll-pending-before | P's long poll sent **before** Q's first fail attempt; that attempt applies but its response is lost; Q retry attempted while P held; P then delivers K | retry refused while P outstanding |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
 | T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll is sent, the stub activates K and the response is lost (reset, and abort variant with a late body); fake clock advanced 24 h; then a later poll returns K | handler never invoked for the lost response; A's retry refused before and after the clock advance (sticky `lost`); after the lost lease the later poll delivers K exactly once (handler call count 1) with a higher generation; different-address `configure()` lowers `lost`, same-address keeps it |
