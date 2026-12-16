@@ -401,12 +401,19 @@ export class CamundaCore {
   /** Redacts a body; JSON is redacted per string (keys and values) so it stays valid and untruncated. */
   static #redactBody(text: string, r: (t: string) => string): string {
     let parsed: unknown;
+    let hit = false;
     try {
-      parsed = JSON.parse(text);
+      // Numbers are redacted on the raw tokens (as JSON strings) before parsing, so a numeric
+      // credential beyond double precision is caught and the body stays valid JSON.
+      const pre = text.replace(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (m) => {
+        if (m.startsWith('"') || r(m) === m) return m;
+        hit = true;
+        return JSON.stringify(REDACTED);
+      });
+      parsed = JSON.parse(pre);
     } catch {
       return r(text);
     }
-    let hit = false;
     const walk = (v: unknown, d: number): unknown => {
       if (typeof v === 'string') {
         const x = r(v);
@@ -989,7 +996,13 @@ export class CamundaCore {
   /** `hold`: pin the values for a bounded time (direct callers; the interceptor pins per request). */
   async #authHeaders(hold: boolean): Promise<Record<string, string>> {
     if (this.#authProvider) {
-      const hdrs = await this.#authProvider.getAuthHeaders();
+      let hdrs: Record<string, string>;
+      try {
+        hdrs = await this.#authProvider.getAuthHeaders();
+      } catch (e) {
+        // A rejection may echo a previously returned credential: sanitize before it escapes.
+        throw CamundaCore.#redactErrorChain(e, this._outputRedactor());
+      }
       const values = CamundaCore.#providerValues(hdrs);
       // Direct lookups (Falcon's topology probe sends them through `_fetch`, bypassing the
       // auth interceptor) stay pinned in their own bounded queue, so interceptor lookups that
