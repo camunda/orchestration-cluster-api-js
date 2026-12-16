@@ -103,44 +103,84 @@ export function authBackoffStep(
 /** Interval at which gated workers re-check the shared state while a probe is in flight. */
 const PROBE_RECHECK_MS = 1_000;
 
-export type AuthAdmission = { ok: true; probe: boolean } | { ok: false; waitMs: number };
+/**
+ * Admission ticket for one activation. `epoch` identifies the rejected episode
+ * (or healthy period) it was admitted in; `probeId` is set only for the probe
+ * that owns the shared probe slot. Outcomes are reported with the ticket so the
+ * gate can ignore stale outcomes from an earlier epoch and release the probe
+ * slot only for its current owner.
+ */
+export interface AuthTicket {
+  probe: boolean;
+  epoch: number;
+  probeId?: number;
+}
+
+export type AuthAdmission = ({ ok: true } & AuthTicket) | { ok: false; waitMs: number };
 
 /**
  * Per-client holder of the shared auth state. Workers call {@link admit} before
  * each activation and report the outcome with {@link onRejected} / {@link onSuccess}
- * / {@link onOtherOutcome}.
+ * / {@link onOtherOutcome}, passing the admission ticket.
  */
 export class AuthBackoffGate {
   state: AuthBackoffState = INITIAL_AUTH_BACKOFF_STATE;
   nextProbeAt = 0;
-  probeInFlight = false;
+  /** Bumped on every recovery; outcomes admitted in an older epoch are stale. */
+  epoch = 0;
+  private probeOwner: number | null = null;
+  private nextProbeId = 1;
 
   get rejected(): boolean {
     return this.state.failures > 0;
   }
 
+  get probeInFlight(): boolean {
+    return this.probeOwner !== null;
+  }
+
   admit(now: number): AuthAdmission {
-    if (!this.rejected) return { ok: true, probe: false };
-    if (this.probeInFlight) return { ok: false, waitMs: PROBE_RECHECK_MS };
+    if (!this.rejected) return { ok: true, probe: false, epoch: this.epoch };
+    if (this.probeOwner !== null) return { ok: false, waitMs: PROBE_RECHECK_MS };
     if (now < this.nextProbeAt) return { ok: false, waitMs: this.nextProbeAt - now };
-    this.probeInFlight = true;
-    return { ok: true, probe: true };
+    const probeId = this.nextProbeId++;
+    this.probeOwner = probeId;
+    return { ok: true, probe: true, epoch: this.epoch, probeId };
+  }
+
+  /** True when `t` is the probe currently holding the slot. */
+  private owns(t: AuthTicket): boolean {
+    return t.probe && t.probeId !== undefined && t.probeId === this.probeOwner;
+  }
+
+  private release(t: AuthTicket): boolean {
+    if (!this.owns(t)) return false;
+    this.probeOwner = null;
+    return true;
   }
 
   /**
-   * Record a 401/403. Only the episode's first rejection or a probe's rejection
-   * advances the backoff; concurrent non-probe requests that were already in
-   * flight when the episode started just join the current window.
+   * Record a 401/403. Only the episode's first rejection or the owning probe's
+   * rejection advances the backoff; concurrent non-probe requests that were already
+   * in flight when the episode started just join the current window. A rejection
+   * admitted before the last recovery is stale and changes nothing.
    */
   onRejected(
     now: number,
     status: number,
-    wasProbe: boolean,
+    ticket: AuthTicket,
     cfg: AuthBackoffConfig,
     rng: () => number
   ): { waitMs: number; logEdge: AuthLogEdge; attempt: number } {
-    if (wasProbe) this.probeInFlight = false;
-    if (this.rejected && !wasProbe) {
+    const owner = this.release(ticket);
+    if (ticket.epoch !== this.epoch) {
+      return {
+        waitMs: this.rejected ? Math.max(0, this.nextProbeAt - now) : 0,
+        logEdge: null,
+        attempt: this.state.failures,
+      };
+    }
+    if (this.rejected && !owner) {
       return {
         waitMs: Math.max(0, this.nextProbeAt - now),
         logEdge: null,
@@ -157,17 +197,38 @@ export class AuthBackoffGate {
     return { waitMs, logEdge: d.logEdge, attempt: this.state.failures };
   }
 
-  onSuccess(now: number, cfg: AuthBackoffConfig, wasProbe: boolean): AuthLogEdge {
-    if (wasProbe) this.probeInFlight = false;
+  /**
+   * Record a successful activation. Recovery ends the episode, bumps the epoch
+   * (so in-flight outcomes from before it are ignored) and invalidates any older
+   * probe's ownership of the slot. A stale success changes nothing.
+   */
+  onSuccess(now: number, cfg: AuthBackoffConfig, ticket: AuthTicket): AuthLogEdge {
+    this.release(ticket);
+    if (ticket.epoch !== this.epoch) return null;
     const d = authBackoffStep(this.state, { type: 'success', now }, cfg);
     this.state = d.state;
+    if (d.logEdge === 'recover') {
+      this.epoch += 1;
+      this.probeOwner = null;
+    }
     if (!this.rejected) this.nextProbeAt = 0;
     return d.logEdge;
   }
 
-  /** A probe ended with a non-auth outcome (transient error, cancel): free the probe slot. */
-  onOtherOutcome(wasProbe: boolean): void {
-    if (wasProbe) this.probeInFlight = false;
+  /**
+   * The activation ended with a non-auth outcome. `cancelled` frees the probe slot
+   * only. A transient failure (`retryInMs` given) of the owning probe also sets a
+   * shared retry deadline of at least `retryInMs`, so other workers do not probe
+   * immediately and bypass the failed probe's backoff.
+   */
+  onOtherOutcome(ticket: AuthTicket, transient?: { now: number; retryInMs: number }): void {
+    if (!this.release(ticket)) return;
+    if (transient && this.rejected && ticket.epoch === this.epoch) {
+      this.nextProbeAt = Math.max(
+        this.nextProbeAt,
+        transient.now + Math.max(0, transient.retryInMs)
+      );
+    }
   }
 }
 

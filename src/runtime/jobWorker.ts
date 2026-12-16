@@ -858,7 +858,8 @@ export class JobWorker {
       this._scheduleNext(admission.waitMs);
       return;
     }
-    const isProbe = admission.probe;
+    const ticket = admission;
+    const isProbe = ticket.probe;
     this._log.debug(() => ['activation.request', { batchSize, authProbe: isProbe }]);
     let result: ActivatedJobResult[] = [];
     try {
@@ -877,7 +878,7 @@ export class JobWorker {
       this._consecutiveActivationErrors = 0;
       logAuthEdge(
         this._log,
-        this._authGate.onSuccess(this._client.clock.now(), this._authCfg, isProbe),
+        this._authGate.onSuccess(this._client.clock.now(), this._authCfg, ticket),
         {}
       );
       this._activation.onActivationSuccess();
@@ -887,7 +888,15 @@ export class JobWorker {
       this._inFlightActivation = null;
       const status = activationErrorStatus(e);
       const authRejected = isAuthRejectionStatus(status);
-      if (!authRejected || this._stopped) this._authGate.onOtherOutcome(isProbe);
+      // Free the probe slot for outcomes that end the probe without a backoff
+      // decision (stop, cancel, fatal); transient failures release it below with
+      // a shared retry deadline, auth rejections via onRejected.
+      if (
+        this._stopped ||
+        (!authRejected &&
+          ((e as any)?.name === 'CancelSdkError' || isPresentWhenUnsupportedError(e)))
+      )
+        this._authGate.onOtherOutcome(ticket);
       this._startDeferredFalcon();
       if (this._stopped) return; // Ignore errors after stop
       // Suppress logging + backoff for intentional cancellation (user-initiated stop).
@@ -915,7 +924,7 @@ export class JobWorker {
         const r = this._authGate.onRejected(
           this._client.clock.now(),
           status,
-          isProbe,
+          ticket,
           this._authCfg,
           () => this._client.random.next()
         );
@@ -944,6 +953,9 @@ export class JobWorker {
       const delayMs = nextActivationRetryDelayMs(this._consecutiveActivationErrors, this._cfg, () =>
         this._client.random.next()
       );
+      // A probe that failed transiently sets a shared retry deadline before freeing
+      // the slot, so other workers cannot probe at once and bypass this backoff.
+      this._authGate.onOtherOutcome(ticket, { now: this._client.clock.now(), retryInMs: delayMs });
       this._log.error('activation.error', e);
       this._log.debug(() => [
         'activation.retry',

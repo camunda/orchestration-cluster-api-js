@@ -61,17 +61,67 @@ describe('authBackoffStep (pure decision)', () => {
     });
   });
 
+  const t0 = { probe: false, epoch: 0 };
+  const take = (g: AuthBackoffGate, now: number) => {
+    const a = g.admit(now);
+    if (!a.ok) throw new Error('not admitted');
+    return a;
+  };
+
   it('gate admits one probe at a time while rejected', () => {
     const g = new AuthBackoffGate();
-    expect(g.admit(0)).toEqual({ ok: true, probe: false });
-    g.onRejected(0, 401, false, cfg, () => 0);
+    expect(g.admit(0)).toEqual({ ok: true, probe: false, epoch: 0 });
+    g.onRejected(0, 401, t0, cfg, () => 0);
     // A concurrent non-probe rejection does not advance the window.
-    expect(g.onRejected(10, 401, false, cfg, () => 0).attempt).toBe(1);
+    expect(g.onRejected(10, 401, t0, cfg, () => 0).attempt).toBe(1);
     expect(g.admit(500).ok).toBe(false);
-    expect(g.admit(1000)).toEqual({ ok: true, probe: true });
+    const p = take(g, 1000);
+    expect(p.probe).toBe(true);
     expect(g.admit(1000).ok).toBe(false);
-    g.onSuccess(1100, cfg, true);
-    expect(g.admit(1100)).toEqual({ ok: true, probe: false });
+    g.onSuccess(1100, cfg, p);
+    expect(g.admit(1100)).toEqual({ ok: true, probe: false, epoch: 1 });
+  });
+
+  it('ignores a stale pre-recovery 401 (no new episode, no log)', () => {
+    const g = new AuthBackoffGate();
+    const early = take(g, 0); // in flight before the episode
+    g.onRejected(0, 401, take(g, 0), cfg, () => 0);
+    const p = take(g, 1000);
+    expect(g.onSuccess(1000, cfg, p)).toBe('recover');
+    const r = g.onRejected(1001, 401, early, cfg, () => 0);
+    expect(r.logEdge).toBeNull();
+    expect(g.rejected).toBe(false);
+    // A stale success is ignored too.
+    expect(g.onSuccess(1002, cfg, early)).toBeNull();
+  });
+
+  it('non-probe recovery invalidates an older probe; its late outcome does not steal the slot', () => {
+    const g = new AuthBackoffGate();
+    g.onRejected(0, 401, take(g, 0), cfg, () => 0);
+    const oldProbe = take(g, 1000);
+    const nonProbe = { probe: false, epoch: 0 };
+    expect(g.onSuccess(1001, cfg, nonProbe)).toBe('recover');
+    expect(g.probeInFlight).toBe(false);
+    // New episode; its probe must be admitted on time despite the old probe.
+    g.onRejected(1002, 401, take(g, 1002), cfg, () => 0);
+    const newProbe = take(g, 2002);
+    expect(newProbe.probe).toBe(true);
+    // Old probe settles late: stale, must not free the new probe's slot.
+    g.onOtherOutcome(oldProbe);
+    g.onRejected(2003, 401, oldProbe, cfg, () => 0);
+    expect(g.probeInFlight).toBe(true);
+    expect(g.state.failures).toBe(1);
+  });
+
+  it('transient probe failure sets a shared retry deadline; cancel only frees the slot', () => {
+    const g = new AuthBackoffGate();
+    g.onRejected(0, 401, take(g, 0), cfg, () => 0);
+    const p = take(g, 1000);
+    g.onOtherOutcome(p, { now: 1000, retryInMs: 3000 });
+    expect(g.admit(1000)).toEqual({ ok: false, waitMs: 3000 });
+    const p2 = take(g, 4000);
+    g.onOtherOutcome(p2);
+    expect(take(g, 4000).probe).toBe(true);
   });
 });
 
