@@ -374,8 +374,21 @@ export class CamundaCore {
    */
   static #redactErrorChain(e: unknown, r: (t: string) => string, d = 0): unknown {
     if (typeof e === 'string') return r(e);
-    if (!e || typeof e !== 'object' || d >= 8) return e;
+    if (!e || typeof e !== 'object') return e;
     const cur: any = e;
+    if (d >= 8) {
+      // Beyond the depth limit: replace the subtree with a truncated, sanitized stand-in
+      // (no cause/errors/stack carried over) rather than returning it unsanitized.
+      let m: unknown;
+      try {
+        m = cur.message;
+      } catch {
+        m = undefined;
+      }
+      const t: any = new Error(`${typeof m === 'string' ? r(m) : ''} [error chain truncated]`);
+      t.stack = undefined;
+      return t;
+    }
     const read = (k: string) => {
       try {
         return cur[k];

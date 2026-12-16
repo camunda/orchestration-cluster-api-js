@@ -382,6 +382,41 @@ describe('authProvider round-3 review fixes', () => {
     }
   });
 
+  it('sanitizes causes and aggregate members beyond the depth limit', async () => {
+    let n = 0;
+    const client = createCamundaClient({
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        const v = req.headers.get('x-access-token');
+        let e: any = Object.assign(new AggregateError([new Error(`agg ${v}`)], `deep ${v}`), {
+          cause: new Error(`tail ${v}`),
+        });
+        for (let i = 0; i < 12; i++) e = new Error(`l${i}`, { cause: e });
+        throw e;
+      },
+      env: {},
+      config: cfg,
+      authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': `dpval-${++n}-q` }) },
+    });
+    const err: any = await client.getTopology().then(
+      () => undefined,
+      (e) => e
+    );
+    for (let i = 0; i < 70; i++) await client.getAuthHeaders();
+    const parts: string[] = [];
+    const seen = new Set<unknown>();
+    const walk = (c: any) => {
+      if (c === undefined || c === null || seen.has(c)) return;
+      seen.add(c);
+      if (typeof c === 'string') return void parts.push(c);
+      parts.push(`${c.message} ${c.stack} ${c.name} ${c.code}`);
+      walk(c.cause);
+      if (Array.isArray(c.errors)) for (const x of c.errors) walk(x);
+    };
+    walk(err);
+    expect(parts.join('|')).not.toContain('dpval-1-q');
+  });
+
   it('keeps large JSON error bodies valid and complete while redacting', async () => {
     const big = 'x'.repeat(200_000);
     const client = createCamundaClient({
