@@ -3514,7 +3514,8 @@ export const zJobKindEnum = /*#__PURE__*/ (() => z.enum([
     'BPMN_ELEMENT',
     'EXECUTION_LISTENER',
     'TASK_LISTENER',
-    'AD_HOC_SUB_PROCESS'
+    'AD_HOC_SUB_PROCESS',
+    'CALL_ACTIVITY_STUB'
 ]).register(z.globalRegistry, {
     description: 'The job kind.'
 }))();
@@ -8635,7 +8636,7 @@ export const zSetVariableRequest = /*#__PURE__*/ (() => z.object({
         description: 'JSON object representing the variables to set in the element’s scope.'
     }),
     local: z.boolean().register(z.globalRegistry, {
-        description: 'If set to `true`, the variables are merged strictly into the local scope (as specified\nby the `elementInstanceKey`). Otherwise, the variables are propagated to upper scopes\nand set at the outermost one.\n\nLet\'s consider the following example:\nThere are two scopes \'1\' and \'2\'. Scope \'1\' is the parent scope of \'2\'. The effective\nvariables of the scopes are:\n1 => { "foo" : 2 }\n2 => { "bar" : 1 }\n\nAn update request with elementInstanceKey as \'2\', variables { "foo": 5 }, and local set\nto `true` leaves scope \'1\' unchanged and adjusts scope \'2\' to { "bar": 1, "foo": 5 }. By\ndefault, with local set to `false`, scope \'1\' will be { "foo": 5 } and scope \'2\' will be\n{ "bar": 1 }.'
+        description: 'If set to `true`, the variables are written only to the scope given by the\n`elementInstanceKey`. Parent scopes are not changed.\n\nIf set to `false`, each variable is written to the closest scope that already has a\nvariable with that name. The search starts at the given scope and continues through its\nparent scopes up to the process instance. If no scope has such a variable, it is created\nin the process instance scope.\n\nLet\'s consider the following example:\nThere are two scopes \'1\' and \'2\'. Scope \'1\' is the parent scope of \'2\'. The effective\nvariables of the scopes are:\n1 => { "foo" : 2 }\n2 => { "bar" : 1 }\n\nAn update request with elementInstanceKey as \'2\', variables { "foo": 5 }, and local set\nto `true` leaves scope \'1\' unchanged and adjusts scope \'2\' to { "bar": 1, "foo": 5 }. By\ndefault, with local set to `false`, scope \'1\' will be { "foo": 5 } and scope \'2\' will be\n{ "bar": 1 }.'
     }).optional().default(false),
     operationReference: zOperationReference.optional()
 }))();
@@ -10156,8 +10157,8 @@ export const zCaseFilter = /*#__PURE__*/ (() => z.object({
     businessId: zStringFilterProperty.optional(),
     title: zStringFilterProperty.optional(),
     state: zCaseStateFilterProperty.optional(),
-    stages: z.array(zCaseStageFilter).register(z.globalRegistry, {
-        description: 'Filters cases by their stages. A case matches an entry when at least one of its\nstages matches all properties of that entry. The case must match all entries.\n'
+    stages: z.array(zCaseStageFilter).max(10).register(z.globalRegistry, {
+        description: 'Filters cases by their stages. A case matches an entry when at least one of its\nstages matches all properties of that entry. The case must match all entries.\nAt most 10 entries are allowed; a request with more is rejected with a 400\n`INVALID_ARGUMENT`.\n'
     }).optional()
 }).register(z.globalRegistry, {
     description: 'Case search filter.'
@@ -11623,6 +11624,15 @@ export const zSearchCasesBody = zCaseSearchQuery;
  * The case search result.
  */
 export const zSearchCasesResponse = zCaseSearchQueryResult;
+
+export const zGetCasePath = /*#__PURE__*/ (() => z.object({
+    caseKey: zCaseKeyWritable
+}))();
+
+/**
+ * The requested case.
+ */
+export const zGetCaseResponse = zCaseResult;
 
 /**
  * The current time of the clock.

@@ -2,6 +2,7 @@
 // These examples are type-checked during build to guard against API regressions.
 
 import {
+  type CaseKey,
   createCamundaClient,
   type DecisionDefinitionKey,
   type DecisionEvaluationInstanceKey,
@@ -170,6 +171,21 @@ async function searchJobsExample() {
   }
 }
 //#endregion SearchJobs
+
+//#region GetCase
+async function getCaseExample(caseKey: CaseKey) {
+  const camunda = createCamundaClient();
+
+  const caseResult = await camunda.getCase({ caseKey }, { consistency: { waitUpToMs: 0 } });
+
+  console.log(
+    `Case ${caseResult.caseKey}: ${caseResult.state} (${caseResult.processDefinitionId})`
+  );
+  for (const stage of caseResult.stages) {
+    console.log(`Stage ${stage.name || stage.elementId}: ${stage.state}`);
+  }
+}
+//#endregion GetCase
 
 //#region SearchCases
 async function searchCasesExample(processDefinitionId: ProcessDefinitionId) {
@@ -344,6 +360,7 @@ void deleteDocumentExample;
 void throwJobErrorExample;
 void updateJobExample;
 void searchJobsExample;
+void getCaseExample;
 void searchCasesExample;
 void getUserTaskExample;
 void updateUserTaskExample;
