@@ -822,6 +822,16 @@ export const operations: {
         readonly requestBodyContentTypes: readonly [];
         readonly successStatus: 200;
     };
+    readonly getCase: {
+        readonly operationId: "getCase";
+        readonly method: "GET";
+        readonly server: "rest";
+        readonly path: "/cases/{caseKey}";
+        readonly pathParams: readonly ["caseKey"];
+        readonly queryParams: readonly [];
+        readonly requestBodyContentTypes: readonly [];
+        readonly successStatus: 200;
+    };
     readonly getClock: {
         readonly operationId: "getClock";
         readonly method: "GET";
