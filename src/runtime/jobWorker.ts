@@ -3,6 +3,7 @@ import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, TenantFilterEnum, TenantId } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
+  FALCON_LEASE_MIN_NANO_VERSION,
   type FalconWorkerTransportSelection,
   falconSelectionKey,
   selectWorkerTransport,
@@ -148,6 +149,9 @@ export interface JobWorkerConfig<
    * the base `Job<...>` shape (`jobLeaseToken` remains optional/nullable) because the
    * token is threaded back into fenced commands automatically — handlers do not
    * need to read it.
+   *
+   * Over Falcon (Nano), a leased worker streams only when the server advertises lease
+   * support; otherwise it uses REST (`auto`) or fails to start (`falcon`).
    */
   withLease?: boolean;
   /**
@@ -337,17 +341,6 @@ export class JobWorker {
 
   /** Resolve the client-wide transport selection (shared by all workers of the client). */
   private async _selectTransport(): Promise<void> {
-    if (this._cfg.withLease) {
-      // Falcon does not support leased activation yet: never drop the requested fence.
-      if (workerTransportMode(this._client) === 'falcon') {
-        throw new Error(
-          'withLease: true is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon); use auto or rest'
-        );
-      }
-      this._transportKind = 'rest';
-      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'withLease' }]);
-      return;
-    }
     if (this._restOnlyReason()) {
       this._transportKind = 'rest';
       return;
@@ -387,6 +380,29 @@ export class JobWorker {
       if (i >= 4) throw new Error('falcon: configuration kept changing during transport selection');
       selection = resolved;
     }
+    if (selection.kind === 'falcon' && this._cfg.withLease) {
+      // Leased activation over Falcon needs a server that advertises it: never send
+      // `withLease` blind to an older Nano build, and never drop the requested fence.
+      const leases = await selection.leaseSupport();
+      if (this._stopped) {
+        this._transportKind = 'rest';
+        return;
+      }
+      if (!leases) {
+        if (workerTransportMode(this._client) === 'falcon') {
+          throw new Error(
+            `withLease: true needs a Nano server that supports leased activation over Falcon (nanobpmn >= ${FALCON_LEASE_MIN_NANO_VERSION}), and this server does not advertise it (CAMUNDA_WORKER_TRANSPORT=falcon); upgrade the server, or use auto or rest`
+          );
+        }
+        this._falconKey = undefined;
+        this._transportKind = 'rest';
+        this._log.info(() => [
+          'worker.transport',
+          { transport: 'rest', reason: 'withLease: server does not support leases over Falcon' },
+        ]);
+        return;
+      }
+    }
     if (selection.kind === 'falcon') {
       this._falcon = selection.transport;
       this._commands = selection.module.falconCommandClient(
@@ -403,8 +419,11 @@ export class JobWorker {
       const key = this._falconKey;
       if (upgrade) {
         void upgrade.then(
-          (sel) => {
-            if (sel) this._upgradeToFalcon(sel, key);
+          async (sel) => {
+            if (!sel) return;
+            // A leased worker moves only to a server that supports leases over Falcon.
+            if (this._cfg.withLease && !(await sel.leaseSupport())) return;
+            this._upgradeToFalcon(sel, key);
           },
           () => {}
         );
@@ -418,7 +437,6 @@ export class JobWorker {
     if (this._stopped || this._transportKind !== 'rest' || this._falcon) return;
     if (workerTransportMode(this._client) !== 'auto') return;
     if (falconSelectionKey(this._client as any) !== key) return;
-    if (this._cfg.withLease) return;
     let reason: string | undefined;
     try {
       reason = this._falconSettingsReason() ?? this._restOnlyReason();
@@ -589,6 +607,7 @@ export class JobWorker {
         this._cfg.fetchVariables && this._cfg.fetchVariables.length > 0
           ? [...this._cfg.fetchVariables]
           : null,
+      ...(this._cfg.withLease ? { withLease: true } : {}),
       onJob: (raw) => this._onFalconJob(raw),
     };
     this._falconSub = sub;
@@ -635,6 +654,15 @@ export class JobWorker {
     // worker subscribed. Recheck before handing over a pushed job: it would bypass the new
     // tenant scope or validation, so leave it to time out and be re-activated instead.
     if (!this._falconStillEligible()) return;
+    // The deprecated `leaseToken` alias (pre-8.10 name) is accepted as the token.
+    const jobLeaseToken =
+      raw.jobLeaseToken ?? (typeof raw.leaseToken === 'string' ? raw.leaseToken : undefined);
+    if (this._cfg.withLease && (typeof jobLeaseToken !== 'string' || jobLeaseToken === '')) {
+      // The subscription asked for a lease but the server pushed the job without one: never run
+      // it unfenced. Leave it to time out and be re-activated.
+      this._log.error('worker.falcon.missingLeaseToken', { jobKey: raw.jobKey });
+      return;
+    }
     // A push beyond capacity (duplicate or unexpected frame) must not bypass
     // maxParallelJobs: leave it unhandled to time out and be re-activated.
     if (this._activation.reserve(1) === 0) {
@@ -645,6 +673,7 @@ export class JobWorker {
     const job = enrichActivatedJob(
       {
         ...raw,
+        ...(jobLeaseToken != null ? { jobLeaseToken } : {}),
         variables: raw.variables ?? {},
         customHeaders: raw.customHeaders ?? {},
       } as unknown as ActivatedJobResult,

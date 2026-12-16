@@ -20,9 +20,9 @@ async function connected() {
 
 describe('REST fallbacks stay on the endpoint the socket was opened for', () => {
   it.each([
-    ['completeJob', { jobKey: '1', variables: {}, jobLeaseToken: 'L' }],
-    ['failJob', { jobKey: '1', retries: 1, errorMessage: 'x', jobLeaseToken: 'L' }],
-    ['throwJobError', { jobKey: '1', errorCode: 'E', jobLeaseToken: 'L' }],
+    ['completeJob', { jobKey: '1', variables: {}, unknownField: 'x' }],
+    ['failJob', { jobKey: '1', retries: 1, errorMessage: 'x', unknownField: 'x' }],
+    ['throwJobError', { jobKey: '1', errorCode: 'E', unknownField: 'x' }],
   ])('%s is refused after the client endpoint changes', async (op, req) => {
     const { t } = await connected();
     const cfg = { restAddress: 'http://a/v2' };

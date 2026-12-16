@@ -22,6 +22,13 @@ export interface FalconWorkerTransportSelection {
   module: typeof import('./transport');
   /** The REST address this socket was selected for. */
   restAddress: string;
+  /**
+   * Whether the server advertises leased activation over Falcon (`subscribe.withLease`, and a
+   * `jobLeaseToken` on the job-command frames). Resolved from the `/v2/topology` probe (made on
+   * first call under `CAMUNDA_WORKER_TRANSPORT=falcon`, which skips the probe otherwise) and
+   * memoized; false when the server cannot be shown to support it.
+   */
+  leaseSupport: () => Promise<boolean>;
 }
 
 export type WorkerTransportSelection =
@@ -42,6 +49,32 @@ export interface NanoInfo {
   engine: string;
   version?: string;
   falconPath: string;
+}
+
+/**
+ * The first nanobpmn gateway release whose Falcon protocol carries leases: `subscribe.withLease`,
+ * `jobLeaseToken` on pushed jobs and on completeJob/failJob/throwError (nanobpmn v0.0.20).
+ */
+export const FALCON_LEASE_MIN_NANO_VERSION = '0.0.20';
+
+/**
+ * Whether a Nano gateway supports leased activation over Falcon, from the version it
+ * advertises on `/v2/topology`. An absent or unparseable version is treated as unsupported, so
+ * an older (or unidentifiable) build is never sent `withLease` blind.
+ */
+export function nanoSupportsFalconLease(nano: NanoInfo | null | undefined): boolean {
+  const have = parseVersion(nano?.version);
+  const min = parseVersion(FALCON_LEASE_MIN_NANO_VERSION) as number[];
+  if (!have) return false;
+  for (let i = 0; i < 3; i++) {
+    if (have[i] !== min[i]) return have[i] > min[i];
+  }
+  return true;
+}
+
+function parseVersion(v: string | undefined): number[] | undefined {
+  const m = typeof v === 'string' ? /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim()) : null;
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
 }
 
 /** The client surface selection needs (kept structural to avoid a dependency on the generated client). */
@@ -400,6 +433,8 @@ async function select(
     if (entry.closed) return { kind: 'rest' };
   }
   let path = DEFAULT_FALCON_PATH;
+  /** The probe's answer (auto mode); forced `falcon` probes lazily, for leased workers only. */
+  let probed: NanoInfo | null | undefined;
   if (mode === 'auto') {
     // configure() may have run during the asynchronous `ws` check: the probe would pair this
     // selection's endpoint with the client's new fetch (and its new mTLS identity).
@@ -424,7 +459,25 @@ async function select(
       return { kind: 'rest' };
     }
     path = nano.falconPath;
+    probed = nano;
   }
+  let leaseSupport: Promise<boolean> | undefined;
+  const leaseSupportOf = (): Promise<boolean> => {
+    leaseSupport ??= (async () => {
+      if (probed !== undefined) return nanoSupportsFalconLease(probed);
+      if (endpointChanged()) return false;
+      const probeHeaders = await within(
+        boundHeaders().catch(() => ({})),
+        PROBE_TIMEOUT_MS,
+        () => ({}),
+        entry.abort.signal
+      );
+      if (endpointChanged()) return false;
+      const nano = await detectNano(cfg.restAddress, clientFetch(client), probeHeaders);
+      return !endpointChanged() && nanoSupportsFalconLease(nano);
+    })().catch(() => false);
+    return leaseSupport;
+  };
   // Shutdown (stopAllWorkers) ran while the probe was in flight: open nothing.
   if (entry.closed) return { kind: 'rest' };
   const url = (mod: typeof import('./transport')) =>
@@ -468,7 +521,13 @@ async function select(
       // Recorded before the handshake so shutdown (closeEntry) can close a pending socket at once.
       entry.transport = transport;
       await transport.connect();
-      return { kind: 'falcon', transport, module: mod, restAddress: boundAddress };
+      return {
+        kind: 'falcon',
+        transport,
+        module: mod,
+        restAddress: boundAddress,
+        leaseSupport: leaseSupportOf,
+      };
     } catch (e) {
       transport?.close();
       if (entry.transport === transport) entry.transport = undefined;

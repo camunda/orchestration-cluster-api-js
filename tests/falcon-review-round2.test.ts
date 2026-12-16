@@ -32,10 +32,26 @@ function restSpy() {
 
 describe('lease fence is never dropped', () => {
   it.each([
-    ['completeJob', { jobKey: '1', variables: {}, jobLeaseToken: 'L' }],
-    ['failJob', { jobKey: '1', retries: 1, errorMessage: 'x', jobLeaseToken: 'L' }],
-    ['throwJobError', { jobKey: '1', errorCode: 'E', jobLeaseToken: 'L' }],
-  ])('%s with a lease token goes over REST intact', async (op, req) => {
+    ['completeJob', 'completeJob', { jobKey: '1', variables: {}, jobLeaseToken: 'L' }],
+    ['failJob', 'failJob', { jobKey: '1', retries: 1, errorMessage: 'x', jobLeaseToken: 'L' }],
+    ['throwJobError', 'throwError', { jobKey: '1', errorCode: 'E', jobLeaseToken: 'L' }],
+  ])('%s with a lease token carries it on the Falcon frame', async (op, frameType, req) => {
+    const { t, ws } = await connected();
+    const rest = restSpy();
+    const c: any = falconCommandClient(rest, t);
+    void c[op](req).catch(() => {});
+    expect((rest as any)[op]).not.toHaveBeenCalled();
+    const frames = ws.sentOfType(frameType);
+    expect(frames).toHaveLength(1);
+    expect(frames[0].jobLeaseToken).toBe('L');
+    t.close();
+  });
+
+  it.each([
+    ['completeJob', { jobKey: '1', variables: {}, jobLeaseToken: 7 }],
+    ['failJob', { jobKey: '1', retries: 1, errorMessage: 'x', jobLeaseToken: 7 }],
+    ['throwJobError', { jobKey: '1', errorCode: 'E', jobLeaseToken: 7 }],
+  ])('%s with a non-string lease token goes over REST intact', async (op, req) => {
     const { t, ws } = await connected();
     const rest = restSpy();
     const c: any = falconCommandClient(rest, t);
