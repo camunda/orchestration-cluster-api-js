@@ -2585,6 +2585,14 @@ type AuthorizationSearchResult = SearchQueryResponse & {
     items: Array<AuthorizationResult>;
 };
 
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "CamundaOptions"
+//
+// @public
+interface AuthProvider {
+    // (undocumented)
+    getAuthHeaders(): Promise<Record<string, string>>;
+}
+
 // @public (undocumented)
 type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC' | 'BEARER';
 
@@ -4029,6 +4037,10 @@ class CamundaCore {
     //
     // (undocumented)
     protected _auth: ReturnType<typeof createAuthFacade>;
+    // Warning: (ae-forgotten-export) The symbol "AuthProvider" needs to be exported by the entry point index.d.cts
+    //
+    // (undocumented)
+    protected _authProvider?: AuthProvider;
     // (undocumented)
     protected _baseFetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "BackpressureManager" needs to be exported by the entry point index.d.cts
@@ -4202,6 +4214,7 @@ export const CamundaMetrics: {
 interface CamundaOptions {
     // @internal
     __camundaComponent?: 'CamundaCore' | 'CamundaClient';
+    authProvider?: AuthProvider;
     // (undocumented)
     clock?: Clock;
     // (undocumented)

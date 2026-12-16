@@ -37,6 +37,18 @@ export function installAuthInterceptor(
     }
     check();
     try {
+      if (getStrategy() === 'CUSTOM') {
+        // Bring-your-own auth provider: apply every returned header the request lacks.
+        const h = new Headers(request.headers);
+        let changed = false;
+        for (const [k, v] of Object.entries(hdrs ?? {})) {
+          if (typeof v === 'string' && !h.has(k)) {
+            h.set(k, v);
+            changed = true;
+          }
+        }
+        return changed ? new Request(request, { headers: h }) : request;
+      }
       const auth = hdrs?.Authorization;
       if (auth && !request.headers.get('Authorization')) {
         const h = new Headers(request.headers);

@@ -2595,6 +2595,12 @@ export type AuthorizationSearchResult = SearchQueryResponse & {
     items: Array<AuthorizationResult>;
 };
 
+// @public
+export interface AuthProvider {
+    // (undocumented)
+    getAuthHeaders(): Promise<Record<string, string>>;
+}
+
 // @public (undocumented)
 interface AuthSdkError extends Error {
     // (undocumented)
@@ -3682,6 +3688,8 @@ class CamundaCore {
     // (undocumented)
     protected _auth: ReturnType<typeof createAuthFacade>;
     // (undocumented)
+    protected _authProvider?: AuthProvider;
+    // (undocumented)
     protected _baseFetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "BackpressureManager" needs to be exported by the entry point index.d.ts
     //
@@ -3779,6 +3787,7 @@ export type CamundaKey<T extends string = string> = string & {
 export interface CamundaOptions {
     // @internal
     __camundaComponent?: 'CamundaCore' | 'CamundaClient';
+    authProvider?: AuthProvider;
     // (undocumented)
     clock?: Clock;
     // (undocumented)

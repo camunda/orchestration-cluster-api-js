@@ -64,6 +64,11 @@ function deepFreeze<T>(obj: T): T {
 // Input for constructing a CamundaCore (or CamundaClient). `config` takes strongly typed
 // env-style overrides (CAMUNDA_* keys); the constructor hydrates them internally via
 // hydrateConfig (single source of truth) — callers never handle a raw CamundaConfig.
+/** A user-supplied source of auth headers, called once per request. See {@link CamundaOptions.authProvider}. */
+export interface AuthProvider {
+  getAuthHeaders(): Promise<Record<string, string>>;
+}
+
 export interface CamundaOptions {
   // Strongly typed env-style overrides (CAMUNDA_* keys). Optional.
   config?: EnvOverrides;
@@ -91,6 +96,15 @@ export interface CamundaOptions {
    * passed, which replaces it. Omit it to use the global `fetch`.
    */
   fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  /**
+   * Bring-your-own authentication. When set, the SDK calls `authProvider.getAuthHeaders()`
+   * before every HTTP request and adds each returned header that the request does not
+   * already carry. The configured `CAMUNDA_AUTH_STRATEGY` (BASIC / BEARER / OAUTH / NONE) is
+   * not used for request headers while a provider is set; mTLS settings still apply.
+   * Caching and refreshing credentials is the provider's job. `configure()` keeps the
+   * provider unless a new one is passed.
+   */
+  authProvider?: AuthProvider;
   // Provide a custom env map (mainly for tests). Defaults to process.env.
   env?: Record<string, string | undefined>;
   // Per-client logging options
@@ -217,6 +231,7 @@ export class CamundaCore {
     oauth: { oauthUrl: '', timeoutMs: 0, retry: { max: 0, baseDelayMs: 0 } } as any,
     tokenAudience: '',
   } as any);
+  protected _authProvider?: AuthProvider;
   protected _baseFetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   protected _fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   protected _validation: ValidationManager = new ValidationManager({ req: 'none', res: 'none' });
@@ -330,6 +345,7 @@ export class CamundaCore {
       redactor: () => this._outputRedactor(),
     });
     this._telemetryHooks = opts.telemetry?.hooks;
+    this._authProvider = opts.authProvider;
     const baseFetch = opts.fetch;
     this._baseFetch = baseFetch;
     // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
@@ -376,8 +392,8 @@ export class CamundaCore {
     const authedClient = this._client;
     installAuthInterceptor(
       authedClient,
-      () => this._config.auth.strategy,
-      () => this._auth.getAuthHeaders(),
+      () => (this._authProvider ? 'CUSTOM' : this._config.auth.strategy),
+      () => this.getAuthHeaders(),
       () => this._client === authedClient
     );
     // After the auth interceptor: it replaces the request (see installSendTracking).
@@ -487,6 +503,7 @@ export class CamundaCore {
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
+    if (next.authProvider) this._authProvider = next.authProvider;
     if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;
     // Update logger level / transport if provided, else apply config log level. Done before the
     // mTLS dispatcher is built so its weak-key warning goes to the new logger settings.
@@ -533,8 +550,8 @@ export class CamundaCore {
     const authedClient = this._client;
     installAuthInterceptor(
       authedClient,
-      () => this._config.auth.strategy,
-      () => this._auth.getAuthHeaders(),
+      () => (this._authProvider ? 'CUSTOM' : this._config.auth.strategy),
+      () => this.getAuthHeaders(),
       () => this._client === authedClient
     );
     installSendTracking(this._client);
@@ -579,7 +596,8 @@ export class CamundaCore {
   }
 
   // Auth helpers
-  async getAuthHeaders() {
+  async getAuthHeaders(): Promise<Record<string, string>> {
+    if (this._authProvider) return this._authProvider.getAuthHeaders();
     return this._auth.getAuthHeaders();
   }
   async forceAuthRefresh() {
