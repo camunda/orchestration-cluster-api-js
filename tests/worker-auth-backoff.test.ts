@@ -340,10 +340,14 @@ describe('mixed ordinary + threaded workers on one client against a 401 stub', (
       // The probe rate is checked as a lower bound on the gap between probes,
       // which a stalled event loop can only widen, never narrow.
       const wait = { timeout: 10_000, interval: 20 };
-      await vi.waitFor(() => expect(rejectedAt.length).toBeGreaterThanOrEqual(4), wait);
-      // Every rejection after the first opens/extends the shared 400ms window,
-      // so later probes (across all three workers) are spaced by at least it.
-      const probes = rejectedAt.slice(-3);
+      // The three workers start together, so several rejections can land in
+      // the startup burst before the gate closes. Only rejections after the
+      // first window opened are probes; take those, never the burst.
+      const probesAfterBurst = () => rejectedAt.filter((t) => t >= rejectedAt[0] + 390);
+      await vi.waitFor(() => expect(probesAfterBurst().length).toBeGreaterThanOrEqual(3), wait);
+      // Each probe re-opens the shared 400ms window, so successive probes
+      // (across all three workers) are spaced by at least it.
+      const probes = probesAfterBurst().slice(0, 3);
       for (let i = 1; i < probes.length; i++) {
         expect(probes[i] - probes[i - 1]).toBeGreaterThanOrEqual(390);
       }
