@@ -63,4 +63,12 @@ describe('authProvider: large error bodies stay valid JSON after redaction', () 
     expect(text).not.toContain(secret);
     expect(text.length).toBeLessThan(300_000);
   });
+  it('redacts an unterminated string of escaped quotes in linear time', async () => {
+    // Class: malformed JSON must reach the text fallback without regex backtracking.
+    const body = `{"detail":"${secret} ${'\\"'.repeat(200_000)}`;
+    const t0 = Date.now();
+    const text = await bodySeen(body, secret);
+    expect(text).not.toContain(secret);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+  }, 60_000);
 });

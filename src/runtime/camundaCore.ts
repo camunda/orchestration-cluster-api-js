@@ -403,6 +403,13 @@ export class CamundaCore {
     let parsed: unknown;
     let hit = false;
     try {
+      // Validate first (linear): the token regex below then only ever sees well-formed JSON,
+      // so an unterminated string full of escaped quotes cannot make it rescan quadratically.
+      JSON.parse(text);
+    } catch {
+      return r(text);
+    }
+    try {
       // Numbers are redacted on the raw tokens (as JSON strings) before parsing, so a numeric
       // credential beyond double precision is caught and the body stays valid JSON.
       const pre = text.replace(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (m) => {
