@@ -73,6 +73,25 @@ describe('URL userinfo redaction (#987)', () => {
     expect(redactUrlUserinfo(`http://u:${head}\t${tail}@host/token`)).toBe('http://***@host/token');
   });
 
+  it('backslash inside userinfo is not a boundary (non-special schemes allow it)', () => {
+    const head = PW.slice(0, 6);
+    const tail = PW.slice(6);
+    for (const c of [
+      `postgres://${USER}:${head}\\${tail}@host/db`,
+      `http://${USER}\\x:${PW}@host`,
+      `${USER}:${head}\\${tail}@host`,
+      `http:\\\\${USER}:${head}\\${tail}@host`,
+    ]) {
+      const r = redactUrlUserinfo(c);
+      expect(r, c).not.toContain(head);
+      expect(r, c).not.toContain(tail);
+      expect(r, c).not.toContain(USER);
+    }
+    expect(redactUrlUserinfo(`postgres://u:${head}\\${tail}@host/db`)).toBe(
+      'postgres://***@host/db'
+    );
+  });
+
   it('redacted object and display string contain no userinfo for REST and OAuth URLs', () => {
     const cfg = hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: REST, ...baseOauth } as any });
     const red = cfg.toRedactedObject();
