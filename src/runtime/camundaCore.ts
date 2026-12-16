@@ -42,7 +42,7 @@ import {
   type JobCommandRetryOptions,
   jobCommandHttpClassifier,
 } from './retry';
-import { createRedactor, REDACTED, redactDeep } from './secretRedaction';
+import { createRedactor, MIN_REDACT_INPUT, REDACTED, redactDeep } from './secretRedaction';
 import { attemptMayHaveApplied, installSendTracking, trackSend } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
@@ -437,10 +437,31 @@ export class CamundaCore {
       }
       return o;
     };
-    const out = JSON.stringify(walk(parsed, 0));
-    // The raw text holds a secret the parsed values no longer show (e.g. a number beyond
-    // double precision): fall back to redacting the raw text.
-    return !hit && r(text) !== text ? r(text) : out;
+    const walked = walk(parsed, 0);
+    if (hit || !CamundaCore.#rawHasSecret(text, r)) return JSON.stringify(walked);
+    // The raw text holds a secret the parsed values no longer show: keep the result valid
+    // JSON, retaining only the (redacted) Problem Details fields and dropping the rest.
+    const keep: Record<string, unknown> = { detail: REDACTED };
+    if (walked && typeof walked === 'object' && !Array.isArray(walked)) {
+      for (const k of ['type', 'title', 'status', 'instance']) {
+        const v = (walked as Record<string, unknown>)[k];
+        if (v !== undefined) keep[k] = v;
+      }
+    }
+    return JSON.stringify(keep);
+  }
+  /**
+   * Whether the raw text contains a secret. Checked in overlapping windows no larger than the
+   * redactor's minimum input cap, so a large body's truncation is never mistaken for a hit.
+   */
+  static #rawHasSecret(text: string, r: (t: string) => string): boolean {
+    const w = MIN_REDACT_INPUT;
+    for (let i = 0; i < text.length; i += w / 2) {
+      const s = text.slice(i, i + w);
+      if (r(s) !== s) return true;
+      if (i + w >= text.length) break;
+    }
+    return false;
   }
   /**
    * Redacts message/stack and nested causes (including string causes). Errors that cannot be
