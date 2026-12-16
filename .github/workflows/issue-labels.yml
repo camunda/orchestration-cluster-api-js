@@ -12,4 +12,4 @@ permissions:
 
 jobs:
   label:
-    uses: camunda/sdk-infra/.github/workflows/sdk-issue-labels.yml@1fb40f169af2293cc1e8ccf591ba76ff9fea6c11 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-issue-labels.yml@c28b71107d6148400515f84f103c58637ed1ddb8 # v1
