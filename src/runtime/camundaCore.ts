@@ -301,18 +301,19 @@ export class CamundaCore {
   /** Fetch wrapper (outermost) releasing a request's pinned provider secrets once it settles. */
   #pinningFetch(inner: (input: any, init?: any) => Promise<Response>) {
     return async (input: any, init?: any) => {
+      // The auth interceptor only records a request's provider values; they are pinned here,
+      // when the request actually reaches the transport, and released when it settles. A
+      // request rejected in between (a retry stopped at its lease cutoff, a cancelled retry)
+      // never pins, so nothing outlives it.
       let pinned = input && typeof input === 'object' ? this.#requestSecrets.get(input) : undefined;
+      if (pinned) this.#requestSecrets.delete(input);
       // Requests that bypass the auth interceptor (Falcon's topology probe through
       // `client._fetch`) carry provider headers too: pin the known provider values they hold.
       if (!pinned && this.#authProvider) {
         const vals = this.#providerValuesIn(input, init);
-        if (vals.length) {
-          const token = {};
-          this.#pinRequest(token, vals);
-          this.#requestSecrets.delete(token);
-          pinned = vals;
-        }
+        if (vals.length) pinned = vals;
       }
+      if (pinned) this.#acquirePins(pinned);
       try {
         if (!pinned) return await inner(input, init);
         // Redact everything derived from this request while its values are still pinned:
@@ -325,40 +326,61 @@ export class CamundaCore {
           throw CamundaCore.#redactErrorChain(e, this._outputRedactor());
         }
         if (res.ok || !res.body) return res;
-        const r = this._outputRedactor();
         const headers = new Headers(res.headers);
         headers.delete('content-length'); // body length changes with redaction
         headers.delete('content-encoding'); // text() already decoded it
+        // Capture the redactor while the values are pinned; it alone keeps them, and only as
+        // long as this response body is unread.
+        let r: ((t: string) => string) | undefined = this._outputRedactor();
         const resInit = { status: res.status, statusText: r(res.statusText), headers };
-        let raw: string;
-        try {
-          raw = await res.text();
-        } catch (e) {
-          // Keep the status (retry / not-found classification): the body read rejects instead.
-          const err = CamundaCore.#redactErrorChain(e, r);
-          return new Response(
-            new ReadableStream({
-              start(c) {
-                c.error(err);
-              },
-            }),
-            resInit
-          );
-        }
-        return new Response(CamundaCore.#redactBody(raw, r), resInit);
+        // Return the status now and redact the body lazily: buffering it first would hide a
+        // 429/503 (proof of not-applied) from send tracking until the body finished, so a
+        // cancel while the body is pending would wrongly report an unknown outcome.
+        let src: Response | undefined = res;
+        const body = new ReadableStream<Uint8Array>({
+          async pull(c) {
+            const s = src as Response;
+            const red = r as (t: string) => string;
+            try {
+              const raw = await s.text();
+              c.enqueue(new TextEncoder().encode(CamundaCore.#redactBody(raw, red)));
+              c.close();
+            } catch (e) {
+              // Keep the status (retry / not-found classification): the body read rejects instead.
+              c.error(CamundaCore.#redactErrorChain(e, red));
+            } finally {
+              src = undefined;
+              r = undefined;
+            }
+          },
+          cancel(reason) {
+            const s = src;
+            src = undefined;
+            r = undefined;
+            return s?.body?.cancel(reason).catch(() => {});
+          },
+        });
+        return new Response(body, resInit);
       } finally {
-        if (pinned) {
-          if (input && typeof input === 'object') this.#requestSecrets.delete(input);
-          for (const v of pinned) {
-            const n = (this.#pinnedSecrets.get(v) ?? 1) - 1;
-            if (n <= 0) {
-              this.#pinnedSecrets.delete(v);
-              this.#pinVersion++;
-            } else this.#pinnedSecrets.set(v, n);
-          }
-        }
+        if (pinned) this.#releasePins(pinned);
       }
     };
+  }
+  #acquirePins(values: readonly string[]): void {
+    for (const v of values) {
+      const n = this.#pinnedSecrets.get(v) ?? 0;
+      if (n === 0) this.#pinVersion++;
+      this.#pinnedSecrets.set(v, n + 1);
+    }
+  }
+  #releasePins(values: readonly string[]): void {
+    for (const v of values) {
+      const n = (this.#pinnedSecrets.get(v) ?? 1) - 1;
+      if (n <= 0) {
+        this.#pinnedSecrets.delete(v);
+        this.#pinVersion++;
+      } else this.#pinnedSecrets.set(v, n);
+    }
   }
   /** Redacts a body; JSON is redacted per string (keys and values) so it stays valid and untruncated. */
   static #redactBody(text: string, r: (t: string) => string): string {
@@ -527,14 +549,6 @@ export class CamundaCore {
     if (input instanceof Request) scan(input.headers);
     scan(init?.headers);
     return out;
-  }
-  #pinRequest(request: object, values: string[]): void {
-    this.#requestSecrets.set(request, values);
-    for (const v of values) {
-      const n = this.#pinnedSecrets.get(v) ?? 0;
-      if (n === 0) this.#pinVersion++;
-      this.#pinnedSecrets.set(v, n + 1);
-    }
   }
 
   /** With a provider set, built-in strategy credentials are unused: hydrate as NONE so they are not required. */
@@ -719,7 +733,7 @@ export class CamundaCore {
       () => (this.#authProvider ? 'CUSTOM' : this._config.auth.strategy),
       () => this.getAuthHeaders(),
       () => this._client === authedClient,
-      (req, hdrs) => this.#pinRequest(req, CamundaCore.#providerValues(hdrs))
+      (req, hdrs) => this.#requestSecrets.set(req, CamundaCore.#providerValues(hdrs))
     );
     // After the auth interceptor: it replaces the request (see installSendTracking).
     installSendTracking(this._client);
@@ -890,7 +904,7 @@ export class CamundaCore {
       () => (this.#authProvider ? 'CUSTOM' : this._config.auth.strategy),
       () => this.getAuthHeaders(),
       () => this._client === authedClient,
-      (req, hdrs) => this.#pinRequest(req, CamundaCore.#providerValues(hdrs))
+      (req, hdrs) => this.#requestSecrets.set(req, CamundaCore.#providerValues(hdrs))
     );
     installSendTracking(this._client);
     this._auth = createAuthFacade(this._config, {

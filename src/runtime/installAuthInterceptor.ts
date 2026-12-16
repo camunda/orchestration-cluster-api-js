@@ -41,21 +41,30 @@ export function installAuthInterceptor(
       // Bring-your-own auth provider: apply every returned header the request lacks.
       // Outside the swallowing try: a malformed header value must reject the request,
       // never send it without credentials.
-      const h = new Headers(request.headers);
-      let changed = false;
-      for (const [k, v] of Object.entries(hdrs ?? {})) {
-        if (typeof v === 'string' && !h.has(k)) {
-          h.set(k, v);
-          changed = true;
+      let out: Request;
+      try {
+        const h = new Headers(request.headers);
+        let changed = false;
+        for (const [k, v] of Object.entries(hdrs ?? {})) {
+          if (typeof v === 'string' && !h.has(k)) {
+            h.set(k, v);
+            changed = true;
+          }
         }
+        // Never follow redirects with provider credentials: fetch strips Authorization on a
+        // cross-origin redirect but not custom headers (e.g. X-Access-Token). A redirect fails
+        // the request instead of forwarding the credentials to another origin.
+        out =
+          changed || request.redirect !== 'error'
+            ? new Request(request, { headers: h, redirect: 'error' })
+            : request;
+      } catch {
+        // The platform's validation error quotes the offending name or value (a credential).
+        // Reject with a fixed message and no cause, so the raw input never reaches an SDK error.
+        throw new TypeError(
+          'authProvider returned an invalid header name or value; request refused'
+        );
       }
-      // Never follow redirects with provider credentials: fetch strips Authorization on a
-      // cross-origin redirect but not custom headers (e.g. X-Access-Token). A redirect fails
-      // the request instead of forwarding the credentials to another origin.
-      const out =
-        changed || request.redirect !== 'error'
-          ? new Request(request, { headers: h, redirect: 'error' })
-          : request;
       onCustomRequest?.(out, hdrs ?? {});
       return out;
     }
