@@ -191,8 +191,9 @@ function trimTrailingSlashes(s: string): string {
  * Mask URL userinfo (`user:password@`) in any config value (#987). Applies to every key,
  * not just declared URL keys, so a new address key is covered without a schema change.
  * Works on the raw string (no URL parsing, no list splitting) and fails closed: for every
- * `@`, the run of characters before it back to the nearest `/`, `\\`, `?`, `#`, whitespace
- * or start of string is masked. Commas are deliberately not boundaries (they are legal in
+ * `@`, the run of characters before it back to the nearest `/`, `\\`, `?`, `#` or
+ * start of string is masked. Whitespace is not a boundary: WHATWG URL parsing strips tab/CR/LF
+ * and other parsers vary, so whitespace inside userinfo must stay masked. Commas are deliberately not boundaries (they are legal in
  * userinfo), and scheme shape is not required, so `//u:p@h`, `http:/u:p@h`,
  * `https:///u:p@h` and scheme-less `u:p@h` are all covered. Linear time.
  */
@@ -205,7 +206,7 @@ export function redactUrlUserinfo(v: string): string {
     if (c === '@') {
       out += '***@';
       segStart = i + 1;
-    } else if (c === '/' || c === '\\' || c === '?' || c === '#' || /\s/.test(c)) {
+    } else if (c === '/' || c === '\\' || c === '?' || c === '#') {
       out += v.slice(segStart, i + 1);
       segStart = i + 1;
     }

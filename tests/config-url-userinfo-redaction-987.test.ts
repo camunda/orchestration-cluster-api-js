@@ -55,6 +55,24 @@ describe('URL userinfo redaction (#987)', () => {
     expect(redactUrlUserinfo(`https:///${USER}:${PW}@host`)).toBe('https:///***@host');
   });
 
+  it('whitespace inside userinfo is not a boundary (tab, space, CR, LF, other)', () => {
+    const head = PW.slice(0, 6);
+    const tail = PW.slice(6);
+    for (const ws of ['\t', ' ', '\r', '\n', '\r\n', '\f', '\v', '\u00a0']) {
+      for (const c of [
+        `http://${USER}:${head}${ws}${tail}@host/token`,
+        `http://${USER}${ws}x:${PW}@host`,
+        `${USER}:${head}${ws}${tail}@host`,
+      ]) {
+        const r = redactUrlUserinfo(c);
+        expect(r, JSON.stringify(c)).not.toContain(head);
+        expect(r, JSON.stringify(c)).not.toContain(tail);
+        expect(r, JSON.stringify(c)).not.toContain(USER);
+      }
+    }
+    expect(redactUrlUserinfo(`http://u:${head}\t${tail}@host/token`)).toBe('http://***@host/token');
+  });
+
   it('redacted object and display string contain no userinfo for REST and OAuth URLs', () => {
     const cfg = hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: REST, ...baseOauth } as any });
     const red = cfg.toRedactedObject();
