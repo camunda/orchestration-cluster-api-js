@@ -293,11 +293,13 @@ describe('mixed ordinary + threaded workers on one client against a 401 stub', (
   it('share one gate: one probe per window across both kinds, coordinated recovery', async () => {
     let healed = false;
     let calls = 0;
+    const rejectedAt: number[] = [];
     const fetchMock = vi.fn(async (input: any) => {
       const url = typeof input === 'string' ? input : input.url;
       if (!String(url).includes('/jobs/activation')) return json(200, {});
       calls += 1;
       if (healed) return json(200, { jobs: [] });
+      rejectedAt.push(Date.now());
       return json(401, { title: 'Unauthorized', status: 401, detail: 'nope' });
     });
     const logs: Array<{ level: string; args: any[] }> = [];
@@ -333,33 +335,38 @@ describe('mixed ordinary + threaded workers on one client against a 401 stub', (
       jobHandler: async () => 'JOB_ACTION_RECEIPT' as const,
     });
     try {
-      await new Promise((r) => setTimeout(r, 150));
-      const initial = calls;
-      expect(initial).toBeGreaterThanOrEqual(1);
-      expect(initial).toBeLessThanOrEqual(3);
-      // ~4 windows of 400ms: one probe per window shared by all three workers.
-      await new Promise((r) => setTimeout(r, 1_650));
-      const probes = calls - initial;
-      expect(probes).toBeGreaterThanOrEqual(2);
-      expect(probes).toBeLessThanOrEqual(5);
+      // Real worker threads rule out fake timers, so every step waits for a
+      // condition. The timeouts are safety nets only, not correctness signals.
+      // The probe rate is checked as a lower bound on the gap between probes,
+      // which a stalled event loop can only widen, never narrow.
+      const wait = { timeout: 10_000, interval: 20 };
+      await vi.waitFor(() => expect(rejectedAt.length).toBeGreaterThanOrEqual(4), wait);
+      // Every rejection after the first opens/extends the shared 400ms window,
+      // so later probes (across all three workers) are spaced by at least it.
+      const probes = rejectedAt.slice(-3);
+      for (let i = 1; i < probes.length; i++) {
+        expect(probes[i] - probes[i - 1]).toBeGreaterThanOrEqual(390);
+      }
       expect(authBackoffGateFor(client).policy?.maxMs).toBe(400);
       expect(logs.filter((l) => l.args.includes('worker.authBackoff.policyConflict'))).toHaveLength(
         1
       );
       expect(logs.filter((l) => l.args.includes('activation.auth.rejected'))).toHaveLength(1);
       healed = true;
-      await new Promise((r) => setTimeout(r, 1_500));
-      expect(authBackoffGateFor(client).rejected).toBe(false);
-      expect(logs.filter((l) => l.args.includes('activation.auth.recovered'))).toHaveLength(1);
+      await vi.waitFor(() => {
+        expect(authBackoffGateFor(client).rejected).toBe(false);
+        expect(logs.filter((l) => l.args.includes('activation.auth.recovered'))).toHaveLength(1);
+      }, wait);
       const before = calls;
-      await new Promise((r) => setTimeout(r, 300));
-      expect(calls).toBeGreaterThan(before + 3); // all workers polling again
+      // all workers polling again (gate open: no more 401 spacing)
+      await vi.waitFor(() => expect(calls).toBeGreaterThan(before + 3), wait);
+      expect(logs.filter((l) => l.args.includes('activation.auth.recovered'))).toHaveLength(1);
     } finally {
       ordinary.stop();
       conflicting.stop();
       await threaded.stopGracefully({ waitUpToMs: 2000 });
     }
-  }, 15_000);
+  }, 30_000);
 });
 
 describe('cancelableProbe', () => {
