@@ -244,6 +244,9 @@ export class CamundaCore {
    */
   #providerSecrets: readonly string[] = [];
   static readonly #PROVIDER_SECRET_WINDOW = 64;
+  /** Values of the most recent direct `getAuthHeaders()` lookups, pinned (bounded). */
+  #heldLookups: string[][] = [];
+  static readonly #HELD_LOOKUPS = 8;
   /** Provider values pinned by in-flight requests (refcounted), so window eviction cannot unredact them. */
   #pinnedSecrets = new Map<string, number>();
   /** Secrets of each provider-authenticated request, released when its fetch settles. */
@@ -403,15 +406,34 @@ export class CamundaCore {
     } catch {
       return r(text);
     }
+    let hit = false;
     const walk = (v: unknown, d: number): unknown => {
-      if (typeof v === 'string') return r(v);
+      if (typeof v === 'string') {
+        const x = r(v);
+        if (x !== v) hit = true;
+        return x;
+      }
+      if (typeof v === 'number') {
+        // A numeric credential echoed as a JSON number (redacted like redactDeep does).
+        const t = String(v);
+        if (r(t) === t) return v;
+        hit = true;
+        return REDACTED;
+      }
       if (!v || typeof v !== 'object' || d > 64) return d > 64 ? null : v;
       if (Array.isArray(v)) return v.map((x) => walk(x, d + 1));
       const o: Record<string, unknown> = {};
-      for (const [k, x] of Object.entries(v)) o[r(k)] = walk(x, d + 1);
+      for (const [k, x] of Object.entries(v)) {
+        const rk = r(k);
+        if (rk !== k) hit = true;
+        o[rk] = walk(x, d + 1);
+      }
       return o;
     };
-    return JSON.stringify(walk(parsed, 0));
+    const out = JSON.stringify(walk(parsed, 0));
+    // The raw text holds a secret the parsed values no longer show (e.g. a number beyond
+    // double precision): fall back to redacting the raw text.
+    return !hit && r(text) !== text ? r(text) : out;
   }
   /**
    * Redacts message/stack and nested causes (including string causes). Errors that cannot be
@@ -744,7 +766,7 @@ export class CamundaCore {
     installAuthInterceptor(
       authedClient,
       () => (this.#authProvider ? 'CUSTOM' : this._config.auth.strategy),
-      () => this.getAuthHeaders(),
+      () => this.#authHeaders(false),
       () => this._client === authedClient,
       (req, hdrs) => this.#requestSecrets.set(req, CamundaCore.#providerValues(hdrs))
     );
@@ -915,7 +937,7 @@ export class CamundaCore {
     installAuthInterceptor(
       authedClient,
       () => (this.#authProvider ? 'CUSTOM' : this._config.auth.strategy),
-      () => this.getAuthHeaders(),
+      () => this.#authHeaders(false),
       () => this._client === authedClient,
       (req, hdrs) => this.#requestSecrets.set(req, CamundaCore.#providerValues(hdrs))
     );
@@ -962,9 +984,25 @@ export class CamundaCore {
 
   // Auth helpers
   async getAuthHeaders(): Promise<Record<string, string>> {
+    return this.#authHeaders(true);
+  }
+  /** `hold`: pin the values for a bounded time (direct callers; the interceptor pins per request). */
+  async #authHeaders(hold: boolean): Promise<Record<string, string>> {
     if (this.#authProvider) {
       const hdrs = await this.#authProvider.getAuthHeaders();
       const values = CamundaCore.#providerValues(hdrs);
+      // Direct lookups (Falcon's topology probe sends them through `_fetch`, bypassing the
+      // auth interceptor) stay pinned in their own bounded queue, so interceptor lookups that
+      // rotate the window cannot evict them before their fetch starts.
+      if (hold && values.length) {
+        this.#acquirePins(values);
+        this.#heldLookups.push(values);
+        const old =
+          this.#heldLookups.length > CamundaCore.#HELD_LOOKUPS
+            ? this.#heldLookups.shift()
+            : undefined;
+        if (old) this.#releasePins(old);
+      }
       const known = this.#providerSecrets;
       if (values.some((v) => !known.includes(v))) {
         const merged = [...values, ...known.filter((k) => !values.includes(k))];
