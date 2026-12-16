@@ -316,7 +316,10 @@ jobs:
         run: |
           set -euo pipefail
           NODE_AUTH_TOKEN="" npx semantic-release
-          if [ -n "$(git ls-remote --tags origin "refs/tags/v${VERSION}")" ]; then
+          # Looked up on its own line so that a failed lookup fails the step (set -e does
+          # not apply inside an if condition); only an empty result means no release.
+          tag="$(git ls-remote --tags --exit-code origin "refs/tags/v${VERSION}" || [ $? -eq 2 ])"
+          if [ -n "$tag" ]; then
             echo "published=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice title=Release superseded::${GITHUB_REF_NAME} moved on during this run, so nothing was published; the run for the newer commit releases these changes."
