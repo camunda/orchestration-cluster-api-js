@@ -163,7 +163,9 @@ const FN = {
   // redaction boundary that pins provider values for in-flight requests (SDK client and the
   // Falcon topology probe) and sanitizes their errors/bodies — took the core to ~194.3 KB
   // (198,960 B).
-  coreBudget: 195 * 1024,
+  // 200 KB: merging main (Falcon leased activation, backpressure follow-ups) took the core to
+  // ~196 KB (200,756 B) with #4's changes.
+  coreBudget: 200 * 1024,
   opBudget: 96 * 1024,
 };
 
