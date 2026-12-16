@@ -16,7 +16,7 @@
 </div></section>
 <div class="tsd-signature"><span class="tsd-signature-keyword">interface</span> <span class="tsd-kind-interface">CamundaEffectObservabilityOptions</span> <span class="tsd-signature-symbol">{</span><br/>    <a class="tsd-kind-property" href="#logs">logs</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">&quot;effect&quot;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;sdk&quot;</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#metrics">metrics</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#propagatetracecontext">propagateTraceContext</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#tracing">tracing</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/66937b7c6c00b85c1a30899146faa16dfc75e9e7/src/effect-observability.ts#L158">src/effect-observability.ts:158</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/17612a2ad95494643b2117fc10a52d54d627631e/src/effect-observability.ts#L158">src/effect-observability.ts:158</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -40,14 +40,14 @@ pipeline with your Effect program); <code>'sdk'</code> keeps the SDK's own conso
 output. Default <code>'effect'</code>, unless you pass your own <code>log.transport</code>, which then wins.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/66937b7c6c00b85c1a30899146faa16dfc75e9e7/src/effect-observability.ts#L173">src/effect-observability.ts:173</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/17612a2ad95494643b2117fc10a52d54d627631e/src/effect-observability.ts#L173">src/effect-observability.ts:173</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="metrics"><code class="tsd-tag">Optional</code> <code class="tsd-tag">Readonly</code><span>metrics</span><a href="#metrics" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">metrics</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
 <div class="tsd-comment tsd-typography"><p>Record <a href="../variables/effect.CamundaMetrics.html" class="tsd-kind-variable">CamundaMetrics</a>. Default <code>true</code>.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/66937b7c6c00b85c1a30899146faa16dfc75e9e7/src/effect-observability.ts#L160">src/effect-observability.ts:160</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/17612a2ad95494643b2117fc10a52d54d627631e/src/effect-observability.ts#L160">src/effect-observability.ts:160</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="propagatetracecontext"><code class="tsd-tag">Optional</code> <code class="tsd-tag">Readonly</code><span>propagate<wbr/>Trace<wbr/>Context</span><a href="#propagatetracecontext" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">propagateTraceContext</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
@@ -55,14 +55,14 @@ output. Default <code>'effect'</code>, unless you pass your own <code>log.transp
 link to the calling fiber. Default <code>true</code> (only applies when <code>tracing</code> is on).</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/66937b7c6c00b85c1a30899146faa16dfc75e9e7/src/effect-observability.ts#L167">src/effect-observability.ts:167</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/17612a2ad95494643b2117fc10a52d54d627631e/src/effect-observability.ts#L167">src/effect-observability.ts:167</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="tracing"><code class="tsd-tag">Optional</code> <code class="tsd-tag">Readonly</code><span>tracing</span><a href="#tracing" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">tracing</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
 <div class="tsd-comment tsd-typography"><p>Wrap every operation in an <code>Effect.withSpan</code> span. Default <code>true</code>.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/66937b7c6c00b85c1a30899146faa16dfc75e9e7/src/effect-observability.ts#L162">src/effect-observability.ts:162</a></li></ul></aside></section></section></details></div>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/17612a2ad95494643b2117fc10a52d54d627631e/src/effect-observability.ts#L162">src/effect-observability.ts:162</a></li></ul></aside></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
