@@ -35,6 +35,26 @@ describe('URL userinfo redaction (#987)', () => {
     expect(redactUrlUserinfo(`https://a.b,http://u:${PW}@c`)).toBe('https://a.b,http://***@c');
   });
 
+  it('masks userinfo containing commas, and noncanonical / network-relative authorities', () => {
+    const cases = [
+      `https://${USER},x:${PW},y@host/token`,
+      `https://a.b,http://${USER},q:${PW}@c`,
+      `//${USER}:${PW}@host`,
+      `http:/${USER}:${PW}@host`,
+      `https:///${USER}:${PW}@host`,
+      `http:\\\\${USER}:${PW}@host`,
+      `http:${USER}:${PW}@host`,
+    ];
+    for (const c of cases) {
+      const r = redactUrlUserinfo(c);
+      expect(r, c).not.toContain(PW);
+      expect(r, c).not.toContain(USER);
+      expect(r, c).toContain('***@');
+    }
+    expect(redactUrlUserinfo(`//${USER}:${PW}@host`)).toBe('//***@host');
+    expect(redactUrlUserinfo(`https:///${USER}:${PW}@host`)).toBe('https:///***@host');
+  });
+
   it('redacted object and display string contain no userinfo for REST and OAuth URLs', () => {
     const cfg = hydrateConfig({ env: { CAMUNDA_REST_ADDRESS: REST, ...baseOauth } as any });
     const red = cfg.toRedactedObject();

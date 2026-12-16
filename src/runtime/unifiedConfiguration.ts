@@ -190,21 +190,27 @@ function trimTrailingSlashes(s: string): string {
 /**
  * Mask URL userinfo (`user:password@`) in any config value (#987). Applies to every key,
  * not just declared URL keys, so a new address key is covered without a schema change.
- * Works on the raw string (no URL normalization). Fails closed: a scheme-less value whose
- * authority-like prefix contains `@` (e.g. `user:pw@host`) has that prefix masked too.
+ * Works on the raw string (no URL parsing, no list splitting) and fails closed: for every
+ * `@`, the run of characters before it back to the nearest `/`, `\\`, `?`, `#`, whitespace
+ * or start of string is masked. Commas are deliberately not boundaries (they are legal in
+ * userinfo), and scheme shape is not required, so `//u:p@h`, `http:/u:p@h`,
+ * `https:///u:p@h` and scheme-less `u:p@h` are all covered. Linear time.
  */
 export function redactUrlUserinfo(v: string): string {
   if (!v.includes('@')) return v;
-  return v
-    .split(',')
-    .map((part) => {
-      const withScheme = /^(\s*[a-z][a-z0-9+.-]*:\/\/)([^/?#]*)@/i.exec(part);
-      if (withScheme) return `${withScheme[1]}***@${part.slice(withScheme[0].length)}`;
-      const bare = /^(\s*)([^/?#\s]*)@/.exec(part);
-      if (bare) return `${bare[1]}***@${part.slice(bare[0].length)}`;
-      return part;
-    })
-    .join(',');
+  let out = '';
+  let segStart = 0; // start of the current unmasked run since the last boundary or '@'
+  for (let i = 0; i < v.length; i++) {
+    const c = v[i];
+    if (c === '@') {
+      out += '***@';
+      segStart = i + 1;
+    } else if (c === '/' || c === '\\' || c === '?' || c === '#' || /\s/.test(c)) {
+      out += v.slice(segStart, i + 1);
+      segStart = i + 1;
+    }
+  }
+  return out + v.slice(segStart);
 }
 
 // Secrets redaction (keep length, mask all but last 4; <=4 => all masked).
