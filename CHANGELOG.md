@@ -1,3 +1,17 @@
+# [11.0.0-alpha.48](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.47...v11.0.0-alpha.48) (2026-12-16)
+
+
+### Performance Improvements
+
+* skip stack capture for retryable 429/503 attempts ([#1004](https://github.com/camunda/orchestration-cluster-api-js/issues/1004)) ([d17df2e](https://github.com/camunda/orchestration-cluster-api-js/commit/d17df2ee824491544dae6bc72ad6a5e7d04fe2da)), closes [#989](https://github.com/camunda/orchestration-cluster-api-js/issues/989) [#989](https://github.com/camunda/orchestration-cluster-api-js/issues/989)
+
+# [11.0.0-alpha.47](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.46...v11.0.0-alpha.47) (2026-12-16)
+
+
+### Features
+
+* add example coverage for getCase ([#996](https://github.com/camunda/orchestration-cluster-api-js/issues/996)) ([6e3d54e](https://github.com/camunda/orchestration-cluster-api-js/commit/6e3d54ebfdf2cad528c5aa6c0cb2483f62c3a8f2)), closes [#990](https://github.com/camunda/orchestration-cluster-api-js/issues/990) [#988](https://github.com/camunda/orchestration-cluster-api-js/issues/988)
+
 # [11.0.0-alpha.46](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.45...v11.0.0-alpha.46) (2026-12-15)
 
 
