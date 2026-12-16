@@ -336,28 +336,38 @@ export class CamundaCore {
         // Return the status now and redact the body lazily: buffering it first would hide a
         // 429/503 (proof of not-applied) from send tracking until the body finished, so a
         // cancel while the body is pending would wrongly report an unknown outcome.
-        let src: Response | undefined = res;
+        // Read through an explicit reader so cancel() can abort a pending read: once text()
+        // locks the body, body.cancel() rejects and the stalled read (and r) would stay alive.
+        let reader: ReadableStreamDefaultReader<Uint8Array> | undefined = res.body.getReader();
         const body = new ReadableStream<Uint8Array>({
           async pull(c) {
-            const s = src as Response;
+            const rd = reader as ReadableStreamDefaultReader<Uint8Array>;
             const red = r as (t: string) => string;
             try {
-              const raw = await s.text();
+              const dec = new TextDecoder();
+              let raw = '';
+              for (;;) {
+                const { done, value } = await rd.read();
+                if (done) break;
+                raw += dec.decode(value, { stream: true });
+              }
+              raw += dec.decode();
+              if (reader === undefined) return; // cancelled while reading
               c.enqueue(new TextEncoder().encode(CamundaCore.#redactBody(raw, red)));
               c.close();
             } catch (e) {
               // Keep the status (retry / not-found classification): the body read rejects instead.
-              c.error(CamundaCore.#redactErrorChain(e, red));
+              if (reader !== undefined) c.error(CamundaCore.#redactErrorChain(e, red));
             } finally {
-              src = undefined;
+              reader = undefined;
               r = undefined;
             }
           },
           cancel(reason) {
-            const s = src;
-            src = undefined;
+            const rd = reader;
+            reader = undefined;
             r = undefined;
-            return s?.body?.cancel(reason).catch(() => {});
+            return rd?.cancel(reason).catch(() => {});
           },
         });
         return new Response(body, resInit);
