@@ -1226,7 +1226,14 @@ export class CamundaCore {
       return result;
     } catch (e: any) {
       // Non-retryable or exhausted
-      if (e && recordedErr !== e && (e as any).status === 429) this._bp.recordBackpressure();
+      // The retry executor skips the classifier on the final (or only) attempt, so record
+      // overload signals it never saw: any 429, and initiating 503s.
+      if (
+        e &&
+        recordedErr !== e &&
+        ((e as any).status === 429 || (initiating && isInitiationBackpressureStatus(e)))
+      )
+        this._bp.recordBackpressure();
       // Initiating call answered 429/503: typed backpressure error (fail fast by default, or
       // the opt-in retry budget was spent). An earlier attempt that may have been applied
       // makes the outcome unknown instead, which takes precedence.

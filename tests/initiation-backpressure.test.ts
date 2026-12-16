@@ -120,6 +120,29 @@ describe('initiating calls on 429/503', () => {
     });
   }
 
+  // The retry executor skips the classifier on the final/only attempt: the gate must still
+  // see the overload signal (single attempt via config, per-call retry: false, spent budget).
+  for (const status of [429, 503]) {
+    for (const [label, extra, callOpts] of [
+      ['maxAttempts=1', { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1 }, undefined],
+      ['retry: false', {}, { retry: false }],
+      ['opt-in budget spent', { CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: true }, undefined],
+    ] as const) {
+      it(`${status} on the only/final attempt (${label}) is recorded as backpressure`, async () => {
+        const fetch = sequence([() => problem(status)]);
+        const c = client(fetch, extra as any);
+        const err: any = await c
+          .createProcessInstance({ processDefinitionId: 'p' }, callOpts as any)
+          .then(
+            () => undefined,
+            (e: any) => e
+          );
+        expect(isBackpressureSdkError(err)).toBe(true);
+        expect(c.getBackpressureState().severity).not.toBe('healthy');
+      });
+    }
+  }
+
   it('the client option wins over the env-style config', async () => {
     const fetch = sequence([() => problem(429), () => ok(CALLS.publishMessage.success)]);
     const c = client(
