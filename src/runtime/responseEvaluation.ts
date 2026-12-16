@@ -2,6 +2,8 @@
 // and decide whether to throw a normalized error or return domain data.
 // This centralizes the logic so generated client method wrappers stay terse.
 
+import { DEFERRED_STACK } from './errors';
+
 interface EvalOptions {
   opId: string;
   buildBackpressureError?: (r: any) => Error | undefined;
@@ -33,8 +35,23 @@ export function evaluateSdkResponse(raw: any, opts: EvalOptions) {
   }
   const isCandidate = status === 429 || status === 503 || status === 500;
   if (isCandidate) {
-    const err = opts.buildBackpressureError?.(raw);
-    if (err) throw err;
+    const err = opts.buildBackpressureError && buildWithoutStack(opts.buildBackpressureError, raw);
+    if (err) {
+      if ((err as any).nonRetryable) {
+        // Not retried: this error reaches the caller as-is, so give it a real stack now.
+        captureStack(err);
+      } else {
+        // Retryable (429 / backpressure 503/500): the retry loop usually swallows it, so it
+        // carries no stack. If retries run out, normalizeError builds the user-facing error
+        // (with a stack) once, instead of capturing a stack on every attempt (#989).
+        try {
+          Object.defineProperty(err, DEFERRED_STACK, { value: true, configurable: true });
+        } catch {
+          captureStack(err);
+        }
+      }
+      throw err;
+    }
   } else if (status >= 400) {
     // Non-candidate HTTP error: synthesize an HttpSdkError early for clearer stack
     const prob = raw.error && typeof raw.error === 'object' ? raw.error : raw;
@@ -53,4 +70,31 @@ export function evaluateSdkResponse(raw: any, opts: EvalOptions) {
   }
   // Success (2xx / 3xx) path
   return raw.data !== undefined ? raw.data : raw;
+}
+
+/** Run the generated error builder with stack capture switched off (synchronous, restored). */
+function buildWithoutStack(build: (r: any) => Error | undefined, raw: any): Error | undefined {
+  const prev = Error.stackTraceLimit;
+  let changed = false;
+  try {
+    Error.stackTraceLimit = 0;
+    changed = Error.stackTraceLimit === 0;
+  } catch {
+    /* frozen intrinsics: build with a stack */
+  }
+  try {
+    return build(raw);
+  } finally {
+    if (changed) Error.stackTraceLimit = prev;
+  }
+}
+
+function captureStack(err: Error): void {
+  try {
+    if (typeof Error.captureStackTrace === 'function')
+      Error.captureStackTrace(err, evaluateSdkResponse);
+    else err.stack = new Error(err.message).stack;
+  } catch {
+    /* read-only stack */
+  }
 }
