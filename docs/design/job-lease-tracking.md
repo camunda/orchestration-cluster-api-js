@@ -407,7 +407,12 @@ Rules:
    `src/runtime/jobWorker.ts`). They register at frame receipt on the owning client's
    registry, before enrichment, and enrichment reuses that handle, so a Falcon activation
    invalidates older REST handles of the same key and vice versa. A Falcon stream counts as
-   a permanently outstanding activation request for rule 7 and rule 9.
+   a permanently outstanding activation request for rule 7 and rule 9. Stopping a stream
+   does not prove it drained: the broker may have activated jobs whose frames are discarded
+   after unsubscribe (`src/runtime/falcon/transport.ts`). So closing a stream first raises
+   the sticky per-type `lost` fence of rule 10 (same horizon), and only then removes the
+   stream's lifetime guard; a drain proof (an end-of-stream acknowledgement) is not
+   assumed.
 9. **Overlap guard for retries.** Rule 7 only detects overlap once both responses are
    received. Until then, an unfenced retry of a command on key K is refused while **any**
    activation request for K's job type is still outstanding, **regardless of send order**
@@ -490,8 +495,8 @@ Two checks, with distinct scopes (the tests in section 4 follow this split):
 - `isRetryFenced(handle)` — consulted before **every** unfenced fail/error retry on a
   **tracked** key, under every policy (including 429/503 under `'off'` and under
   `within-lease`). Handle resolution: a job object carries its handle; a bare `jobKey`
-  (direct `client.failJob({ jobKey })`) is looked up in the registry and resolves to the
-  key's **latest** record. True (stop) when: no handle on the unknown-outcome path; registry dropped; record evicted; generation not latest; generation ≤
+  (direct `client.failJob({ jobKey })`) is looked up in the registry and resolved conservatively
+  (see "Key-only calls" below: fenced unless the key has exactly one open record ever). True (stop) when: no handle on the unknown-outcome path; registry dropped; record evicted; generation not latest; generation ≤
   watermark; handle registered closed (pending invalidation, sticky window, barrier,
   overlap); any barrier reason up; an outstanding activation attempt or a `lost` /
   `lost:overflow` reason for the job type (rules 9, 10). Never looks at deadlines or margins.
@@ -522,6 +527,33 @@ policy; a 429/503 retry on an open handle with a missing deadline or invalid mar
 proceeds as today. The legacy `JOB_DEADLINE_STALE_PROBE` and `supersededProbe` are removed,
 not fed from the registry; the kernel reads `JOB_LEASE_HANDLE` only.
 
+**Known-deadline cutoff is kept.** `retryFenceBroken()` today refuses every unfenced
+fail/error retry (including 429/503 under `'off'`) whose backoff would land inside the
+safety margin of a **known** deadline (`src/runtime/retry.ts`). That cutoff stays, as a
+third check applied before every unfenced retry next to `isRetryFenced`: if the handle has
+a known deadline and `now + backoff >= deadlineMs - margin`, the retry is refused. An
+invalid margin falls back to a zero margin (existing rule) for this cutoff; a missing
+deadline applies no cutoff (compatibility, as today). Only the unknown-outcome path adds
+`mayRetryUnfenced`, which additionally *requires* a known deadline.
+
+**Key-only calls get no unknown-outcome retries on tracked keys.** A bare `jobKey` does not
+say which activation issued it: if activation A is superseded by B before A's handler calls
+`client.failJob({ jobKey })`, a latest-record lookup would hand A's call B's handle and
+deadline. So a bare-key call on a tracked key is resolved conservatively: unknown-outcome
+retries are **never** granted (an activation-bound handle — the job object's — is required
+for `mayRetryUnfenced`); proven-not-applied retries pass only if the key has exactly one
+record ever (`generation == 1`), that record is open and `isRetryFenced` is false. Any key
+with a superseded, invalidated or evicted history fences key-only retries on both paths.
+
+**History overflow overrides the never-seen exception.** When the `evictedKeys` tombstone
+set overflows, a swept key's history is lost and it would look never-seen. The registry
+then sets a client-wide `historyOverflow` state (separate from the pending-update
+`overflow` barrier): while it is set, the never-seen compatibility path is closed and
+bare-key 429/503 retries on unknown keys are refused. It clears only after one full
+horizon (longest long-poll timeout + longest lease timeout ever registered, the same bound
+as the `lost` fence) has passed with no further tombstone overflow, after which any swept
+key's lease has expired on the broker anyway. It never clears on pending-update drain.
+
 ## 4. Test matrix
 
 All unit tests (no live Camunda), using the injected `fetch` seam and a fake clock as the
@@ -543,6 +575,10 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R10-direct-429 / R10-direct-503 | `'off'` and `within-lease`, direct `client.failJob` / `client.throwJobError` with a bare key (no handle) gets 429 or 503 | retried exactly as today (compatibility path, 3.4); the same call on the unknown-outcome path (reset) is not retried |
 | R10-direct-tracked-429 | `'off'` and `within-lease`, K activated through this client; K invalidated by `updateJob` (and superseded, overlap-guard, evicted variants); direct `client.failJob({ jobKey: job.jobKey })` gets 429 | not retried: bare key resolved to the latest record, `isRetryFenced` true |
 | R10-direct-never-seen-vs-evicted | bare key never seen vs. key whose record and header were swept (tombstone) | never-seen: 429 retried; evicted: 429 not retried |
+| R10-direct-superseded-key | A superseded by open B; A's handler calls `client.failJob({ jobKey: A.jobKey })`; reset and 429 variants | neither retried: key-only call on a multi-generation key is fenced; B's own handle-bound retry unaffected |
+| R10-direct-key-unknown-outcome | single open record, bare-key `failJob` gets a reset under `within-lease` | not retried (activation-bound handle required) |
+| R10-cutoff-margin | 429/503 backoff landing inside the margin of a known deadline, `'off'` and `within-lease`; invalid-margin (zero fallback) and missing-deadline variants | inside margin: not retried; invalid margin uses 0; missing deadline retried as today |
+| R10-history-overflow | sweep more distinct keys than the tombstone cap, then bare-key 429 on a swept key and on a truly new key; advance past the horizon | both refused while `historyOverflow` is set; pending-update drain does not clear it; after the horizon the new key retries |
 | R10-closed-429 | `'off'` and `within-lease`, 429 on a closed handle (invalidated, superseded, barrier) | not retried: `isRetryFenced` applies to proven-not-applied retries too (3.4) |
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
@@ -609,6 +645,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll is sent, the stub activates K and the response is lost (reset, and abort variant with a late body); fake clock advanced 24 h; then a later poll returns K | handler never invoked for the lost response; A's retry refused before and after the clock advance (sticky `lost`); after the lost lease the later poll delivers K exactly once (handler call count 1) with a higher generation; different-address `configure()` lowers `lost`, same-address keeps it |
 | T13-attempt-retry | B's call: attempt 1 activates K and loses its response, `_invokeWithRetry` attempt 2 returns an empty success | `lost` raised for K's type despite the successful call; A's retry refused |
 | T13-delayed-server | attempt with `requestTimeout` 20 s and a 15 s simulated admission delay, K activated at 19 s of the poll, lease 30 s; also `requestTimeout: 0`, missing and negative values | A's retry refused at every fake-clock point (including 51 s and 64 s after send): no client-computed expiry lowers the fence |
+| T14-falcon-stop-before-frame | Falcon stream activates K on the broker, stream stopped before the frame is delivered; older REST handle of K gets 429/reset | not retried: stop raised the sticky `lost` fence before the stream guard was removed |
 | T13-bounded | 10 000 failed polls over a few job types, then over more job types than the cap | one coalesced `lost` reason per type (storage independent of failure count); past the cap a single `lost:overflow` reason fences every type |
 | T10 | hand-built raw job enriched, key never seen | reset: not retried; 429: retried as today (compatibility path); key previously tracked: resolved by lookup, fenced |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
