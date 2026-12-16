@@ -113,7 +113,12 @@ suppress those retries for missing deadlines or invalid margins, contradicting t
 unchanged-`'off'` non-goal. Instead `jobCommandCallOptions` passes a separate
 `JOB_LEASE_HANDLE` option, and the kernel consults `mayRetryUnfenced` **only** on the
 unknown-outcome retry path (the `within-lease` branch). Proven-not-applied retries never
-read the registry, so `'off'` behaviour is byte-for-byte unchanged. The Effect worker's `ActivationGenerations` and the
+read the registry's deadline/margin eligibility, so `'off'` behaviour is unchanged for
+missing deadlines. They **do** keep an invalidation-only check, replacing today's
+timeout-change check in `retryFenceBroken()`: `isInvalidated(handle)` (watermark, pending
+invalidation, sticky window or barrier) is consulted before **every** unfenced fail/error
+retry, including 429/503 under `'off'`, so a timeout change during backoff still stops the
+retry against a possibly re-activated job. `isInvalidated` never looks at deadlines or margins. The Effect worker's `ActivationGenerations` and the
 per-object stale marks are replaced by the registry.
 
 Bounded memory: entries are removed on release; an entry whose every deadline is past is
@@ -125,10 +130,16 @@ Pending invalidations are stored **separately** from activation records, in a
 `pendingInvalidations: Map<jobKey, PendingInvalidation>` that neither the deadline sweep nor
 the activation cap may evict. Re-registering a key consults this map first, so evicting the
 activation record cannot produce a clean, open entry while an update is outstanding. The
-pending map has its own cap; on overflow the registry raises the client-wide barrier
-(3.2 rule 6, reason `overflow`) instead of dropping an entry, so overflow over-closes and never under-closes.
-The overflow reason is cleared when the pending map drops below a low-water mark (e.g. 90 %
-of the cap) through retirement or confirmed terminal commands, or by `configure()`.
+pending map has its own cap. On overflow the registry enters **bounded overflow mode**: it
+raises the client-wide barrier (3.2 rule 6, reason `overflow`), stops creating per-key
+records for further timeout updates (storage stays at the cap), and instead counts them in
+`unrecordedUpdates` and records `overflowStartedAt`. Overflow over-closes and never
+under-closes. The overflow reason is cleared only when **both** hold: the pending map has
+dropped below a low-water mark (e.g. 90 % of the cap), and the unrecorded updates are
+accounted for — `unrecordedInFlight == 0`, none ended with an unknown outcome (one unknown
+unrecorded update keeps the reason up until `configure()`), and only activations whose
+request was sent after the last unrecorded update settled register open. `configure()`
+clears it unconditionally.
 
 Failure cases handled:
 
@@ -141,6 +152,8 @@ Failure cases handled:
 | R5 | Two clients / two processes | out of scope; original-deadline bound still applies; documented |
 | R6 | Registry lost by `configure()` to another cluster | old handles reference the dropped registry, which answers `false` |
 | R7 | Memory growth with crashing handlers | lazy sweep of expired entries + cap; evicted → fail closed |
+| R11 | Sustained overflow of unknown-outcome updates for distinct keys | bounded overflow mode: no new per-key records, barrier up, counter-based clearing |
+| R12 | fail/error rejected 429/503 under `'off'` after a timeout change during backoff | invalidation-only check on every unfenced retry |
 | R9 | Activation record evicted (cap or sweep) while a timeout update is outstanding, then the key is re-registered | pending invalidation kept in the non-evictable map; new handle registered closed |
 | R10 | Default `'off'` policy, 429/503 on fail/error with a missing deadline | registry not consulted on proven-not-applied retries; retry proceeds as today |
 | R8 | Job key formatting differences (`bigint`, string, `JobKey` brand) | key normalized with `String()` in one place |
@@ -189,11 +202,18 @@ Rules:
      activation call records `requestSentAt` and passes it to `register`.
 
    Retirement (removing the pending invalidation): all updates for the key settled with a
-   known outcome, `uncertain` is clear, and every handle registered from an activation
-   request sent before `lastSettledAt` is released or past its deadline. Time alone
-   (`max(old deadlines)`) never retires it. `uncertain` is cleared only by a later
-   confirmed terminal command for the key (the job no longer exists, so no update can
-   apply) or by `configure()`; otherwise the entry stays until the pending-map cap, which
+   known outcome, `uncertain` is clear, every handle registered from an activation
+   request sent before `lastSettledAt` is released or past its deadline, **and** no
+   activation request sent before `lastSettledAt` is still awaiting its response. The
+   registry tracks outstanding activation requests (`requestSentAt` per in-flight call);
+   one counts until its results are registered or the call has failed/been aborted, so it
+   can no longer register anything. Time alone
+   (`max(old deadlines)`) never retires it. `uncertain` is cleared only by confirmed
+   **permanent removal** of the job: a successful `complete`, a `throwError` that was
+   caught, or a `fail` acknowledged with `retries: 0` and no retry back-off. A successful
+   `fail` with retries left (or with a back-off) only releases the activation — the job can
+   be re-activated and an unknown update can still apply — so it does **not** clear
+   `uncertain` or by `configure()`; otherwise the entry stays until the pending-map cap, which
    raises the barrier (rule 6). A closed handle still works for fenced commands and
    for the first unfenced attempt; only retries after an unknown outcome are refused.
 4. A failed `updateJob` (proven not applied: 4xx before the change, or 429/503) still
@@ -207,7 +227,13 @@ Rules:
    wrapper therefore raises a barrier **before** sending: every handle, existing or
    registered later, is closed while the barrier is up. The barrier is lowered only once
    server-side completion is established (the wrapper polls the batch operation's status
-   until a terminal state) **and** rule 3's "request sent before settle" check passes for
+   until it reports **all items processed** — a terminal state alone is not enough, since
+   `COMPLETED`/`PARTIALLY_COMPLETED`/`FAILED` may be reported with a null `endDate` while
+   items remain (`batch-operations.yaml`); completion evidence is a non-null `endDate`
+   and processed + failed item counts equal to the total. A `CANCELED` (or suspended)
+   batch is not completion: items already processed may have applied and the rest never
+   will, but which is unknown to us, so the reason is kept for one full activation timeout
+   after the cancel is observed with no items in flight, then lowered) **and** rule 3's "request sent before settle" check passes for
    each handle. If the submission outcome is unknown (no batch key), completion can never
    be established: the barrier stays up until `configure()` or client disposal. This
    over-closes, which only disables unfenced retries after unknown outcomes.
@@ -237,7 +263,9 @@ Failure cases handled:
 | S8 | `updateJob` that changes only `retries` | no invalidation (`changeset.timeout` absent) |
 | S9 | Job settled and released, then the update lands later | pending invalidation kept until retirement (rule 5) |
 | S10 | `updateJob` outcome unknown; old deadlines expire; key re-activated | `uncertain` set → new handle closed; time never retires it |
-| S11 | Activation request sent before a successful update, response arrives after it settles (stale deadline) | `requestSentAt < lastSettledAt` → registered closed |
+| S11 | Activation request sent before a successful update, response arrives after it settles (stale deadline) | `requestSentAt < lastSettledAt` → registered closed; retirement waits for that request even with no existing handles |
+| S12 | Unknown update, then a successful `fail` with retries left; key re-activated | `fail` releases but does not remove the job → `uncertain` kept → closed |
+| S13 | Batch reports terminal state with null `endDate` / unprocessed items | barrier kept until all items processed |
 | S12 | Activation request sent after the update settled | registered open (no over-closing once retired) |
 | S13 | Batch changes timeouts; a key first activated after batch creation but before completion | client-wide barrier closes it |
 | S14 | Batch submission outcome unknown | barrier stays up (rule 6) |
@@ -355,7 +383,11 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S7 | timeout extended | closed (documented) |
 | S9 | job released, then re-activated before retirement | new gen closed |
 | S10 | `updateJob` reset (unknown); advance clock past all old deadlines; re-activate K | closed; stays closed until a confirmed terminal command for K |
-| S11 | activation request sent; `updateJob` succeeds; activation response delivered after | registered closed |
+| S11 | activation request sent; `updateJob` succeeds; retirement attempted with **no** existing handles; activation response delivered after | pending invalidation not retired; registered closed |
+| S12 | `updateJob` reset (unknown); `fail` K with retries 2 succeeds; re-activate K | closed (`uncertain` kept); `fail` retries 0 → cleared |
+| S13 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; cancel lowers only after one activation timeout |
+| R11 | sustained unknown-outcome updates for distinct keys past the cap | pending map size stays ≤ cap; unfenced retries suppressed throughout; clears only after counters drain |
+| R12 | timeout `updateJob` during 429 backoff of a `fail` under `'off'` | retry suppressed; same with no timeout change retries as today |
 | S12 | `updateJob` succeeds; activation request sent after; old handles released | registered open |
 | S13 | batch created (status RUNNING); new key K2 activated | K2 closed |
 | S14 | batch submit reset (no batch key) | barrier stays up across clock advance; lowered only by `configure()` |
