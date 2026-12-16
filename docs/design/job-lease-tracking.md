@@ -26,6 +26,12 @@ Today (after https://github.com/camunda/orchestration-cluster-api-js/pull/917):
   `ActivationGenerations`): a newer activation of the same job key, received by the same
   worker, stops retries of the older one.
 
+Residual window (see rule 9 in section 3): fencing by this client stops it from *acting* on
+a newer activation, but an unfenced retry already sent with an unknown outcome can still
+apply server-side to a later activation of the same key, even one this client polls itself.
+Only lease-token (fenced) commands remove that window, for same-client and cross-client
+cases alike.
+
 Review rounds of https://github.com/camunda/orchestration-cluster-api-js/pull/917 found holes in three areas,
 which this note addresses:
 
@@ -439,7 +445,11 @@ Rules:
    (keeping sends blocked forever would stall the type), so this residual window is a
    **documented same-client limitation**: an unknown-outcome unfenced retry can land on a
    later activation of the same key. Users who need that guarantee must use lease-token
-   (fenced) commands, which the broker rejects against a newer activation. Registration cannot retract a command already on the wire; deferring the send is
+   (fenced) commands, which the broker rejects against a newer activation. When the gate
+   converts to the `lost` fence for this reason, the registry emits one `warn`-level log
+   per affected key naming the job key K and job type, stating that an unknown-outcome
+   unfenced retry may still apply to a later activation, and recommending lease-token
+   (fenced) commands. Registration cannot retract a command already on the wire; deferring the send is
    the only client-side coordination, and it is per client: another client (or process)
    polling the same type is outside this guarantee and needs fenced commands (documented
    limitation).
