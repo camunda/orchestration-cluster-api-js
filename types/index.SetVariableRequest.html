@@ -13,7 +13,7 @@
 <h1>Type Alias SetVariableRequest</h1></div>
 <div class="tsd-signature"><span class="tsd-signature-keyword">type</span> <span class="tsd-kind-type-alias">SetVariableRequest</span> <span class="tsd-signature-symbol">=</span> <span class="tsd-signature-symbol">{</span><br/>    <a class="tsd-kind-property" href="#local">local</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#operationreference">operationReference</a><span class="tsd-signature-symbol">?:</span> <a href="index.OperationReference.html" class="tsd-signature-type tsd-kind-type-alias">OperationReference</a><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#variables">variables</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-signature-symbol">[</span><span class="tsd-kind-index-signature">key</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">]:</span> <span class="tsd-signature-type">unknown</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/231108547f8f01ffc90be5257bffe870eaaad30d/src/gen/types.gen.ts#L13435">src/gen/types.gen.ts:13435</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/65dcda82aa58317da3edc79cdf1c8f80e4ff8514/src/gen/types.gen.ts#L13438">src/gen/types.gen.ts:13438</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -31,9 +31,12 @@
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="local"><code class="tsd-tag">Optional</code><span>local</span><a href="#local" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">local</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
-<div class="tsd-comment tsd-typography"><p>If set to <code>true</code>, the variables are merged strictly into the local scope (as specified
-by the <code>elementInstanceKey</code>). Otherwise, the variables are propagated to upper scopes
-and set at the outermost one.</p>
+<div class="tsd-comment tsd-typography"><p>If set to <code>true</code>, the variables are written only to the scope given by the
+<code>elementInstanceKey</code>. Parent scopes are not changed.</p>
+<p>If set to <code>false</code>, each variable is written to the closest scope that already has a
+variable with that name. The search starts at the given scope and continues through its
+parent scopes up to the process instance. If no scope has such a variable, it is created
+in the process instance scope.</p>
 <p>Let's consider the following example:
 There are two scopes '1' and '2'. Scope '1' is the parent scope of '2'. The effective
 variables of the scopes are:
@@ -45,19 +48,19 @@ default, with local set to <code>false</code>, scope '1' will be { &quot;foo&quo
 { &quot;bar&quot;: 1 }.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/231108547f8f01ffc90be5257bffe870eaaad30d/src/gen/types.gen.ts#L13458">src/gen/types.gen.ts:13458</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/65dcda82aa58317da3edc79cdf1c8f80e4ff8514/src/gen/types.gen.ts#L13465">src/gen/types.gen.ts:13465</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="operationreference"><code class="tsd-tag">Optional</code><span>operation<wbr/>Reference</span><a href="#operationreference" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">operationReference</span><span class="tsd-signature-symbol">?:</span> <a href="index.OperationReference.html" class="tsd-signature-type tsd-kind-type-alias">OperationReference</a></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/231108547f8f01ffc90be5257bffe870eaaad30d/src/gen/types.gen.ts#L13459">src/gen/types.gen.ts:13459</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/65dcda82aa58317da3edc79cdf1c8f80e4ff8514/src/gen/types.gen.ts#L13466">src/gen/types.gen.ts:13466</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="variables"><span>variables</span><a href="#variables" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">variables</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-signature-symbol">[</span><span class="tsd-kind-index-signature">key</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">]:</span> <span class="tsd-signature-type">unknown</span> <span class="tsd-signature-symbol">}</span></div>
 <div class="tsd-comment tsd-typography"><p>JSON object representing the variables to set in the element’s scope.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/231108547f8f01ffc90be5257bffe870eaaad30d/src/gen/types.gen.ts#L13439">src/gen/types.gen.ts:13439</a></li></ul></aside></section></section></details></div>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/65dcda82aa58317da3edc79cdf1c8f80e4ff8514/src/gen/types.gen.ts#L13442">src/gen/types.gen.ts:13442</a></li></ul></aside></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
