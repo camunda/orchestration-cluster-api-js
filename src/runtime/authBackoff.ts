@@ -146,6 +146,28 @@ export class AuthBackoffGate {
   epoch = 0;
   private probeOwner: number | null = null;
   private nextProbeId = 1;
+  /** The single client-level policy, fixed by the first worker that registers. */
+  policy: AuthBackoffConfig | null = null;
+
+  /**
+   * Register a worker's auth-backoff settings. The first registration fixes the
+   * client-level policy; every later worker uses that same policy, so the backoff
+   * never depends on which worker wins a probe. Returns the effective policy and
+   * whether the worker's own settings conflicted with it (and were ignored).
+   */
+  adopt(cfg: AuthBackoffConfig): { policy: AuthBackoffConfig; conflict: boolean } {
+    if (!this.policy) {
+      this.policy = { ...cfg };
+      return { policy: this.policy, conflict: false };
+    }
+    const p = this.policy;
+    const conflict =
+      p.minMs !== cfg.minMs ||
+      p.maxMs !== cfg.maxMs ||
+      p.jitter !== cfg.jitter ||
+      p.reminderMs !== cfg.reminderMs;
+    return { policy: p, conflict };
+  }
 
   get rejected(): boolean {
     return this.state.failures > 0;
@@ -203,7 +225,7 @@ export class AuthBackoffGate {
         attempt: this.state.failures,
       };
     }
-    const d = authBackoffStep(this.state, { type: 'rejected', now, status }, cfg);
+    const d = authBackoffStep(this.state, { type: 'rejected', now, status }, this.policy ?? cfg);
     this.state = d.state;
     const r = rng();
     const j = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
@@ -221,7 +243,7 @@ export class AuthBackoffGate {
   onSuccess(now: number, cfg: AuthBackoffConfig, ticket: AuthTicket): AuthLogEdge {
     this.release(ticket);
     if (ticket.epoch !== this.epoch) return null;
-    const d = authBackoffStep(this.state, { type: 'success', now }, cfg);
+    const d = authBackoffStep(this.state, { type: 'success', now }, this.policy ?? cfg);
     this.state = d.state;
     if (d.logEdge === 'recover') {
       this.epoch += 1;

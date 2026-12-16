@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import {
@@ -267,6 +268,98 @@ describe('job workers on one client against a 401 stub', () => {
     expect(h.logs.filter((l) => l.args.includes('activation.auth.rejected')).length).toBe(0);
     for (const w of workers) w.stop();
   });
+});
+
+describe('client-level auth policy', () => {
+  it('first registration fixes the policy; later conflicting settings are reported and ignored', () => {
+    const g = new AuthBackoffGate();
+    expect(g.adopt(cfg)).toEqual({ policy: cfg, conflict: false });
+    const other = { ...cfg, maxMs: 300_000 };
+    expect(g.adopt(other)).toEqual({ policy: cfg, conflict: true });
+    expect(g.adopt({ ...cfg })).toEqual({ policy: cfg, conflict: false });
+    // The window is the client policy's even when a probe reports another cfg.
+    g.onRejected(0, 401, g.admit(0) as any, other, () => 0);
+    for (let i = 1; i < 10; i++) {
+      const t = g.nextProbeAt;
+      const r = g.onRejected(t, 401, g.admit(t) as any, other, () => 0);
+      expect(r.waitMs).toBeLessThanOrEqual(cfg.maxMs);
+    }
+  });
+});
+
+describe('mixed ordinary + threaded workers on one client against a 401 stub', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('share one gate: one probe per window across both kinds, coordinated recovery', async () => {
+    let healed = false;
+    let calls = 0;
+    const fetchMock = vi.fn(async (input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (!String(url).includes('/jobs/activation')) return json(200, {});
+      calls += 1;
+      if (healed) return json(200, { jobs: [] });
+      return json(401, { title: 'Unauthorized', status: 401, detail: 'nope' });
+    });
+    const logs: Array<{ level: string; args: any[] }> = [];
+    const client: any = createCamundaClient({
+      config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1 },
+      env: {},
+      fetch: fetchMock as any,
+      random: { next: () => 0 },
+      log: { level: 'info', transport: (e: any) => logs.push({ level: e.level, args: e.args }) },
+    });
+    const common = {
+      maxParallelJobs: 1,
+      pollIntervalMs: 50,
+      authFailureBackoffMinMs: 400,
+      authFailureBackoffMaxMs: 400,
+      authFailureBackoffJitter: 'none' as const,
+    };
+    const ordinary = client.createJobWorker({
+      ...common,
+      jobType: 'mixed-o',
+      jobHandler: async () => 'JOB_ACTION_RECEIPT' as const,
+    });
+    const threaded = client.createThreadedJobWorker({
+      ...common,
+      jobType: 'mixed-t',
+      threadPoolSize: 1,
+      handlerModule: path.resolve(__dirname, 'fixtures', 'threaded-handler-complete.js'),
+    });
+    const conflicting = client.createJobWorker({
+      ...common,
+      authFailureBackoffMaxMs: 300_000,
+      jobType: 'mixed-c',
+      jobHandler: async () => 'JOB_ACTION_RECEIPT' as const,
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 150));
+      const initial = calls;
+      expect(initial).toBeGreaterThanOrEqual(1);
+      expect(initial).toBeLessThanOrEqual(3);
+      // ~4 windows of 400ms: one probe per window shared by all three workers.
+      await new Promise((r) => setTimeout(r, 1_650));
+      const probes = calls - initial;
+      expect(probes).toBeGreaterThanOrEqual(2);
+      expect(probes).toBeLessThanOrEqual(5);
+      expect(authBackoffGateFor(client).policy?.maxMs).toBe(400);
+      expect(logs.filter((l) => l.args.includes('worker.authBackoff.policyConflict'))).toHaveLength(
+        1
+      );
+      expect(logs.filter((l) => l.args.includes('activation.auth.rejected'))).toHaveLength(1);
+      healed = true;
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(authBackoffGateFor(client).rejected).toBe(false);
+      expect(logs.filter((l) => l.args.includes('activation.auth.recovered'))).toHaveLength(1);
+      const before = calls;
+      await new Promise((r) => setTimeout(r, 300));
+      expect(calls).toBeGreaterThan(before + 3); // all workers polling again
+    } finally {
+      ordinary.stop();
+      conflicting.stop();
+      await threaded.stopGracefully({ waitUpToMs: 2000 });
+    }
+  }, 15_000);
 });
 
 describe('cancelableProbe', () => {

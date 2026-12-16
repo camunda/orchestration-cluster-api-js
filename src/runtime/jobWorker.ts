@@ -248,6 +248,7 @@ export class JobWorker {
   /** Client-shared 401/403 state: one probe per window across all of the client's workers. */
   private _authGate: AuthBackoffGate;
   private _authCfg: AuthBackoffConfig;
+  private _authPolicyConflict = false;
   private _log: ReturnType<CamundaClient['logger']>;
   private _startGate: WorkerStartGate;
   /** Configuration key the active Falcon selection was made for. */
@@ -290,7 +291,11 @@ export class JobWorker {
     };
     this._maxParallelJobs = this._cfg.maxParallelJobs;
     this._authGate = authBackoffGateFor(client);
-    this._authCfg = resolveAuthBackoffConfig(cfg);
+    {
+      const adopted = this._authGate.adopt(resolveAuthBackoffConfig(cfg));
+      this._authCfg = adopted.policy;
+      this._authPolicyConflict = adopted.conflict;
+    }
     this._activation = new WorkerActivation({
       capacity: this._maxParallelJobs,
       observeOnly: workerActivationObserveOnly(client),
@@ -298,6 +303,13 @@ export class JobWorker {
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
     this._name = cfg.workerName || `worker-${cfg.jobType}-${++_workerCounter}`;
     this._log = this._client.logger().scope(`worker:${this._name}`);
+    if (this._authPolicyConflict) {
+      this._log.warn('worker.authBackoff.policyConflict', {
+        message:
+          'authFailureBackoff* settings differ from the client-level policy fixed by the first worker on this client; using the client-level policy',
+        effective: this._authCfg,
+      });
+    }
     if (cfg.maxBackoffTimeMs !== undefined) {
       this._log.debug(() => [
         'worker.config.deprecated',
