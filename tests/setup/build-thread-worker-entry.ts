@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+// @ts-expect-error -- plain .mjs script without type declarations
+import { stripSourcemapContent } from '../../scripts/strip-sourcemap-content.mjs';
 
 /**
  * Vitest globalSetup for unit runs: compile `dist/threadWorkerEntry.js`.
@@ -40,4 +42,7 @@ export default function setup(): void {
       `globalSetup: failed to build dist/threadWorkerEntry.js (exit ${res.status ?? res.signal}); threaded worker tests cannot run`
     );
   }
+  // Keep the published-artifact invariant (issue #146): release.yml runs unit
+  // tests after `compile`, so this rebuild must not re-embed sourcesContent.
+  stripSourcemapContent(path.join(root, 'dist'));
 }
