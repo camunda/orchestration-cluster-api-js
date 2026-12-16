@@ -264,7 +264,7 @@ Rules:
    known outcome, `uncertain` is clear, every handle registered from an activation
    request sent before `lastSettledAt` is released or past its deadline, **and** no
    activation request sent before `lastSettledAt` is still awaiting its response. The
-   registry tracks outstanding activation requests (`requestSentAt` per in-flight call);
+   registry tracks outstanding activation requests (`requestSentAt` per in-flight HTTP attempt, rule 10);
    one counts until its results are registered or the call has failed/been aborted, so it
    can no longer register anything. Time alone
    (`max(old deadlines)`) never retires it. `uncertain` is cleared only by confirmed
@@ -419,25 +419,38 @@ Rules:
      lost jobs are never handed to a handler by this call. The activation is **not** retried
      as "the same" call; the next poll is a fresh request that the broker answers with jobs
      it can activate at that moment. The lost jobs are held by nobody until their lease
-     expires (at most `requestSentAt` wall-clock + the long-poll `requestTimeout` + the job
-     lease `timeout`, since the broker may activate them at any point during the poll), after which the broker
+     expires (the client cannot bound when that is: server-side processing may start late and
+     `requestTimeout: 0` means the broker default), after which the broker
      re-activates them and they are delivered once, through a normal registration. This is
      recovery by lease expiry; there is no double handling, because exactly one response
      (the later one) ever reaches a handler.
+   - **Per HTTP attempt, not per logical call.** `activateJobs` already retries network
+     failures inside `_invokeWithRetry` (`src/gen/operations.gen.ts`). The outstanding-request
+     table (rule 7/9) is therefore keyed by attempt: every HTTP attempt gets its own `seq`,
+     is entered before it is sent, and an attempt whose outcome is unknown (timeout, abort,
+     reset) stays unknown even if a later attempt of the same call succeeds (a lost first
+     response followed by an empty second response still leaves K held). This mirrors
+     per-attempt tracking for `updateJob` (S21).
    - While a lost activation may hold a key, an older activation's unfenced retry on that
-     key could fail the lost activation. So an unknown-outcome activation request leaves a
-     per-job-type `lost:<seq>` fence entry, which `isRetryFenced` honours like an outstanding
-     request (rule 9), until `requestSentAtWall + requestTimeout + timeout + leaseMarginMs` has passed
-     — the latest moment the lost lease can still be held. `requestTimeout` is the long-poll
-     wait (the broker can activate K at any point up to it after send) and `timeout` is the
-     job lease that then runs; either term alone ends the fence early. This bound is finite
-     (both terms are known or have fallbacks), so unlike `batch:unknown` it lowers by itself. The
-     outstanding-request table drops the call (rule 7/9 no longer counts it) only once the
-     `lost:` entry is in place, so there is no instant where neither guards it.
-   - Fallbacks apply to each term: a request with no `timeout` uses the configured worker
-     `jobTimeoutMs`, and a request with no `requestTimeout` uses the server's maximum
-     long-poll duration. When a term has no value and no fallback, the entry is sticky
-     until the reset rule (fail closed).
+     key could fail the lost activation. So an unknown-outcome attempt raises a per-job-type
+     **sticky `lost` reason**, which `isRetryFenced` honours like an outstanding request
+     (rule 9). Unknown attempts of one job type are **coalesced** into that single reason (a
+     counter, not an entry per attempt), and the set of tracked job types is capped: past the
+     cap, one `lost:overflow` reason fences every job type (fail closed). Storage is
+     therefore bounded by the job-type cap, however many polls fail.
+   - The reason is **sticky** — it is not lowered by a computed expiry. A client-side bound
+     such as `sentAt + requestTimeout + timeout` is unsafe: send time does not bound when
+     the server starts processing (admission/queueing delay before the gateway schedules its
+     relative long-poll timeout), and `requestTimeout: 0` (the REST workers' default) means
+     "broker default long poll", not zero wait. No end-to-end execution bound is verifiable
+     from the client, so none is used. Like `batch:unknown`, the reason is lowered only by
+     the reset rule (`configure()` to a different address) or disposal. The outstanding-
+     request table drops an attempt only once the `lost` reason is raised, so there is no
+     instant where neither guards it.
+   - **Accepted trade-off (same as S23):** after a lost activation response, unfenced
+     retries on activation handles of that job type are refused for the client's lifetime
+     (until the reset rule). Fenced commands are unaffected, and handle-less direct commands
+     keep their compatibility path (3.4).
 
 Failure cases handled:
 
@@ -454,7 +467,7 @@ Failure cases handled:
 | T9 | Manual activations A (older) and B (newer) of one key enriched in reverse order | generations from receipt order; A stays non-latest |
 | T11 | A's activation response delayed; B (newer) received first; A arrives before its deadline | overlap detection → both closed (rule 7); retry attempted before the held response → refused (rule 9) |
 | T12 | Falcon push activation of a key an older REST handle holds | registered at frame receipt on the client registry (rule 8) |
-| T13 | Activation response lost (timeout/abort/reset) after the broker activated K | no handler gets K from that call; K recovered by lease expiry and delivered once by a later activation; older unfenced retries on K's type refused until the lost lease expires (rule 10) |
+| T13 | Activation response lost (timeout/abort/reset) after the broker activated K, including a lost first attempt followed by a successful retry attempt of the same call | no handler gets K from that call; K recovered by lease expiry and delivered once by a later activation; per-attempt tracking raises the coalesced sticky `lost` reason for K's type, so older unfenced unknown-outcome retries are refused until the reset rule (rule 10) |
 | T10 | Raw job object built by the caller, not from the client | no handle → fail closed |
 
 Alternatives considered:
@@ -473,11 +486,22 @@ Two checks, with distinct scopes (the tests in section 4 follow this split):
   every policy (including 429/503 under `'off'` and under `within-lease`). True (stop)
   when: no handle; registry dropped; record evicted; generation not latest; generation ≤
   watermark; handle registered closed (pending invalidation, sticky window, barrier,
-  overlap); any barrier reason up; an outstanding or `lost:` activation request for the job
-  type (rules 9, 10). Never looks at deadlines or margins.
+  overlap); any barrier reason up; an outstanding activation attempt or a `lost` /
+  `lost:overflow` reason for the job type (rules 9, 10). Never looks at deadlines or margins.
 - `mayRetryUnfenced(handle, now, margin)` — consulted **additionally**, only on the
   unknown-outcome retry path under `within-lease`. False when `isRetryFenced` is true, the
   deadline is missing, `now >= deadline - margin`, or the margin is invalid (existing rule).
+
+**Handle-less direct commands (compatibility path).** `client.failJob(...)` /
+`client.throwJobError(...)` called with a bare `jobKey` (no activation-derived handle, e.g.
+a key from another process) keep today's behaviour for **proven-not-applied** 429/503
+retries under every policy: the registry has no knowledge of such a key, so it neither
+grants nor refuses the retry, and the unchanged-`'off'` goal and the existing direct-call
+case in `tests/job-command-lease-retry.test.ts` hold. "No handle → fenced" applies only to
+the **unknown-outcome** path (`mayRetryUnfenced` false): a handle-less unknown-outcome
+retry is still refused (T10). A job object that *was* received through this client is never
+handle-less (it is registered at receipt, 3.3), so the compatibility path cannot bypass the
+registry for tracked jobs.
 
 So a proven-not-applied (429/503) retry on a **closed** handle is refused, whatever the
 policy; a 429/503 retry on an open handle with a missing deadline or invalid margin
@@ -502,6 +526,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R9-pending-overflow | fill the pending-invalidation map past its cap | barrier raised; no pending entry dropped |
 | R9-overflow-lower | after overflow, retire entries until below the low-water mark; activate a new key | `overflow` reason cleared; new handle open; handles registered during overflow stay closed |
 | R10-off-429 / R10-off-503 | default `'off'`, fail/error gets 429 or 503, open handle with no deadline and with an invalid margin | retried exactly as today; `mayRetryUnfenced` (deadline/margin) not consulted, `isRetryFenced` consulted and passes |
+| R10-direct-429 / R10-direct-503 | `'off'` and `within-lease`, direct `client.failJob` / `client.throwJobError` with a bare key (no handle) gets 429 or 503 | retried exactly as today (compatibility path, 3.4); the same call on the unknown-outcome path (reset) is not retried |
 | R10-closed-429 | `'off'` and `within-lease`, 429 on a closed handle (invalidated, superseded, barrier) | not retried: `isRetryFenced` applies to proven-not-applied retries too (3.4) |
 | R4-reactivation | K activated by worker A, then by worker B | A's retry refused, B's allowed |
 | R5-two-clients | same K on two clients, update on one | other client still retries within original deadline (documents the limit) |
@@ -565,7 +590,10 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
 | T11-poll-pending-before | P's long poll sent **before** Q's first fail attempt; that attempt applies but its response is lost; Q retry attempted while P held; P then delivers K | retry refused while P outstanding |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
-| T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll (requestTimeout 20 s, timeout 30 s) is sent, the stub activates K late in the poll (at 19 s) and the response is lost (reset, and abort variant with a late body); fake clock advanced in steps; then a later poll returns K | handler never invoked for the lost response; A's retry still refused just before `sent + 20 s + 30 s + margin` and allowed after it (a bound of either term alone fails the test); after expiry the later poll delivers K exactly once (handler call count 1) with a higher generation; variants: no `timeout` uses `jobTimeoutMs`, no `requestTimeout` uses the server max, and a term with no value or fallback keeps the fence up |
+| T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll is sent, the stub activates K and the response is lost (reset, and abort variant with a late body); fake clock advanced 24 h; then a later poll returns K | handler never invoked for the lost response; A's retry refused before and after the clock advance (sticky `lost`); after the lost lease the later poll delivers K exactly once (handler call count 1) with a higher generation; different-address `configure()` lowers `lost`, same-address keeps it |
+| T13-attempt-retry | B's call: attempt 1 activates K and loses its response, `_invokeWithRetry` attempt 2 returns an empty success | `lost` raised for K's type despite the successful call; A's retry refused |
+| T13-delayed-server | attempt with `requestTimeout` 20 s and a 15 s simulated admission delay, K activated at 19 s of the poll, lease 30 s; also `requestTimeout: 0`, missing and negative values | A's retry refused at every fake-clock point (including 51 s and 64 s after send): no client-computed expiry lowers the fence |
+| T13-bounded | 10 000 failed polls over a few job types, then over more job types than the cap | one coalesced `lost` reason per type (storage independent of failure count); past the cap a single `lost:overflow` reason fences every type |
 | T10 | hand-built raw job enriched | no handle; not retried |
 | register-before-queue | spy: registry `register` called before `_jobQueue.push` | true for every job |
 
