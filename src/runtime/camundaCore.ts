@@ -459,10 +459,17 @@ export class CamundaCore {
   }
   /**
    * Whether the raw text contains a secret. Checked in overlapping windows no larger than the
-   * redactor's minimum input cap, so a large body's truncation is never mistaken for a hit.
+   * redactor's EFFECTIVE input cap (which a large secret set can lower below
+   * MIN_REDACT_INPUT), so a large body's truncation is never mistaken for a hit.
    */
   static #rawHasSecret(text: string, r: (t: string) => string): boolean {
-    const w = MIN_REDACT_INPUT;
+    const cap = (r as { inputCap?: unknown }).inputCap;
+    const w = Math.min(
+      MIN_REDACT_INPUT,
+      typeof cap === 'number' ? Math.floor(cap) : MIN_REDACT_INPUT
+    );
+    // Fail closed when windows cannot be scanned without truncation.
+    if (!(w >= 2)) return r(text) !== text;
     for (let i = 0; i < text.length; i += w / 2) {
       const s = text.slice(i, i + w);
       if (r(s) !== s) return true;
