@@ -202,3 +202,31 @@ describe('initiationClassifier — Ada initiation decision cases', () => {
     }
   });
 });
+
+// A network failure after the request may have been sent leaves a non-idempotent initiating
+// call's outcome unknown even when the retry is answered with 429/503: it must not be reported
+// as a (safe-to-retry) BackpressureSdkError. (5xx answers to these calls are not retried.)
+describe('initiating calls: unknown outcome wins over a later 429/503', () => {
+  const firsts = ['network'] as const;
+  for (const [opId, { call }] of Object.entries(CALLS))
+    for (const first of firsts)
+      for (const status of [429, 503])
+        for (const optIn of [false, true]) {
+          it(`${opId}: ${first} then ${status} (opt-in=${optIn}) is outcomeUnknown`, async () => {
+            let n = 0;
+            const fetch = vi.fn(async () => {
+              if (n++ === 0) throw new TypeError('fetch failed');
+              return problem(status);
+            });
+            const c = client(fetch, { CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: optIn });
+            const err: any = await call(c).then(
+              () => undefined,
+              (e) => e
+            );
+            expect(fetch).toHaveBeenCalledTimes(optIn ? 3 : 2);
+            expect(err).toBeDefined();
+            expect(isBackpressureSdkError(err)).toBe(false);
+            expect(err.outcomeUnknown).toBe(true);
+          });
+        }
+});
