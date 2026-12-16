@@ -2705,8 +2705,6 @@ interface BackpressureManagerOptions {
     sleep?: (ms: number) => Promise<void>;
 }
 
-// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "HttpSdkError"
-//
 // @public
 export interface BackpressureSdkError extends Error {
     attempts?: number;

@@ -85,7 +85,7 @@ export interface PresentWhenUnsupportedError extends Error {
  * client option, Ada `initiate.retry-backpressure`); a spent retry budget still raises
  * this error.
  *
- * Distinct from {@link HttpSdkError} (terminal / other statuses) and from errors marked
+ * Distinct from `HttpSdkError` (terminal / other statuses) and from errors marked
  * `outcomeUnknown` (the request may have been applied).
  */
 export interface BackpressureSdkError extends Error {
