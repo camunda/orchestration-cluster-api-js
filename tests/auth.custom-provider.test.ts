@@ -417,6 +417,43 @@ describe('authProvider round-3 review fixes', () => {
     expect(parts.join('|')).not.toContain('dpval-1-q');
   });
 
+  it('sanitizes structured error metadata and keeps retry metadata', async () => {
+    let n = 0;
+    const client = createCamundaClient({
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        const v = req.headers.get('x-access-token');
+        const inner = Object.assign(new Error('inner'), { meta: { header: `h ${v}` } });
+        throw Object.assign(new Error('boom', { cause: inner }), {
+          code: 'ECONNRESET',
+          errno: -104,
+          details: { headers: { auth: v }, list: [`l ${v}`] },
+          [`k ${v}`]: 1,
+        });
+      },
+      env: {},
+      config: cfg,
+      authProvider: { getAuthHeaders: async () => ({ 'X-Access-Token': `smval-${++n}-q` }) },
+    });
+    const err: any = await client.getTopology().then(
+      () => undefined,
+      (e) => e
+    );
+    for (let i = 0; i < 70; i++) await client.getAuthHeaders();
+    const seen = new Set<unknown>();
+    const dump = (c: any): string => {
+      if (c === null || typeof c !== 'object' || seen.has(c)) return String(c);
+      seen.add(c);
+      const keys = new Set([...Object.getOwnPropertyNames(c), 'message', 'stack', 'cause']);
+      return [...keys].map((k) => `${k}=${dump(c[k])}`).join(',');
+    };
+    const out = dump(err);
+    expect(out).not.toContain('smval-1-q');
+    // Retry-classification metadata survives somewhere in the chain.
+    expect(out).toContain('ECONNRESET');
+    expect(out).toContain('-104');
+  });
+
   it('keeps large JSON error bodies valid and complete while redacting', async () => {
     const big = 'x'.repeat(200_000);
     const client = createCamundaClient({

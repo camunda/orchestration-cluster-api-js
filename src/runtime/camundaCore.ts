@@ -413,7 +413,62 @@ export class CamundaCore {
     }
     if (typeof stack === 'string') want.stack = r(stack);
     if (cause !== undefined) want.cause = CamundaCore.#redactErrorChain(cause, r, d + 1);
+    // Every other own property (structured metadata such as status, errno, details) is
+    // sanitized too; non-secret primitives survive unchanged, so retry classification still works.
+    // A key that itself embeds a credential is dropped.
+    const handled = new Set(['message', 'stack', 'cause', 'name', 'code', 'errors']);
+    const drop: (string | symbol)[] = [];
+    let keys: (string | symbol)[] = [];
+    try {
+      keys = Reflect.ownKeys(cur);
+    } catch {
+      keys = [];
+    }
+    const extra: [string | symbol, unknown][] = [];
+    for (const k of keys) {
+      if (typeof k === 'string' && handled.has(k)) continue;
+      const label = typeof k === 'string' ? k : (k.description ?? '');
+      if (r(label) !== label) {
+        drop.push(k);
+        continue;
+      }
+      let v: unknown;
+      try {
+        v = cur[k];
+      } catch {
+        drop.push(k);
+        continue;
+      }
+      const safe = redactDeep(v, r);
+      if (safe !== v) extra.push([k, safe]);
+    }
     let ok = true;
+    for (const k of drop) {
+      try {
+        delete cur[k];
+      } catch {
+        /* non-configurable */
+      }
+      try {
+        if (Reflect.ownKeys(cur).includes(k)) ok = false;
+      } catch {
+        ok = false;
+      }
+    }
+    for (const [k, v] of extra) {
+      try {
+        cur[k] = v;
+      } catch {
+        /* read-only */
+      }
+      let now: unknown;
+      try {
+        now = cur[k];
+      } catch {
+        now = undefined;
+      }
+      if (now !== v) ok = false;
+    }
     for (const [k, v] of Object.entries(want)) {
       if (read(k) === v) continue;
       try {
@@ -430,6 +485,16 @@ export class CamundaCore {
     if ('errors' in want) copy.errors = want.errors;
     copy.stack = typeof want.stack === 'string' ? want.stack : copy.stack;
     if ('cause' in want) copy.cause = want.cause;
+    for (const [k, v] of extra) if (typeof k === 'string') copy[k] = v;
+    for (const k of keys) {
+      if (typeof k !== 'string' || handled.has(k) || drop.includes(k)) continue;
+      if (extra.some(([x]) => x === k)) continue;
+      try {
+        copy[k] = cur[k]; // already verified unchanged by redaction
+      } catch {
+        /* skip */
+      }
+    }
     return copy;
   }
   /** Called by the auth interceptor with the outgoing request and the provider secrets it carries. */
