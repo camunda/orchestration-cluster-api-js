@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import {
+  AUTH_WAIT_RECHECK_MS,
   type AuthBackoffConfig,
   AuthBackoffGate,
+  authBackoffGateFor,
   authBackoffStep,
+  boundedAuthWait,
   cancelableProbe,
   INITIAL_AUTH_BACKOFF_STATE,
 } from '../src/runtime/authBackoff';
@@ -46,6 +49,25 @@ describe('authBackoffStep (pure decision)', () => {
     expect(ok.logEdge).toBe('recover');
     expect(ok.state).toEqual(INITIAL_AUTH_BACKOFF_STATE);
     expect(authBackoffStep(ok.state, { type: 'success', now: 72_000 }, cfg).logEdge).toBeNull();
+  });
+
+  it.each([0, 0.5, -1, Number.NaN])(
+    'floor %s falls back to the default so the cap is never 0',
+    (minMs) => {
+      const ev = { type: 'rejected' as const, now: 0, status: 401 };
+      for (const jitter of ['none', 'equal'] as const) {
+        const d = authBackoffStep(INITIAL_AUTH_BACKOFF_STATE, ev, { ...cfg, minMs, jitter });
+        expect(d.delay?.maxMs).toBe(5000);
+        expect(d.delay?.minMs).toBeGreaterThan(0);
+      }
+    }
+  );
+
+  it('boundedAuthWait caps every auth sleep at the recheck interval', () => {
+    expect(boundedAuthWait(300_000)).toBe(AUTH_WAIT_RECHECK_MS);
+    expect(boundedAuthWait(200)).toBe(200);
+    expect(boundedAuthWait(-5)).toBe(0);
+    expect(boundedAuthWait(Number.NaN)).toBe(AUTH_WAIT_RECHECK_MS);
   });
 
   it('jitter kind shapes the delay range', () => {
@@ -202,6 +224,23 @@ describe('job workers on one client against a 401 stub', () => {
     );
     expect(recovered).toHaveLength(1);
     expect(JSON.stringify(rejected)).not.toMatch(/secret|password/i);
+    for (const w of workers) w.stop();
+  });
+
+  it('recovery wakes workers sleeping in a long auth window within ~1s', async () => {
+    let healed = false;
+    const h = setup(() => (healed ? 200 : 401));
+    const workers = mk(h.client, 3);
+    await vi.advanceTimersByTimeAsync(0);
+    const initial = h.calls();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(h.calls()).toBe(initial); // still inside the 10s window
+    // Another activation recovers the episode (e.g. an in-flight success).
+    healed = true;
+    const g = authBackoffGateFor(h.client);
+    g.onSuccess(Date.now(), cfg, { probe: false, epoch: g.epoch });
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(h.calls()).toBeGreaterThanOrEqual(initial + 3);
     for (const w of workers) w.stop();
   });
 

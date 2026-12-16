@@ -78,7 +78,10 @@ export function authBackoffStep(
     if (state.failures === 0) return { delay: null, logEdge: null, state };
     return { delay: null, logEdge: 'recover', state: INITIAL_AUTH_BACKOFF_STATE };
   }
-  const min = norm(cfg.minMs, DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS);
+  // A floor below 1 ms would make every cap 0 and retry rejected activations in a
+  // tight loop; fall back to the default floor instead.
+  const rawMin = norm(cfg.minMs, DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS);
+  const min = rawMin >= 1 ? rawMin : DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS;
   const max = Math.max(min, norm(cfg.maxMs, DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS));
   const failures = state.failures + 1;
   const cap = Math.min(max, min * 2 ** Math.min(failures - 1, 53));
@@ -102,6 +105,19 @@ export function authBackoffStep(
 
 /** Interval at which gated workers re-check the shared state while a probe is in flight. */
 const PROBE_RECHECK_MS = 1_000;
+
+/**
+ * Longest single auth-backoff sleep. Workers re-admit after at most this long, so a
+ * recovery observed by any worker wakes the others within about a second. Re-admission
+ * sends no request; the shared `nextProbeAt` deadline still decides when a probe goes out.
+ */
+export const AUTH_WAIT_RECHECK_MS = 1_000;
+
+/** Cap an auth-backoff wait at {@link AUTH_WAIT_RECHECK_MS}. */
+export function boundedAuthWait(waitMs: number): number {
+  const w = Number.isFinite(waitMs) ? Math.max(0, waitMs) : AUTH_WAIT_RECHECK_MS;
+  return Math.min(w, AUTH_WAIT_RECHECK_MS);
+}
 
 /**
  * Admission ticket for one activation. `epoch` identifies the rejected episode

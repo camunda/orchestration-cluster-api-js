@@ -7,6 +7,7 @@ import {
   type AuthFailureBackoffWorkerConfig,
   activationErrorStatus,
   authBackoffGateFor,
+  boundedAuthWait,
   cancelableProbe,
   isAuthRejectionStatus,
   logAuthEdge,
@@ -855,7 +856,7 @@ export class JobWorker {
     };
     const admission = this._authGate.admit(this._client.clock.now());
     if (!admission.ok) {
-      this._scheduleNext(admission.waitMs);
+      this._scheduleNext(boundedAuthWait(admission.waitMs));
       return;
     }
     const ticket = admission;
@@ -938,7 +939,7 @@ export class JobWorker {
           'activation.auth.retry',
           { attempt: r.attempt, retryInMs: r.waitMs },
         ]);
-        this._scheduleNext(r.waitMs);
+        this._scheduleNext(boundedAuthWait(r.waitMs));
         return;
       }
       this._consecutiveActivationErrors += 1;
