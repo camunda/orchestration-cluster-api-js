@@ -152,7 +152,7 @@ describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: withLease over Falcon', (
             .completeJob({ jobKey: job.jobKey, jobLeaseToken: 'forged-token', variables: {} })
             .then(
               () => 'accepted',
-              (e) => e
+              (e: unknown) => e
             );
           return job.complete({ serviceTaskOutcome: 'genuine' });
         },

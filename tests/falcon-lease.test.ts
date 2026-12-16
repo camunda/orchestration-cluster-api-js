@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import {
-  FALCON_LEASE_MIN_NANO_VERSION,
+  detectNano,
+  FALCON_LEASE_CAPABILITY,
   nanoSupportsFalconLease,
 } from '../src/runtime/falcon/selection';
 import { FakeWebSocket } from './falcon-fake-ws';
@@ -10,7 +11,8 @@ import { FakeWebSocket } from './falcon-fake-ws';
  * Leased activation over Falcon (issue #1014).
  *
  * - a `withLease` worker subscribes with `withLease: true` only when the server advertises
- *   lease support (nanobpmn >= FALCON_LEASE_MIN_NANO_VERSION on /v2/topology);
+ *   lease support (the explicit FALCON_LEASE_CAPABILITY in `nano.capabilities` on
+ *   /v2/topology, never inferred from the version);
  * - EVERY terminal job command (completeJob, failJob, throwError) of a leased activation
  *   carries its `jobLeaseToken` on the Falcon frame; unleased commands never carry the field;
  * - a 429/503 resend over REST keeps the token;
@@ -34,7 +36,12 @@ function urlOf(input: unknown): string {
 
 const leaseTopology = {
   brokers: [],
-  nano: { engine: 'nanobpmn', version: '0.23.0', falconPath: '/falcon' },
+  nano: {
+    engine: 'nanobpmn',
+    version: '0.23.0',
+    falconPath: '/falcon',
+    capabilities: [FALCON_LEASE_CAPABILITY],
+  },
 };
 
 function client(transport: string, topology: unknown) {
@@ -76,23 +83,57 @@ afterEach(() => {
 });
 
 describe('nanoSupportsFalconLease', () => {
+  const info = (extra: Record<string, unknown>) =>
+    ({ engine: 'nanobpmn', falconPath: '/falcon', ...extra }) as any;
+  // Any version, however new, old or oddly formatted, is never proof of lease support.
   it.each([
-    [undefined, false],
-    ['', false],
-    ['dev', false],
-    ['0.0.19', false],
-    [FALCON_LEASE_MIN_NANO_VERSION, true],
-    ['0.0.21', true],
-    ['v0.1.0', true],
-    ['0.23.0-rc.1', true],
-    ['1.0.0', true],
-  ])('version %s -> %s', (version, expected) => {
-    expect(
-      nanoSupportsFalconLease({ engine: 'nanobpmn', falconPath: '/falcon', version } as any)
-    ).toBe(expected);
+    undefined,
+    '',
+    'dev',
+    '0.0.19',
+    '0.0.20',
+    '0.0.21-SNAPSHOT',
+    '0.23.0-alpha.1',
+    '99.0.0',
+  ])('version %s without the capability -> false', (version) => {
+    expect(nanoSupportsFalconLease(info({ version }))).toBe(false);
   });
-  it('no Nano info -> false', () => {
+  it.each(['dev', '0.0.1', '0.1.0-SNAPSHOT', undefined])(
+    'version %s with the capability -> true',
+    (version) => {
+      expect(
+        nanoSupportsFalconLease(info({ version, capabilities: [FALCON_LEASE_CAPABILITY] }))
+      ).toBe(true);
+    }
+  );
+  it('other capabilities only, or no Nano info -> false', () => {
+    expect(nanoSupportsFalconLease(info({ capabilities: ['somethingElse'] }))).toBe(false);
     expect(nanoSupportsFalconLease(null)).toBe(false);
+  });
+  it('detectNano reads string capabilities from /v2/topology', async () => {
+    const f = vi.fn(async () =>
+      json({ nano: { falconPath: '/falcon', capabilities: [FALCON_LEASE_CAPABILITY, 7] } })
+    );
+    const nano = await detectNano('http://nano:8080/v2', f as any);
+    expect(nano?.capabilities).toEqual([FALCON_LEASE_CAPABILITY]);
+    expect(nanoSupportsFalconLease(nano)).toBe(true);
+  });
+  it('detectNano sends nothing once its signal is aborted, and cancels a pending probe', async () => {
+    const f = vi.fn(
+      (_u: unknown, init: any) =>
+        new Promise<Response>((_r, reject) =>
+          init.signal.addEventListener('abort', () => reject(new Error('aborted')))
+        )
+    );
+    const ac = new AbortController();
+    ac.abort();
+    expect(await detectNano('http://nano:8080/v2', f as any, {}, 5_000, ac.signal)).toBeNull();
+    expect(f).not.toHaveBeenCalled();
+    const ac2 = new AbortController();
+    const pending = detectNano('http://nano:8080/v2', f as any, {}, 60_000, ac2.signal);
+    ac2.abort();
+    expect(await pending).toBeNull();
+    expect((f.mock.calls[0][1] as any).signal.aborted).toBe(true);
   });
 });
 
@@ -234,9 +275,10 @@ describe.each(['auto', 'falcon'])('withLease over Falcon (CAMUNDA_WORKER_TRANSPO
 });
 
 describe('withLease against a server without Falcon lease support', () => {
+  // A version far above any release with leases, but no explicit capability: unsupported.
   const oldNano = {
     brokers: [],
-    nano: { engine: 'nanobpmn', version: '0.0.19', falconPath: '/falcon' },
+    nano: { engine: 'nanobpmn', version: '99.0.0', falconPath: '/falcon' },
   };
   it('auto: stays on REST (fenced) and never sends withLease', async () => {
     const { c, calls } = client('auto', oldNano);
@@ -330,5 +372,76 @@ describe('withLease: configure() while the lease capability probe is pending', (
     expect(result).not.toMatch(/leased activation over Falcon/);
     c.stopAllWorkers();
     await welcomer;
+  });
+});
+
+describe('withLease: no topology request after shutdown', () => {
+  const topologyCalls = (calls: Array<{ url: string }>) =>
+    calls.filter((x) => x.url.endsWith('/v2/topology')).length;
+
+  it('falcon: stopAllWorkers during the handshake issues no lease probe', async () => {
+    const { c, calls } = client('falcon', leaseTopology);
+    const w: any = c.createJobWorker({
+      jobType: 'a',
+      withLease: true,
+      autoStart: false,
+      jobHandler: (j) => j.complete(),
+    });
+    const sel = w._selectTransport().catch(() => {});
+    const ws = await FakeWebSocket.next();
+    c.stopAllWorkers();
+    ws.serverSend({ type: 'welcome' });
+    await sel;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(topologyCalls(calls)).toBe(0);
+    expect(ws.sentOfType('subscribe')).toHaveLength(0);
+  });
+
+  it('falcon: leaseSupport() on a selection closed by shutdown sends nothing', async () => {
+    const { c, calls } = client('falcon', leaseTopology);
+    const w: any = c.createJobWorker({ jobType: 'b', jobHandler: (j) => j.complete() });
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await vi.waitFor(() => expect(w.transport).toBe('falcon'));
+    const { selectWorkerTransport } = await import('../src/runtime/falcon/selection');
+    const selection: any = await selectWorkerTransport(c as any);
+    c.stopAllWorkers();
+    expect(await selection.leaseSupport()).toBe(false);
+    expect(topologyCalls(calls)).toBe(0);
+  });
+
+  it('falcon: shutdown cancels a pending lease probe', async () => {
+    let probeSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn(async (input: unknown, init?: any) => {
+      if (urlOf(input).endsWith('/v2/topology')) {
+        probeSignal = init?.signal;
+        return new Promise<Response>((_r, reject) =>
+          init.signal.addEventListener('abort', () => reject(new Error('aborted')))
+        );
+      }
+      return new Response(null, { status: 204 });
+    });
+    const c: any = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: 'http://nano:8080',
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_WORKER_TRANSPORT: 'falcon',
+      } as any,
+      fetch: fetchMock as any,
+    });
+    const w: any = c.createJobWorker({
+      jobType: 'a',
+      withLease: true,
+      autoStart: false,
+      jobHandler: (j: any) => j.complete(),
+    });
+    const sel = w._selectTransport().catch(() => {});
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await vi.waitFor(() => expect(probeSignal).toBeDefined());
+    c.stopAllWorkers();
+    expect(probeSignal?.aborted).toBe(true);
+    await sel;
+    expect(ws.sentOfType('subscribe')).toHaveLength(0);
   });
 });
