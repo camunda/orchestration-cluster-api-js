@@ -31,7 +31,7 @@ jobs:
       id-token: write      # Vault JWT auth
       pull-requests: read  # resolve the pull request behind the run
       issues: write        # the one-time explanatory comment
-    uses: camunda/sdk-infra/.github/workflows/sdk-coverage-gap-dispatch.yml@c28b71107d6148400515f84f103c58637ed1ddb8 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-coverage-gap-dispatch.yml@ed9759bd5f3907fec6665287891c586cbd79adf0 # v1
     secrets:
       VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
       VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
