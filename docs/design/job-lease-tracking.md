@@ -299,9 +299,12 @@ Rules:
    `COMPLETED`/`PARTIALLY_COMPLETED`/`FAILED` may be reported with a null `endDate` while
    items remain (`batch-operations.yaml`); completion evidence is a non-null `endDate`
    and processed + failed item counts equal to the total. A `CANCELED` batch is not
-   completion: items already processed may have applied and the rest never will, but which
-   is unknown to us, so the reason is kept for one full activation timeout after the cancel
-   is observed with no items in flight, then lowered. A **suspended** batch can resume and
+   completion, and it is not a drain proof either: upstream acknowledges the cancel before it
+   is distributed to other partitions, so a delayed partition can still apply timeout
+   updates after `CANCELED` is observed, and the polling response exposes no cluster-wide
+   "no items in flight" signal (`endDate` is set at cancellation). The `batch:<key>`
+   reason of a cancelled batch is therefore **sticky**: it is lowered only by the reset rule
+   (`configure()` to a different address) or disposal, never by a timer. A **suspended** batch can resume and
    apply its remaining updates (`batch-operations.yaml`), so suspension never starts that
    timer: the reason is kept until confirmed completion or confirmed cancellation) **and** rule 3's "request sent before settle" check passes for
    each handle. If the submission outcome is unknown (no batch key), completion can never
@@ -422,6 +425,18 @@ Rules:
    job type counts as such a request for its whole life, so while one is open unfenced
    retries for that job type are refused (fail closed; fenced commands are unaffected).
    Documented trade-off: Falcon users get no unfenced unknown-outcome retries.
+   The guard above covers polls already outstanding when the retry is attempted. The
+   reverse order — retry sent first, poll sent second — is closed by a **per-type send
+   gate**: while an unfenced retry of a command on key K is in flight or its outcome is
+   unknown, the registry defers sending any new activation request for K's job type
+   (REST poll of any worker kind on this client; Falcon subscribe) until that retry settles
+   with a known outcome. If it never settles (unknown outcome), the gate converts into the
+   sticky per-type `lost` fence of rule 10 and polling resumes, but every handle for that
+   type registers closed, so no later activation can be the target of a stale unfenced
+   retry. Registration cannot retract a command already on the wire; deferring the send is
+   the only client-side coordination, and it is per client: another client (or process)
+   polling the same type is outside this guarantee and needs fenced commands (documented
+   limitation).
 10. **Lost activation responses.** An `activateJobs` call (manual, Promise, Threaded or
    Effect worker) whose outcome is unknown (timeout, abort, reset, lost response) may have
    activated jobs on the broker that this client never receives. Design:
@@ -631,7 +646,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | S21-retry-hides | `updateJob` attempt 1 hangs/resets, attempt 2 succeeds (both update wrappers) | `uncertain` set / `batch:unknown` up; new activation closed |
 | S22-bounded-reasons | 10 000 batch submissions that reset, plus > cap known batches | reason set size ≤ cap + 3 |
 | S23-sticky-lifetime | unknown batch then 24 h fake-clock advance, same-address `configure()`, tracked count drained | `batch:unknown` still up; new activation closed; fenced complete succeeds; different-address `configure()` lowers it |
-| S19 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; cancel lowers only after one activation timeout |
+| S19 | batch poll returns `COMPLETED` with null `endDate`, then `PARTIALLY_COMPLETED` with items left, then all processed; also `CANCELED` | barrier up until all-processed; `CANCELED` (incl. a delayed partition applying an update after cancel is observed) keeps the reason sticky until reset |
 | order: invalidate before send | fetch stub asserts registry state when the `updateJob` request arrives | already invalidated |
 | class: every timeout-changing path | parameterized over `job.modifyJobTimeout`, `client.updateJob`, thread `clientProxy` `updateJob`, `updateJobsBatchOperation`, Effect client `updateJob` | each invalidates |
 
@@ -650,6 +665,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | T9 | two manual activations of K, enrich newer first then older | older handle not latest; refused |
 | T11-newer-first | activation A held; plain `failJob` releases A; B activated and delivered; A delivered | both closed; neither retried |
 | T11-retry-before-held | Q's unfenced fail resets; P's activation request (sent after Q's first attempt) held; Q retry attempted; then P delivered | retry refused while P outstanding; also refused while a Falcon stream for the type is open |
+| T11-retry-before-poll | Q's unfenced fail applies, reply lost; Q retry sent; a same-client poll for the type is due before the retry settles | poll send deferred until retry settles; on unknown outcome, `lost` fence raised and the later activation of K registers closed |
 | T11-poll-pending-before | P's long poll sent **before** Q's first fail attempt; that attempt applies but its response is lost; Q retry attempted while P held; P then delivers K | retry refused while P outstanding |
 | T12-falcon | REST handle of K on client; Falcon frame for K | REST handle no longer latest; Falcon handle registered before enrichment |
 | T13-lost-activation | gen 1 of K held by worker A; A's unfenced fail resets; worker B's poll is sent, the stub activates K and the response is lost (reset, and abort variant with a late body); fake clock advanced 24 h; then a later poll returns K | handler never invoked for the lost response; A's retry refused before and after the clock advance (sticky `lost`); after the lost lease the later poll delivers K exactly once (handler call count 1) with a higher generation; different-address `configure()` lowers `lost`, same-address keeps it |
