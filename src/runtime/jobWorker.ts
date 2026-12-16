@@ -1,6 +1,18 @@
 import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
 import type { ActivateJobsResponses, TenantFilterEnum, TenantId } from '../gen/types.gen';
+import {
+  type AuthBackoffConfig,
+  type AuthBackoffGate,
+  type AuthFailureBackoffWorkerConfig,
+  activationErrorStatus,
+  authBackoffGateFor,
+  boundedAuthWait,
+  cancelableProbe,
+  isAuthRejectionStatus,
+  logAuthEdge,
+  resolveAuthBackoffConfig,
+} from './authBackoff';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
   FALCON_LEASE_CAPABILITY,
@@ -50,7 +62,7 @@ export interface JobWorkerConfig<
   In extends z.ZodTypeAny = any,
   Out extends z.ZodTypeAny = any,
   Headers extends z.ZodTypeAny = any,
-> {
+> extends AuthFailureBackoffWorkerConfig {
   /** Zod schema for variables in the activated job */
   inputSchema?: In;
   /** Zod schema for variables in the complete command */
@@ -237,6 +249,10 @@ export class JobWorker {
   private _inFlightActivation: any = null; // CancelablePromise-like
   /** Consecutive failed activation requests; drives the retry backoff, reset on success. */
   private _consecutiveActivationErrors = 0;
+  /** Client-shared 401/403 state: one probe per window across all of the client's workers. */
+  private _authGate: AuthBackoffGate;
+  private _authCfg: AuthBackoffConfig;
+  private _authPolicyConflict = false;
   private _log: ReturnType<CamundaClient['logger']>;
   private _startGate: WorkerStartGate;
   /** Configuration key the active Falcon selection was made for. */
@@ -278,6 +294,12 @@ export class JobWorker {
       tenantIds: cfg.tenantIds ? [...cfg.tenantIds] : [],
     };
     this._maxParallelJobs = this._cfg.maxParallelJobs;
+    this._authGate = authBackoffGateFor(client);
+    {
+      const adopted = this._authGate.adopt(resolveAuthBackoffConfig(cfg));
+      this._authCfg = adopted.policy;
+      this._authPolicyConflict = adopted.conflict;
+    }
     this._activation = new WorkerActivation({
       capacity: this._maxParallelJobs,
       observeOnly: workerActivationObserveOnly(client),
@@ -285,6 +307,13 @@ export class JobWorker {
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
     this._name = cfg.workerName || `worker-${cfg.jobType}-${++_workerCounter}`;
     this._log = this._client.logger().scope(`worker:${this._name}`);
+    if (this._authPolicyConflict) {
+      this._log.warn('worker.authBackoff.policyConflict', {
+        message:
+          'authFailureBackoff* settings differ from the client-level policy fixed by the first worker on this client; using the client-level policy',
+        effective: this._authCfg,
+      });
+    }
     if (cfg.maxBackoffTimeMs !== undefined) {
       this._log.debug(() => [
         'worker.config.deprecated',
@@ -880,20 +909,50 @@ export class JobWorker {
       // Tenant scope: explicit tenantIds → CAMUNDA_TENANT_IDS → [CAMUNDA_DEFAULT_TENANT_ID].
       ...this._tenantScope(),
     };
-    this._log.debug(() => ['activation.request', { batchSize }]);
+    const admission = this._authGate.admit(this._client.clock.now());
+    if (!admission.ok) {
+      this._scheduleNext(boundedAuthWait(admission.waitMs));
+      return;
+    }
+    const ticket = admission;
+    const isProbe = ticket.probe;
+    this._log.debug(() => ['activation.request', { batchSize, authProbe: isProbe }]);
     let result: ActivatedJobResult[] = [];
     try {
-      this._inFlightActivation = this._client.activateJobs(body);
+      // A probe after a 401/403 first forces a credential refresh (OAuth re-fetches its
+      // token; static strategies are a no-op), so a rotated credential is picked up.
+      this._inFlightActivation = isProbe
+        ? cancelableProbe(
+            () => (this._client as any).forceAuthRefresh?.(),
+            () => this._client.activateJobs(body) as any
+          )
+        : this._client.activateJobs(body);
       const activation = await this._inFlightActivation;
       this._inFlightActivation = null;
       // A successful poll (jobs or an empty long-poll) proves connectivity —
       // clear the failure streak so the next error starts backoff from the floor.
       this._consecutiveActivationErrors = 0;
+      logAuthEdge(
+        this._log,
+        this._authGate.onSuccess(this._client.clock.now(), this._authCfg, ticket),
+        {}
+      );
       this._activation.onActivationSuccess();
       result = activation?.jobs || [];
       this._log.debug(() => ['activation.response', { jobs: result.length }]);
     } catch (e) {
       this._inFlightActivation = null;
+      const status = activationErrorStatus(e);
+      const authRejected = isAuthRejectionStatus(status);
+      // Free the probe slot for outcomes that end the probe without a backoff
+      // decision (stop, cancel, fatal); transient failures release it below with
+      // a shared retry deadline, auth rejections via onRejected.
+      if (
+        this._stopped ||
+        (!authRejected &&
+          ((e as any)?.name === 'CancelSdkError' || isPresentWhenUnsupportedError(e)))
+      )
+        this._authGate.onOtherOutcome(ticket);
       this._startDeferredFalcon();
       if (this._stopped) return; // Ignore errors after stop
       // Suppress logging + backoff for intentional cancellation (user-initiated stop).
@@ -914,6 +973,30 @@ export class JobWorker {
         this.stop();
         return;
       }
+      if (authRejected) {
+        // 401/403: not fixed by polling sooner. Back off on the client-shared auth
+        // window (one probe per window across workers) and log once per episode,
+        // instead of the per-worker transient backoff below.
+        const r = this._authGate.onRejected(
+          this._client.clock.now(),
+          status,
+          ticket,
+          this._authCfg,
+          () => this._client.random.next()
+        );
+        logAuthEdge(this._log, r.logEdge, {
+          status,
+          authStrategy: (this._client as any).getConfig?.()?.auth?.strategy,
+          attempt: r.attempt,
+          retryInMs: r.waitMs,
+        });
+        this._log.debug(() => [
+          'activation.auth.retry',
+          { attempt: r.attempt, retryInMs: r.waitMs },
+        ]);
+        this._scheduleNext(boundedAuthWait(r.waitMs));
+        return;
+      }
       this._consecutiveActivationErrors += 1;
       // A 429/503 that survived the HTTP retries feeds the activation AIMD (observe-only
       // under the LEGACY profile).
@@ -926,6 +1009,9 @@ export class JobWorker {
       const delayMs = nextActivationRetryDelayMs(this._consecutiveActivationErrors, this._cfg, () =>
         this._client.random.next()
       );
+      // A probe that failed transiently sets a shared retry deadline before freeing
+      // the slot, so other workers cannot probe at once and bypass this backoff.
+      this._authGate.onOtherOutcome(ticket, { now: this._client.clock.now(), retryInMs: delayMs });
       this._log.error('activation.error', e);
       this._log.debug(() => [
         'activation.retry',
