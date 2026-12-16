@@ -204,6 +204,21 @@ describe.each(['auto', 'falcon'])('withLease over Falcon (CAMUNDA_WORKER_TRANSPO
     c.stopAllWorkers();
   });
 
+  it('returns the job credit consumed by a dropped missing-token push', async () => {
+    const { c } = client(mode, leaseTopology);
+    const handler = vi.fn((job: any) => job.complete());
+    c.createJobWorker({ jobType: 'a', withLease: true, maxParallelJobs: 1, jobHandler: handler });
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
+    ws.serverSend({ type: 'job', job: { jobKey: '16', type: 'a', processInstanceKey: '1' } });
+    await vi.waitFor(() =>
+      expect(ws.sentOfType('jobCredits')).toEqual([expect.objectContaining({ jobType: 'a', n: 1 })])
+    );
+    expect(handler).not.toHaveBeenCalled();
+    c.stopAllWorkers();
+  });
+
   it('an unleased worker never sends withLease or a jobLeaseToken field', async () => {
     const { c } = client(mode, leaseTopology);
     c.createJobWorker({ jobType: 'b', jobHandler: (job) => job.complete() });
@@ -252,6 +267,60 @@ describe('withLease against a server without Falcon lease support', () => {
     await expect(sel).rejects.toThrow(/leased activation over Falcon/);
     expect(ws.sentOfType('subscribe')).toHaveLength(0);
     expect(calls.some((x) => x.url.endsWith('/jobs/activation'))).toBe(false);
+    c.stopAllWorkers();
+  });
+});
+
+describe('withLease: configure() while the lease capability probe is pending', () => {
+  it('falcon: reselects for the new endpoint instead of failing on the obsolete probe', async () => {
+    let releaseOld: (() => void) | undefined;
+    let oldProbes = 0;
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = urlOf(input);
+      if (url.endsWith('/v2/topology')) {
+        if (url.includes('nano1')) {
+          oldProbes += 1;
+          // Hold the old endpoint's lease probe until the test reconfigures.
+          if (oldProbes === 1) await new Promise<void>((r) => (releaseOld = r));
+          return json({
+            brokers: [],
+            nano: { engine: 'nanobpmn', version: '0.0.19', falconPath: '/falcon' },
+          });
+        }
+        return json(leaseTopology);
+      }
+      return new Response(null, { status: 204 });
+    });
+    const cfg = {
+      CAMUNDA_REST_ADDRESS: 'http://nano1:8080',
+      CAMUNDA_AUTH_STRATEGY: 'NONE',
+      CAMUNDA_WORKER_TRANSPORT: 'falcon',
+    } as any;
+    const c: any = createCamundaClient({ config: cfg, fetch: fetchMock as any });
+    const w: any = c.createJobWorker({
+      jobType: 'a',
+      withLease: true,
+      autoStart: false,
+      jobHandler: (j: any) => j.complete(),
+    });
+    const sel = w._selectTransport().then(
+      () => 'ok',
+      (e: Error) => e.message
+    );
+    // Welcome every socket the selection opens.
+    let stop = false;
+    void (async () => {
+      while (!stop) {
+        const ws = await FakeWebSocket.next();
+        ws.serverSend({ type: 'welcome' });
+      }
+    })();
+    await vi.waitFor(() => expect(releaseOld).toBeTypeOf('function'), { timeout: 3000 });
+    c.configure({ config: { ...cfg, CAMUNDA_REST_ADDRESS: 'http://nano2:8080' } });
+    releaseOld?.();
+    const result = await sel;
+    stop = true;
+    expect(result).not.toMatch(/leased activation over Falcon/);
     c.stopAllWorkers();
   });
 });

@@ -128,18 +128,27 @@ describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: withLease over Falcon', (
     }
   });
 
-  it('a stale or forged token is rejected', async () => {
-    const camunda = createCamundaClient({ config: base } as any);
+  it('a stale or forged token is rejected over Falcon', async () => {
+    const restCompletions: string[] = [];
+    const recordingFetch = (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (/\/v2\/jobs\/[^/]+\/completion$/.test(url)) restCompletions.push(url);
+      return fetch(input, init);
+    };
+    const camunda = createCamundaClient({ config: base, fetch: recordingFetch } as any);
     try {
       const { jobType, processDefinitionKey } = await deployLeased(camunda);
       let forged: unknown;
-      camunda.createJobWorker({
+      const worker: any = camunda.createJobWorker({
         jobType,
         withLease: true,
         maxParallelJobs: 1,
         jobTimeoutMs: 20_000,
         jobHandler: async (job) => {
-          forged = await camunda
+          // Send the forged command through the worker's bound command client, which
+          // routes job commands over the Falcon socket (camunda.completeJob() is REST).
+          expect(worker.transport).toBe('falcon');
+          forged = await worker._commands
             .completeJob({ jobKey: job.jobKey, jobLeaseToken: 'forged-token', variables: {} })
             .then(
               () => 'accepted',
@@ -153,6 +162,8 @@ describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: withLease over Falcon', (
         awaitCompletion: true,
       });
       expect(forged).not.toBe('accepted');
+      // Rejected on the Falcon frame itself: no REST completion was sent.
+      expect(restCompletions).toHaveLength(0);
       const status = rejectionStatus(forged);
       expect(status).toBeGreaterThanOrEqual(400);
       expect(status).toBeLessThan(500);
@@ -162,7 +173,7 @@ describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: withLease over Falcon', (
     }
   });
 
-  it('after the lease is reclaimed, the superseded activation token fails', async () => {
+  it('after a reconnect and lease reclaim, the superseded activation token fails', async () => {
     const first = createCamundaClient({ config: base } as any);
     const second = createCamundaClient({ config: base } as any);
     try {
@@ -176,9 +187,13 @@ describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: withLease over Falcon', (
         firstGot = r;
       });
       let staleResult: unknown;
+      let staleSettled!: () => void;
+      const staleDone = new Promise<void>((r) => {
+        staleSettled = r;
+      });
       const tokens: unknown[] = [];
       // The first worker holds its job past the short lock, so the job is re-activated.
-      first.createJobWorker({
+      const firstWorker: any = first.createJobWorker({
         jobType,
         withLease: true,
         maxParallelJobs: 1,
@@ -191,11 +206,26 @@ describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: withLease over Falcon', (
             () => 'accepted',
             (e) => e
           );
+          staleSettled();
           return job.ignore();
         },
       });
       const outcome = first.createProcessInstance({ processDefinitionKey, awaitCompletion: true });
       await firstActivated;
+      // Drop the first worker's socket mid-job and wait for the replacement handshake: the
+      // reconnect replays the subscription (with withLease) and the superseded token must
+      // still be fenced after the lease is reclaimed.
+      const transport = firstWorker._falcon;
+      expect(firstWorker.transport).toBe('falcon');
+      const oldSocket = transport.ws;
+      oldSocket.close(4000, 'integration test: forced disconnect');
+      await vi.waitFor(
+        () => {
+          expect(transport.ws).not.toBe(oldSocket);
+          expect(transport.open).toBe(true);
+        },
+        { timeout: 10_000 }
+      );
       // A second client reclaims the job once the first activation's lock has expired.
       let reclaimed!: () => void;
       const reclaimedP = new Promise<void>((r) => {
@@ -210,8 +240,9 @@ describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: withLease over Falcon', (
           tokens.push(job.jobLeaseToken);
           reclaimed();
           releaseFirst();
-          // Let the superseded activation try to settle first.
-          await new Promise((r) => setTimeout(r, 1_000));
+          // The superseded activation settles first, so its rejection proves lease fencing
+          // (not a 404 for a job the reclaimed activation already completed).
+          await staleDone;
           return job.complete({ serviceTaskOutcome: 'reclaimed' });
         },
       });

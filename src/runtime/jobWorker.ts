@@ -349,6 +349,7 @@ export class JobWorker {
     // while selection is pending: re-check eligibility, then reselect until the selection
     // matches the configuration current when it resolves, so a stale Falcon selection never starts.
     let selection = await selectWorkerTransport(this._client as any);
+    let leases = false;
     for (let i = 0; ; i++) {
       // stopAllWorkers()/stop() may run while a probe is pending: never create a new
       // selection (and socket) after shutdown.
@@ -374,6 +375,23 @@ export class JobWorker {
           this._transportKind = 'rest';
           return;
         }
+        if (selection.kind === 'falcon' && this._cfg.withLease) {
+          // Leased activation over Falcon needs a server that advertises it: never send
+          // `withLease` blind to an older Nano build, and never drop the requested fence.
+          // Probe inside the loop: configure() during the probe makes its answer refer to an
+          // obsolete endpoint, so reselect instead of interpreting it.
+          leases = await selection.leaseSupport();
+          if (this._stopped) {
+            this._transportKind = 'rest';
+            return;
+          }
+          if (falconSelectionKey(this._client as any) !== key) {
+            if (i >= 4)
+              throw new Error('falcon: configuration kept changing during transport selection');
+            selection = await selectWorkerTransport(this._client as any);
+            continue;
+          }
+        }
         this._falconKey = key;
         break;
       }
@@ -381,13 +399,6 @@ export class JobWorker {
       selection = resolved;
     }
     if (selection.kind === 'falcon' && this._cfg.withLease) {
-      // Leased activation over Falcon needs a server that advertises it: never send
-      // `withLease` blind to an older Nano build, and never drop the requested fence.
-      const leases = await selection.leaseSupport();
-      if (this._stopped) {
-        this._transportKind = 'rest';
-        return;
-      }
       if (!leases) {
         if (workerTransportMode(this._client) === 'falcon') {
           throw new Error(
@@ -661,6 +672,9 @@ export class JobWorker {
       // The subscription asked for a lease but the server pushed the job without one: never run
       // it unfenced. Leave it to time out and be re-activated.
       this._log.error('worker.falcon.missingLeaseToken', { jobKey: raw.jobKey });
+      // The push consumed a server-side job credit that no slot settlement will return:
+      // return it now (without freeing a local slot), or the worker can go idle for good.
+      this._returnCredit();
       return;
     }
     // A push beyond capacity (duplicate or unexpected frame) must not bypass
@@ -1196,6 +1210,17 @@ export class JobWorker {
   private _releaseSlot() {
     const wake = this._activation.release(1);
     // Falcon: each freed slot returns one job credit, keeping demand at maxParallelJobs.
+    this._returnCredit();
+    if (wake && !this._stopped && this._waitingForCapacity && this._pollWait) {
+      this._waitingForCapacity = false;
+      this._pollWait.abort();
+      this._pollWait = null;
+      this._scheduleNext(0);
+    }
+  }
+
+  /** Return one job credit to the active Falcon subscription (no-op on REST). */
+  private _returnCredit() {
     if (this._falcon && this._falconSub && !this._stopped) {
       // A failed credit write must never escape slot cleanup: callers run this from detached
       // `.finally()` handlers, so a throw would be an unhandled rejection. Reconnect
@@ -1205,12 +1230,6 @@ export class JobWorker {
       } catch (e) {
         this._log.warn('falcon.credit.grant.error', e);
       }
-    }
-    if (wake && !this._stopped && this._waitingForCapacity && this._pollWait) {
-      this._waitingForCapacity = false;
-      this._pollWait.abort();
-      this._pollWait = null;
-      this._scheduleNext(0);
     }
   }
 }
