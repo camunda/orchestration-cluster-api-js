@@ -568,11 +568,19 @@ not fed from the registry; the kernel reads `JOB_LEASE_HANDLE` only.
 **Known-deadline cutoff is kept.** `retryFenceBroken()` today refuses every unfenced
 fail/error retry (including 429/503 under `'off'`) whose backoff would land inside the
 safety margin of a **known** deadline (`src/runtime/retry.ts`). That cutoff stays, as a
-third check applied before every unfenced retry next to `isRetryFenced`: if the handle has
-a known deadline and `now + backoff >= deadlineMs - margin`, the retry is refused. An
-invalid margin falls back to a zero margin (existing rule) for this cutoff; a missing
-deadline applies no cutoff (compatibility, as today). Only the unknown-outcome path adds
-`mayRetryUnfenced`, which additionally *requires* a known deadline.
+third check applied before every unfenced retry next to `isRetryFenced`. The cutoff is a
+property of the **call**, not of the handle: its deadline is the earliest of the explicit
+per-call deadline (`retry.deadline` in the call options, today's `exec.deadline`) and the
+handle's deadline, when either is known. So it applies to **every call shape**, including a
+bare-key call with no handle (or with a never-seen key) that passes an explicit deadline:
+if `now + backoff >= deadline - margin`, the retry is refused, and the send guard re-checks
+it right before the retry reaches the transport. A handle can only make the cutoff earlier,
+never remove or extend an explicit one. An invalid margin falls back to a zero margin
+(existing rule) for this cutoff; a call with neither deadline applies no cutoff
+(compatibility, as today). Only the unknown-outcome path adds `mayRetryUnfenced`, which
+additionally *requires* a known deadline. The existing regression test
+`unfenced within-lease stops when backoff crosses the cutoff after 504 then 503`
+(`tests/job-command-retry-uncertainty.test.ts`) stays unchanged and must keep passing.
 
 **Key-only calls get no unknown-outcome retries on tracked keys.** A bare `jobKey` does not
 say which activation issued it: if activation A is superseded by B before A's handler calls
@@ -615,6 +623,7 @@ unfenced `failJob` after an unknown outcome (e.g. a connection reset).
 | R9-evict-reregister | update for K held in flight; evict K's activation record (cap and sweep variants); re-register K | new handle closed; pending invalidation still present |
 | R9-pending-overflow | fill the pending-invalidation map past its cap | barrier raised; no pending entry dropped |
 | R9-overflow-lower | after overflow, retire entries until below the low-water mark; activate a new key | `overflow` reason cleared; new handle open; handles registered during overflow stay closed |
+| R10-explicit-deadline | bare-key `failJob`/`throwJobError` (no handle, key never seen and key tracked), explicit per-call `retry.deadline`, 429/503 then backoff crossing `deadline - margin`, under `'off'` and `'within-lease'` | not retried after the cutoff (one attempt sent; send guard also refuses); same call with a handle whose deadline is later still stops at the explicit deadline |
 | R10-off-429 / R10-off-503 | default `'off'`, fail/error gets 429 or 503, open handle with no deadline and with an invalid margin | retried exactly as today; `mayRetryUnfenced` (deadline/margin) not consulted, `isRetryFenced` consulted and passes |
 | R10-direct-429 / R10-direct-503 | `'off'` and `within-lease`, direct `client.failJob` / `client.throwJobError` with a bare key (no handle) gets 429 or 503 | retried exactly as today (compatibility path, 3.4); the same call on the unknown-outcome path (reset) is not retried |
 | R10-direct-tracked-429 | `'off'` and `within-lease`, K activated through this client; K invalidated by `updateJob` (and superseded, overlap-guard, evicted variants); direct `client.failJob({ jobKey: job.jobKey })` gets 429 | not retried: key-only resolution fences it (invalidated record; or, for superseded/evicted variants, the key's history has more than one generation or was evicted), `isRetryFenced` true |
