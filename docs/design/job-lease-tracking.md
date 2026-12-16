@@ -438,8 +438,10 @@ Rules:
    unknown, the registry defers sending any new activation request for K's job type
    (REST poll of any worker kind on this client; Falcon subscribe) until that retry settles
    with a known outcome. "Never settles" has a defined, bounded trigger: when the retry is
-   sent the registry arms a **gate watchdog** for it, due at the command's per-call deadline
-   cutoff (rule 8) capped by `CAMUNDA_SDK_GATE_WATCHDOG_MS` (default 30 s; the retry loop's
+   sent the registry arms a **gate watchdog** for it, due at the command's known-deadline
+   cutoff (see "Known-deadline cutoff is kept" below) capped by
+   `CAMUNDA_SDK_GATE_WATCHDOG_MS` (default 30 s); a call with no known deadline has no
+   cutoff, so its watchdog is due at `CAMUNDA_SDK_GATE_WATCHDOG_MS` alone (the retry loop's
    own `op()` await has no timer, so this watchdog is the only bound). On expiry the
    registry (a) raises the sticky `lost` fence for the type, (b) aborts the retry's fetch via
    its `AbortController` (best effort — an abort cannot unsend bytes, so the outcome stays
