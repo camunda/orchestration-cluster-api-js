@@ -1445,6 +1445,14 @@ CAMUNDA_BEARER_TOKEN=<the NANOBPM_API_TOKEN value>
 
 Bring your own auth: pass an `authProvider` to plug in any scheme (custom token source, signed headers, etc.). Its `getAuthHeaders()` is called before every request, and each returned header the request does not already set is added. While a provider is set, `CAMUNDA_AUTH_STRATEGY` is not used for request headers (mTLS settings still apply). Caching and refreshing credentials is up to the provider.
 
+Behaviour to be aware of while a provider is set:
+
+- **Redirects are refused.** Every request is sent with `redirect: 'error'`, including same-origin redirects, because fetch strips only `Authorization` on a cross-origin redirect and would forward custom headers such as `X-Access-Token`. A gateway that redirects (for example a trailing-slash or HTTP→HTTPS redirect) makes the request fail with a fetch `TypeError`, not a 3xx response. Point `CAMUNDA_REST_ADDRESS` at the final URL. The Falcon worker transport's topology probe does the same when the provider returns headers other than `Authorization`, so a redirecting gateway means the worker falls back to REST.
+- **`configure()` cannot remove a provider.** `configure()` keeps the current provider unless a new one is passed, so an existing client cannot go back to `CAMUNDA_AUTH_STRATEGY`. Create a new client without `authProvider` instead.
+- **The configured strategy is reported as `NONE`.** The hydrated config (`getConfig()`, support logs) shows `CAMUNDA_AUTH_STRATEGY` as `NONE`; the provider supplies the auth.
+- **Invalid header values reject the request.** If `getAuthHeaders()` returns a header name or value that fetch would reject, the request fails with a `TypeError` ("authProvider returned an invalid header name or value; request refused") that has no `cause`, so the value is not leaked.
+- **Error bodies are rewritten.** In the body of a non-2xx response, values returned by the provider are redacted, and the body may be reduced to its Problem Details fields.
+
 <!-- snippet-source: examples/readme.ts | regions: ReadmeCustomAuth -->
 ```ts
 const camunda = createCamundaClient({
