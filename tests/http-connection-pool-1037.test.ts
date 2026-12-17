@@ -1,7 +1,9 @@
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
+import { getHttpDispatcher } from '../src/runtime/auth';
+import { node as platformNode } from '../src/runtime/platform/node';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 /**
@@ -17,7 +19,7 @@ interface Harness {
   close: () => Promise<void>;
 }
 
-async function startServer(responseDelayMs: number): Promise<Harness> {
+async function startServer(responseDelayMs: number, keepAliveHint = true): Promise<Harness> {
   let accepted = 0;
   let open = 0;
   let maxOpen = 0;
@@ -33,7 +35,9 @@ async function startServer(responseDelayMs: number): Promise<Harness> {
       }, responseDelayMs);
     });
   });
-  server.keepAliveTimeout = 60_000;
+  // 0 disables the server-side idle timeout and omits the `Keep-Alive: timeout=` hint, so the
+  // client's own keep-alive timeout alone decides socket reuse.
+  server.keepAliveTimeout = keepAliveHint ? 60_000 : 0;
   server.on('connection', (s) => {
     accepted++;
     open++;
@@ -126,4 +130,77 @@ describe('#1037 shared connection pool', () => {
       client.stopAllWorkers();
     }
   }, 30_000);
+  it('accepts 0 and negative connection limits (unlimited) from config and env', () => {
+    for (const v of ['-1', '0', '-100']) {
+      expect(
+        hydrateConfig({ env: { CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: v } }).config.httpPool
+          .maxConnections
+      ).toBe(Number(v));
+      expect(
+        hydrateConfig({ overrides: { CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: Number(v) } as any }).config
+          .httpPool.maxConnections
+      ).toBe(Number(v));
+    }
+    const spy = vi.spyOn(platformNode!, 'createDispatcher');
+    try {
+      const cfg = hydrateConfig({ env: { CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: '-1' } }).config;
+      getHttpDispatcher(cfg);
+      expect(spy).toHaveBeenCalledWith(undefined, {
+        keepAliveTimeoutMs: 45_000,
+        connections: null,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('passes the configured keep-alive timeout and connection limit to the Agent', () => {
+    const spy = vi.spyOn(platformNode!, 'createDispatcher');
+    try {
+      const cfg = hydrateConfig({
+        env: {
+          CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: '12345',
+          CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: '4',
+        },
+      }).config;
+      getHttpDispatcher(cfg);
+      expect(spy).toHaveBeenCalledWith(undefined, { keepAliveTimeoutMs: 12345, connections: 4 });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('configure() keeps the client Agent unless pool or TLS settings change', () => {
+    const client = createCamundaClient({
+      config: { CAMUNDA_REST_ADDRESS: 'http://127.0.0.1:1', CAMUNDA_AUTH_STRATEGY: 'NONE' } as any,
+    });
+    const agentOf = () => getHttpDispatcher((client as any)._config);
+    const first = agentOf();
+    expect(first).toBeDefined();
+    client.configure({ config: { CAMUNDA_SDK_LOG_LEVEL: 'debug' } as any });
+    expect(agentOf()).toBe(first);
+    client.configure({ config: { CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 2 } as any });
+    const second = agentOf();
+    expect(second).not.toBe(first);
+    client.configure({ config: { CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: 1000 } as any });
+    expect(agentOf()).not.toBe(second);
+  });
+
+  it('reuses an idle pooled socket after a gap longer than the old 4 s default', async () => {
+    harness = await startServer(0, false);
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: harness.url,
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: 30_000,
+      } as any,
+    });
+    const call = () => client.getTopology().catch(() => undefined);
+    await call();
+    expect(harness.accepted()).toBe(1);
+    // All requests drained: the pool is idle. undici's default keep-alive (4 s) would close it.
+    await new Promise((r) => setTimeout(r, 5_000));
+    await call();
+    expect(harness.accepted()).toBe(1);
+  }, 20_000);
 });

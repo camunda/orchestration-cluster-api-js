@@ -16126,8 +16126,8 @@ const SCHEMA: {
         readonly default: 45000;
     };
     readonly CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: {
-        readonly desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client.";
-        readonly type: "int";
+        readonly desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. 0 or a negative value removes the limit.";
+        readonly type: "signedInt";
         readonly default: 100;
     };
     readonly CAMUNDA_TOKEN_AUDIENCE: {

@@ -14,6 +14,7 @@
 import { createClient } from '../gen/client/client.gen';
 import type { Client, Config } from '../gen/client/types.gen';
 import {
+  carryHttpDispatcher,
   configuredSecretsForRedaction,
   createAuthFacade,
   currentAccessTokenForRedaction,
@@ -964,7 +965,10 @@ export class CamundaCore {
     if (merged) this._setOverrides(candidate);
     // Track the env source this hydration used so telemetry auto-enable reads the same one.
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
+    const prevConfig = this._config;
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
+    // Keep the client's one Agent when pool / TLS settings are unchanged (issue #1037).
+    carryHttpDispatcher(prevConfig, this._config);
     if (next.fetch) this._baseFetch = next.fetch;
     if (next.authProvider) this.#setProvider(next.authProvider);
     if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;

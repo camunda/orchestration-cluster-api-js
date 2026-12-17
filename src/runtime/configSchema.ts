@@ -36,8 +36,8 @@ export const SCHEMA = {
     default: 45000,
   },
   CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: {
-    desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client.",
-    type: 'int',
+    desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. 0 or a negative value removes the limit.",
+    type: 'signedInt',
     default: 100,
   },
   CAMUNDA_TOKEN_AUDIENCE: {

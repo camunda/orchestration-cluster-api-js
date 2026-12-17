@@ -805,6 +805,50 @@ function logMtlsFailure(cfg: CamundaConfig, e: unknown, logger?: Logger): void {
  * `fetch` ignores an `https.Agent` passed as `agent`; settings only apply via `dispatcher`
  * (issue #836).
  */
+/** True when two configurations would build an identical dispatcher (pool + TLS settings). */
+function sameTransportSettings(a: CamundaConfig, b: CamundaConfig): boolean {
+  const pa = a.httpPool;
+  const pb = b.httpPool;
+  if (pa?.keepAliveTimeoutMs !== pb?.keepAliveTimeoutMs) return false;
+  if (pa?.maxConnections !== pb?.maxConnections) return false;
+  const ma = a.mtls;
+  const mb = b.mtls;
+  if (!ma || !mb) return !ma && !mb;
+  return (
+    ma.cert === mb.cert &&
+    ma.ca === mb.ca &&
+    ma.certPath === mb.certPath &&
+    ma.keyPath === mb.keyPath &&
+    ma.caPath === mb.caPath &&
+    ma.key?.reveal() === mb.key?.reveal() &&
+    ma.keyPassphrase?.reveal() === mb.keyPassphrase?.reveal()
+  );
+}
+
+/**
+ * On reconfiguration, carries the previous configuration's dispatcher (and its TLS material)
+ * over to the new configuration when the pool and TLS settings are unchanged, so a
+ * `configure()` that only touches e.g. logging keeps one Agent per client: in-flight long polls
+ * and new requests then share one connection limit. When the settings differ the new
+ * configuration builds its own Agent; the old one is left to finish its in-flight requests
+ * and closes its idle sockets after the keep-alive timeout (it is never force-closed, since
+ * in-flight requests may still hold it). Never throws.
+ */
+export function carryHttpDispatcher(prev: CamundaConfig, next: CamundaConfig): void {
+  try {
+    if (prev === next || !sameTransportSettings(prev, next)) return;
+    if (!httpDispatchers.has(prev) || httpDispatchers.has(next)) return;
+    if (mtlsMaterials.has(prev) && !mtlsMaterials.has(next)) {
+      mtlsMaterials.set(next, mtlsMaterials.get(prev) as MtlsMaterial | null);
+      const key = loadedMtlsKeys.get(prev);
+      if (key !== undefined) loadedMtlsKeys.set(next, key);
+    }
+    httpDispatchers.set(next, httpDispatchers.get(prev) as object | null);
+  } catch {
+    /* never throw */
+  }
+}
+
 export function getHttpDispatcher(cfg: CamundaConfig, logger?: Logger): object | undefined {
   if (!node || typeof process === 'undefined' || !process.versions?.node) return undefined;
   const known = httpDispatchers.get(cfg);
