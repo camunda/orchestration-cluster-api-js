@@ -738,6 +738,23 @@ export class FalconTransport {
     return { ...result, completion: done };
   }
 
+  /**
+   * Subscribe, writing the `subscribe` frame synchronously when the socket is open, so a
+   * `jobCredits` frame sent right after it can never reach the server first. While the link is
+   * down the subscription is registered and the reconnect's `welcome` replays it.
+   */
+  subscribeNow(sub: Subscription): void {
+    if (this.closed) throw new Error(`falcon closed: ${this.url}`);
+    this.subs.set(sub.jobType, sub);
+    if (!this.open) return;
+    try {
+      this.sendSubscribe(sub);
+    } catch (e) {
+      if (this.subs.get(sub.jobType) === sub) this.subs.delete(sub.jobType);
+      throw e;
+    }
+  }
+
   /** Subscribe a worker; jobs arrive via `sub.onJob`. */
   async subscribe(sub: Subscription): Promise<void> {
     const wasOpen = this.open;
@@ -763,6 +780,18 @@ export class FalconTransport {
       if (this.subs.get(sub.jobType) === sub) this.subs.delete(sub.jobType);
       throw e;
     }
+  }
+
+  /**
+   * Re-send a registered subscription's `subscribe` frame. Nano replaces the job type's
+   * subscription, resetting its credits to `sub.credits` (used to revoke credits). Returns
+   * false when the frame was not written (link down: the reconnect replays it) or `sub` is not
+   * the registered subscription.
+   */
+  resendSubscription(sub: Subscription): boolean {
+    if (this.subs.get(sub.jobType) !== sub || !this.open) return false;
+    this.sendSubscribe(sub);
+    return true;
   }
 
   unsubscribe(jobType: string, sub?: Subscription): void {

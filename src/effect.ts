@@ -284,6 +284,7 @@ export const NON_OPERATION_METHODS: ReadonlySet<string> = new Set([
   'configure',
   'getWorkers',
   'stopAllWorkers',
+  'openJobStream',
   'createJobWorker',
   'createThreadedJobWorker',
   'deployResourcesFromFiles',

@@ -44,6 +44,13 @@ export {
   SubmissionTimeoutError,
 } from './runtime/falcon/errors';
 export type {
+  JobStream,
+  JobStreamSubscribeOptions,
+  JobStreamTransport,
+  JobSubscription,
+  OpenJobStreamOptions,
+} from './runtime/falcon/jobStream';
+export type {
   WorkerTransportKind,
   WorkerTransportMode,
 } from './runtime/falcon/selection';

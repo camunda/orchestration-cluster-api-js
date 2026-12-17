@@ -1247,6 +1247,46 @@ The Falcon connection reuses the client's authentication: the upgrade request ca
 
 Falcon errors are exported for `instanceof` checks: `ConnectTimeoutError` (handshake did not finish in time), `MalformedFrameError` (the server sent a frame missing a required field), `SubmissionTimeoutError` (no submission credit granted in time) and `FalconUnavailableError`.
 
+#### Low-level job stream (custom schedulers)
+
+`createJobWorker` runs one self-scheduling worker per job type. A host that schedules one capacity across several job types itself can use the transport underneath: `client.openJobStream()` opens one Falcon socket on which it subscribes to any number of job types and grants credits itself.
+
+<!-- snippet-source: examples/readme.ts | regions: ReadmeJobStream -->
+```ts
+const stream = await client.openJobStream();
+if (stream.transport === 'unavailable') {
+  // No Falcon on this server: keep your own activateJobs loop.
+  console.log(stream.unavailableReason);
+} else {
+  // One socket, several job types, one capacity the host schedules itself.
+  const payment = stream.subscribe({
+    type: 'payment',
+    timeout: 30_000,
+    withLease: stream.leaseSupported,
+    onJob: async (job) => {
+      await job.complete({ paid: true });
+      payment.grant(1); // the freed slot goes back to 'payment'
+    },
+  });
+  const shipping = stream.subscribe({ type: 'shipping', timeout: 30_000 });
+  payment.grant(2); // the server may push at most 2 'payment' jobs
+  shipping.grant(1);
+  for await (const job of shipping) {
+    await job.complete();
+    shipping.revoke(); // pause 'shipping' without closing the socket
+    break;
+  }
+  stream.close();
+}
+```
+
+- **Availability.** `openJobStream()` never rejects for a server without Falcon: `stream.transport` is `'falcon'`, or `'unavailable'` with `stream.unavailableReason` (no Falcon endpoint on `GET /v2/topology`, the connection failed, or custom TLS without `ws`). Fall back to your own `activateJobs` loop then. It is independent of `CAMUNDA_WORKER_TRANSPORT`, which governs job workers.
+- **Caller-owned credits.** A subscription starts with `credits` (default 0), so nothing is pushed until `sub.grant(n)`. Credits are never replenished automatically: grant one per free slot. `sub.credits` is the number of jobs the server may still push. A push without an outstanding credit (a duplicate, or one the server dispatched before it saw a revoke) is not delivered and becomes available again after its job timeout, so the granted budget is never exceeded.
+- **Revoke.** `sub.revoke()` resets the subscription's credits to 0 on the server (the socket stays open); `sub.unsubscribe()` also removes it and ends its async iterator. One subscription per job type per stream.
+- **Jobs.** Receive them with `onJob`, or with `for await (const job of sub)`. They are the same objects a job worker's handler gets: `job.complete()` / `job.fail()` / `job.error()` go over the socket with the same rules (429/503 re-sent over REST, any other 5xx, a dropped link or no reply in 30 seconds rejects with `outcomeUnknown: true`), and `job.modifyJobTimeout()` / `job.modifyRetries()` go over REST.
+- **Leases.** `withLease: true` needs a server that advertises it (`stream.leaseSupported`; `subscribe` throws otherwise). Every command of a leased job carries its `jobLeaseToken`, and a leased job pushed without a token is never delivered.
+- **Reconnects.** A dropped socket reconnects with backoff and re-subscribes every type with exactly its outstanding credits. `stream.close()` or `stopAllWorkers()` closes it.
+
 ### Receipt Type (Unique Symbol)
 
 Action methods return a unique symbol (not a string) to avoid accidental misuse and allow internal metrics. If you store the receipt, annotate its type as `JobActionReceipt` to preserve uniqueness:

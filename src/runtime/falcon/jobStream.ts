@@ -1,0 +1,425 @@
+// Low-level Falcon job stream with caller-controlled credits (issue #1015).
+//
+// `createJobWorker` drives one self-scheduling worker per job type. A host that schedules across
+// job types itself (one global capacity shared by K types) needs the transport underneath: one
+// Falcon socket, several subscriptions, and credits it grants and revokes itself.
+//
+// This module stays small and eager; the Falcon transport is reached through a dynamic import.
+
+import { getMtlsMaterial, type MtlsMaterial } from '../auth';
+import type { CamundaConfig } from '../unifiedConfiguration';
+import { FalconUnavailableError } from './errors';
+import {
+  DEFAULT_FALCON_CONNECT_TIMEOUT_MS,
+  detectNano,
+  type FalconSelectionClient,
+  nanoSupportsFalconLease,
+  restBase,
+} from './selection';
+import type { FalconTransport, JobFrame, Subscription } from './transport';
+
+/**
+ * What a {@link JobStream} runs on: `'falcon'` (one Nano Falcon WebSocket) or `'unavailable'`
+ * (the server offers no Falcon endpoint, or the connection could not be made). On
+ * `'unavailable'` a host keeps its own REST activation loop (`activateJobs`).
+ */
+export type JobStreamTransport = 'falcon' | 'unavailable';
+
+/** Options for {@link JobStream.subscribe}. */
+export interface JobStreamSubscribeOptions<Job = any> {
+  /** The job type to receive. One subscription per job type per stream. */
+  type: string;
+  /** Worker name recorded on activated jobs (default: the server's per-connection name). */
+  worker?: string;
+  /** Job lock timeout in ms (default: the server's default). */
+  timeout?: number;
+  /** Variables to fetch with each job (default: all). */
+  fetchVariable?: string[];
+  /**
+   * Activate pushed jobs under a lease: each job carries a `jobLeaseToken` that its
+   * complete / fail / error / updateJob echo automatically. Requires a server that advertises
+   * it ({@link JobStream.leaseSupported}); subscribe throws otherwise.
+   */
+  withLease?: boolean;
+  /** Credits to grant at subscribe time (default 0: nothing is pushed until {@link JobSubscription.grant}). */
+  credits?: number;
+  /**
+   * Receive pushed jobs through a callback. Without it, consume the subscription as an async
+   * iterable (`for await (const job of sub)`).
+   */
+  onJob?: (job: Job) => void;
+}
+
+/** One job-type subscription on a {@link JobStream}. */
+export interface JobSubscription<Job = any> extends AsyncIterable<Job> {
+  /** The subscribed job type. */
+  readonly type: string;
+  /**
+   * Credits granted and not yet consumed by a pushed job: the most jobs the server may still
+   * push on this subscription.
+   */
+  readonly credits: number;
+  /** Jobs delivered so far. */
+  readonly delivered: number;
+  /** True once unsubscribed (or the stream closed). */
+  readonly closed: boolean;
+  /**
+   * Grant `n` more credits: the server may push up to `n` more jobs. The caller owns the budget
+   * (typically 1 per free slot); credits are never replenished automatically.
+   */
+  grant(n: number): void;
+  /**
+   * Drop every outstanding credit: the server pushes nothing more until the next grant. The
+   * subscription stays registered and the socket stays open. A job the server had already
+   * dispatched before it saw the revoke is not delivered (it is left to time out and be
+   * re-activated), so the caller's budget is never exceeded.
+   */
+  revoke(): void;
+  /** Revoke and remove the subscription; the socket stays open. Ends the async iterator. */
+  unsubscribe(): void;
+}
+
+/**
+ * One Falcon connection carrying several caller-scheduled job subscriptions. Create it with
+ * `client.openJobStream()`. Job commands (complete / fail / error) go over the same socket where
+ * the frame can carry them, with the same 429/503 → REST and outcome-unknown rules as
+ * `createJobWorker`.
+ */
+export interface JobStream<Job = any> {
+  /** `'falcon'` when connected; `'unavailable'` when the host should use its own REST loop. */
+  readonly transport: JobStreamTransport;
+  /** Why the stream is unavailable (only set when {@link transport} is `'unavailable'`). */
+  readonly unavailableReason?: string;
+  /** Whether the server advertises leased activation over Falcon (`withLease`). */
+  readonly leaseSupported: boolean;
+  /** True while the socket is open (it reconnects by itself after a drop, replaying subscriptions with their outstanding credits). */
+  readonly isOpen: boolean;
+  /** Subscribe to a job type. Throws `FalconUnavailableError` on an unavailable stream. */
+  subscribe(options: JobStreamSubscribeOptions<Job>): JobSubscription<Job>;
+  /** Close the socket and end every subscription. Idempotent. */
+  close(): void;
+}
+
+/** Options for `client.openJobStream()`. */
+export interface OpenJobStreamOptions {
+  /** Bound (ms) on the connect + handshake (default: `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS`). */
+  connectTimeoutMs?: number;
+}
+
+/** The client surface the stream needs (structural, like the worker transport selection). */
+export type JobStreamClient = FalconSelectionClient & {
+  logger(): {
+    scope(name: string): {
+      warn(...a: any[]): void;
+      info(...a: any[]): void;
+      error?(...a: any[]): void;
+    };
+  };
+};
+
+/** Builds the job object handed to the caller (the client's enrichActivatedJob). */
+export type JobEnricher = (raw: Record<string, unknown>, commands: unknown) => unknown;
+
+/** Streams opened per client, closed by stopAllWorkers(). */
+const openStreams = new WeakMap<object, Set<JobStream>>();
+
+/** Close every job stream opened on this client (stopAllWorkers). */
+export function closeJobStreams(client: object): void {
+  const set = openStreams.get(client);
+  if (!set) return;
+  openStreams.delete(client);
+  for (const s of set) s.close();
+}
+
+/** Test seam: replace the dynamic transport import. */
+let loadTransport: () => Promise<typeof import('./transport')> = () => import('./transport');
+export function _setJobStreamTransportLoader(
+  loader?: () => Promise<typeof import('./transport')>
+): void {
+  loadTransport = loader ?? (() => import('./transport'));
+}
+
+function clientFetch(client: JobStreamClient): typeof fetch {
+  const f = (client as any)._fetch;
+  return typeof f === 'function' ? f : fetch;
+}
+
+class UnavailableJobStream implements JobStream {
+  readonly transport = 'unavailable' as const;
+  readonly leaseSupported = false;
+  readonly isOpen = false;
+  constructor(readonly unavailableReason: string) {}
+  subscribe(): JobSubscription {
+    throw new FalconUnavailableError(`job stream unavailable: ${this.unavailableReason}`);
+  }
+  close(): void {}
+}
+
+/**
+ * Open a Falcon job stream for a client. Never rejects for an absent or unreachable Falcon
+ * endpoint: it resolves to a stream whose `transport` is `'unavailable'`, with the reason.
+ */
+export async function openJobStream(
+  client: JobStreamClient,
+  enrich: JobEnricher,
+  options: OpenJobStreamOptions = {}
+): Promise<JobStream> {
+  const log = client.logger().scope('falcon.stream');
+  const cfg = client.getConfig();
+  const connectTimeoutMs =
+    options.connectTimeoutMs ??
+    (cfg.falcon?.connectTimeoutMs && cfg.falcon.connectTimeoutMs > 0
+      ? cfg.falcon.connectTimeoutMs
+      : DEFAULT_FALCON_CONNECT_TIMEOUT_MS);
+  const unavailable = (reason: string): JobStream => {
+    log.info(`falcon.stream.unavailable: ${reason}`);
+    return new UnavailableJobStream(reason);
+  };
+  let tls: MtlsMaterial | undefined;
+  let mod: typeof import('./transport');
+  try {
+    mod = await loadTransport();
+  } catch (e) {
+    return unavailable(`the Falcon transport could not be loaded (${(e as Error)?.message ?? e})`);
+  }
+  if (cfg.mtls) {
+    tls = getMtlsMaterial(cfg as unknown as CamundaConfig, log as any);
+    if (!tls)
+      return unavailable(
+        'custom TLS (mTLS / CA) cannot be applied to a Falcon socket in this runtime'
+      );
+    if (!(await mod.isWsAvailable()))
+      return unavailable(
+        'custom TLS (mTLS / CA) on the Falcon socket needs the optional peer dependency "ws" (npm install ws)'
+      );
+  }
+  let headers: Record<string, string> = {};
+  try {
+    headers = await client.getAuthHeaders();
+  } catch (e) {
+    return unavailable(`credential lookup failed (${(e as Error)?.message ?? e})`);
+  }
+  const nano = await detectNano(cfg.restAddress, clientFetch(client), headers);
+  if (!nano) return unavailable('the server advertises no Falcon endpoint on /v2/topology');
+  const boundAddress = cfg.restAddress;
+  const transport = new mod.FalconTransport({
+    url: mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), nano.falconPath),
+    headers: async () => {
+      if (client.getConfig().restAddress !== boundAddress)
+        throw new Error('falcon: client endpoint changed; not sending credentials');
+      return client.getAuthHeaders();
+    },
+    connectTimeoutMs,
+    warn: (m) => log.warn(m),
+    tls,
+    clock: client.clock,
+    random: client.random,
+  });
+  try {
+    await transport.connect();
+  } catch (e) {
+    transport.close();
+    return unavailable(`the Falcon connection failed (${(e as Error)?.message ?? e})`);
+  }
+  const commands = mod.falconCommandClient(client as object, transport, boundAddress);
+  const stream = new FalconJobStream(
+    transport,
+    nanoSupportsFalconLease(nano),
+    (raw) => enrich(raw, commands),
+    log,
+    () => openStreams.get(client)?.delete(stream)
+  );
+  let set = openStreams.get(client);
+  if (!set) {
+    set = new Set();
+    openStreams.set(client, set);
+  }
+  set.add(stream);
+  return stream;
+}
+
+type Log = ReturnType<ReturnType<JobStreamClient['logger']>['scope']>;
+
+class FalconJobStream implements JobStream {
+  readonly transport = 'falcon' as const;
+  private readonly subs = new Map<string, FalconJobSubscription>();
+  private closedFlag = false;
+  constructor(
+    private readonly falcon: FalconTransport,
+    readonly leaseSupported: boolean,
+    private readonly enrich: (raw: Record<string, unknown>) => unknown,
+    private readonly log: Log,
+    private readonly onClose: () => void
+  ) {}
+  get isOpen(): boolean {
+    return !this.closedFlag && this.falcon.isOpen;
+  }
+  subscribe(options: JobStreamSubscribeOptions): JobSubscription {
+    if (this.closedFlag) throw new Error('job stream closed');
+    if (!options || typeof options.type !== 'string' || options.type.length === 0)
+      throw new TypeError('subscribe: `type` must be a non-empty string');
+    if (this.subs.has(options.type))
+      throw new Error(`subscribe: job type '${options.type}' is already subscribed on this stream`);
+    if (options.withLease && !this.leaseSupported)
+      throw new FalconUnavailableError(
+        'withLease: this server does not advertise leased activation over Falcon (the "falconLease" capability)'
+      );
+    const initial = checkCredits(options.credits ?? 0, 'credits');
+    const sub = new FalconJobSubscription(
+      this.falcon,
+      options,
+      initial,
+      this.enrich,
+      this.log,
+      () => this.subs.delete(options.type)
+    );
+    this.subs.set(options.type, sub);
+    sub.start();
+    return sub;
+  }
+  close(): void {
+    if (this.closedFlag) return;
+    this.closedFlag = true;
+    for (const s of [...this.subs.values()]) s.end();
+    this.subs.clear();
+    this.falcon.close();
+    this.onClose();
+  }
+}
+
+function checkCredits(n: number, what: string): number {
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 0)
+    throw new RangeError(`${what} must be a non-negative integer, got ${String(n)}`);
+  return n;
+}
+
+class FalconJobSubscription implements JobSubscription {
+  readonly type: string;
+  private outstanding: number;
+  private deliveredCount = 0;
+  private ended = false;
+  private readonly frame: Subscription;
+  private readonly queue: unknown[] = [];
+  private readonly waiters: Array<(r: IteratorResult<unknown>) => void> = [];
+  constructor(
+    private readonly falcon: FalconTransport,
+    private readonly opts: JobStreamSubscribeOptions,
+    initialCredits: number,
+    private readonly enrich: (raw: Record<string, unknown>) => unknown,
+    private readonly log: Log,
+    private readonly detach: () => void
+  ) {
+    this.type = opts.type;
+    this.outstanding = initialCredits;
+    const self = this;
+    this.frame = {
+      jobType: opts.type,
+      worker: opts.worker ?? (undefined as unknown as string),
+      // Read on every (re)subscribe: a reconnect replays exactly the credits still outstanding.
+      get credits() {
+        return self.outstanding;
+      },
+      timeoutMs: opts.timeout ?? (undefined as unknown as number),
+      fetchVariables:
+        opts.fetchVariable && opts.fetchVariable.length > 0 ? [...opts.fetchVariable] : null,
+      ...(opts.withLease ? { withLease: true } : {}),
+      onJob: (raw) => this.onPush(raw),
+    };
+  }
+  get credits(): number {
+    return this.outstanding;
+  }
+  get delivered(): number {
+    return this.deliveredCount;
+  }
+  get closed(): boolean {
+    return this.ended;
+  }
+  start(): void {
+    // Synchronous while open, so a grant() right after subscribe() follows the subscribe frame.
+    this.falcon.subscribeNow(this.frame);
+  }
+  grant(n: number): void {
+    if (this.ended) throw new Error(`subscription '${this.type}' is closed`);
+    checkCredits(n, 'grant');
+    if (n === 0) return;
+    this.outstanding += n;
+    // While the link is down the grant is kept: the reconnect replays the outstanding total.
+    this.falcon.grantCredits(this.type, n);
+  }
+  revoke(): void {
+    if (this.ended) return;
+    this.outstanding = 0;
+    // Nano replaces a job type's subscription on `subscribe`, resetting its credits to the
+    // frame's value (0): the server pushes nothing more until the next grant.
+    this.falcon.resendSubscription(this.frame);
+  }
+  unsubscribe(): void {
+    if (this.ended) return;
+    this.revoke();
+    this.end();
+  }
+  /** End locally: no more deliveries; the iterator finishes. */
+  end(): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.outstanding = 0;
+    this.falcon.unsubscribe(this.type, this.frame);
+    this.detach();
+    for (const w of this.waiters.splice(0)) w({ value: undefined, done: true });
+    this.queue.length = 0;
+  }
+  private onPush(raw: JobFrame): void {
+    if (this.ended) return;
+    const jobLeaseToken =
+      raw.jobLeaseToken ?? (typeof raw.leaseToken === 'string' ? raw.leaseToken : undefined);
+    if (this.opts.withLease && (typeof jobLeaseToken !== 'string' || jobLeaseToken === '')) {
+      // Never hand out a leased job unfenced. The push consumed a server credit the caller's
+      // grant still covers: return it.
+      this.log.warn(`falcon.stream.missingLeaseToken: job ${raw.jobKey} left to time out`);
+      this.falcon.grantCredits(this.type, 1);
+      return;
+    }
+    if (this.outstanding <= 0) {
+      // Dispatched before the server saw a revoke (or a duplicate frame): delivering it would
+      // exceed the caller's budget. Leave it to time out and be re-activated.
+      this.log.warn(
+        `falcon.stream.overBudget: job ${raw.jobKey} of type '${this.type}' pushed without an outstanding credit; left to time out`
+      );
+      return;
+    }
+    this.outstanding -= 1;
+    this.deliveredCount += 1;
+    const job = this.enrich({
+      ...raw,
+      ...(jobLeaseToken != null ? { jobLeaseToken } : {}),
+      variables: raw.variables ?? {},
+      customHeaders: raw.customHeaders ?? {},
+    });
+    if (this.opts.onJob) {
+      try {
+        this.opts.onJob(job);
+      } catch (e) {
+        this.log.warn(`falcon.stream.onJob threw for job ${raw.jobKey}`, e);
+      }
+      return;
+    }
+    const w = this.waiters.shift();
+    if (w) w({ value: job, done: false });
+    else this.queue.push(job);
+  }
+  [Symbol.asyncIterator](): AsyncIterator<unknown> {
+    return {
+      next: () => {
+        if (this.queue.length > 0)
+          return Promise.resolve({ value: this.queue.shift(), done: false });
+        if (this.ended) return Promise.resolve({ value: undefined, done: true });
+        return new Promise((resolve) => this.waiters.push(resolve));
+      },
+      return: () => {
+        this.unsubscribe();
+        return Promise.resolve({ value: undefined, done: true });
+      },
+    };
+  }
+}
