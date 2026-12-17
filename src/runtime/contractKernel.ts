@@ -234,7 +234,7 @@ export interface StepArgs {
   sawUnknown?: boolean;
   /** Now is before `deadline - leaseMarginMs` and the `within-lease` switch is on. */
   withinCutoff?: boolean;
-  /** The call is safe to repeat (search / get). Not yet used by the decision (issue 1051). */
+  /** The call is safe to repeat (search / get). `false` stops on an unknown outcome (e.g. 504) unless `retryUnknownOutcome`. */
   idempotent?: boolean;
   /** The caller opted in to retrying unknown outcomes. Not yet used by the decision (issue 1051). */
   retryUnknownOutcome?: boolean;
@@ -303,6 +303,13 @@ export function step(args: StepArgs): RetryDecision {
     return stop('terminal');
   }
 
+  if (
+    args.idempotent === false &&
+    !args.retryUnknownOutcome &&
+    isJobCommandOutcomeUnknown(status, requestSent)
+  ) {
+    return stop('outcomeUnknown');
+  }
   if (isRetryableStatus(status)) {
     if (attempt < maxAttempts && attempt < MAX_ATTEMPTS) return retryNow();
     return stop('exhausted');
@@ -1182,6 +1189,9 @@ export function initiationStep(args: {
     baseMs: args.baseMs,
     maxDelayMs: args.maxDelayMs,
     sawUnknown: args.sawUnknown,
+    // Initiating (create) calls are not idempotent: a 504 / lost response may have
+    // created the resource, so it must never be retried blindly.
+    idempotent: false,
     retryUnknownOutcome: args.retryUnknownOutcome,
   });
 }

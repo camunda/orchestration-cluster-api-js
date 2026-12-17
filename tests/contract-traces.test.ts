@@ -469,15 +469,10 @@ const KNOWN_FAILURES: Record<string, Record<string, string>> = {
     'steady-trickle-of-backpressure-recovers': PART_B,
   },
   'retry.json': {
-    'create-504-no-retry': PART_C,
-    'create-502-no-retry': PART_C,
-    'create-500-outcome-unknown': PART_C,
-    'create-reset-after-send-no-retry': PART_C,
     'create-504-opt-in-retried': PART_C,
   },
   'initiation.json': {
-    // Step 2 is a create 504 with the default settings: Ada gives up (outcome unknown).
-    'default-other-statuses-follow-retry-kernel': PART_C,
+    // Create 504 with default settings now gives up (outcome unknown): see initiationStep.
   },
 };
 
