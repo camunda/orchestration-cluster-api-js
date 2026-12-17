@@ -1,0 +1,288 @@
+import { inspect } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCamundaClient } from '../src';
+import { node as platformNode } from '../src/runtime/platform/node';
+
+/**
+ * #1013: every auth layer — OAuth, Basic, Bearer, bring-your-own `authProvider` (custom
+ * headers) — each combined with mTLS, goes through the same redaction for thrown errors,
+ * logs, telemetry hooks, the support logger and the `config.hydrated` diagnostic.
+ *
+ * One hostile fetch is shared by every layer: it echoes everything it was handed (URL,
+ * every request header, the body, the mTLS material on the dispatcher) into the thrown
+ * error's message, into nested properties of the error and its cause, and into the body of
+ * a non-2xx response. A secret embedded as URL userinfo in a config value, a bearer token in
+ * a header and the mTLS key/passphrase in nested config objects therefore all reach the
+ * redaction boundary in every case; the test asserts none of them leave it.
+ */
+
+const CLIENT_SECRET = 'oauth-S3cr3t+/=&q-1013';
+const ACCESS_TOKEN = 'eyJ-access-T0ken-1013-abcdefgh';
+const BASIC_PASSWORD = 'b4sic-P4ss/word=1013';
+const BEARER_TOKEN = 'st4tic-B3arer-T0ken-1013';
+const PROVIDER_TOKEN = 'pr0vider-T0ken-1013-xyz';
+const PROVIDER_API_KEY = 'pr0vider-ApiKey-1013-qwe';
+const PASSPHRASE = 'mtls-P4ssphr4se-1013!';
+const USERINFO_PW = 'us3rinfo-PW-1013';
+const KEY_LINES = [
+  'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC1013keyline00001',
+  'Zm9vYmFyYmF6cXV4MTAxM2tleWxpbmUwMDAwMjAwMDAwMDAwMDAwMDAwMDAwMDAw',
+];
+const KEY_PEM = [
+  ['-----BEGIN', 'PRIVATE KEY-----'].join(' '),
+  ...KEY_LINES,
+  '-----END PRIVATE KEY-----',
+  '',
+].join('\n');
+const CERT = '-----BEGIN CERTIFICATE-----\nnot-a-real-cert\n-----END CERTIFICATE-----\n';
+
+const ALL_SECRETS = [
+  CLIENT_SECRET,
+  ACCESS_TOKEN,
+  BASIC_PASSWORD,
+  BEARER_TOKEN,
+  PROVIDER_TOKEN,
+  PROVIDER_API_KEY,
+  PASSPHRASE,
+  USERINFO_PW,
+  // Credential pairs travel base64-encoded (HTTP Basic, OAuth client auth).
+  `user-1013:${BASIC_PASSWORD}`,
+  `id-1013:${CLIENT_SECRET}`,
+  ...KEY_LINES,
+];
+
+function b64(s: string) {
+  return Buffer.from(s).toString('base64');
+}
+
+/** Raw, form-, URI-, JSON-escaped and base64 forms of a credential. */
+function leakForms(s: string): string[] {
+  const forms = new Set<string>();
+  for (const b of [s, new URLSearchParams({ x: s }).toString().slice(2), encodeURIComponent(s)]) {
+    let cur = b;
+    forms.add(cur);
+    for (let i = 0; i < 3; i++) {
+      cur = JSON.stringify(cur).slice(1, -1);
+      forms.add(cur);
+    }
+  }
+  forms.add(b64(s));
+  return [...forms];
+}
+
+function texts(value: unknown): string[] {
+  const out = [inspect(value, { depth: Infinity, showHidden: true, getters: true })];
+  try {
+    out.push(JSON.stringify(value));
+  } catch {
+    /* circular */
+  }
+  // Walk the cause chain explicitly: stacks and messages of nested causes.
+  let cur: any = value;
+  const seen = new Set<unknown>();
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    seen.add(cur);
+    out.push(String(cur.message), String(cur.stack));
+    cur = cur.cause;
+  }
+  return out;
+}
+
+function assertNoSecret(what: string, value: unknown, secrets: string[]) {
+  for (const t of texts(value))
+    for (const s of secrets)
+      for (const f of leakForms(s))
+        expect(t.includes(f), `${what} leaked a form of ${s}: ${f}`).toBe(false);
+}
+
+type Layer = 'oauth' | 'basic' | 'bearer' | 'authProvider';
+const LAYERS: Layer[] = ['oauth', 'basic', 'bearer', 'authProvider'];
+type Failure = 'network error' | 'non-2xx response';
+const FAILURES: Failure[] = ['network error', 'non-2xx response'];
+
+/** Secret values the layer actually puts on the wire (or in the TLS agent). */
+function sentSecrets(layer: Layer): string[] {
+  const common = [PASSPHRASE, KEY_LINES[0]];
+  switch (layer) {
+    case 'oauth':
+      return [...common, CLIENT_SECRET, ACCESS_TOKEN];
+    case 'basic':
+      return [...common, `user-1013:${BASIC_PASSWORD}`];
+    case 'bearer':
+      return [...common, BEARER_TOKEN];
+    case 'authProvider':
+      return [...common, PROVIDER_TOKEN, PROVIDER_API_KEY];
+  }
+}
+
+function config(layer: Layer): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    CAMUNDA_REST_ADDRESS: 'https://api.test/v2',
+    CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+    CAMUNDA_SDK_LOG_LEVEL: 'silly',
+    CAMUNDA_MTLS_CERT: CERT,
+    CAMUNDA_MTLS_KEY: KEY_PEM,
+    CAMUNDA_MTLS_KEY_PASSPHRASE: PASSPHRASE,
+  };
+  // A credential in the userinfo of a URL-valued config value the layer does not use (the
+  // OAuth layer itself sends its token URL, so it cannot carry userinfo there; #987 covers it).
+  const userinfo = { CAMUNDA_OAUTH_URL: `https://u-1013:${USERINFO_PW}@auth.example.com/token` };
+  switch (layer) {
+    case 'oauth':
+      return {
+        ...base,
+        CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+        CAMUNDA_CLIENT_ID: 'id-1013',
+        CAMUNDA_CLIENT_SECRET: CLIENT_SECRET,
+        CAMUNDA_OAUTH_URL: 'https://auth.test/oauth/token',
+        CAMUNDA_TOKEN_AUDIENCE: 'api.test',
+        CAMUNDA_OAUTH_RETRY_MAX: 1,
+        CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: 1,
+        CAMUNDA_OAUTH_CACHE_DIR: '',
+      };
+    case 'basic':
+      return {
+        ...base,
+        ...userinfo,
+        CAMUNDA_AUTH_STRATEGY: 'BASIC',
+        CAMUNDA_BASIC_AUTH_USERNAME: 'user-1013',
+        CAMUNDA_BASIC_AUTH_PASSWORD: BASIC_PASSWORD,
+      };
+    case 'bearer':
+      return {
+        ...base,
+        ...userinfo,
+        CAMUNDA_AUTH_STRATEGY: 'BEARER',
+        CAMUNDA_BEARER_TOKEN: BEARER_TOKEN,
+      };
+    case 'authProvider':
+      return { ...base, ...userinfo };
+  }
+}
+
+/** Echo everything the request carries: URL, headers, body and the TLS material. */
+async function describeRequest(input: RequestInfo | URL, init?: RequestInit) {
+  const req = input instanceof Request ? input : new Request(input, init);
+  const headers: Record<string, string> = {};
+  req.headers.forEach((v, k) => {
+    headers[k] = v;
+  });
+  const body = req.body ? await req.text() : '';
+  const tls = (init as any)?.dispatcher?.__tls ?? {};
+  return { url: req.url, headers, body, tls: { key: tls.key, passphrase: tls.passphrase } };
+}
+
+function hostileFetch(failure: Failure, echoed: string[]) {
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const seen = await describeRequest(input, init);
+    if (seen.url.includes('/oauth/token')) {
+      echoed.push(JSON.stringify(seen));
+      return new Response(
+        JSON.stringify({ access_token: ACCESS_TOKEN, token_type: 'Bearer', expires_in: 3600 }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    const echo = JSON.stringify(seen);
+    echoed.push(echo);
+    if (failure === 'network error') {
+      const inner = Object.assign(new Error(`tls/socket failure ${echo}`), {
+        code: 'ECONNRESET',
+        request: { headers: seen.headers, nested: { deeper: { echo } } },
+      });
+      throw Object.assign(new TypeError(`fetch failed for ${seen.headers.authorization}`), {
+        cause: inner,
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        type: 'about:blank',
+        title: 'Unauthorized',
+        status: 401,
+        detail: `rejected ${seen.headers.authorization} ${seen.headers['x-api-key'] ?? ''}`,
+        echo: seen,
+      }),
+      { status: 401, headers: { 'content-type': 'application/problem+json' } }
+    );
+  };
+}
+
+function build(layer: Layer, failure: Failure, path: 'constructor' | 'configure()') {
+  const captured: unknown[] = [];
+  const echoed: string[] = [];
+  const push = (e: unknown) => {
+    captured.push(e);
+  };
+  const hooks = {
+    beforeRequest: push,
+    afterResponse: push,
+    requestError: push,
+    authStart: push,
+    authSuccess: push,
+    authError: push,
+    retry: push,
+  };
+  const opts: any = {
+    fetch: hostileFetch(failure, echoed),
+    config: config(layer),
+    log: { level: 'silly' as const, transport: push },
+    telemetry: { hooks, mirrorToLog: true, correlation: true },
+  };
+  if (layer === 'authProvider')
+    opts.authProvider = {
+      getAuthHeaders: async () => ({
+        Authorization: `Bearer ${PROVIDER_TOKEN}`,
+        'X-Api-Key': PROVIDER_API_KEY,
+      }),
+    };
+  let client: any;
+  if (path === 'constructor') client = createCamundaClient(opts);
+  else {
+    client = createCamundaClient({
+      config: { ...config(layer), CAMUNDA_SDK_LOG_LEVEL: 'silent' } as any,
+      ...(opts.authProvider ? { authProvider: opts.authProvider } : {}),
+    });
+    client.configure(opts);
+  }
+  client._supportLogger = { log: push };
+  return { client, captured, echoed };
+}
+
+describe('#1013: cross-layer redaction of errors, logs and diagnostics', () => {
+  beforeEach(() => {
+    // Expose the mTLS material handed to the HTTPS agent so the hostile fetch can echo it.
+    vi.spyOn(platformNode as any, 'createDispatcher').mockImplementation(
+      (tls: any) => ({ __tls: { ...tls } }) as any
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  for (const layer of LAYERS)
+    for (const failure of FAILURES)
+      for (const path of ['constructor', 'configure()'] as const)
+        it(`${layer} + mTLS, ${failure}, built by ${path}`, async () => {
+          const { client, captured, echoed } = build(layer, failure, path);
+          const err = await client.getTopology().catch((e: unknown) => e);
+          expect(err, 'the request must fail').toBeInstanceOf(Error);
+          // The hostile fetch really saw each credential this layer sends, so redaction —
+          // not their absence — is what keeps them out of the sinks.
+          const sent = sentSecrets(layer);
+          for (const s of sent)
+            expect(
+              echoed.some((e) => leakForms(s).some((f) => e.includes(f))),
+              `fetch saw ${s}`
+            ).toBe(true);
+          expect(captured.length).toBeGreaterThan(0);
+          assertNoSecret('thrown error', err, ALL_SECRETS);
+          assertNoSecret('logs/telemetry/support log', captured, ALL_SECRETS);
+        });
+
+  for (const layer of LAYERS)
+    it(`${layer}: the config.hydrated diagnostic carries no secret`, () => {
+      const { captured } = build(layer, 'network error', 'constructor');
+      const hydrated = captured.filter((e) => JSON.stringify(e).includes('config.hydrated'));
+      expect(hydrated.length).toBeGreaterThan(0);
+      assertNoSecret('config.hydrated', hydrated, ALL_SECRETS);
+    });
+});
