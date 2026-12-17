@@ -168,7 +168,9 @@ const FN = {
   // ~196 KB (200,756 B) with #4's changes.
   // 192 KB: fail-fast initiating calls on 429/503 with a typed BackpressureSdkError and the
   // CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE opt-in (#1023) took the core to ~191.2 KB.
-  coreBudget: 200 * 1024,
+  // 202 KB: the Ada http_gate contract kernel's recovery windows and the forwarded client
+  // random source (#1052) took the core to ~201.5 KB (206,344 B).
+  coreBudget: 202 * 1024,
   opBudget: 96 * 1024,
 };
 
