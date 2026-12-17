@@ -121,7 +121,12 @@ describe('job worker empty-activation pacing (Ada activate.empty-pacing)', () =>
       autoStart: false,
       threadPoolSize: 1,
     });
-    expect((worker as any)._cfg.pollIntervalMs).toBe(100);
-    await worker.stopGracefully({ waitUpToMs: 2000 });
+    try {
+      await worker.ready;
+      expect((worker as any)._cfg.pollIntervalMs).toBe(100);
+    } finally {
+      await worker.stopGracefully({ waitUpToMs: 2000 });
+      client.stopAllWorkers();
+    }
   });
 });
