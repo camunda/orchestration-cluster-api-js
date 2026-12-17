@@ -41,9 +41,15 @@ Upstream dependencies — when they misbehave, fix them at the source rather tha
 
 ### Key flows (what to run)
 
-- Build (fetches upstream spec): `npm run build`
-- Build using already-fetched spec (fast local iteration): `npm run build:local`
-- Only regenerate the bundled OpenAPI spec: `npm run bundle:spec`
+- Build (from the committed spec): `npm run build`
+- Build without reformatting (faster local iteration): `npm run build:local`
+- Refresh the committed spec from upstream: `npm run bundle:spec` (then `npm run build`)
+
+Builds never fetch the spec. Upstream changes reach `main` and `stable/*` only through the
+**Spec sync** PR (`.github/workflows/spec-sync.yml` on `main`, branch `spec-sync/<branch>`), which
+refreshes the spec, regenerates everything in `generated-paths` of `.github/backport.yml`,
+and is titled with the conventional commit that releases it. Its follow-up agent adds
+examples for new operations on the same branch.
 
 ### Pipeline (high level)
 
@@ -83,11 +89,9 @@ We use Conventional Commits.
 Format:
 
 ```
-<type>(optional scope): <subject>
+<type>(optional scope)[!]: <subject>
 
 <body>
-
-BREAKING CHANGE: <explanation>
 ```
 
 Allowed type values (common set):
@@ -111,7 +115,7 @@ Rules:
 - Use imperative mood ("add support", not "added support").
 - Lowercase subject (except proper nouns). No PascalCase subjects.
 - Keep subject concise; body can include details, rationale, links.
-- Prefix breaking changes with `BREAKING CHANGE:` either in body or footer.
+- Mark a breaking change with `!` before the colon (`feat!:`, `feat(api)!:`) and explain the break in the body. It releases a new major version and needs the `breaking-change-approved` label. A `BREAKING CHANGE:` footer no longer counts, and the breaking-change guard rejects it.
 
 ### Review-comment fix-ups
 
@@ -154,11 +158,11 @@ The pre-push checklist below still applies: always run the full build before pus
 A release from a `stable/*` branch must not stop customer code that compiled against the previous release on that branch from compiling. `scripts/api-compat.ts` checks this: it downloads the newest published release of the branch's major (`stable/10` → latest `10.x.y`, never a prerelease; a branch with no release yet skips) from npm and type-checks generated assertions over its public API against the current build's `.d.ts` files. It runs in two places:
 
 - **PRs to `stable/*`**: `.github/workflows/api-compat.yml` (check name `API compatibility`). Breaks are listed in the job summary.
-- **Releases from `stable/*`**: the `publish` job of `release.yml` checks the code it is about to publish, after the final build. This also covers generated code from upstream spec changes, which the release pipeline commits without a PR (`stable/<N>` regenerates from camunda `stable/8.<N>`, a moving branch).
+- **Releases from `stable/*`**: the `publish` job of `release.yml` checks the code it is about to publish, after the final build. Upstream spec changes reach a stable branch only through its Spec sync PR, which the PR check above covers too.
 
 Breaking means existing code could stop compiling: removed exports, members or entry points; new required arguments or request fields; narrowed argument types; result fields that become nullable, optional or removed; widened return types. Additions, new optional arguments or fields, and widened request types pass. Types are compared where signatures use them (arguments old→new, results new→old). `main` is not gated: it releases the next major.
 
-**Override.** When a break is intended (typically a bug fix that has to change the API), apply the **`api-break-approved`** label to the PR; the check still lists the breaks but passes. The release gate passes if any PR merged since the last release has the label. For a break with no PR to label (upstream spec drift), run the Release workflow manually with `api_break_approved` checked.
+**Override.** When a break is intended (typically a bug fix that has to change the API), apply the **`api-break-approved`** label to the PR; the check still lists the breaks but passes. The release gate passes if any PR merged since the last release has the label. For a break with no PR to label, run the Release workflow manually with `api_break_approved` checked.
 
 Run it locally after `npm run build:types` (or a full build):
 
