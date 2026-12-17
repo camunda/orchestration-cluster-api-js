@@ -116,8 +116,21 @@ export interface CamundaOptions {
    * not used while a provider is set (its credentials are not required, and the hydrated
    * config reports `NONE`); mTLS settings still apply. Returned header values are redacted
    * from logs and telemetry.
-   * Caching and refreshing credentials is the provider's job. `configure()` keeps the
-   * provider unless a new one is passed.
+   * Caching and refreshing credentials is the provider's job.
+   *
+   * While a provider is set:
+   * - Redirects are refused: every request uses `redirect: 'error'` (same-origin too), because
+   *   fetch forwards custom headers across origins. A redirecting gateway fails (no 3xx): client
+   *   methods throw a `NetworkSdkError` whose `cause` is the fetch `TypeError`. The Falcon topology probe does the same when the provider returns
+   *   headers other than `Authorization` (the worker then falls back to REST).
+   * - `configure()` keeps the provider unless a new one is passed; it cannot be removed. Create a
+   *   new client to return to `CAMUNDA_AUTH_STRATEGY`.
+   * - The hydrated config reports `CAMUNDA_AUTH_STRATEGY` as `NONE`.
+   * - An invalid returned header name or value rejects the request: client methods throw a
+   *   `ValidationSdkError` ("authProvider returned an invalid header name or value; request
+   *   refused") whose `cause` is a sanitized `TypeError` that has no cause of its own.
+   * - Error bodies of non-2xx responses are rewritten: provider values are redacted, and the
+   *   body may be reduced to Problem Details fields.
    */
   authProvider?: AuthProvider;
   // Provide a custom env map (mainly for tests). Defaults to process.env.
