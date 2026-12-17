@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write   # required for pushing version bump commit, tags, CHANGELOG
+  contents: write   # tags, release notes and GitHub releases (nothing is committed to the branch)
   packages: write   # required for npm publish via semantic-release
   pull-requests: write
   issues: write
@@ -78,6 +78,18 @@ jobs:
       - name: Generate & Build
         run: npm run build
 
+      # Releases ship the commit that was tested, built from its committed spec, so the
+      # build must reproduce every committed generated file. Upstream spec changes reach
+      # the branch only through the Spec sync PR; a drift here means a PR merged without
+      # its regenerated output, and has to be fixed by another PR.
+      - name: Fail on generated drift
+        run: |
+          if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+            echo "::error::Building from the committed spec changed committed files. Regenerate (npm run build) and commit the result in a PR."
+            git status --porcelain --untracked-files=all
+            exit 1
+          fi
+
       - name: Unit Tests
         run: npm test
 
@@ -90,56 +102,6 @@ jobs:
       - name: Integration Tests
         run: npm run test:integration
 
-      - name: Snapshot Spec & Metadata
-        run: |
-          set -e
-          SPEC_DIR=external-spec/upstream/zeebe/gateway-protocol/src/main/proto/v2
-          # Deterministic hash over the whole spec directory (multi-file refs).
-          HASH=$(find "$SPEC_DIR" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f1)
-          SNAP=spec-snapshots/spec-${HASH}.tgz
-          mkdir -p spec-snapshots
-          if [ ! -f "$SNAP" ]; then
-            tar -czf "$SNAP" -C "$SPEC_DIR" .
-            echo "Created new spec snapshot: $SNAP"
-          else
-            echo "Spec snapshot already exists: $SNAP (no overwrite)"
-          fi
-          echo "spec snapshot: spec-snapshots/spec-${HASH}.tgz"
-
-      - name: Detect generated drift
-        id: detect
-        run: |
-          if git diff --quiet; then echo "changed=false" >> $GITHUB_OUTPUT; else echo "changed=true" >> $GITHUB_OUTPUT; fi
-
-      - name: Smoke GitHub OIDC token exchange for npm publish (before committing drift)
-        if: steps.detect.outputs.changed == 'true' && matrix.stack == 'simple'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # A read that dies mid-response (curl 56) is the registry having a bad
-          # moment, not the credentials being wrong, so it must not fail a release.
-          RETRY="--retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 10 --max-time 60"
-          REG=$(npm -s config get registry||:); REG=${REG%/}; : "${REG:=https://registry.npmjs.org}"
-          HOST=${REG#*://}; HOST=${HOST%%/*}
-          # shellcheck disable=SC2086  # $RETRY is a deliberately word-split flag list
-          ID=$(curl -fsS $RETRY -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:${HOST}" | jq -er .value)
-          PKG=$(jq -r '.name|@uri' package.json)
-          # shellcheck disable=SC2086  # $RETRY is a deliberately word-split flag list
-          RESP=$(curl -fsS $RETRY -H "Authorization: Bearer $ID" "$REG/-/npm/v1/oidc/token/exchange/package/$PKG" -d "")
-          TOKEN=$(echo "$RESP" | jq -er '.token')
-          echo "::add-mask::$TOKEN"
-          [ -n "$TOKEN" ]
-
-      - name: Commit generated artifacts (canonical)
-        if: steps.detect.outputs.changed == 'true' && matrix.stack == 'simple'
-        run: |
-          git config user.name 'github-actions'
-          git config user.email 'actions@github.com'
-          # Exclude workflow files from auto-format drift commits
-          git restore .github/workflows/release.yml || true
-          git add -A
-          git commit -m "fix(gen): regenerate artifacts"
-
       - name: Stop Integration Stack
         if: always()
         uses: camunda/sdk-infra/actions/stop-camunda@4a5d0b829353cadbfa7c23770e1a1010d4feb5c7 # v1
@@ -148,34 +110,12 @@ jobs:
           docker-dir: docker
           artifact-name: release-docker-logs-${{ matrix.node }}-${{ matrix.stack }}
 
-    outputs:
-      changed: ${{ steps.detect.outputs.changed }}
-
-  merge:
-    name: Fast-forward ${{ github.ref_name }} (if drift)
-    needs: generate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          fetch-depth: 0
-
-      - name: Fast-forward ${{ github.ref_name }}
-        if: needs.generate.outputs.changed == 'true'
-        run: |
-          set -e
-          # Generation committed directly on the triggering branch by pushing from the action runner; no staging branch
-          echo "Drift committed during generate; ${{ github.ref_name }} already updated."
-
-      - name: No drift – skip fast-forward
-        if: needs.generate.outputs.changed != 'true'
-        run: echo "No generated drift detected; fast-forward skipped."
 
   # Builds the newest api-break-approved merge's type declarations for the publish job's API
   # gate. Historical code is built here, without publishing credentials, never in publish.
   api-compat-baselines:
     name: Stage approved API baselines
-    needs: merge
+    needs: generate
     if: startsWith(github.ref_name, 'stable/')
     runs-on: ubuntu-latest
     permissions:
@@ -218,15 +158,15 @@ jobs:
 
   publish:
     name: Version & Publish (${{ github.ref_name }})
-    needs: [security-gate, merge, api-compat-baselines]
+    needs: [security-gate, generate, api-compat-baselines]
     # api-compat-baselines is skipped on main; publish must still run there.
     # !cancelled() would also let publish run past a failed or skipped gate, so require it.
-    if: ${{ !cancelled() && needs.security-gate.result == 'success' && needs.merge.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.api-compat-baselines.result) }}
+    if: ${{ !cancelled() && needs.security-gate.result == 'success' && needs.generate.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.api-compat-baselines.result) }}
     runs-on: ubuntu-latest
     steps:
-      # The release pushes directly to a ruleset-protected branch. GITHUB_TOKEN can never
-      # bypass a ruleset (the GitHub Actions app is not an eligible bypass actor), so the
-      # push is made as camunda-sdk-automation, which is registered as one.
+      # Nothing is pushed to the branch: semantic-release only pushes the release tag and
+      # its note. The App token (camunda-sdk-automation) creates them, the GitHub release
+      # and the success comments.
       - name: Import secrets
         id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
@@ -302,25 +242,17 @@ jobs:
             echo "version=$VER" >> $GITHUB_OUTPUT
           fi
 
-      - name: Bump version & regenerate artifacts
+      # The version exists only in this workspace: package.json and src/runtime/version.ts
+      # are stamped here and never committed (tag-only releases, camunda/sdk-infra#157).
+      # The build regenerates from the committed spec, which the generate job has already
+      # shown reproduces every committed file, so the API reports still match.
+      - name: Stamp version & build
         if: steps.next_version.outputs.publish_needed == 'true'
         run: |
           npm version ${{ steps.next_version.outputs.version }} --no-git-tag-version
-          # Check the API surface against the committed spec sources FIRST:
-          # `npm run build` re-fetches the upstream spec, and generate:local
-          # wipes dist/. Finishing with the full build keeps publish artifacts
-          # (dist/index.js, dist/index.cjs, ...) complete.
-          npm run generate:local
+          npm run build
           npm run build:types
           npm run api:check
-          npm run build
-          # The fetching build above can move the public declarations with the
-          # upstream spec. Refresh the API reports from the FINAL build so the
-          # release commit below records reports that match the declarations it
-          # ships — otherwise it commits changed inputs (external-spec/,
-          # src/gen/) with stale reports, and the next PR's committed-input API
-          # check fails on drift it did not cause.
-          npm run api:update
 
       - name: Download approved API baselines
         if: steps.next_version.outputs.publish_needed == 'true' && needs.api-compat-baselines.outputs.artifact-id != ''
@@ -371,66 +303,35 @@ jobs:
           tar -czf "$OUT" package.json src/runtime/version.ts src/gen dist
           echo "Prepared $OUT"
 
-      - name: Commit version bump & regenerated artifacts
-        id: bump
-        if: steps.next_version.outputs.publish_needed == 'true'
-        env:
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-          REF: ${{ github.ref_name }}
-        run: |
-          git config user.name "${APP_SLUG}[bot]"
-          git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
-          git add -A
-          # [skip ci] is required: unlike GITHUB_TOKEN, a GitHub App token re-triggers
-          # workflows, so without it this push would start another release run.
-          git commit -m "chore(release): v${{ steps.next_version.outputs.version }} [skip ci]"
-          set +e
-          PUSH_OUT=$(git push --porcelain origin "HEAD:${REF}" 2>&1)
-          PUSH_RC=$?
-          set -e
-          echo "$PUSH_OUT"
-          if [ "$PUSH_RC" -eq 0 ]; then exit 0; fi
-          # Only a ref-update rejection because the branch moved (non-fast-forward /
-          # fetch first) can mean "superseded". Permission or branch-rule rejections
-          # must fail the release even if the branch advanced meanwhile.
-          MOVED_REJECT=false
-          if printf '%s\n' "$PUSH_OUT" | grep -Eq '^!.*\[rejected\] \((fetch first|non-fast-forward)\)'; then
-            MOVED_REJECT=true
-          fi
-          # Superseded: PRs merged while this run built and tested. The release must be
-          # exactly the commit this run tested and scanned, so never rebase onto the newer
-          # commits. Their push started a newer run (queued behind this one by the
-          # concurrency group), which releases everything, so stand down.
-          git fetch --quiet origin "refs/heads/${REF}"
-          REMOTE=$(git rev-parse FETCH_HEAD)
-          LOCAL=$(git rev-parse HEAD)
-          if [ "$REMOTE" = "$LOCAL" ]; then
-            # The push landed but its acknowledgement was lost: the bump is on the
-            # remote, so carry on and publish (its [skip ci] queues no other run).
-            echo "::warning::Push to ${REF} reported failure, but ${REF} is at this run's bump commit ${LOCAL:0:10}; continuing."
-            exit 0
-          fi
-          if [ "$MOVED_REJECT" = true ] && [ "$REMOTE" != "$GITHUB_SHA" ] && ! git merge-base --is-ancestor "$LOCAL" "$REMOTE" && git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE"; then
-            echo "::notice title=Release superseded::${REF} moved from ${GITHUB_SHA:0:10} to ${REMOTE:0:10} during this run. Nothing was published; the run for the newer commit releases these changes."
-            echo "superseded=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "::error::Push to ${REF} failed and ${REF} has not moved past ${GITHUB_SHA:0:10} (remote ${REMOTE:0:10})."
-          exit 1
-
+      # When the branch has moved on since this run started, semantic-release stands down
+      # (it logs "the local branch is behind the remote one") and exits 0: the run for the
+      # newer commit releases instead. Whether it published is read from the tag it pushes.
       - name: Publish (semantic-release)
-        if: steps.next_version.outputs.publish_needed == 'true' && steps.bump.outputs.superseded != 'true'
+        id: release
+        if: steps.next_version.outputs.publish_needed == 'true'
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
           NPM_CONFIG_PROVENANCE: true
-        run: NODE_AUTH_TOKEN="" npx semantic-release
+          VERSION: ${{ steps.next_version.outputs.version }}
+        run: |
+          set -euo pipefail
+          NODE_AUTH_TOKEN="" npx semantic-release
+          # Looked up on its own line so that a failed lookup fails the step (set -e does
+          # not apply inside an if condition); only an empty result means no release.
+          tag="$(git ls-remote --tags --exit-code origin "refs/tags/v${VERSION}" || [ $? -eq 2 ])"
+          if [ -n "$tag" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Release superseded::${GITHUB_REF_NAME} moved on during this run, so nothing was published; the run for the newer commit releases these changes."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build Docs
-        if: github.ref_name == 'main' && steps.bump.outputs.superseded != 'true'
+        if: github.ref_name == 'main' && steps.release.outputs.published == 'true'
         run: npm run docs:api
 
       - name: Deploy Docs
-        if: github.ref_name == 'main' && steps.bump.outputs.superseded != 'true'
+        if: github.ref_name == 'main' && steps.release.outputs.published == 'true'
         uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
         with:
           folder: docs
@@ -448,7 +349,7 @@ jobs:
       published_version: ${{ steps.next_version.outputs.version }}
       # 'false' when superseded, so post-release-smoke does not wait for a version that
       # was never published.
-      publish_needed: ${{ steps.next_version.outputs.publish_needed == 'true' && steps.bump.outputs.superseded != 'true' }}
+      publish_needed: ${{ steps.release.outputs.published == 'true' }}
 
   post-release-smoke:
     name: Post-release smoke test
@@ -521,7 +422,7 @@ jobs:
           artifact-name: post-release-smoke-docker-logs
 
   notify-release-failure:
-    needs: [security-gate, generate, merge, api-compat-baselines, publish, post-release-smoke]
+    needs: [security-gate, generate, api-compat-baselines, publish, post-release-smoke]
     if: ${{ always() && contains(needs.*.result, 'failure') }}
     # Read the run's jobs and logs, and check out sdk-infra's message builder,
     # so the Slack message says what failed.

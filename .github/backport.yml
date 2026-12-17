@@ -1,0 +1,24 @@
+# Generation settings, read from each branch by camunda/sdk-infra's sdk-spec-sync.yml
+# (schema: https://github.com/camunda/sdk-infra/blob/main/schema/backport.schema.json).
+# This repo backports with its own .github/workflows/backport.yml, which does not read
+# this file: keep generated-paths in step with DERIVED and GENERATED in
+# scripts/check-derived-paths.sh.
+language: js
+
+# Files derived from the committed spec or the generator. A spec-sync pull request may
+# change only these (and the spec-refresh-artifacts in .github/sdk-agent.yml).
+generated-paths:
+  - external-spec
+  - branding/branding-metadata.json
+  - json-body-assertions
+  - src/gen
+  - src/facade/operations.gen.ts
+  # The generator creates a scaffold here for each new operation and rewrites the
+  # manifest; it never overwrites an existing test.
+  - tests-integration/methods
+  # API Extractor reports: they follow the generated declarations.
+  - etc
+
+# Regenerates from the committed spec (no upstream fetch), then refreshes the API
+# reports from the new declarations.
+regenerate: npm run generate && npm run build:types && npm run api:update

@@ -1,3 +1,7 @@
+> **This file is no longer updated.** Release notes for later versions are on
+> [GitHub Releases](https://github.com/camunda/orchestration-cluster-api-js/releases):
+> releases no longer commit to the release branch (camunda/sdk-infra#157).
+
 # [11.0.0-alpha.51](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.50...v11.0.0-alpha.51) (2026-12-17)
 
 
