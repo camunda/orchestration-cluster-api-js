@@ -132,7 +132,7 @@ describe('initiating calls on 429/503', () => {
         const fetch = sequence([() => problem(status)]);
         const c = client(fetch, extra as any);
         const err: any = await c
-          .createProcessInstance({ processDefinitionId: 'p' }, callOpts as any)
+          .createProcessInstance({ processDefinitionId: 'p' } as any, callOpts as any)
           .then(
             () => undefined,
             (e: any) => e
