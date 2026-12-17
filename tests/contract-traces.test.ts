@@ -149,8 +149,10 @@ const retry: Machine<null> = {
             isRetryable: K.isRetryableStatus(e.status),
             isBackpressure: K.isBackpressureStatus(e.status),
             // Status-only view of the kernel's applied/unknown split (request assumed sent).
-            notApplied: K.isJobCommandRetryable(e.status, true),
-            outcomeUnknown: K.isJobCommandOutcomeUnknown(e.status, true),
+            // Status 0 is a transport error, which carries no status-only classification:
+            // whether it was applied depends on `requestSent` (see `classifyJobCommand`).
+            notApplied: e.status !== 0 && K.isJobCommandRetryable(e.status, true),
+            outcomeUnknown: e.status !== 0 && K.isJobCommandOutcomeUnknown(e.status, true),
           },
         };
       case 'classifyJobCommand':
@@ -181,6 +183,8 @@ const retry: Machine<null> = {
             fenced: e.fenced,
             sawUnknown: e.sawUnknown,
             withinCutoff: e.withinCutoff,
+            idempotent: e.idempotent,
+            retryUnknownOutcome: e.retryUnknownOutcome,
           }),
         };
       default:
@@ -227,6 +231,8 @@ const httpGate: Machine<K.HttpGateState> = {
         return { state: K.onHttpBackpressure(s, e.nowMs), output: {} };
       case 'healthy':
         return { state: K.onHttpHealthy(s, e.nowMs), output: {} };
+      case 'floorBackoff':
+        return { state: s, output: K.httpGateFloorBackoff(s) };
       default:
         return unknownEvent('httpGate', e.type);
     }
@@ -394,6 +400,7 @@ const initiation: Machine<InitiationState> = {
             maxDelayMs: i.maxDelayMs,
             sawUnknown: e.sawUnknown,
             retryBackpressure: e.retryBackpressure,
+            retryUnknownOutcome: e.retryUnknownOutcome,
           }),
         };
       default:
@@ -461,7 +468,6 @@ const KNOWN_FAILURES: Record<string, Record<string, string>> = {
     'steady-trickle-of-backpressure-recovers': PART_B,
   },
   'retry.json': {
-    'status-classification': PART_C,
     'create-504-no-retry': PART_C,
     'create-502-no-retry': PART_C,
     'create-500-outcome-unknown': PART_C,

@@ -234,6 +234,10 @@ export interface StepArgs {
   sawUnknown?: boolean;
   /** Now is before `deadline - leaseMarginMs` and the `within-lease` switch is on. */
   withinCutoff?: boolean;
+  /** The call is safe to repeat (search / get). Not yet used by the decision (issue 1051). */
+  idempotent?: boolean;
+  /** The caller opted in to retrying unknown outcomes. Not yet used by the decision (issue 1051). */
+  retryUnknownOutcome?: boolean;
 }
 
 export interface RetryDecision {
@@ -571,6 +575,29 @@ function maybeRecover(gate: HttpGateState, nowMs: number): HttpGateState {
 
 export function onHttpHealthy(g: HttpGateState, nowMs: number): HttpGateState {
   return maybeRecover(g, nowMs);
+}
+
+const FLOOR_BACKOFF_BASE_MS = 100;
+const FLOOR_BACKOFF_MAX_MS = 2000;
+
+/**
+ * Extra pacing while the capped gate sits at its floor: the wait range grows with each
+ * consecutive backpressure event and is zero while unlimited, above the floor, or healthy.
+ */
+export function httpGateFloorBackoff(g: HttpGateState): {
+  atFloor: boolean;
+  minMs: number;
+  maxMs: number;
+} {
+  if (gateIsUnlimited(g) || g.permitsMax > g.floor || g.consecutive <= 0) {
+    return { atFloor: false, minMs: 0, maxMs: 0 };
+  }
+  const maxMs = retryDelayMs(
+    Math.max(1, g.consecutive - 2),
+    FLOOR_BACKOFF_BASE_MS,
+    FLOOR_BACKOFF_MAX_MS
+  );
+  return { atFloor: true, minMs: idiv(maxMs, 2), maxMs };
 }
 
 export function gateIsUnlimited(g: HttpGateState): boolean {
@@ -1136,6 +1163,7 @@ export function initiationStep(args: {
   maxDelayMs: number;
   sawUnknown?: boolean;
   retryBackpressure?: boolean;
+  retryUnknownOutcome?: boolean;
 }): RetryDecision {
   if (isBackpressureStatus(args.status) && !args.retryBackpressure) {
     return {
@@ -1154,5 +1182,6 @@ export function initiationStep(args: {
     baseMs: args.baseMs,
     maxDelayMs: args.maxDelayMs,
     sawUnknown: args.sawUnknown,
+    retryUnknownOutcome: args.retryUnknownOutcome,
   });
 }
