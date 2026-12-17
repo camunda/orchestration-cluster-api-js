@@ -3542,6 +3542,12 @@ class CamundaClientBase extends CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "modifyProcessInstancesBatchOperationInput" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "modifyProcessInstancesBatchOperation$1" needs to be exported by the entry point index.d.ts
     modifyProcessInstancesBatchOperation(input: modifyProcessInstancesBatchOperationInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof modifyProcessInstancesBatchOperation$1>>;
+    // Warning: (ae-forgotten-export) The symbol "OpenJobStreamOptions" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "JobStream" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "EnrichedActivatedJob" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "createJobWorker"
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "stopAllWorkers"
+    openJobStream(options?: OpenJobStreamOptions): Promise<JobStream<EnrichedActivatedJob>>;
     // Warning: (ae-forgotten-export) The symbol "pauseClusterExportingInput" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "pauseClusterExporting$1" needs to be exported by the entry point index.d.ts
     pauseClusterExporting(input: pauseClusterExportingInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof pauseClusterExporting$1>>;
@@ -4817,7 +4823,7 @@ interface ClientMeta {
 }
 
 // @public (undocumented)
-interface ClientOptions$1 {
+interface ClientOptions {
     // (undocumented)
     baseUrl?: string;
     // Warning: (ae-forgotten-export) The symbol "ResponseStyle" needs to be exported by the entry point index.d.ts
@@ -5382,11 +5388,11 @@ interface Config$1 {
     responseValidator?: (data: unknown) => Promise<unknown>;
 }
 
-// Warning: (ae-forgotten-export) The symbol "ClientOptions$1" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "ClientOptions" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "Config$1" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-interface Config<T extends ClientOptions$1 = ClientOptions$1> extends Omit<RequestInit, 'body' | 'headers' | 'method'>, Config$1 {
+interface Config<T extends ClientOptions = ClientOptions> extends Omit<RequestInit, 'body' | 'headers' | 'method'>, Config$1 {
     baseUrl?: T['baseUrl'];
     fetch?: typeof fetch;
     next?: never;
@@ -12900,6 +12906,53 @@ type JobStateExactMatch = JobStateEnum;
 type JobStateFilterProperty = JobStateExactMatch | AdvancedJobStateFilter;
 
 // @public
+interface JobStream<Job = any> {
+    close(): void;
+    readonly isOpen: boolean;
+    readonly leaseSupported: boolean;
+    // Warning: (ae-forgotten-export) The symbol "JobStreamSubscribeOptions" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "JobSubscription" needs to be exported by the entry point index.d.ts
+    subscribe(options: JobStreamSubscribeOptions<Job>): JobSubscription<Job>;
+    // Warning: (ae-forgotten-export) The symbol "JobStreamTransport" needs to be exported by the entry point index.d.ts
+    readonly transport: JobStreamTransport;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "transport"
+    readonly unavailableReason?: string;
+}
+
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobStream"
+//
+// @public
+interface JobStreamSubscribeOptions<Job = any> {
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobSubscription"
+    credits?: number;
+    fetchVariable?: string[];
+    onJob?: (job: Job) => void;
+    timeout?: number;
+    type: string;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobStream"
+    withLease?: boolean;
+    worker?: string;
+}
+
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobStream"
+//
+// @public
+type JobStreamTransport = 'falcon' | 'unavailable';
+
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobStream"
+//
+// @public
+interface JobSubscription<Job = any> extends AsyncIterable<Job> {
+    readonly closed: boolean;
+    readonly credits: number;
+    readonly delivered: number;
+    grant(n: number): void;
+    revoke(): void;
+    readonly type: string;
+    unsubscribe(): void;
+}
+
+// @public
 type JobTimeSeriesStatisticsFilter = {
     from: string;
     to: string;
@@ -13969,6 +14022,11 @@ type OffsetPagination = {
 
 // @public (undocumented)
 type OmitKeys<T, K> = Pick<T, Exclude<keyof T, K>>;
+
+// @public
+interface OpenJobStreamOptions {
+    connectTimeoutMs?: number;
+}
 
 // @public
 interface OperationOptions {
@@ -22731,12 +22789,6 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "Secret" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "AuthStrategy" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ValidationMode$1" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "SerializerOptions" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "ArrayStyle" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "ObjectStyle" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "StreamEvent" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "Middleware" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "ResolvedRequestOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "SortOrderEnum" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "AgentDefinitionSearchQuerySortRequest" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "AgentDefinitionFilter" needs to be exported by the entry point index.d.ts
@@ -23398,13 +23450,19 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "VariableSearchQuery" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "VariableKeyWritable" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "VariableResult" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "SerializerOptions" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "ArrayStyle" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "ObjectStyle" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "StreamEvent" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "Middleware" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "ResolvedRequestOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ClientMeta" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "BackpressureSeverity" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "HttpRetryPolicy" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "JobFailureOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ClientCallJobContext" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "activateAdHocSubProcessActivitiesPathParam_adHocSubProcessInstanceKey" needs to be exported by the entry point index.d.ts
@@ -23624,7 +23682,6 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "EnrichedActivatedJobOf" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ActivatedJobResultWithJobLeaseToken" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ActivatedJobResultWithoutJobLeaseToken" needs to be exported by the entry point index.d.ts
-// (ae-forgotten-export) The symbol "EnrichedActivatedJob" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "CamundaOptions" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)

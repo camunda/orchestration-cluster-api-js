@@ -195,7 +195,7 @@ const materialDigests = new WeakMap<object, string>();
  * renewed in place keep the same paths, so the settings alone would not change; REST re-reads
  * them for a new configuration object, and Falcon must notice the same rotation.
  */
-function tlsFingerprint(cfg: ReturnType<FalconSelectionClient['getConfig']>): string {
+export function tlsFingerprint(cfg: ReturnType<FalconSelectionClient['getConfig']>): string {
   if (!cfg.mtls) return '-';
   let material: MtlsMaterial | undefined;
   try {
@@ -338,7 +338,7 @@ export async function detectNano(
  * (credential lookup, module load) that might never settle: it fires even when the client's
  * clock is pinned.
  */
-async function within<T>(
+export async function within<T>(
   p: Promise<T>,
   ms: number,
   fallback: () => T | Promise<T>,

@@ -700,6 +700,37 @@ async function _readmeWorkerTransport() {
   //#endregion ReadmeWorkerTransport
 }
 
+async function _readmeJobStream() {
+  const client = createCamundaClient();
+  //#region ReadmeJobStream
+  const stream = await client.openJobStream();
+  if (stream.transport === 'unavailable') {
+    // No Falcon on this server: keep your own activateJobs loop.
+    console.log(stream.unavailableReason);
+  } else {
+    // One socket, several job types, one capacity the host schedules itself.
+    const payment = stream.subscribe({
+      type: 'payment',
+      timeout: 30_000,
+      withLease: stream.leaseSupported,
+      onJob: async (job) => {
+        await job.complete({ paid: true });
+        payment.grant(1); // the freed slot goes back to 'payment'
+      },
+    });
+    const shipping = stream.subscribe({ type: 'shipping', timeout: 30_000 });
+    payment.grant(2); // the server may push at most 2 'payment' jobs
+    shipping.grant(1);
+    for await (const job of shipping) {
+      await job.complete();
+      shipping.revoke(); // pause 'shipping' without closing the socket
+      break;
+    }
+    stream.close();
+  }
+  //#endregion ReadmeJobStream
+}
+
 // ---------------------------------------------------------------------------
 // Deterministic Time
 // ---------------------------------------------------------------------------
