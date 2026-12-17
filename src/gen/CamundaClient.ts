@@ -6,8 +6,14 @@ import type { ActivatedJobResultWithJobLeaseToken, ActivatedJobResultWithoutJobL
 import { type AuthProvider, CamundaCore, type CamundaOptions } from '../runtime/camundaCore';
 import { type CancelablePromise, toCancelable } from '../runtime/cancelable';
 import { closeFalconTransport } from '../runtime/falcon/selection';
+import {
+  closeJobStreams,
+  type JobStream,
+  type OpenJobStreamOptions,
+  openJobStream as openFalconJobStream,
+} from '../runtime/falcon/jobStream';
+import { enrichActivatedJob, EnrichedActivatedJob, EnrichedActivatedJobOf } from '../runtime/jobActions';
 import { JobWorker, type JobWorkerConfig } from '../runtime/jobWorker';
-import { EnrichedActivatedJob, EnrichedActivatedJobOf } from '../runtime/jobActions';
 import type { OperationOptions } from '../runtime/retry';
 import { installSearchPagination, type WithSearchPagination } from '../runtime/searchPagination';
 import { ThreadedJobWorker, type ThreadedJobWorkerConfig } from '../runtime/threadedJobWorker';
@@ -118,6 +124,33 @@ export class CamundaClientBase extends CamundaCore {
     }
     // Close the client's Falcon connection (job workers on CAMUNDA_WORKER_TRANSPORT=auto|falcon).
     closeFalconTransport(this);
+    // And every low-level job stream opened with openJobStream().
+    closeJobStreams(this);
+  }
+
+  /**
+   * Open a low-level Falcon job stream (Nano): one WebSocket carrying several job-type
+   * subscriptions whose credits the caller grants and revokes itself. For hosts that schedule
+   * one capacity across many job types; most applications want {@link createJobWorker}.
+   *
+   * Independent of `CAMUNDA_WORKER_TRANSPORT` (which governs job workers). Never rejects for a
+   * server without Falcon: check `stream.transport` and fall back to your own `activateJobs`
+   * loop when it is `'unavailable'`. Closed by {@link stopAllWorkers} or `stream.close()`.
+   */
+  openJobStream(
+    options?: OpenJobStreamOptions
+  ): Promise<JobStream<import('../runtime/jobActions').EnrichedActivatedJob>> {
+    return openFalconJobStream(
+      this as any,
+      (raw, commands) =>
+        enrichActivatedJob(
+          raw as any,
+          commands as any,
+          this.logger().scope(`job:${String(raw.jobKey)}`),
+          this.clock
+        ),
+      options
+    ) as Promise<JobStream<import('../runtime/jobActions').EnrichedActivatedJob>>;
   }
 
   /** Get or lazily create the shared thread pool for threaded job workers. */
