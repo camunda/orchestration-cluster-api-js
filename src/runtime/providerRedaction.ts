@@ -126,11 +126,23 @@ export class ProviderRedaction {
       // `client._fetch`) carry provider headers too: pin the known provider values they hold.
       if (!pinned && this.#active()) {
         const vals = this.#providerValuesIn(input, init);
+        // Malformed headers (e.g. a provider value with a control character, or a name that
+        // embeds a credential): the platform's validation error would quote them verbatim and
+        // they cannot be matched as known values, so refuse with a fixed message and no cause.
+        if (vals === undefined) throw ProviderRedaction.#invalidHeadersError();
         if (vals.length) pinned = vals;
       }
       if (pinned) this.#acquirePins(pinned);
       try {
-        if (!pinned) return await inner(input, init);
+        if (!pinned) {
+          if (!this.#active()) return await inner(input, init);
+          // A provider is set: a transport error may still echo a credential (window values).
+          try {
+            return await inner(input, init);
+          } catch (e) {
+            throw ProviderRedaction.#redactErrorChain(e, this.#redactor());
+          }
+        }
         // Redact everything derived from this request while its values are still pinned:
         // after release, window eviction could leave an echoed credential unredacted in a
         // transport error or an error body that is parsed and logged later.
@@ -452,9 +464,11 @@ export class ProviderRedaction {
     return values;
   }
   /** Known provider secret variants present in a request's headers (Request input and init). */
-  #providerValuesIn(input: any, init?: any): string[] {
+  /** `undefined` when the headers cannot be parsed (invalid name or value). */
+  #providerValuesIn(input: any, init?: any): string[] | undefined {
     const known = this.#knownProviderSecrets();
     const out: string[] = [];
+    let bad = false;
     const scan = (h: unknown) => {
       try {
         if (!h) return;
@@ -463,11 +477,15 @@ export class ProviderRedaction {
             if (known.includes(x) && !out.includes(x)) out.push(x);
         });
       } catch {
-        /* unreadable headers */
+        bad = true;
       }
     };
     if (input instanceof Request) scan(input.headers);
     scan(init?.headers);
-    return out;
+    return bad ? undefined : out;
+  }
+  /** Fixed-message refusal for headers the platform rejects; carries no cause or raw input. */
+  static #invalidHeadersError(): TypeError {
+    return new TypeError('request has an invalid header name or value; request refused');
   }
 }
