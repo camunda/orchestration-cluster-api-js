@@ -3,7 +3,7 @@
     "sourceRepo": "https://github.com/camunda/camunda",
     "commit": "local",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "f0fc459dc85745e6eef4651d187c690ec3846d12bc582d6d9366bc6acb4f064f"
+    "specSha256": "4c955081c8a512967e8fd6211d29ac9521580a2914b921b89f998e335fa32593"
   },
   "responses": [
     {
@@ -4187,6 +4187,11 @@
                         "type": "number"
                       },
                       {
+                        "name": "processName",
+                        "type": "string",
+                        "nullable": true
+                      },
+                      {
                         "name": "resourceName",
                         "type": "string"
                       },
@@ -7934,6 +7939,10 @@
           },
           {
             "name": "processInstanceKey",
+            "type": "string"
+          },
+          {
+            "name": "processName",
             "type": "string"
           },
           {
