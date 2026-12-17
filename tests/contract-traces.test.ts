@@ -250,7 +250,8 @@ const httpGate: Machine<K.HttpGateState> = {
     // Project every other field the trace expects too, so a field the kernel lacks shows up
     // as a kernel mismatch (undefined) rather than being silently dropped by the adapter.
     for (const k of Object.keys(expected)) {
-      if (!(k in out) && k !== 'generationIfAbsent') out[k] = (s as Record<string, unknown>)[k];
+      if (!(k in out) && k !== 'generationIfAbsent')
+        out[k] = (s as unknown as Record<string, unknown>)[k];
     }
     return out;
   },
