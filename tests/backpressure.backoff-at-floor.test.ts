@@ -13,32 +13,24 @@ function driveToFloorSevere(bp: BackpressureManager) {
 }
 
 describe('Backoff-at-floor', () => {
-  it('escalates backoff when at floor with severe severity', () => {
+  // The kernel's Gate_Floor_Backoff: base doubled per consecutive signal, capped.
+  const expected = (consecutive: number, base: number, cap: number) =>
+    Math.min(cap, base * 2 ** (consecutive - 1));
+
+  it('doubles backoff per consecutive signal at the floor (kernel Gate_Floor_Backoff)', () => {
     const time = 0;
     const bp = new BackpressureManager({
       now: () => time,
       sleep: async () => {},
-      config: {
-        backoffInitialMs: 25,
-        backoffMaxMs: 2000,
-        backoffEscalate: 2.0,
-      },
+      config: { backoffInitialMs: 1, backoffMaxMs: 100_000 },
     });
 
     driveToFloorSevere(bp);
-
-    // First backpressure at floor should set initial backoff
-    expect(bp.getState().backoffMs).toBe(25);
-
-    // Additional backpressure at floor should double it
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(50);
-
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(100);
-
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(200);
+    for (let i = 0; i < 4; i++) {
+      const { consecutive, backoffMs } = bp.getState();
+      expect(backoffMs).toBe(expected(consecutive, 1, 100_000));
+      bp.recordBackpressure();
+    }
   });
 
   it('caps backoff at backoffMaxMs', () => {
@@ -168,28 +160,31 @@ describe('Backoff-at-floor', () => {
     expect(bp.getState().backoffMs).toBe(0);
   });
 
-  it('acquire delays by backoffMs when at floor', async () => {
+  it('acquire sleeps within the kernel floor-backoff range when at floor', async () => {
     const time = 0;
-    let sleptMs = 0;
+    const slept: number[] = [];
+    let draw = 0.999_999;
     const bp = new BackpressureManager({
       now: () => time,
       sleep: async (ms) => {
-        sleptMs += ms;
+        slept.push(ms);
       },
+      random: { next: () => draw },
     });
 
     driveToFloorSevere(bp);
     const backoff = bp.getState().backoffMs;
     expect(backoff).toBeGreaterThan(0);
 
-    // Acquire should call sleep with the backoff delay
+    // Top of the range: the full delay.
     const permit = await bp.acquire();
-    expect(sleptMs).toBe(backoff);
+    expect(slept).toEqual([backoff]);
 
-    // Release and acquire again — should sleep again
+    // Bottom of the range: equal jitter, half the delay (rounded up).
     bp.release(permit);
+    draw = 0;
     await bp.acquire();
-    expect(sleptMs).toBe(backoff * 2);
+    expect(slept).toEqual([backoff, backoff - Math.floor(backoff / 2)]);
   });
 
   it('acquire skips sleep when backoffMs is 0', async () => {
@@ -210,31 +205,18 @@ describe('Backoff-at-floor', () => {
     expect(sleptMs).toBe(0);
   });
 
-  it('uses default backoff constants (25ms initial, 2000ms max, 2x escalation)', () => {
+  it('uses default backoff constants (25ms base, 2000ms cap)', () => {
     const bp = new BackpressureManager({
       now: () => 0,
       sleep: async () => {},
     });
 
     driveToFloorSevere(bp);
-    expect(bp.getState().backoffMs).toBe(25);
-
-    // Escalation: 25 → 50 → 100 → 200 → 400 → 800 → 1600 → 2000 (capped)
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(50);
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(100);
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(200);
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(400);
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(800);
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(1600);
-    bp.recordBackpressure();
+    for (let i = 0; i < 10; i++) {
+      const { consecutive, backoffMs } = bp.getState();
+      expect(backoffMs).toBe(expected(consecutive, 25, 2000));
+      bp.recordBackpressure();
+    }
     expect(bp.getState().backoffMs).toBe(2000); // capped
-    bp.recordBackpressure();
-    expect(bp.getState().backoffMs).toBe(2000); // stays capped
   });
 });

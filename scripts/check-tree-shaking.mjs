@@ -181,7 +181,9 @@ const FN = {
   // (204,823 B).
   // 203 KB: not retrying creates after an unknown outcome plus the `retryUnknownOutcome`
   // opt-in (#1051), on top of the kernel sync above, took the core to ~202.5 KB (207,386 B).
-  coreBudget: 203 * 1024,
+  // 205 KB: adopting Ada's http_gate kernel (#1052: recovery windows, floor backoff, forwarded
+  // client random source) on top of #1050 and #1051 took the core to ~204.3 KB (209,247 B).
+  coreBudget: 205 * 1024,
   opBudget: 96 * 1024,
 };
 

@@ -206,6 +206,10 @@ const GATE_STATE_KEYS = [
   'healthySinceMs',
   'hasHealthySince',
   'generation',
+  'windowBackpressure',
+  'windowHealthy',
+  'lastOutcomeMs',
+  'hasLastOutcome',
 ] as const;
 
 const httpGate: Machine<K.HttpGateState> = {
@@ -229,7 +233,7 @@ const httpGate: Machine<K.HttpGateState> = {
       case 'healthy':
         return { state: K.onHttpHealthy(s, e.nowMs), output: {} };
       case 'floorBackoff':
-        return { state: s, output: K.httpGateFloorBackoff(s) };
+        return { state: s, output: K.gateFloorBackoff(s) };
       default:
         return unknownEvent('httpGate', e.type);
     }
@@ -431,39 +435,9 @@ function normalizeExpectedState(file: string, st: Record<string, any>): Record<s
 
 // Reviewed exception list: cases that fail against the current kernel for a known reason.
 // Each runs as `it.fails`, so a case that starts passing fails the replay until its entry is
-// removed here. Only the two issues below may appear on this list.
-//
-// https://github.com/camunda/orchestration-cluster-api-js/issues/1052 (part B): adopt Ada's http_gate kernel. The gate state at the
-// pinned commit has new fields and new transitions this kernel does not have yet.
-const PART_B = 'https://github.com/camunda/orchestration-cluster-api-js/issues/1052';
-const KNOWN_FAILURES: Record<string, Record<string, string>> = {
-  'http_gate.json': {
-    'unlimited-acquire-is-free': PART_B,
-    'first-backpressure-bootstraps-then-soft-scales': PART_B,
-    'three-events-escalate-to-severe': PART_B,
-    'scale-never-below-floor': PART_B,
-    'capped-acquire-refuses-when-full': PART_B,
-    'observe-only-never-caps': PART_B,
-    'additive-recovery-while-window-unjudged': PART_B,
-    'sustained-healthy-returns-to-unlimited': PART_B,
-    'backpressure-resets-healthy-timer': PART_B,
-    'lone-signal-keeps-healthy-timer': PART_B,
-    'outstanding-unlimited-calls-count-after-cap': PART_B,
-    'scale-down-surplus-drains-before-admit': PART_B,
-    'release-never-underflows': PART_B,
-    'recovery-across-clock-wrap': PART_B,
-    'double-release-does-not-steal': PART_B,
-    'stale-generation-does-not-touch-next-epoch': PART_B,
-    'cap-reduction-preserves-occupancy': PART_B,
-    'floor-backoff-doubles-at-floor-then-clears': PART_B,
-    'floor-backoff-zero-while-unlimited-or-above-floor': PART_B,
-    'success-resets-consecutive-so-sparse-signals-stay-soft': PART_B,
-    'steady-trickle-of-backpressure-recovers': PART_B,
-  },
-  'initiation.json': {
-    // Create 504 with default settings now gives up (outcome unknown): see initiationStep.
-  },
-};
+// removed here. Empty since the http_gate kernel adoption
+// (https://github.com/camunda/orchestration-cluster-api-js/issues/1052): the whole corpus replays green.
+const KNOWN_FAILURES: Record<string, Record<string, string>> = {};
 
 describe('contract kernel — golden trace replay', () => {
   it('vendors every trace file in the pinned corpus', () => {
