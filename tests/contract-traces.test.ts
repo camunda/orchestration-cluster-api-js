@@ -436,11 +436,6 @@ function normalizeExpectedState(file: string, st: Record<string, any>): Record<s
 // https://github.com/camunda/orchestration-cluster-api-js/issues/1052 (part B): adopt Ada's http_gate kernel. The gate state at the
 // pinned commit has new fields and new transitions this kernel does not have yet.
 const PART_B = 'https://github.com/camunda/orchestration-cluster-api-js/issues/1052';
-// https://github.com/camunda/orchestration-cluster-api-js/issues/1051 (part C): ordinary calls (creates) that end with an unknown
-// outcome (502 / 504 / 500 / reset after send) give up instead of retrying, unless
-// `retryUnknownOutcome` is on; `classifyStatus` reports `notApplied` / `outcomeUnknown`.
-const PART_C = 'https://github.com/camunda/orchestration-cluster-api-js/issues/1051';
-
 const KNOWN_FAILURES: Record<string, Record<string, string>> = {
   'http_gate.json': {
     'unlimited-acquire-is-free': PART_B,
@@ -464,9 +459,6 @@ const KNOWN_FAILURES: Record<string, Record<string, string>> = {
     'floor-backoff-zero-while-unlimited-or-above-floor': PART_B,
     'success-resets-consecutive-so-sparse-signals-stay-soft': PART_B,
     'steady-trickle-of-backpressure-recovers': PART_B,
-  },
-  'retry.json': {
-    'create-504-opt-in-retried': PART_C,
   },
   'initiation.json': {
     // Create 504 with default settings now gives up (outcome unknown): see initiationStep.
