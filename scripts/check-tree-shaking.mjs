@@ -168,6 +168,11 @@ const FN = {
   // ~196 KB (200,756 B) with #4's changes.
   // 192 KB: fail-fast initiating calls on 429/503 with a typed BackpressureSdkError and the
   // CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE opt-in (#1023) took the core to ~191.2 KB.
+  // 200 KB (unchanged): #1028 moved the provider redaction out of CamundaCore into
+  // src/runtime/providerRedaction.ts. It cannot be loaded only when an authProvider is set:
+  // the redaction fetch layer is installed synchronously in the constructor and configure()
+  // (a provider can be added later), and this unsplit measurement inlines a dynamic import
+  // anyway. The core measures ~198 KB (202,784 B) after merging #1023.
   coreBudget: 200 * 1024,
   opBudget: 96 * 1024,
 };
