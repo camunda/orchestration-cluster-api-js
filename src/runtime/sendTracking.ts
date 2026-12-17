@@ -27,6 +27,42 @@ const uncertainSignals = new WeakSet<object>();
 // request interceptor, including authentication). A non-undefined result is thrown instead
 // of sending, so a job-command retry cannot cross its lease cutoff while interceptors wait.
 const sendGuards = new WeakMap<object, () => Error | undefined>();
+// Errors raised before the request could reach the transport (e.g. a failed credential
+// lookup in the auth interceptor). A status they carry is not an HTTP answer to this request.
+const preSendErrors = new WeakSet<object>();
+// AbortErrors raised by the transport after send while the caller's signal was NOT aborted
+// (e.g. a body-read timeout on a successful response): not a caller cancellation.
+const transportAborts = new WeakSet<object>();
+
+function chainHas(set: WeakSet<object>, err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let cur: unknown = err;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (set.has(cur)) return true;
+    seen.add(cur);
+    cur = (cur as any).cause;
+  }
+  return false;
+}
+
+/**
+ * Record that this error was raised before the request was handed to the transport.
+ * @internal
+ */
+export function markPreSend(err: unknown): void {
+  if (err && typeof err === 'object') preSendErrors.add(err);
+}
+
+/** True when the error (or a wrapped cause) was raised before the request was sent. */
+export function wasPreSendError(err: unknown): boolean {
+  return chainHas(preSendErrors, err);
+}
+
+/** True when the error is a transport abort after send, not a caller cancellation. */
+export function isTransportAbort(err: unknown): boolean {
+  return chainHas(transportAborts, err);
+}
+
 // Errors a send guard returned. The request they reject never reached the transport.
 const guardRejections = new WeakSet<object>();
 
@@ -184,6 +220,19 @@ export function installSendTracking(client: any): void {
       }
     }
     if (
+      error instanceof Error &&
+      error.name === 'AbortError' &&
+      callerSignal !== undefined &&
+      !callerSignal.aborted &&
+      request &&
+      typeof request === 'object' &&
+      sentRequests.has(request)
+    ) {
+      // The caller did not cancel: the transport aborted after send (e.g. a body-read
+      // timeout on a 2xx response), so the outcome is unknown, not cancelled.
+      transportAborts.add(error);
+    }
+    if (
       error &&
       typeof error === 'object' &&
       request &&
@@ -245,6 +294,7 @@ export function attemptMayHaveApplied(e: unknown): boolean {
   let cur: any = e;
   while (cur && typeof cur === 'object' && !seen.has(cur)) {
     if (cur.outcomeUnknown === true) return true;
+    if (preSendErrors.has(cur)) return false;
     const status = cur.status ?? cur.response?.status;
     if (typeof status === 'number') return status >= 500 && status !== 503;
     seen.add(cur);

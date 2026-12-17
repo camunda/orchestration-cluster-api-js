@@ -10,7 +10,7 @@ import {
 } from './contractKernel';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
-import { setSendGuard, wasSendAttempted } from './sendTracking';
+import { isTransportAbort, setSendGuard, wasPreSendError, wasSendAttempted } from './sendTracking';
 
 export interface RetryContext {
   attempt: number; // 1-based
@@ -212,12 +212,13 @@ export function initiationClassifier(
 /**
  * True when an error is a caller cancellation: a CancelSdkError, or an AbortError without an
  * HTTP status. A status-bearing AbortError is a transport body-read timeout after a response
- * arrived (see installSendTracking), not a cancellation.
+ * arrived (see installSendTracking), not a cancellation; neither is a transport abort after
+ * send while the caller's signal was not aborted (e.g. a body-read timeout on a 2xx).
  */
 export function isCallerCancellation(err: any): boolean {
   if (!err) return false;
   if (err.name === 'CancelSdkError') return true;
-  return err.name === 'AbortError' && statusOf(err) === undefined;
+  return err.name === 'AbortError' && statusOf(err) === undefined && !isTransportAbort(err);
 }
 
 /**
@@ -358,6 +359,9 @@ export function jobCommandHttpClassifier(err: any): RetryClassification {
  */
 export function isJobCommandOutcomeUnknown(err: any): boolean {
   if (!err) return false;
+  // Raised before the request reached the transport (e.g. a credential lookup that failed
+  // with its own 502/504): its status is not an answer to this request, so not applied.
+  if (wasPreSendError(err)) return false;
   const status = statusOf(err);
   if (status !== undefined) return status >= 500 && status !== 503;
   if (

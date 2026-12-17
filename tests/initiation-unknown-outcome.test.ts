@@ -202,3 +202,53 @@ describe('caller cancellation vs status-bearing abort', () => {
     expect(isCreateOutcomeUnknown(abort)).toBe(false);
   });
 });
+
+// A transport abort while reading a successful response body (caller never cancelled) is an
+// unknown outcome, not a cancellation; a failed credential lookup carrying a 5xx status never
+// reached the transport, so it is not an unknown outcome (#1060 review).
+const abortingBody = (): Response => {
+  const body = new ReadableStream({
+    start(c) {
+      c.error(Object.assign(new Error('body read timeout'), { name: 'AbortError' }));
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+};
+
+describe('create provenance: transport body aborts and pre-send failures', () => {
+  for (const [opId, { call, success }] of Object.entries(CALLS)) {
+    it(`${opId}: a 2xx body-read abort without caller cancel is outcome-unknown`, async () => {
+      const fetch = sequence([abortingBody]);
+      const err: any = await settle(call(client(fetch)));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(isOutcomeUnknownSdkError(err)).toBe(true);
+    });
+
+    it(`${opId}: a 2xx body-read abort is retried with the opt-in`, async () => {
+      const fetch = sequence([abortingBody, () => ok(success)]);
+      await call(client(fetch, { CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: true }));
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    for (const status of [500, 502, 504]) {
+      it(`${opId}: an auth lookup failing with ${status} is not an unknown outcome`, async () => {
+        for (const optIn of [false, true]) {
+          const fetch = sequence([() => ok(success)]);
+          const authErr = Object.assign(new Error('token endpoint failed'), { status });
+          const err: any = await settle(
+            call(
+              client(
+                fetch,
+                { CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: optIn },
+                { authProvider: { getAuthHeaders: async () => Promise.reject(authErr) } }
+              )
+            )
+          );
+          expect(fetch).not.toHaveBeenCalled();
+          expect(err).toBeTruthy();
+          expect(isOutcomeUnknownSdkError(err)).toBe(false);
+        }
+      });
+    }
+  }
+});
