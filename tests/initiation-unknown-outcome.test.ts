@@ -171,3 +171,34 @@ describe('non-idempotent creates after an unknown outcome', () => {
     expect(isOutcomeUnknownSdkError(err)).toBe(false);
   });
 });
+
+describe('create outcome classification edge cases (#1051 review)', () => {
+  for (const [opId, { call }] of Object.entries(CALLS)) {
+    it(`${opId}: 500 RESOURCE_EXHAUSTED only is a broker rejection, not an unknown outcome`, async () => {
+      for (const retries of [1, 3]) {
+        const fetch = sequence([() => problem(500, 'RESOURCE_EXHAUSTED')]);
+        const err = await settle(
+          call(client(fetch, { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: retries }))
+        );
+        expect(err).toBeTruthy();
+        expect(isOutcomeUnknownSdkError(err)).toBe(false);
+      }
+    });
+  }
+});
+
+describe('caller cancellation vs status-bearing abort', () => {
+  it('only a statusless AbortError or CancelSdkError is a caller cancellation', async () => {
+    const { isCallerCancellation, isCreateOutcomeUnknown } = await import('../src/runtime/retry');
+    const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
+    const abortWithStatus = (s: number) =>
+      Object.assign(new Error('body timeout'), { name: 'AbortError', status: s });
+    expect(isCallerCancellation(abort)).toBe(true);
+    expect(isCallerCancellation({ name: 'CancelSdkError' })).toBe(true);
+    for (const s of [502, 504]) {
+      expect(isCallerCancellation(abortWithStatus(s))).toBe(false);
+      expect(isCreateOutcomeUnknown(abortWithStatus(s))).toBe(true);
+    }
+    expect(isCreateOutcomeUnknown(abort)).toBe(false);
+  });
+});

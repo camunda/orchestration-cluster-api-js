@@ -36,6 +36,7 @@ import {
   executeWithHttpRetry,
   type HttpRetryPolicy,
   initiationClassifier,
+  isCallerCancellation,
   isCreateOutcomeUnknown,
   isInitiatingOperation,
   isInitiationBackpressureStatus,
@@ -818,7 +819,14 @@ export class CamundaCore {
           try {
             return await op();
           } catch (attemptErr) {
-            if (attemptMayHaveApplied(attemptErr)) earlierAttemptMayHaveApplied = true;
+            // Default-classified creates use the create classifier, so a broker rejection
+            // (500 RESOURCE_EXHAUSTED) does not count as a possibly-applied attempt.
+            if (
+              initiating && !classify
+                ? isCreateOutcomeUnknown(attemptErr)
+                : attemptMayHaveApplied(attemptErr)
+            )
+              earlierAttemptMayHaveApplied = true;
             throw attemptErr;
           }
         },
@@ -861,10 +869,7 @@ export class CamundaCore {
       if (
         initiating &&
         !classify &&
-        (isCreateOutcomeUnknown(e) ||
-          (earlierAttemptMayHaveApplied &&
-            e?.name !== 'AbortError' &&
-            e?.name !== 'CancelSdkError'))
+        (isCreateOutcomeUnknown(e) || (earlierAttemptMayHaveApplied && !isCallerCancellation(e)))
       ) {
         throw toOutcomeUnknownSdkError(e, { opId, attempts });
       }

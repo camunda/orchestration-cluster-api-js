@@ -210,13 +210,24 @@ export function initiationClassifier(
 }
 
 /**
+ * True when an error is a caller cancellation: a CancelSdkError, or an AbortError without an
+ * HTTP status. A status-bearing AbortError is a transport body-read timeout after a response
+ * arrived (see installSendTracking), not a cancellation.
+ */
+export function isCallerCancellation(err: any): boolean {
+  if (!err) return false;
+  if (err.name === 'CancelSdkError') return true;
+  return err.name === 'AbortError' && statusOf(err) === undefined;
+}
+
+/**
  * True when a failed create may have been applied (Ada #87): any 5xx except 503, or a
  * transport error after the request may have been sent. A 500 whose problem title/detail
  * says RESOURCE_EXHAUSTED is a broker rejection (not applied), and a caller cancellation is
  * a cancellation: neither counts.
  */
 export function isCreateOutcomeUnknown(err: any): boolean {
-  if (!err || err.name === 'AbortError' || err.name === 'CancelSdkError') return false;
+  if (!err || isCallerCancellation(err)) return false;
   const status = statusOf(err);
   if (status === 500) {
     const title = err.title ?? err.response?.data?.title;
