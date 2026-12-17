@@ -26,7 +26,7 @@
 <li>Eventual consistency helper for polling endpoints</li>
 <li>Immutable, deep‑frozen configuration accessible through a factory‑created client instance</li>
 <li>Automatic body-level tenantId defaulting: if a request body supports an optional tenantId and you omit it, the SDK fills it from CAMUNDA_DEFAULT_TENANT_ID (path params are never auto-filled)</li>
-<li>Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY*). Non-retryable 500s fail fast. Initiating calls (create process instance, deploy, publish message, broadcast signal) fail fast on 429/503 with a typed <code>BackpressureSdkError</code> unless you opt in (see <a href="#initiating-calls-under-backpressure-429--503">Initiating Calls Under Backpressure</a>). Job commands are retried only when not applied (see <a href="#job-command-retries-complete--fail--error">Job Command Retries</a>).</li>
+<li>Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY*). Non-retryable 500s fail fast. Initiating calls (create process instance, deploy, publish message, broadcast signal) fail fast on 429/503 with a typed <code>BackpressureSdkError</code> unless you opt in (see <a href="#initiating-calls-under-backpressure-429--503">Initiating Calls Under Backpressure</a>), and are not retried after an unknown outcome such as a 504 (see <a href="#creates-with-an-unknown-outcome-504--502--500">Creates With an Unknown Outcome</a>). Job commands are retried only when not applied (see <a href="#job-command-retries-complete--fail--error">Job Command Retries</a>).</li>
 <li>Per-method retry override: disable or customize retry policy on any individual API call without changing global settings</li>
 </ul>
 <h2 id="install" class="tsd-anchor-link">Install<a href="#install" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
@@ -298,6 +298,30 @@
 </code><button type="button">Copy</button></pre>
 
 <p>Job commands and all other calls keep their own retry rules. This follows the Camunda SDK contract rows <code>initiate.fail-fast</code> and <code>initiate.retry-backpressure</code> (<a href="https://github.com/camunda/orchestration-cluster-api-ada/issues/99">https://github.com/camunda/orchestration-cluster-api-ada/issues/99</a>).</p>
+<h2 id="creates-with-an-unknown-outcome-504-502--500" class="tsd-anchor-link">Creates With an Unknown Outcome (504 / 502 / 500)<a href="#creates-with-an-unknown-outcome-504-502--500" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
+<p>The same initiating calls are not idempotent. A <code>504</code> is the gateway's <code>DEADLINE_EXCEEDED</code>: the broker may already have applied the call, so resending <code>createProcessInstance</code> can start a second instance. When one of these calls ends with an <strong>unknown outcome</strong> (any 5xx other than <code>503</code>, or a connection reset / read timeout after the request was sent), the SDK <strong>does not retry it by default</strong> and rejects with a typed <code>OutcomeUnknownSdkError</code> (<code>outcomeUnknown: true</code>, plus <code>status</code>, <code>operationId</code> and <code>attempts</code>). Catch it to reconcile, for example by searching for the instance by business key. A transport error <em>before</em> the request was sent (connection refused, DNS failure) was not applied and is still retried. Searches and other idempotent reads are unaffected.</p>
+<p>To accept possible duplicates and retry anyway, opt in. A <code>502</code>, a <code>504</code> or a transport error after send is then retried with the normal HTTP retry backoff and budget; a spent budget still raises <code>OutcomeUnknownSdkError</code>, and so does a later rejection after an unknown attempt.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Client option</th>
+<th>Environment variable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Retry creates after an unknown outcome (default <code>false</code>)</td>
+<td><code>retryUnknownOutcome: true</code></td>
+<td><code>CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME=true</code></td>
+</tr>
+</tbody>
+</table>
+<!-- snippet-exempt: short configuration and error-handling illustration -->
+<pre><code class="ts"><span class="hl-4">import</span><span class="hl-1"> { </span><span class="hl-5">createCamundaClient</span><span class="hl-1">, </span><span class="hl-5">isOutcomeUnknownSdkError</span><span class="hl-1"> } </span><span class="hl-4">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@camunda8/orchestration-cluster-api&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">client</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">(); </span><span class="hl-3">// default: no retry after an unknown outcome</span><br/><span class="hl-4">try</span><span class="hl-1"> {</span><br/><span class="hl-1">  </span><span class="hl-4">await</span><span class="hl-1"> </span><span class="hl-5">client</span><span class="hl-1">.</span><span class="hl-0">createProcessInstance</span><span class="hl-1">({ </span><span class="hl-5">processDefinitionId:</span><span class="hl-1"> </span><span class="hl-2">&#39;order&#39;</span><span class="hl-1"> </span><span class="hl-4">as</span><span class="hl-1"> </span><span class="hl-9">any</span><span class="hl-1"> });</span><br/><span class="hl-1">} </span><span class="hl-4">catch</span><span class="hl-1"> (</span><span class="hl-5">e</span><span class="hl-1">) {</span><br/><span class="hl-1">  </span><span class="hl-4">if</span><span class="hl-1"> (</span><span class="hl-0">isOutcomeUnknownSdkError</span><span class="hl-1">(</span><span class="hl-5">e</span><span class="hl-1">)) {</span><br/><span class="hl-1">    </span><span class="hl-3">// May have been applied: look the instance up before creating it again.</span><br/><span class="hl-1">  }</span><br/><span class="hl-1">}</span><br/><br/><span class="hl-3">// Opt in to retries (may create duplicates):</span><br/><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">retrying</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">({ </span><span class="hl-5">retryUnknownOutcome:</span><span class="hl-1"> </span><span class="hl-6">true</span><span class="hl-1"> });</span>
+</code><button type="button">Copy</button></pre>
+
+<p>This follows the Camunda SDK retry contract for non-idempotent calls (<a href="https://github.com/camunda/orchestration-cluster-api-ada/issues/87">https://github.com/camunda/orchestration-cluster-api-ada/issues/87</a>).</p>
 <h2 id="job-command-retries-complete-fail--error" class="tsd-anchor-link">Job Command Retries (complete / fail / error)<a href="#job-command-retries-complete-fail--error" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>Job commands (<code>completeJob</code>, <code>failJob</code>, <code>throwJobError</code>, and the <code>job.complete()</code> / <code>job.fail()</code> / <code>job.error()</code> helpers) are not idempotent: if a command was applied but its response was lost, a retry gets <code>404 Job not found</code>. Whether a job command is retried depends on whether it carries a <strong>job lease token</strong> (<code>jobLeaseToken</code>). A job activated with a lease (<code>withLease: true</code> on the worker or on <code>activateJobs</code>, Camunda 8.10+) gets a token. Job workers and the activated job's helpers (<code>job.complete()</code>, <code>job.fail()</code>, <code>job.error()</code>, <code>job.modifyJobTimeout()</code>) send it automatically; direct client calls (<code>client.completeJob(...)</code>, <code>client.failJob(...)</code>, <code>client.throwJobError(...)</code>, <code>client.updateJob(...)</code>) send only the body you pass, so include the activated job's <code>jobLeaseToken</code> yourself. The engine rejects a command with a stale token with <code>409 INVALID_STATE</code>, so a fenced command cannot act on a newer activation of the same job.</p>
 <p>Outcomes:</p>
@@ -1726,6 +1750,7 @@ from the package entry point.</p>
 <li><a href="#override-specific-retry-settings"><span>Override <wbr/>Specific <wbr/>Retry <wbr/>Settings</span></a></li>
 <li><a href="#how-it-works"><span>How <wbr/>It <wbr/>Works</span></a></li></ul></li>
 <li><a href="#initiating-calls-under-backpressure-429-503"><span>Initiating <wbr/>Calls <wbr/>Under <wbr/>Backpressure (429 / 503)</span></a></li>
+<li><a href="#creates-with-an-unknown-outcome-504-502--500"><span>Creates <wbr/>With an <wbr/>Unknown <wbr/>Outcome (504 / 502 / 500)</span></a></li>
 <li><a href="#job-command-retries-complete-fail--error"><span>Job <wbr/>Command <wbr/>Retries (complete / fail / error)</span></a></li>
 <li><a href="#advanced-http-retry-cockatiel-adapter-optional"><span>Advanced <wbr/>HTTP <wbr/>Retry: <wbr/>Cockatiel <wbr/>Adapter (<wbr/>Optional)</span></a></li>
 <li>
