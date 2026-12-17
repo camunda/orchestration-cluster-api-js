@@ -78,6 +78,11 @@ export interface CamundaConfig {
    */
   tenantIds: string[]; // branded at usage sites as TenantId
   httpRetry: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number }; // generic HTTP operation retry policy
+  /**
+   * Retry initiating calls on 429/503 (CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE, default
+   * false: fail fast with a BackpressureSdkError).
+   */
+  initiationRetryBackpressure: boolean;
   /** Job-command retry rule for unfenced failJob/throwJobError (issue #744). */
   jobCommandRetry: {
     unfencedFailAndError: 'off' | 'within-lease';
@@ -812,6 +817,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
       baseDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS'),
       maxDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS'),
     },
+    initiationRetryBackpressure: reqBool('CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE'),
     jobCommandRetry: {
       unfencedFailAndError:
         reqStr('CAMUNDA_JOB_COMMAND_RETRY_UNFENCED') === 'within-lease' ? 'within-lease' : 'off',
