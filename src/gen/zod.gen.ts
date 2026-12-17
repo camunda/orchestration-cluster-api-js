@@ -3839,6 +3839,7 @@ export const zDeploymentProcessResult = /*#__PURE__*/ (() => z.object({
     resourceName: z.string().register(z.globalRegistry, {
         description: 'The resource name from which this process was parsed.'
     }),
+    processName: z.string().nullable(),
     tenantId: zTenantId,
     processDefinitionKey: zProcessDefinitionKey
 }).register(z.globalRegistry, {
@@ -6143,7 +6144,10 @@ export const zCreateProcessInstanceResult = /*#__PURE__*/ (() => z.object({
     processDefinitionKey: zProcessDefinitionKey,
     processInstanceKey: zProcessInstanceKey,
     tags: zTagSet,
-    businessId: zBusinessId.nullable()
+    businessId: zBusinessId.nullable(),
+    processName: z.string().register(z.globalRegistry, {
+        description: 'The name of the process which this instance was created for, as defined in the BPMN.\nReturns an empty string if no name was defined in the BPMN.\n'
+    })
 }))();
 
 export const zCancelProcessInstanceRequest = /*#__PURE__*/ (() => z.object({

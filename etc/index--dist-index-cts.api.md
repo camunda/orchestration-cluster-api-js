@@ -5992,6 +5992,7 @@ export type CreateProcessInstanceResult = {
     processInstanceKey: ProcessInstanceKey;
     tags: TagSet;
     businessId: BusinessId | null;
+    processName: string;
 };
 
 // @public
@@ -7723,6 +7724,7 @@ export type DeploymentProcessResult = {
     processDefinitionId: ProcessDefinitionId;
     processDefinitionVersion: number;
     resourceName: string;
+    processName: string | null;
     tenantId: TenantId;
     processDefinitionKey: ProcessDefinitionKey;
 };
@@ -19480,7 +19482,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:f309efb6f4f5d814b6d75e7e286f399a1a0c003804c59a28446b2106c90dd087";
+export const SPEC_HASH: "sha256:2ba4b2e67922b7989d24c165338dac444efc57bff910ff3dc4effae832b64b94";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //

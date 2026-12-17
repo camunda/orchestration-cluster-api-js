@@ -6263,6 +6263,7 @@ type CreateProcessInstanceResult = {
     processInstanceKey: ProcessInstanceKey;
     tags: TagSet;
     businessId: BusinessId | null;
+    processName: string;
 };
 
 // Warning: (ae-forgotten-export) The symbol "CreateRoleData" needs to be exported by the entry point index.d.cts
@@ -7933,6 +7934,7 @@ type DeploymentProcessResult = {
     processDefinitionId: ProcessDefinitionId;
     processDefinitionVersion: number;
     resourceName: string;
+    processName: string | null;
     tenantId: TenantId;
     processDefinitionKey: ProcessDefinitionKey;
 };
