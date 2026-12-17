@@ -170,6 +170,22 @@ describe('failed frame writes', () => {
     c.stopAllWorkers();
   });
 
+  it('a throwing credit-return write for a tokenless leased push is logged, not thrown', async () => {
+    const { c, ws, stream } = await open();
+    const sub = stream.subscribe({ type: 'a', withLease: true, credits: 1 } as any);
+    const before = sub.credits;
+    ws.send = () => {
+      throw new Error('write failed');
+    };
+    // The socket's message handler rethrows callback errors: a throw here would be uncaught.
+    expect(() =>
+      ws.serverSend({ type: 'job', job: { jobKey: '1', type: 'a', processInstanceKey: '9' } })
+    ).not.toThrow();
+    // The outstanding credit is kept so the reconnect replays it.
+    expect(sub.credits).toBe(before);
+    c.stopAllWorkers();
+  });
+
   it('a throwing revoke write during unsubscribe still ends the subscription and iterator', async () => {
     const { c, ws, stream } = await open();
     const sub = stream.subscribe({ type: 'a' });

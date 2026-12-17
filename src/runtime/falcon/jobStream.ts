@@ -535,7 +535,15 @@ class FalconJobSubscription implements JobSubscription {
       // grant still covers: return it. Only while the caller still has an outstanding credit:
       // a late push after revoke() must not grant the server a fresh credit.
       this.log.warn(`falcon.stream.missingLeaseToken: job ${raw.jobKey} left to time out`);
-      if (this.outstanding > 0) this.falcon.grantCredits(this.type, 1);
+      // A failed write must not escape: the socket's message handler rethrows callback errors,
+      // which would be uncaught. The outstanding credit stays, so the reconnect replays it.
+      if (this.outstanding > 0) {
+        try {
+          this.falcon.grantCredits(this.type, 1);
+        } catch (e) {
+          this.log.warn('falcon.credit.grant.error', e);
+        }
+      }
       return;
     }
     if (this.outstanding <= 0) {
