@@ -218,7 +218,12 @@ describe('initiating calls: unknown outcome wins over a later 429/503', () => {
               if (n++ === 0) throw new TypeError('fetch failed');
               return problem(status);
             });
-            const c = client(fetch, { CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: optIn });
+            // The network error after send is retried only under the unknown-outcome opt-in
+            // (#1051); without it the call stops at once (see initiation-unknown-outcome).
+            const c = client(fetch, {
+              CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: optIn,
+              CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: true,
+            });
             const err: any = await call(c).then(
               () => undefined,
               (e) => e
@@ -227,6 +232,7 @@ describe('initiating calls: unknown outcome wins over a later 429/503', () => {
             expect(err).toBeDefined();
             expect(isBackpressureSdkError(err)).toBe(false);
             expect(err.outcomeUnknown).toBe(true);
+            expect(err.name).toBe('OutcomeUnknownSdkError');
           });
         }
 });

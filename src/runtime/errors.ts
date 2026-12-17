@@ -103,9 +103,37 @@ export interface BackpressureSdkError extends Error {
   name: 'BackpressureSdkError';
 }
 
+/**
+ * Raised by a non-idempotent create (`createProcessInstance`, `createDeployment` / deploy,
+ * `publishMessage`, `broadcastSignal`) whose outcome is **unknown**: the cluster answered
+ * 502/504 (or another 5xx other than 503), or the connection failed after the request was
+ * sent. The broker may have applied it, so the SDK does not retry it by default: a resend
+ * could, for example, start a second process instance (Ada contract
+ * https://github.com/camunda/orchestration-cluster-api-ada/issues/87). Reconcile instead,
+ * for example by searching for the instance by business key. Opt in to retries (accepting
+ * duplicates) with `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME=true` or the `retryUnknownOutcome`
+ * client option.
+ */
+export interface OutcomeUnknownSdkError extends Error {
+  /** HTTP status of the last attempt; absent for a transport error. */
+  status?: number;
+  operationId?: string;
+  /** Number of attempts that were sent. */
+  attempts?: number;
+  /** Always `true`. */
+  outcomeUnknown: true;
+  cause?: unknown;
+  type?: string;
+  title?: string;
+  detail?: string;
+  instance?: string;
+  name: 'OutcomeUnknownSdkError';
+}
+
 export type SdkError =
   | HttpSdkError
   | BackpressureSdkError
+  | OutcomeUnknownSdkError
   | ValidationSdkError
   | AuthSdkError
   | NetworkSdkError
@@ -120,6 +148,7 @@ export function isSdkError(e: unknown): e is SdkError {
     [
       'HttpSdkError',
       'BackpressureSdkError',
+      'OutcomeUnknownSdkError',
       'ValidationSdkError',
       'AuthSdkError',
       'NetworkSdkError',
@@ -166,6 +195,36 @@ export function toBackpressureSdkError(
     bErr.stack = err.stack;
   }
   return bErr;
+}
+
+/** Discriminates the typed unknown-outcome error of a create (see {@link OutcomeUnknownSdkError}). */
+export function isOutcomeUnknownSdkError(e: unknown): e is OutcomeUnknownSdkError {
+  return !!e && typeof e === 'object' && (e as any).name === 'OutcomeUnknownSdkError';
+}
+
+/** Build an {@link OutcomeUnknownSdkError} from the last error of a create. */
+export function toOutcomeUnknownSdkError(
+  err: any,
+  ctx: { opId?: string; attempts?: number }
+): OutcomeUnknownSdkError {
+  const status = err?.status ?? err?.response?.status;
+  const base = err?.message || err?.title || err?.detail || (status ? `HTTP ${status}` : 'error');
+  const oErr = new Error(
+    `${ctx.opId ?? 'request'}: outcome unknown, the request may have been applied (${base})`
+  ) as OutcomeUnknownSdkError;
+  oErr.name = 'OutcomeUnknownSdkError';
+  if (typeof status === 'number') oErr.status = status;
+  oErr.operationId = ctx.opId;
+  if (ctx.attempts !== undefined) oErr.attempts = ctx.attempts;
+  oErr.outcomeUnknown = true;
+  for (const k of ['type', 'title', 'detail', 'instance'] as const) {
+    if (err?.[k] !== undefined) oErr[k] = err[k];
+  }
+  if (err && typeof err === 'object') oErr.cause = err;
+  if (err && typeof err === 'object' && !err[DEFERRED_STACK] && typeof err.stack === 'string') {
+    oErr.stack = err.stack;
+  }
+  return oErr;
 }
 
 // Attempt to classify any thrown value to a stable SdkError.

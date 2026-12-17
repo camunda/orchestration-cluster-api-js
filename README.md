@@ -20,7 +20,7 @@ Type‑safe, promise‑based client for the Camunda 8 Orchestration Cluster REST
 - Eventual consistency helper for polling endpoints
 - Immutable, deep‑frozen configuration accessible through a factory‑created client instance
 - Automatic body-level tenantId defaulting: if a request body supports an optional tenantId and you omit it, the SDK fills it from CAMUNDA_DEFAULT_TENANT_ID (path params are never auto-filled)
-- Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY\*). Non-retryable 500s fail fast. Initiating calls (create process instance, deploy, publish message, broadcast signal) fail fast on 429/503 with a typed `BackpressureSdkError` unless you opt in (see [Initiating Calls Under Backpressure](#initiating-calls-under-backpressure-429--503)). Job commands are retried only when not applied (see [Job Command Retries](#job-command-retries-complete--fail--error)).
+- Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY\*). Non-retryable 500s fail fast. Initiating calls (create process instance, deploy, publish message, broadcast signal) fail fast on 429/503 with a typed `BackpressureSdkError` unless you opt in (see [Initiating Calls Under Backpressure](#initiating-calls-under-backpressure-429--503)), and are not retried after an unknown outcome such as a 504 (see [Creates With an Unknown Outcome](#creates-with-an-unknown-outcome-504--502--500)). Job commands are retried only when not applied (see [Job Command Retries](#job-command-retries-complete--fail--error)).
 - Per-method retry override: disable or customize retry policy on any individual API call without changing global settings
 
 ## Install
@@ -376,6 +376,35 @@ const retrying = createCamundaClient({ retryInitiationBackpressure: true });
 ```
 
 Job commands and all other calls keep their own retry rules. This follows the Camunda SDK contract rows `initiate.fail-fast` and `initiate.retry-backpressure` (https://github.com/camunda/orchestration-cluster-api-ada/issues/99).
+
+## Creates With an Unknown Outcome (504 / 502 / 500)
+
+The same initiating calls are not idempotent. A `504` is the gateway's `DEADLINE_EXCEEDED`: the broker may already have applied the call, so resending `createProcessInstance` can start a second instance. When one of these calls ends with an **unknown outcome** (any 5xx other than `503`, or a connection reset / read timeout after the request was sent), the SDK **does not retry it by default** and rejects with a typed `OutcomeUnknownSdkError` (`outcomeUnknown: true`, plus `status`, `operationId` and `attempts`). Catch it to reconcile, for example by searching for the instance by business key. A transport error *before* the request was sent (connection refused, DNS failure) was not applied and is still retried. Searches and other idempotent reads are unaffected.
+
+To accept possible duplicates and retry anyway, opt in. A `502`, a `504` or a transport error after send is then retried with the normal HTTP retry backoff and budget; a spent budget still raises `OutcomeUnknownSdkError`, and so does a later rejection after an unknown attempt.
+
+| Setting                         | Client option                         | Environment variable                         |
+| ------------------------------- | ------------------------------------- | -------------------------------------------- |
+| Retry creates after an unknown outcome (default `false`) | `retryUnknownOutcome: true` | `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME=true` |
+
+<!-- snippet-exempt: short configuration and error-handling illustration -->
+```ts
+import { createCamundaClient, isOutcomeUnknownSdkError } from '@camunda8/orchestration-cluster-api';
+
+const client = createCamundaClient(); // default: no retry after an unknown outcome
+try {
+  await client.createProcessInstance({ processDefinitionId: 'order' as any });
+} catch (e) {
+  if (isOutcomeUnknownSdkError(e)) {
+    // May have been applied: look the instance up before creating it again.
+  }
+}
+
+// Opt in to retries (may create duplicates):
+const retrying = createCamundaClient({ retryUnknownOutcome: true });
+```
+
+This follows the Camunda SDK retry contract for non-idempotent calls (https://github.com/camunda/orchestration-cluster-api-ada/issues/87).
 
 ## Job Command Retries (complete / fail / error)
 

@@ -23,7 +23,7 @@ import {
 import { BackpressureManager } from './backpressure';
 import { type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
-import { normalizeError, toBackpressureSdkError } from './errors';
+import { normalizeError, toBackpressureSdkError, toOutcomeUnknownSdkError } from './errors';
 import { setFalconAuthIdentity } from './falcon/selection';
 import { installAuthInterceptor } from './installAuthInterceptor';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
@@ -36,6 +36,7 @@ import {
   executeWithHttpRetry,
   type HttpRetryPolicy,
   initiationClassifier,
+  isCreateOutcomeUnknown,
   isInitiatingOperation,
   isInitiationBackpressureStatus,
   isJobCommandOperation,
@@ -46,6 +47,7 @@ import {
   type JobCommandRetryConfig,
   type JobCommandRetryOptions,
   jobCommandHttpClassifier,
+  unknownOutcomeClassifier,
 } from './retry';
 import { createRedactor, REDACTED, redactDeep } from './secretRedaction';
 import { attemptMayHaveApplied, installSendTracking, trackSend } from './sendTracking';
@@ -98,6 +100,15 @@ export interface CamundaOptions {
    * Default `false`: such a call is sent once and raises a `BackpressureSdkError`.
    */
   retryInitiationBackpressure?: boolean;
+  /**
+   * Retry non-idempotent creates (`createProcessInstance`, `createDeployment`,
+   * `publishMessage`, `broadcastSignal`) after an unknown outcome (HTTP 502/504, or a
+   * transport error after the request was sent) with the normal HTTP retry backoff and
+   * budget (`CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME`; wins over `config` and the environment).
+   * A retry may apply the call twice. Default `false`: such a call is not retried and raises
+   * an `OutcomeUnknownSdkError`.
+   */
+  retryUnknownOutcome?: boolean;
   /**
    * Transport-injection seam (public, stable API). When set, this function fully replaces the
    * network: every outbound HTTP request — generated operations, job-worker activation and job
@@ -238,6 +249,9 @@ function jobCommandRetryOverrides(opts: CamundaOptions): EnvOverrides {
     out.CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS = j.leaseMarginMs;
   if (opts.retryInitiationBackpressure !== undefined) {
     out.CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE = opts.retryInitiationBackpressure;
+  }
+  if (opts.retryUnknownOutcome !== undefined) {
+    out.CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME = opts.retryUnknownOutcome;
   }
   return out;
 }
@@ -777,9 +791,17 @@ export class CamundaCore {
     const initiating = isInitiatingOperation(opId);
     const retryBackpressure = this._config.initiationRetryBackpressure === true;
     const defaultClassify = jobCommand ? jobCommandHttpClassifier : defaultHttpClassifier;
+    const retryUnknownOutcome = this._config.retryUnknownOutcome === true;
+    // Initiating calls are the non-idempotent creates of the Ada retry machine (#87): no
+    // retry after an unknown outcome unless opted in.
     const baseClassify =
       classify ??
-      (initiating ? initiationClassifier(defaultClassify, retryBackpressure) : defaultClassify);
+      (initiating
+        ? unknownOutcomeClassifier(
+            initiationClassifier(defaultClassify, retryBackpressure),
+            retryUnknownOutcome
+          )
+        : defaultClassify);
     let attempts = 0;
     const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
     const permit = exempt ? undefined : await this._bp.acquire(signal);
@@ -834,6 +856,18 @@ export class CamundaCore {
       // Initiating call answered 429/503: typed backpressure error (fail fast by default, or
       // the opt-in retry budget was spent). An earlier attempt that may have been applied
       // makes the outcome unknown instead, which takes precedence.
+      // A create whose outcome is unknown (this attempt, or an earlier one that may have
+      // been applied): typed error, so callers can reconcile instead of resending (#1051).
+      if (
+        initiating &&
+        !classify &&
+        (isCreateOutcomeUnknown(e) ||
+          (earlierAttemptMayHaveApplied &&
+            e?.name !== 'AbortError' &&
+            e?.name !== 'CancelSdkError'))
+      ) {
+        throw toOutcomeUnknownSdkError(e, { opId, attempts });
+      }
       if (initiating && !earlierAttemptMayHaveApplied && isInitiationBackpressureStatus(e)) {
         throw toBackpressureSdkError(e, {
           opId,

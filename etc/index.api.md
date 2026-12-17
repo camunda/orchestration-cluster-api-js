@@ -3694,6 +3694,7 @@ export interface CamundaConfig {
     restAddress: string;
     // (undocumented)
     restAddressExact: boolean;
+    retryUnknownOutcome: boolean;
     // (undocumented)
     supportLog?: {
         enabled: boolean;
@@ -3847,6 +3848,7 @@ export interface CamundaOptions {
     // (undocumented)
     random?: RandomSource;
     retryInitiationBackpressure?: boolean;
+    retryUnknownOutcome?: boolean;
     // (undocumented)
     supportLogger?: SupportLogger;
     // (undocumented)
@@ -12493,6 +12495,9 @@ export const isOk: <T, E>(r: Result<T, E>) => r is {
 };
 
 // @public
+export function isOutcomeUnknownSdkError(e: unknown): e is OutcomeUnknownSdkError;
+
+// @public
 export function isPresentWhenUnsupportedError(e: unknown): e is PresentWhenUnsupportedError;
 
 // @public (undocumented)
@@ -14058,6 +14063,27 @@ type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean
     client?: Client;
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+// @public
+export interface OutcomeUnknownSdkError extends Error {
+    attempts?: number;
+    // (undocumented)
+    cause?: unknown;
+    // (undocumented)
+    detail?: string;
+    // (undocumented)
+    instance?: string;
+    // (undocumented)
+    name: 'OutcomeUnknownSdkError';
+    // (undocumented)
+    operationId?: string;
+    outcomeUnknown: true;
+    status?: number;
+    // (undocumented)
+    title?: string;
+    // (undocumented)
+    type?: string;
+}
 
 // @public (undocumented)
 export type OwnAuthorizationSearchResult = AuthorizationSearchResult & {
@@ -16412,6 +16438,11 @@ const SCHEMA: {
         readonly default: false;
         readonly doc: "Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.";
     };
+    readonly CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: {
+        readonly type: "boolean";
+        readonly default: false;
+        readonly doc: "Retry non-idempotent creates (createProcessInstance, createDeployment, publishMessage, broadcastSignal) after an unknown outcome (HTTP 502/504, or a transport error after the request was sent) using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. A retry may apply the call twice (e.g. start a second process instance). Default false: they are not retried and raise an OutcomeUnknownSdkError. The retryUnknownOutcome client option overrides this.";
+    };
     readonly CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
         readonly type: "enum";
         readonly choices: readonly ["off", "within-lease"];
@@ -16478,7 +16509,7 @@ export type ScopeKeyWritable = ProcessInstanceKeyWritable | ElementInstanceKeyWr
 // Warning: (ae-forgotten-export) The symbol "CancelSdkError" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type SdkError = HttpSdkError | BackpressureSdkError | ValidationSdkError | AuthSdkError | NetworkSdkError | CancelSdkError | PresentWhenUnsupportedError;
+export type SdkError = HttpSdkError | BackpressureSdkError | OutcomeUnknownSdkError | ValidationSdkError | AuthSdkError | NetworkSdkError | CancelSdkError | PresentWhenUnsupportedError;
 
 // @public
 const searchAgentDefinitions$1: <ThrowOnError extends boolean = true>(options?: Options<SearchAgentDefinitionsData, ThrowOnError>) => RequestResult<SearchAgentDefinitionsResponses, SearchAgentDefinitionsErrors, ThrowOnError>;

@@ -190,6 +190,16 @@ export function isBackpressureStatus(status: number): boolean {
   return status === 429 || status === 503;
 }
 
+/** A response status that proves the request was not applied: 429 or 503. */
+export function isNotAppliedStatus(status: number): boolean {
+  return status === 429 || status === 503;
+}
+
+/** A response status after which the request may have been applied: any 5xx except 503. */
+export function isOutcomeUnknownStatus(status: number): boolean {
+  return status >= 500 && status !== 503;
+}
+
 /** Proven not applied: 429, 503, or a transport error before the request was sent (status 0). */
 export function isJobCommandRetryable(status: number, requestSent: boolean): boolean {
   return status === 429 || status === 503 || (status === 0 && !requestSent);
@@ -234,9 +244,13 @@ export interface StepArgs {
   sawUnknown?: boolean;
   /** Now is before `deadline - leaseMarginMs` and the `within-lease` switch is on. */
   withinCutoff?: boolean;
-  /** The call is safe to repeat (search / get). `false` stops on an unknown outcome (e.g. 504) unless `retryUnknownOutcome`. */
+  /**
+   * Ordinary calls only: the operation is idempotent (searches, gets, activateJobs). A
+   * non-idempotent call (a create) is not retried after an unknown outcome unless
+   * `retryUnknownOutcome` is set (Ada #87). Default `true`.
+   */
   idempotent?: boolean;
-  /** The caller opted in to retrying unknown outcomes. Not yet used by the decision (issue 1051). */
+  /** Opt-in: retry a non-idempotent call after a 0/502/504 unknown outcome. Default `false`. */
   retryUnknownOutcome?: boolean;
 }
 
@@ -303,13 +317,23 @@ export function step(args: StepArgs): RetryDecision {
     return stop('terminal');
   }
 
-  if (
-    args.idempotent === false &&
-    !args.retryUnknownOutcome &&
-    isJobCommandOutcomeUnknown(status, requestSent)
-  ) {
-    return stop('outcomeUnknown');
+  if (!(args.idempotent ?? true)) {
+    // Not idempotent (Ada #87): only a proven not-applied failure is retried, unless the
+    // caller opted in to retrying 0/502/504 after an unknown outcome.
+    if (
+      isJobCommandRetryable(status, requestSent) ||
+      ((args.retryUnknownOutcome ?? false) &&
+        isRetryableStatus(status) &&
+        isJobCommandOutcomeUnknown(status, requestSent))
+    ) {
+      if (attempt < maxAttempts && attempt < MAX_ATTEMPTS) return retryNow();
+      return stop(unknownNow ? 'outcomeUnknown' : 'exhausted');
+    }
+    // A later rejection does not show the earlier unknown attempt was not applied.
+    if (unknownNow) return stop('outcomeUnknown');
+    return stop('terminal');
   }
+
   if (isRetryableStatus(status)) {
     if (attempt < maxAttempts && attempt < MAX_ATTEMPTS) return retryNow();
     return stop('exhausted');

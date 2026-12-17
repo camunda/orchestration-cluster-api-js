@@ -27,6 +27,7 @@ export {
 } from './runtime/clock';
 export type {
   BackpressureSdkError,
+  OutcomeUnknownSdkError,
   PresentWhenUnsupportedError,
   SdkError,
 } from './runtime/errors';
@@ -34,6 +35,7 @@ export {
   CamundaValidationError,
   EventualConsistencyTimeoutError,
   isBackpressureSdkError,
+  isOutcomeUnknownSdkError,
   isPresentWhenUnsupportedError,
   isSdkError,
 } from './runtime/errors';

@@ -148,11 +148,8 @@ const retry: Machine<null> = {
           output: {
             isRetryable: K.isRetryableStatus(e.status),
             isBackpressure: K.isBackpressureStatus(e.status),
-            // Status-only view of the kernel's applied/unknown split (request assumed sent).
-            // Status 0 is a transport error, which carries no status-only classification:
-            // whether it was applied depends on `requestSent` (see `classifyJobCommand`).
-            notApplied: e.status !== 0 && K.isJobCommandRetryable(e.status, true),
-            outcomeUnknown: e.status !== 0 && K.isJobCommandOutcomeUnknown(e.status, true),
+            notApplied: K.isNotAppliedStatus(e.status),
+            outcomeUnknown: K.isOutcomeUnknownStatus(e.status),
           },
         };
       case 'classifyJobCommand':
