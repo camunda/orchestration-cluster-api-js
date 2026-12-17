@@ -12,6 +12,7 @@
 import { liveClock } from './clock';
 import {
   acquirePermit,
+  gateFloorBackoff,
   type HttpGateParams,
   type HttpGateState,
   MAX_GATE_DURATION_MS,
@@ -24,6 +25,7 @@ import {
   toGateMs,
 } from './contractKernel';
 import type { Logger } from './logger';
+import { liveRandom, type RandomSource } from './random';
 
 export interface BackpressureConfig {
   enabled?: boolean;
@@ -41,7 +43,11 @@ export interface BackpressureConfig {
   unlimitedAfterHealthyMs?: number; // return to unlimited after this many ms of healthy (default 30000)
   backoffInitialMs?: number; // initial backoff delay at floor (default 25)
   backoffMaxMs?: number; // maximum backoff delay (default 2000)
-  backoffEscalate?: number; // backoff multiplier on each 429 at floor (default 2.0)
+  /**
+   * @deprecated Ignored. The floor backoff doubles on each consecutive backpressure signal
+   * at the floor, as the contract kernel's `Gate_Floor_Backoff` decides.
+   */
+  backoffEscalate?: number;
 }
 
 export type BackpressureSeverity = 'healthy' | 'soft' | 'severe';
@@ -71,6 +77,7 @@ export interface BackpressureManagerOptions {
   config?: BackpressureConfig;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>; // injectable for testing
+  random?: RandomSource; // floor-backoff jitter draw; injectable for testing
 }
 
 interface Waiter {
@@ -95,12 +102,13 @@ export class BackpressureManager {
   private gate: HttpGateState;
   private waiters: Waiter[] = [];
   private observeOnly = false;
-  private backoffMs = 0; // current backoff delay in ms (0 = no backoff) — adapter policy (sleep)
+  private random: RandomSource;
 
   constructor(opts: BackpressureManagerOptions = {}) {
     this.logger = opts.logger;
     this.now = opts.now || (() => liveClock.now());
     this.sleep = opts.sleep || ((ms) => liveClock.sleep(ms));
+    this.random = opts.random || liveRandom;
     this.cfg = {
       enabled: true,
       initialMaxConcurrency: null,
@@ -116,7 +124,6 @@ export class BackpressureManager {
       unlimitedAfterHealthyMs: 30_000,
       backoffInitialMs: 25,
       backoffMaxMs: 2000,
-      backoffEscalate: 2.0,
       ...opts.config,
     } as Required<BackpressureConfig>;
     this.observeOnly = !!this.cfg.observeOnly;
@@ -183,7 +190,7 @@ export class BackpressureManager {
       // calls carried over from an earlier epoch (kernel `inFlight + carried`).
       permitsCurrent: capped ? this.gate.inFlight + this.gate.carried + this.overflowLive : 0,
       waiters: this.waiters.length,
-      backoffMs: this.backoffMs,
+      backoffMs: this.floorBackoff().maxMs,
     };
   }
 
@@ -226,12 +233,22 @@ export class BackpressureManager {
     return r.acquired ? r.token : undefined;
   }
 
+  /** The kernel's floor backoff range (zero unless capped at the floor under pressure). */
+  private floorBackoff() {
+    if (!this.capped()) return { atFloor: false, minMs: 0, maxMs: 0 };
+    return gateFloorBackoff(this.gate, this.cfg.backoffInitialMs, this.cfg.backoffMaxMs);
+  }
+
   async acquire(signal?: AbortSignal): Promise<HttpPermit> {
     // Disabled: the gate is not consulted at all.
     if (this.cfg.enabled === false && !this.observeOnly) return this.uncountedPermit();
-    // Backoff-at-floor: delay before acquiring to rate-limit at floor
-    if (this.backoffMs > 0 && this.capped()) {
-      await this.sleep(this.backoffMs);
+    // Floor backoff: at the floor under repeated backpressure, pace each call. The kernel
+    // decides the range; the adapter draws equal jitter within it and sleeps.
+    const backoff = this.floorBackoff();
+    if (backoff.maxMs > 0) {
+      const ms =
+        backoff.minMs + Math.floor(this.random.next() * (backoff.maxMs - backoff.minMs + 1));
+      await this.sleep(ms);
     }
     // Attempt immediate acquire (Unlimited and observe-only always grant).
     const token = this.tryAcquire();
@@ -321,19 +338,8 @@ export class BackpressureManager {
     if (this.capped() && this.gate.permitsMax !== prevMax) {
       this.log('permits.scale', { max: this.gate.permitsMax });
     }
-    // Escalate backoff when stuck at floor + severe
-    if (
-      this.capped() &&
-      this.gate.permitsMax <= this.gate.floor &&
-      this.gate.severity === 'severe'
-    ) {
-      if (this.backoffMs === 0) {
-        this.backoffMs = this.cfg.backoffInitialMs;
-      } else {
-        this.backoffMs = Math.min(this.cfg.backoffMaxMs, this.backoffMs * this.cfg.backoffEscalate);
-      }
-      this.log('backoff.escalate', { delayMs: this.backoffMs });
-    }
+    const backoff = this.floorBackoff();
+    if (backoff.maxMs > 0) this.log('backoff.escalate', { delayMs: backoff.maxMs });
     if (this.gate.severity !== prevSeverity)
       this.log('severity', { severity: this.gate.severity }, prevSeverity);
   }
@@ -341,11 +347,8 @@ export class BackpressureManager {
   recordHealthyHint() {
     // Called after a successful call with no backpressure classification
     if (!this.cfg.enabled && !this.observeOnly) return;
-    // Reset backoff immediately on success — server has capacity
-    if (this.backoffMs > 0) {
-      this.backoffMs = 0;
-      this.log('backoff.clear', { reason: 'healthy-hint' });
-    }
+    // A success resets the kernel's consecutive count, which clears the floor backoff.
+    if (this.floorBackoff().maxMs > 0) this.log('backoff.clear', { reason: 'healthy-hint' });
     const prevSeverity = this.gate.severity;
     const prevUnlimited = this.gate.unlimited;
     const prevMax = this.gate.permitsMax;

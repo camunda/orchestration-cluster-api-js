@@ -9,6 +9,12 @@ for Camunda 8 routine backpressure — and the `settle` (job-command settle life
 https://github.com/camunda/orchestration-cluster-api-ada/issues/62) and `handler` machines).
 
 - `traces/*.json` — `spec/traces/*.json`, byte-for-byte.
+- Exception: `traces/http_gate.json` is vendored from
+  `93ff2983e509a2a20c79807ab04f1176e564d3b3` (Ada `main`, with the Rust SDK #203
+  recovery-window rules and `floorBackoff`), for the http_gate kernel adoption in
+  https://github.com/camunda/orchestration-cluster-api-js/issues/1052. `traces/backpressure.json`
+  is byte-identical at both commits. The rest of the corpus moves to a newer pin in
+  https://github.com/camunda/orchestration-cluster-api-js/issues/1050.
 - `schema.json` — `spec/schema.json`, byte-for-byte.
 
 Never edit these by hand. To update, re-download every file from a newer pinned commit and

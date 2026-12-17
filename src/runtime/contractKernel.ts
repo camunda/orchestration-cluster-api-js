@@ -343,6 +343,11 @@ export interface HttpGateState extends Readonly<HttpGateParams> {
   readonly healthySinceMs: number;
   readonly hasHealthySince: boolean;
   readonly generation: number;
+  /** Outcomes in the current recovery window (Rust SDK #203 rules). */
+  readonly windowBackpressure: number;
+  readonly windowHealthy: number;
+  readonly lastOutcomeMs: number;
+  readonly hasLastOutcome: boolean;
 }
 
 /** Returned by {@link acquirePermit}; hand it back to {@link releasePermit}. */
@@ -413,6 +418,10 @@ export function makeHttpGate(params: Partial<HttpGateParams> = {}): HttpGateStat
     healthySinceMs: 0,
     hasHealthySince: false,
     generation: 0,
+    windowBackpressure: 0,
+    windowHealthy: 0,
+    lastOutcomeMs: 0,
+    hasLastOutcome: false,
   };
 }
 
@@ -495,31 +504,104 @@ function scaleUp(permits: number, num: number, den: number): number {
   return raw > MAX_SLOTS ? MAX_SLOTS : Math.max(raw, permits);
 }
 
-export function onHttpBackpressure(gate: HttpGateState, nowMs: number): HttpGateState {
-  const g: { -readonly [K in keyof HttpGateState]: HttpGateState[K] } = { ...gate };
-  g.lastEventMs = nowMs;
+/** Window_Count'Last: saturating recovery-window counters. */
+const WINDOW_COUNT_LAST = 1_000_000;
+/** A window needs this many outcomes before its ratio is judged. */
+export const MIN_RATIO_SAMPLES = 10;
+/** A sampled window with a backpressure ratio below this percentage is recovering. */
+export const LOW_RATIO_PERCENT = 10;
+/** No outcome for this long drops the carried (unjudged) window. */
+export const WINDOW_IDLE_RESET_MS = 10_000;
+
+type MutableGate = { -readonly [K in keyof HttpGateState]: HttpGateState[K] };
+
+/** Count one outcome; halve both counters first when either is full (keeps the ratio). */
+function countOutcome(g: MutableGate, isBp: boolean): void {
+  if (g.windowBackpressure >= WINDOW_COUNT_LAST || g.windowHealthy >= WINDOW_COUNT_LAST) {
+    g.windowBackpressure = idiv(g.windowBackpressure, 2);
+    g.windowHealthy = idiv(g.windowHealthy, 2);
+  }
+  if (isBp) g.windowBackpressure += 1;
+  else g.windowHealthy += 1;
+}
+
+function clearHealthySince(g: MutableGate): void {
   g.hasHealthySince = false;
   g.healthySinceMs = 0;
-  if (g.consecutive < Number.MAX_SAFE_INTEGER) g.consecutive += 1;
+}
 
-  if (g.observeOnly) {
-    if (g.consecutive >= g.severeThreshold) g.severity = 'severe';
-    else if (g.severity === 'healthy') g.severity = 'soft';
-    return g;
+/** Judge the window ending at this check. Resets it when sampled. */
+function judgeWindow(g: MutableGate): { sampled: boolean; low: boolean } {
+  const bp = g.windowBackpressure;
+  const total = bp + g.windowHealthy;
+  const sampled = total >= MIN_RATIO_SAMPLES;
+  if (sampled) {
+    g.windowBackpressure = 0;
+    g.windowHealthy = 0;
   }
+  return { sampled, low: sampled && bp * 100 < total * LOW_RATIO_PERCENT };
+}
 
-  if (g.unlimited) {
+/** Stamp an outcome; drop a carried window after an idle gap. */
+function beginOutcome(g: MutableGate, nowMs: number): void {
+  if (g.hasLastOutcome && elapsedMs(nowMs, g.lastOutcomeMs) > WINDOW_IDLE_RESET_MS) {
+    // Unjudged pressure must not keep a sustained-health clock alive.
+    if (g.windowBackpressure > 0) clearHealthySince(g);
+    g.windowBackpressure = 0;
+    g.windowHealthy = 0;
+  }
+  g.lastOutcomeMs = nowMs;
+  g.hasLastOutcome = true;
+}
+
+/**
+ * While Unlimited with a sustained-health clock, lone signals are tolerated. Once per
+ * recovery interval, a sampled window that is not low-ratio clears the clock, so the next
+ * signal boots a cap.
+ */
+function judgeUnlimitedWindow(g: MutableGate, nowMs: number): void {
+  if (g.observeOnly || !g.unlimited || !g.hasHealthySince) return;
+  if (elapsedMs(nowMs, g.lastRecoverMs) < g.recoveryIntervalMs) return;
+  g.lastRecoverMs = nowMs;
+  const { sampled, low } = judgeWindow(g);
+  if (sampled && !low) clearHealthySince(g);
+}
+
+/** A 429 / RESOURCE_EXHAUSTED. `nowMs` is the adapter clock on the wrapping Gate_Ms scale. */
+export function onHttpBackpressure(gate: HttpGateState, nowMs: number): HttpGateState {
+  const g: MutableGate = { ...gate };
+  // A signal after a long silence while Unlimited is a fresh episode: expire the stale
+  // sustained-health clock.
+  if (g.unlimited && g.hasHealthySince && elapsedMs(nowMs, g.lastEventMs) >= g.unlimitedAfterMs) {
+    clearHealthySince(g);
+  }
+  beginOutcome(g, nowMs);
+  g.lastEventMs = nowMs;
+  if (g.consecutive < Number.MAX_SAFE_INTEGER) g.consecutive += 1;
+  countOutcome(g, true);
+  judgeUnlimitedWindow(g, nowMs);
+
+  // Back-to-back signals, or one already severe under the threshold, stop the clock.
+  if (g.consecutive > 1 || g.consecutive >= g.severeThreshold) clearHealthySince(g);
+
+  if (!g.observeOnly && g.unlimited && !g.hasHealthySince) {
     g.permitsMax = g.bootstrap;
     g.unlimited = false;
     g.generation += 1;
+    g.windowBackpressure = 0;
+    g.windowHealthy = 0;
   }
 
   let next: number;
   if (g.consecutive >= g.severeThreshold) {
     g.severity = 'severe';
+    if (g.observeOnly || g.unlimited) return g;
     next = scaleDown(g.permitsMax, g.severeNum, g.severeDen);
   } else {
-    if (g.severity === 'healthy') g.severity = 'soft';
+    // A trickle signal while the sustained-health clock runs is judged by the window
+    // ratio: no Soft, no shrink.
+    if (g.severity === 'healthy' && !g.hasHealthySince) g.severity = 'soft';
+    if (g.observeOnly || g.unlimited || g.severity === 'healthy' || g.hasHealthySince) return g;
     next = scaleDown(g.permitsMax, g.softNum, g.softDen);
   }
   if (next < g.floor) next = g.floor;
@@ -532,45 +614,81 @@ export function onHttpBackpressure(gate: HttpGateState, nowMs: number): HttpGate
   return g;
 }
 
-function maybeRecover(gate: HttpGateState, nowMs: number): HttpGateState {
-  if (gate.observeOnly || gate.unlimited) return gate;
-  if (elapsedMs(nowMs, gate.lastRecoverMs) < gate.recoveryIntervalMs) return gate;
-  const g: { -readonly [K in keyof HttpGateState]: HttpGateState[K] } = { ...gate };
-  g.lastRecoverMs = nowMs;
-
-  if (elapsedMs(nowMs, g.lastEventMs) > g.decayQuietMs) {
-    if (g.severity === 'severe') g.severity = 'soft';
-    else if (g.severity === 'soft') {
-      g.severity = 'healthy';
-      g.hasHealthySince = true;
-      g.healthySinceMs = nowMs;
-      g.consecutive = 0;
-    }
-  }
-
-  if (g.severity !== 'healthy') {
-    if (g.permitsMax < g.bootstrap) {
-      g.permitsMax = Math.min(g.bootstrap, g.permitsMax + g.recoveryStep, MAX_SLOTS);
-    }
-    return g;
-  }
-  if (
-    g.hasHealthySince &&
-    g.generation <= GATE_GENERATION_LAST - 2 &&
-    (g.unlimitedImmediate || elapsedMs(nowMs, g.healthySinceMs) >= g.unlimitedAfterMs)
-  ) {
-    g.carried += g.inFlight;
-    g.inFlight = 0;
-    g.generation += 1;
-    g.unlimited = true;
-    return g;
-  }
-  if (g.growEnabled) g.permitsMax = scaleUp(g.permitsMax, g.growNum, g.growDen);
-  return g;
+/** Grow by at least `recoveryStep`, or by the multiplier when that is larger. */
+function grownForLowWindow(g: MutableGate): number {
+  let grown = Math.min(g.permitsMax + g.recoveryStep, MAX_SLOTS);
+  if (g.growEnabled) grown = Math.max(grown, scaleUp(g.permitsMax, g.growNum, g.growDen));
+  return grown;
 }
 
-export function onHttpHealthy(g: HttpGateState, nowMs: number): HttpGateState {
-  return maybeRecover(g, nowMs);
+function maybeRecover(g: MutableGate, nowMs: number): void {
+  if (g.observeOnly || g.unlimited) return;
+  if (elapsedMs(nowMs, g.lastRecoverMs) < g.recoveryIntervalMs) return;
+  g.lastRecoverMs = nowMs;
+
+  const { sampled, low } = judgeWindow(g);
+  // A sampled window that is not low-ratio is sustained pressure.
+  const worsening = sampled && !low;
+  if (worsening) {
+    clearHealthySince(g);
+    if (g.severity === 'healthy') g.severity = 'soft';
+  }
+
+  // Quiet only counts while no unjudged signal is carried over.
+  const quiet = elapsedMs(nowMs, g.lastEventMs) > g.decayQuietMs && g.windowBackpressure === 0;
+  if ((quiet || low) && !worsening) {
+    if (g.severity === 'severe') g.severity = 'soft';
+    else if (g.severity === 'soft') g.severity = 'healthy';
+    if (g.severity === 'healthy') {
+      g.consecutive = 0;
+      if (!g.hasHealthySince) {
+        g.hasHealthySince = true;
+        g.healthySinceMs = nowMs;
+      }
+    }
+  }
+
+  if (g.severity === 'healthy') {
+    // Pending unjudged signals: hold until the window is judged.
+    if (g.windowBackpressure > 0) return;
+    if (
+      g.hasHealthySince &&
+      g.generation <= GATE_GENERATION_LAST - 2 &&
+      (g.unlimitedImmediate || elapsedMs(nowMs, g.healthySinceMs) >= g.unlimitedAfterMs)
+    ) {
+      g.carried += g.inFlight;
+      g.inFlight = 0;
+      g.generation += 1;
+      g.unlimited = true;
+      g.windowBackpressure = 0;
+      g.windowHealthy = 0;
+      return;
+    }
+    if (low) g.permitsMax = grownForLowWindow(g);
+    else if (g.growEnabled) g.permitsMax = scaleUp(g.permitsMax, g.growNum, g.growDen);
+    return;
+  }
+
+  if (low) {
+    g.permitsMax = grownForLowWindow(g);
+    return;
+  }
+  // Additive recovery while not yet healthy, up to bootstrap.
+  if (g.permitsMax < g.bootstrap) {
+    g.permitsMax = Math.min(g.bootstrap, g.permitsMax + g.recoveryStep, MAX_SLOTS);
+  }
+}
+
+/** A successful gated call. Piggy-backs time-based recovery. */
+export function onHttpHealthy(gate: HttpGateState, nowMs: number): HttpGateState {
+  const g: MutableGate = { ...gate };
+  beginOutcome(g, nowMs);
+  // A success breaks the run: consecutive counts back-to-back signals.
+  g.consecutive = 0;
+  if (!g.unlimited || g.hasHealthySince) countOutcome(g, false);
+  judgeUnlimitedWindow(g, nowMs);
+  maybeRecover(g, nowMs);
+  return g;
 }
 
 export function gateIsUnlimited(g: HttpGateState): boolean {
@@ -599,6 +717,44 @@ export function gateSnapshot(g: HttpGateState): GateSnapshot {
     severity: g.severity,
     consecutive: g.consecutive,
   };
+}
+
+/** Floor-backoff defaults (decision gate.floor-backoff): 25 ms doubling to 2 000 ms. */
+export const DEFAULT_FLOOR_BACKOFF_BASE_MS = 25;
+export const DEFAULT_FLOOR_BACKOFF_CAP_MS = 2_000;
+
+/** Equal-jitter lower bound for a delay `d`. */
+export function jitterMin(d: number): number {
+  return d - idiv(d, 2);
+}
+
+/** Capped at its floor. */
+export function atFloor(g: HttpGateState): boolean {
+  return !g.unlimited && g.permitsMax === g.floor;
+}
+
+export interface FloorBackoff {
+  atFloor: boolean;
+  minMs: number;
+  maxMs: number;
+}
+
+/**
+ * The wait before the next gated call when the gate is capped AT its floor and calls keep
+ * getting backpressure. Doubles from `baseMs` to `capMs` with `consecutive`; zero when not
+ * at the floor or with no signal (the permit cap paces those). The draw is the adapter's.
+ */
+export function gateFloorBackoff(
+  g: HttpGateState,
+  baseMs: number = DEFAULT_FLOOR_BACKOFF_BASE_MS,
+  capMs: number = DEFAULT_FLOOR_BACKOFF_CAP_MS
+): FloorBackoff {
+  const floor = atFloor(g);
+  if (floor && g.consecutive > 0) {
+    const d = retryDelayMs(Math.min(g.consecutive, MAX_ATTEMPTS), baseMs, capMs);
+    return { atFloor: true, minMs: jitterMin(d), maxMs: d };
+  }
+  return { atFloor: floor, minMs: 0, maxMs: 0 };
 }
 
 // ---------------------------------------------------------------------------------------

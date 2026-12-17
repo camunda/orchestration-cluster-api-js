@@ -2613,7 +2613,7 @@ type AuthToken = string | undefined;
 
 // @public (undocumented)
 interface BackpressureConfig {
-    // (undocumented)
+    // @deprecated (undocumented)
     backoffEscalate?: number;
     // (undocumented)
     backoffInitialMs?: number;
@@ -2685,6 +2685,10 @@ interface BackpressureManagerOptions {
     logger?: Logger;
     // (undocumented)
     now?: () => number;
+    // Warning: (ae-forgotten-export) The symbol "RandomSource" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    random?: RandomSource;
     // (undocumented)
     sleep?: (ms: number) => Promise<void>;
 }
@@ -4132,8 +4136,6 @@ class CamundaCore {
     onAuthHeaders(h: (headers: Record<string, string>) => Record<string, string> | Promise<Record<string, string>>): void;
     protected _outputRedactor(): (text: string) => string;
     get random(): RandomSource;
-    // Warning: (ae-forgotten-export) The symbol "RandomSource" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     protected _random: RandomSource;
     // (undocumented)

@@ -199,6 +199,10 @@ const GATE_STATE_KEYS = [
   'healthySinceMs',
   'hasHealthySince',
   'generation',
+  'windowBackpressure',
+  'windowHealthy',
+  'lastOutcomeMs',
+  'hasLastOutcome',
 ] as const;
 
 const httpGate: Machine<K.HttpGateState> = {
@@ -221,6 +225,8 @@ const httpGate: Machine<K.HttpGateState> = {
         return { state: K.onHttpBackpressure(s, e.nowMs), output: {} };
       case 'healthy':
         return { state: K.onHttpHealthy(s, e.nowMs), output: {} };
+      case 'floorBackoff':
+        return { state: s, output: K.gateFloorBackoff(s) };
       default:
         return unknownEvent('httpGate', e.type);
     }
