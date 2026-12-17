@@ -4,6 +4,9 @@
 // redactor cannot see them. This module tracks the values a provider returned (a bounded window
 // plus values pinned by in-flight requests) and sanitizes everything derived from a provider-
 // authenticated request: transport errors, error-response bodies and provider rejections.
+// The same fetch boundary redacts transport errors and error-response bodies for the built-in
+// strategies too (configured credentials and the OAuth access token), so every auth layer
+// shares one redaction path (#1013).
 // `CamundaCore` only wires it up: `wrapFetch` (outermost fetch layer), `redactError`,
 // `knownSecrets` (fed to the output redactor), and `recordRequest` / `recordLookup`.
 import { redactErrorChain } from './errorChainRedaction';
@@ -128,8 +131,9 @@ export class ProviderRedaction {
       if (pinned) this.#acquirePins(pinned);
       try {
         // Unpinned with a provider set: a transport error may still echo a credential
-        // (window values), so the call below redacts it too.
-        if (!pinned && !this.#active()) return await inner(input, init);
+        // (window values), so the call below redacts it too. Without a provider the same holds
+        // for configured credentials (Basic password, static bearer token, OAuth access token,
+        // mTLS key and passphrase): every auth layer goes through this one boundary (#1013).
         // Redact everything derived from this request while its values are still pinned:
         // after release, window eviction could leave an echoed credential unredacted in a
         // transport error or an error body that is parsed and logged later.
@@ -139,7 +143,7 @@ export class ProviderRedaction {
         } catch (e) {
           throw redactErrorChain(e, this.#redactor());
         }
-        if (!pinned || res.ok || !res.body) return res;
+        if (res.ok || !res.body) return res;
         const headers = new Headers(res.headers);
         headers.delete('content-length'); // body length changes with redaction
         headers.delete('content-encoding'); // text() already decoded it
