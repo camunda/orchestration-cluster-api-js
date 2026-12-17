@@ -118,14 +118,15 @@ export interface CamundaOptions {
    *
    * While a provider is set:
    * - Redirects are refused: every request uses `redirect: 'error'` (same-origin too), because
-   *   fetch forwards custom headers across origins. A redirecting gateway fails with a fetch
-   *   `TypeError`, not a 3xx. The Falcon topology probe does the same when the provider returns
+   *   fetch forwards custom headers across origins. A redirecting gateway fails (no 3xx): client
+   *   methods throw a `NetworkSdkError` whose `cause` is the fetch `TypeError`. The Falcon topology probe does the same when the provider returns
    *   headers other than `Authorization` (the worker then falls back to REST).
    * - `configure()` keeps the provider unless a new one is passed; it cannot be removed. Create a
    *   new client to return to `CAMUNDA_AUTH_STRATEGY`.
    * - The hydrated config reports `CAMUNDA_AUTH_STRATEGY` as `NONE`.
-   * - An invalid returned header name or value rejects the request with a `TypeError`
-   *   ("authProvider returned an invalid header name or value; request refused") with no cause.
+   * - An invalid returned header name or value rejects the request: client methods throw a
+   *   `ValidationSdkError` ("authProvider returned an invalid header name or value; request
+   *   refused") whose `cause` is a sanitized `TypeError` that has no cause of its own.
    * - Error bodies of non-2xx responses are rewritten: provider values are redacted, and the
    *   body may be reduced to Problem Details fields.
    */
