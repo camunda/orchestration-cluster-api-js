@@ -23,10 +23,6 @@ export class ProviderRedaction {
   knownSecrets(): readonly string[] {
     return this.#knownProviderSecrets();
   }
-  /** Fetch wrapper (outermost) pinning a request's provider values and redacting what it yields. */
-  wrapFetch(inner: (input: any, init?: any) => Promise<Response>) {
-    return this.#pinningFetch(inner);
-  }
   /** Sanitizes an error (and its cause chain) against the current output redactor. */
   redactError(e: unknown): unknown {
     return ProviderRedaction.#redactErrorChain(e, this.#redactor());
@@ -113,8 +109,8 @@ export class ProviderRedaction {
     }
     return out;
   }
-  /** Fetch wrapper (outermost) releasing a request's pinned provider secrets once it settles. */
-  #pinningFetch(inner: (input: any, init?: any) => Promise<Response>) {
+  /** Fetch wrapper (outermost) pinning provider secrets until the request settles. */
+  wrapFetch(inner: (input: any, init?: any) => Promise<Response>) {
     return async (input: any, init?: any) => {
       // The auth interceptor only records a request's provider values; they are pinned here,
       // when the request actually reaches the transport, and released when it settles. A
