@@ -304,14 +304,36 @@ const PRE_SEND_CODES = new Set([
   'ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE',
   'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION',
   'ERR_SSL_TLSV1_ALERT_UNKNOWN_CA',
+  // Raised while the request is validated, before any socket is opened: an unparseable
+  // URL (WHATWG URL parser) and undici's own argument validation (bad header, method, ...).
+  'ERR_INVALID_URL',
+  'UND_ERR_INVALID_ARG',
 ]);
 const PRE_SEND_SYSCALLS = new Set(['connect', 'getaddrinfo']);
+
+// Code-less errors that undici's fetch raises while validating a request, before it opens
+// a connection. Matched on the exact messages undici emits (fetch spec wording), so an
+// unrecognised code-less error still counts as "maybe sent" (outcome unknown).
+const PRE_SEND_MESSAGES: ReadonlyArray<RegExp> = [
+  // fetch's blocked-port list (e.g. port 9): `TypeError: fetch failed` caused by this.
+  /^bad port$/,
+  // Unsupported URL scheme, e.g. ftp: (cause of `TypeError: fetch failed`).
+  /^unknown scheme$/,
+  /^URL scheme must be a HTTP\(S\) scheme$/,
+  // `new Request(...)`/fetch input validation.
+  /^Failed to parse URL from /,
+  /^Request cannot be constructed from a URL that includes credentials/,
+  // Headers validation: `Headers.append: "x\ny" is an invalid header value.` (or name).
+  /^Headers\.(append|set): .* is an invalid header (value|name)\.$/s,
+];
 
 /**
  * True when a transport error proves the request never left the client (connection was
  * never established). Walks the `cause` chain; an AggregateError qualifies only when all its members do. Unknown
  * transport errors (e.g. a browser's opaque `TypeError: Failed to fetch`) are NOT treated
- * as pre-send: we cannot prove the request was not sent.
+ * as pre-send: we cannot prove the request was not sent. Code-less errors undici raises
+ * while validating the request (bad port, unknown scheme, invalid URL or header) are
+ * recognised by their exact message.
  */
 export function isRequestNotSentError(err: any): boolean {
   const seen = new Set<any>();
@@ -331,6 +353,13 @@ export function isRequestNotSentError(err: any): boolean {
       if (PRE_SEND_CODES.has(e.code)) return true;
     }
     if (typeof e.syscall === 'string' && PRE_SEND_SYSCALLS.has(e.syscall)) return true;
+    if (
+      e.code === undefined &&
+      typeof e.message === 'string' &&
+      PRE_SEND_MESSAGES.some((re) => re.test(e.message))
+    ) {
+      return true;
+    }
     return visit(e.cause, depth + 1);
   };
   return visit(err, 0);
