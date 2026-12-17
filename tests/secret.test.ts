@@ -187,13 +187,14 @@ describe.each<{ label: string; wrap: (v: string) => string | SecretLike }>([
   });
 
   it('mtls: the private key and passphrase reach the TLS dispatcher', () => {
-    const spy = vi.spyOn(platformNode as any, 'createTlsDispatcher');
+    const spy = vi.spyOn(platformNode as any, 'createDispatcher');
     try {
       const client = createCamundaClient({ config: configWith(wrap, 'BASIC') as any });
       expectNoSentinel(client, 'client');
       // A dispatcher-setup failure leaves no call, which fails here.
       expect(spy, 'mTLS dispatcher was not created').toHaveBeenCalled();
-      const tls = spy.mock.calls[0][0] as any;
+      const tls = spy.mock.calls.map((c) => c[0]).find((t) => t !== undefined) as any;
+      expect(tls, 'no dispatcher carried TLS material').toBeDefined();
       expect(tls.key).toBe(sentinelFor('CAMUNDA_MTLS_KEY'));
       expect(tls.passphrase).toBe(sentinelFor('CAMUNDA_MTLS_KEY_PASSPHRASE'));
     } finally {

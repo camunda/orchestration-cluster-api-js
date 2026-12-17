@@ -3973,6 +3973,10 @@ interface CamundaConfig_2 {
         transport: 'rest' | 'auto' | 'falcon';
         connectTimeoutMs?: number;
     };
+    httpPool: {
+        keepAliveTimeoutMs: number;
+        maxConnections: number;
+    };
     // (undocumented)
     httpRetry: {
         maxAttempts: number;
@@ -16101,6 +16105,16 @@ const SCHEMA: {
         readonly desc: "Maximum delay cap in milliseconds for HTTP retry backoff.";
         readonly type: "int";
         readonly default: 2000;
+    };
+    readonly CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: {
+        readonly desc: "Node only: idle keep-alive timeout in milliseconds for pooled HTTP connections of the client's shared undici Agent (matches the Java client default).";
+        readonly type: "int";
+        readonly default: 45000;
+    };
+    readonly CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: {
+        readonly desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client.";
+        readonly type: "int";
+        readonly default: 100;
     };
     readonly CAMUNDA_TOKEN_AUDIENCE: {
         readonly type: "string";

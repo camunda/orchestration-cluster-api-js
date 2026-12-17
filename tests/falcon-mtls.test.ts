@@ -12,7 +12,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createCamundaClient } from '../src';
-import { getMtlsDispatcher, getMtlsMaterial } from '../src/runtime/auth';
+import { getHttpDispatcher, getMtlsMaterial } from '../src/runtime/auth';
 import {
   _setTransportLoader,
   closeFalconTransport,
@@ -65,7 +65,7 @@ describe('Falcon over custom TLS: selection (issue #873)', () => {
       const cfg = c.getConfig() as any;
       const material = getMtlsMaterial(cfg)!;
       // REST builds its dispatcher from this exact cached material.
-      expect(getMtlsDispatcher(cfg)).toBeDefined();
+      expect(getHttpDispatcher(cfg)).toBeDefined();
       expect(getMtlsMaterial(cfg)).toBe(material);
       const init = ws.init as Record<string, unknown>;
       expect(ws.url).toBe('wss://nano:8443/falcon');

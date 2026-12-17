@@ -30,6 +30,16 @@ export const SCHEMA = {
     type: 'int',
     default: 2000,
   },
+  CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: {
+    desc: "Node only: idle keep-alive timeout in milliseconds for pooled HTTP connections of the client's shared undici Agent (matches the Java client default).",
+    type: 'int',
+    default: 45000,
+  },
+  CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: {
+    desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client.",
+    type: 'int',
+    default: 100,
+  },
   CAMUNDA_TOKEN_AUDIENCE: {
     type: 'string',
     default: 'zeebe.camunda.io',

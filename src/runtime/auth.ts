@@ -737,8 +737,8 @@ export interface MtlsMaterial {
  * WebSocket (issue #873) both use exactly this object, so the two transports never drift.
  */
 const mtlsMaterials = new WeakMap<object, MtlsMaterial | null>();
-/** One TLS dispatcher per configuration, shared by the REST client and the OAuth manager. */
-const mtlsDispatchers = new WeakMap<object, object | null>();
+/** One dispatcher per configuration, shared by the REST client, workers and the OAuth manager. */
+const httpDispatchers = new WeakMap<object, object | null>();
 
 /**
  * Returns the configured mTLS / custom-CA material (inline PEM wins over a path), or
@@ -798,26 +798,34 @@ function logMtlsFailure(cfg: CamundaConfig, e: unknown, logger?: Logger): void {
 }
 
 /**
- * Returns the undici dispatcher carrying the configured mTLS / custom-CA material, or
- * undefined when none is configured (or outside Node). Node's global `fetch` ignores an
- * `https.Agent` passed as `agent`; TLS settings only take effect via `dispatcher` (issue #836).
+ * Returns the client's single undici dispatcher (issue #1037): an explicit connection pool
+ * (CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS, CAMUNDA_SDK_HTTP_MAX_CONNECTIONS) carrying the
+ * configured mTLS / custom-CA material, if any. One per configuration, so the REST client, every
+ * worker and the OAuth token fetches share one pool. Undefined outside Node. Node's global
+ * `fetch` ignores an `https.Agent` passed as `agent`; settings only apply via `dispatcher`
+ * (issue #836).
  */
-export function getMtlsDispatcher(cfg: CamundaConfig, logger?: Logger): object | undefined {
-  if (!cfg.mtls || !node || typeof process === 'undefined' || !process.versions?.node)
-    return undefined;
-  const known = mtlsDispatchers.get(cfg);
+export function getHttpDispatcher(cfg: CamundaConfig, logger?: Logger): object | undefined {
+  if (!node || typeof process === 'undefined' || !process.versions?.node) return undefined;
+  const known = httpDispatchers.get(cfg);
   if (known !== undefined) return known ?? undefined;
   let dispatcher: object | null = null;
-  const material = getMtlsMaterial(cfg, logger);
-  if (material) {
-    try {
-      dispatcher = node.createTlsDispatcher({ ...material });
-    } catch (e) {
-      logMtlsFailure(cfg, e, logger);
-    }
+  const material = cfg.mtls ? getMtlsMaterial(cfg, logger) : undefined;
+  const pool = cfg.httpPool;
+  const keepAlive = pool?.keepAliveTimeoutMs;
+  const max = pool?.maxConnections;
+  try {
+    dispatcher = node.createDispatcher(material ? { ...material } : undefined, {
+      keepAliveTimeoutMs: typeof keepAlive === 'number' && keepAlive > 0 ? keepAlive : 45_000,
+      // 0 or negative: no limit (undici's default).
+      connections: typeof max === 'number' && max > 0 ? max : null,
+    });
+  } catch (e) {
+    if (material) logMtlsFailure(cfg, e, logger);
+    else logger?.warn('Failed to create HTTP connection pool – using the default dispatcher');
   }
   try {
-    mtlsDispatchers.set(cfg, dispatcher);
+    httpDispatchers.set(cfg, dispatcher);
   } catch {
     /* ignore */
   }
@@ -903,15 +911,16 @@ function warnWeakMtlsKeys(
 }
 
 /**
- * Wraps a fetch so every request carries the configured mTLS / custom-CA dispatcher. Returns
- * `base` unchanged when no TLS material is configured. A missing `base` means global fetch.
+ * Wraps a fetch so every request carries the client's shared dispatcher (connection pool plus
+ * any mTLS / custom-CA material). Returns `base` unchanged outside Node. A missing `base` means
+ * global fetch.
  */
-export function withMtlsDispatcher<F extends FetchLike | undefined>(
+export function withHttpDispatcher<F extends FetchLike | undefined>(
   cfg: CamundaConfig,
   base: F,
   logger?: Logger
 ): F extends undefined ? FetchLike | undefined : FetchLike {
-  const dispatcher = getMtlsDispatcher(cfg, logger);
+  const dispatcher = getHttpDispatcher(cfg, logger);
   if (!dispatcher) return base as any;
   const f: FetchLike = base ?? ((i, init) => fetch(i, init));
   return ((input: RequestInfo, init?: RequestInit) =>
@@ -971,8 +980,8 @@ export function createAuthFacade(
   }
   const fetcher = (input: RequestInfo, init?: RequestInit) =>
     opts?.fetch ? opts.fetch(input, init) : fetch(input, init);
-  // mTLS / custom CA: applied as an undici dispatcher (issue #836).
-  const withAgent = withMtlsDispatcher(cfg, fetcher, authLogger);
+  // Shared pool + mTLS / custom CA: applied as an undici dispatcher (issues #836, #1037).
+  const withAgent = withHttpDispatcher(cfg, fetcher, authLogger);
   const facade: AuthFacade = {
     async getAuthHeaders() {
       const h: Record<string, string> = {};

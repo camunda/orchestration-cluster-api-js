@@ -17,7 +17,7 @@ import {
   configuredSecretsForRedaction,
   createAuthFacade,
   currentAccessTokenForRedaction,
-  withMtlsDispatcher,
+  withHttpDispatcher,
 } from './auth';
 import { BackpressureManager } from './backpressure';
 import { type Clock, createLiveClock } from './clock';
@@ -803,7 +803,7 @@ export class CamundaCore {
     this._baseFetch = baseFetch;
     // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
     this._fetch = withUserAgent(
-      withMtlsDispatcher(this._config, baseFetch as any, this._log) as any,
+      withHttpDispatcher(this._config, baseFetch as any, this._log) as any,
       () => this._config.userAgent
     );
     // Telemetry wrap (after logger & config known). Log mirroring is on when configured
@@ -975,7 +975,7 @@ export class CamundaCore {
     if (next.log?.transport !== undefined) this._log.setTransport(next.log.transport);
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
     this._fetch = withUserAgent(
-      withMtlsDispatcher(this._config, this._baseFetch as any, this._log) as any,
+      withHttpDispatcher(this._config, this._baseFetch as any, this._log) as any,
       () => this._config.userAgent
     );
     // Re-wrap fetch if telemetry present OR env auto telemetry toggled
