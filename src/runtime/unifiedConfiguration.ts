@@ -85,6 +85,11 @@ export interface CamundaConfig {
    * false: fail fast with a BackpressureSdkError).
    */
   initiationRetryBackpressure: boolean;
+  /**
+   * Retry non-idempotent creates after an unknown outcome (CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME,
+   * default false: no retry, OutcomeUnknownSdkError).
+   */
+  retryUnknownOutcome: boolean;
   /** Job-command retry rule for unfenced failJob/throwJobError (issue #744). */
   jobCommandRetry: {
     unfencedFailAndError: 'off' | 'within-lease';
@@ -824,6 +829,7 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
       maxConnections: reqInt('CAMUNDA_SDK_HTTP_MAX_CONNECTIONS'),
     },
     initiationRetryBackpressure: reqBool('CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE'),
+    retryUnknownOutcome: reqBool('CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME'),
     jobCommandRetry: {
       unfencedFailAndError:
         reqStr('CAMUNDA_JOB_COMMAND_RETRY_UNFENCED') === 'within-lease' ? 'within-lease' : 'off',

@@ -10,7 +10,7 @@ import {
 } from './contractKernel';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
-import { setSendGuard, wasSendAttempted } from './sendTracking';
+import { isTransportAbort, setSendGuard, wasPreSendError, wasSendAttempted } from './sendTracking';
 
 export interface RetryContext {
   attempt: number; // 1-based
@@ -210,6 +210,60 @@ export function initiationClassifier(
 }
 
 /**
+ * True when an error is a caller cancellation: a CancelSdkError, or an AbortError without an
+ * HTTP status. A status-bearing AbortError is a transport body-read timeout after a response
+ * arrived (see installSendTracking), not a cancellation; neither is a transport abort after
+ * send while the caller's signal was not aborted (e.g. a body-read timeout on a 2xx).
+ */
+export function isCallerCancellation(err: any): boolean {
+  if (!err) return false;
+  if (err.name === 'CancelSdkError') return true;
+  return err.name === 'AbortError' && statusOf(err) === undefined && !isTransportAbort(err);
+}
+
+/**
+ * True when a failed create may have been applied (Ada #87): any 5xx except 503, or a
+ * transport error after the request may have been sent. A 500 whose problem title/detail
+ * says RESOURCE_EXHAUSTED is a broker rejection (not applied), and a caller cancellation is
+ * a cancellation: neither counts.
+ */
+export function isCreateOutcomeUnknown(err: any): boolean {
+  if (!err || isCallerCancellation(err)) return false;
+  const status = statusOf(err);
+  if (status === 500) {
+    const title = err.title ?? err.response?.data?.title;
+    const detail = err.detail ?? err.response?.data?.detail;
+    if (
+      (typeof title === 'string' && /RESOURCE_EXHAUSTED/.test(title)) ||
+      (typeof detail === 'string' && /RESOURCE_EXHAUSTED/.test(detail))
+    ) {
+      return false;
+    }
+  }
+  return isJobCommandOutcomeUnknown(err);
+}
+
+/**
+ * Wrap a classifier for a non-idempotent create (Ada #87, `retry.json`): after an unknown
+ * outcome it is not retried, unless the `retryUnknownOutcome` opt-in is on, which retries a
+ * 502, a 504 or a transport error after send (the statuses the kernel retries). Everything
+ * else keeps the base classification.
+ */
+export function unknownOutcomeClassifier(
+  base: (err: any) => RetryClassification,
+  retryUnknownOutcome: boolean
+): (err: any) => RetryClassification {
+  return (err) => {
+    if (!isCreateOutcomeUnknown(err)) return base(err);
+    const status = statusOf(err);
+    if (retryUnknownOutcome && (status === undefined || status === 502 || status === 504)) {
+      return { retryable: true, reason: 'outcome-unknown-opt-in' };
+    }
+    return { retryable: false, reason: 'outcome-unknown' };
+  };
+}
+
+/**
  * Job commands are not idempotent: if one was applied but its response was lost, a retry
  * gets 404 (job not found) and the worker reports a failure for a job that succeeded.
  * They are therefore retried only when the command was demonstrably NOT applied:
@@ -305,6 +359,9 @@ export function jobCommandHttpClassifier(err: any): RetryClassification {
  */
 export function isJobCommandOutcomeUnknown(err: any): boolean {
   if (!err) return false;
+  // Raised before the request reached the transport (e.g. a credential lookup that failed
+  // with its own 502/504): its status is not an answer to this request, so not applied.
+  if (wasPreSendError(err)) return false;
   const status = statusOf(err);
   if (status !== undefined) return status >= 500 && status !== 503;
   if (

@@ -3702,6 +3702,7 @@ interface CamundaConfig {
     restAddress: string;
     // (undocumented)
     restAddressExact: boolean;
+    retryUnknownOutcome: boolean;
     // (undocumented)
     supportLog?: {
         enabled: boolean;
@@ -3864,6 +3865,7 @@ export interface CamundaOptions {
     // (undocumented)
     random?: RandomSource;
     retryInitiationBackpressure?: boolean;
+    retryUnknownOutcome?: boolean;
     // (undocumented)
     supportLogger?: SupportLogger;
     // (undocumented)
@@ -16350,6 +16352,11 @@ const SCHEMA: {
         readonly type: "boolean";
         readonly default: false;
         readonly doc: "Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.";
+    };
+    readonly CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: {
+        readonly type: "boolean";
+        readonly default: false;
+        readonly doc: "Retry non-idempotent creates (createProcessInstance, createDeployment, publishMessage, broadcastSignal) after an unknown outcome (HTTP 502/504, or a transport error after the request was sent) using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. A retry may apply the call twice (e.g. start a second process instance). Default false: they are not retried and raise an OutcomeUnknownSdkError. The retryUnknownOutcome client option overrides this.";
     };
     readonly CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
         readonly type: "enum";

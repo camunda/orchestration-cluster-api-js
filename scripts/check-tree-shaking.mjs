@@ -179,7 +179,9 @@ const FN = {
   // 201 KB: syncing the contract kernel with the shared traces (#1050) — the HTTP gate
   // transitions the core's backpressure manager reaches — took the core to ~200.02 KB
   // (204,823 B).
-  coreBudget: 201 * 1024,
+  // 203 KB: not retrying creates after an unknown outcome plus the `retryUnknownOutcome`
+  // opt-in (#1051), on top of the kernel sync above, took the core to ~202.5 KB (207,386 B).
+  coreBudget: 203 * 1024,
   opBudget: 96 * 1024,
 };
 
