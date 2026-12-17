@@ -5,9 +5,15 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
-import { createAuthFacade, getHttpDispatcher, getMtlsMaterial } from '../src/runtime/auth';
+import {
+  createAuthFacade,
+  discardResponseBody,
+  getHttpDispatcher,
+  getMtlsMaterial,
+} from '../src/runtime/auth';
 import { detectNano } from '../src/runtime/falcon/selection';
 import { node as platformNode } from '../src/runtime/platform/node';
+import { wrapFetch } from '../src/runtime/telemetry';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 /**
@@ -223,6 +229,81 @@ describe('#1037 shared connection pool', () => {
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
+    }
+  );
+
+  it('configure() logs a TLS reread failure through the client logger', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-1037-'));
+    try {
+      const cert = path.join(dir, 'cert.pem');
+      const key = path.join(dir, 'key.pem');
+      fs.writeFileSync(cert, 'old-cert');
+      fs.writeFileSync(key, 'old-key');
+      const client = createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'https://127.0.0.1:1',
+          CAMUNDA_AUTH_STRATEGY: 'NONE',
+          CAMUNDA_MTLS_CERT_PATH: cert,
+          CAMUNDA_MTLS_KEY_PATH: key,
+        } as any,
+      });
+      getHttpDispatcher((client as any)._config);
+      fs.rmSync(cert);
+      const events: any[] = [];
+      client.configure({
+        config: { CAMUNDA_SDK_LOG_LEVEL: 'warn' } as any,
+        log: { level: 'warn', transport: (e: any) => events.push(e) },
+      } as any);
+      expect(JSON.stringify(events)).toContain('Failed to create mTLS dispatcher');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('discardResponseBody does not hang when a clone of the body is never read', async () => {
+    const res = new Response(
+      new ReadableStream({
+        pull(c) {
+          c.enqueue(new Uint8Array(1024));
+        },
+      }),
+      { status: 500 }
+    );
+    res.clone(); // an unread tee() branch
+    const t0 = Date.now();
+    await discardResponseBody(res);
+    expect(Date.now() - t0).toBeLessThan(5000);
+  });
+
+  it.each(['application/octet-stream', 'multipart/form-data; boundary=x'])(
+    'silly telemetry releases its unread %s diagnostic clone',
+    async (ctype) => {
+      const state = { cancelled: false };
+      const res = new Response(
+        new ReadableStream({
+          pull(c) {
+            c.enqueue(new Uint8Array(1024));
+          },
+          cancel() {
+            state.cancelled = true;
+          },
+        }),
+        { status: 500, headers: { 'Content-Type': ctype } }
+      );
+      const logger: any = {
+        level: () => 'silly',
+        scope: () => logger,
+        trace: () => {},
+        debug: () => {},
+        info: () => {},
+        warn: () => {},
+        error: () => {},
+        silly: () => {},
+      };
+      const wrapped = wrapFetch(async () => res, { hooks: {}, logger, mirrorToLog: true } as any);
+      const out = await wrapped('http://127.0.0.1:1/x');
+      await out.body?.cancel();
+      expect(state.cancelled).toBe(true);
     }
   );
 

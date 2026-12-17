@@ -89,6 +89,9 @@ async function snapshotTokenResponse(
   return { ok, status, json: await res.json() };
 }
 
+/** Upper bound on waiting for a response body cancel to settle. */
+const DISCARD_BODY_TIMEOUT_MS = 1000;
+
 /**
  * Cancels an unread response body so its pooled connection is released (issue #1037). Used on
  * every path that drops a response without reading it. Never throws.
@@ -96,7 +99,22 @@ async function snapshotTokenResponse(
 export async function discardResponseBody(res: unknown): Promise<void> {
   try {
     const body: any = (res as any)?.body;
-    if (body && typeof body.cancel === 'function' && !body.locked) await body.cancel();
+    if (body && typeof body.cancel === 'function' && !body.locked) {
+      // Bounded: cancelling one branch of a tee()'d (cloned) body waits for the other branch,
+      // so an unread clone elsewhere must never hang the caller.
+      const bound = liveClock.deadline(DISCARD_BODY_TIMEOUT_MS);
+      try {
+        await Promise.race([
+          Promise.resolve(body.cancel()).catch(() => undefined),
+          new Promise<void>((resolve) => {
+            if (bound.signal.aborted) resolve();
+            else bound.signal.addEventListener('abort', () => resolve(), { once: true });
+          }),
+        ]);
+      } finally {
+        bound.dispose();
+      }
+    }
   } catch {
     /* never throw */
   }
@@ -852,7 +870,11 @@ function sameTransportSettings(a: CamundaConfig, b: CamundaConfig): boolean {
  * and closes its idle sockets after the keep-alive timeout (it is never force-closed, since
  * in-flight requests may still hold it). Never throws.
  */
-export function carryHttpDispatcher(prev: CamundaConfig, next: CamundaConfig): void {
+export function carryHttpDispatcher(
+  prev: CamundaConfig,
+  next: CamundaConfig,
+  logger?: Logger
+): void {
   try {
     if (prev === next || !sameTransportSettings(prev, next)) return;
     if (!httpDispatchers.has(prev) || httpDispatchers.has(next)) return;
@@ -861,7 +883,7 @@ export function carryHttpDispatcher(prev: CamundaConfig, next: CamundaConfig): v
       // Same paths do not mean same files: a certificate, key or CA rotated in place must
       // produce a new Agent. Re-read the files for `next` and carry only when they match.
       const before = mtlsMaterials.get(prev) ?? undefined;
-      const after = getMtlsMaterial(next);
+      const after = getMtlsMaterial(next, logger);
       if (
         before?.cert !== after?.cert ||
         before?.key !== after?.key ||

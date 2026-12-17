@@ -967,8 +967,6 @@ export class CamundaCore {
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
     const prevConfig = this._config;
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
-    // Keep the client's one Agent when pool / TLS settings are unchanged (issue #1037).
-    carryHttpDispatcher(prevConfig, this._config);
     if (next.fetch) this._baseFetch = next.fetch;
     if (next.authProvider) this.#setProvider(next.authProvider);
     if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;
@@ -977,6 +975,9 @@ export class CamundaCore {
     if (next.log?.level) this._log.setLevel(next.log.level);
     else this._log.setLevel(this._config.logLevel);
     if (next.log?.transport !== undefined) this._log.setTransport(next.log.transport);
+    // Keep the client's one Agent when pool / TLS settings are unchanged (issue #1037). Runs after
+    // the logger update so a TLS reread's failure or weak-key warning reaches the new settings.
+    carryHttpDispatcher(prevConfig, this._config, this._log);
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
     this._fetch = withUserAgent(
       withHttpDispatcher(this._config, this._baseFetch as any, this._log) as any,
