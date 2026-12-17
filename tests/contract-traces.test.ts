@@ -148,6 +148,9 @@ const retry: Machine<null> = {
           output: {
             isRetryable: K.isRetryableStatus(e.status),
             isBackpressure: K.isBackpressureStatus(e.status),
+            // Status-only view of the kernel's applied/unknown split (request assumed sent).
+            notApplied: K.isJobCommandRetryable(e.status, true),
+            outcomeUnknown: K.isJobCommandOutcomeUnknown(e.status, true),
           },
         };
       case 'classifyJobCommand':
@@ -237,6 +240,11 @@ const httpGate: Machine<K.HttpGateState> = {
         continue;
       }
       out[k] = s[k];
+    }
+    // Project every other field the trace expects too, so a field the kernel lacks shows up
+    // as a kernel mismatch (undefined) rather than being silently dropped by the adapter.
+    for (const k of Object.keys(expected)) {
+      if (!(k in out) && k !== 'generationIfAbsent') out[k] = (s as Record<string, unknown>)[k];
     }
     return out;
   },
