@@ -130,7 +130,9 @@ export class ProviderRedaction {
       }
       if (pinned) this.#acquirePins(pinned);
       try {
-        if (!pinned) return await inner(input, init);
+        // Unpinned with a provider set: a transport error may still echo a credential
+        // (window values), so the call below redacts it too.
+        if (!pinned && !this.#active()) return await inner(input, init);
         // Redact everything derived from this request while its values are still pinned:
         // after release, window eviction could leave an echoed credential unredacted in a
         // transport error or an error body that is parsed and logged later.
@@ -140,7 +142,7 @@ export class ProviderRedaction {
         } catch (e) {
           throw ProviderRedaction.#redactErrorChain(e, this.#redactor());
         }
-        if (res.ok || !res.body) return res;
+        if (!pinned || res.ok || !res.body) return res;
         const headers = new Headers(res.headers);
         headers.delete('content-length'); // body length changes with redaction
         headers.delete('content-encoding'); // text() already decoded it
@@ -452,6 +454,11 @@ export class ProviderRedaction {
     return values;
   }
   /** Known provider secret variants present in a request's headers (Request input and init). */
+  /**
+   * Malformed headers (e.g. a provider value with a control character, or a name that embeds
+   * a credential) are refused with a fixed message and no cause: the platform's validation
+   * error would quote them verbatim, and they cannot be matched as known values.
+   */
   #providerValuesIn(input: any, init?: any): string[] {
     const known = this.#knownProviderSecrets();
     const out: string[] = [];
@@ -463,7 +470,7 @@ export class ProviderRedaction {
             if (known.includes(x) && !out.includes(x)) out.push(x);
         });
       } catch {
-        /* unreadable headers */
+        throw new TypeError('invalid header name or value; request refused');
       }
     };
     if (input instanceof Request) scan(input.headers);
