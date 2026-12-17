@@ -137,11 +137,16 @@ export class ProviderRedaction {
         // Redact everything derived from this request while its values are still pinned:
         // after release, window eviction could leave an echoed credential unredacted in a
         // transport error or an error body that is parsed and logged later.
+        // Snapshot the redactor as the request is sent: it knows the credential this request
+        // carries. A refresh or reconfiguration while the request is pending replaces the
+        // current redactor, so everything derived from the request is redacted with both.
+        const sent = this.#redactor();
+        const redact = () => ProviderRedaction.#compose(sent, this.#redactor());
         let res: Response;
         try {
           res = await inner(input, init);
         } catch (e) {
-          throw redactErrorChain(e, this.#redactor());
+          throw redactErrorChain(e, redact());
         }
         if (res.ok || !res.body) return res;
         const headers = new Headers(res.headers);
@@ -149,7 +154,7 @@ export class ProviderRedaction {
         headers.delete('content-encoding'); // text() already decoded it
         // Capture the redactor while the values are pinned; it alone keeps them, and only as
         // long as this response body is unread.
-        let r: ((t: string) => string) | undefined = this.#redactor();
+        let r: ((t: string) => string) | undefined = redact();
         const resInit = { status: res.status, statusText: r(res.statusText), headers };
         // Return the status now and redact the body lazily: buffering it first would hide a
         // 429/503 (proof of not-applied) from send tracking until the body finished, so a
@@ -196,6 +201,22 @@ export class ProviderRedaction {
         if (pinned) this.#releasePins(pinned);
       }
     };
+  }
+  /** Applies both redactors; the effective input cap is the smaller of theirs. */
+  static #compose(a: (t: string) => string, b: (t: string) => string): (t: string) => string {
+    if (a === b) return a;
+    const cap = (f: (t: string) => string) => (f as { inputCap?: unknown }).inputCap;
+    const ca = cap(a);
+    const cb = cap(b);
+    const fn = (t: string) => b(a(t));
+    if (typeof ca === 'number' || typeof cb === 'number')
+      return Object.assign(fn, {
+        inputCap: Math.min(
+          typeof ca === 'number' ? ca : Number.POSITIVE_INFINITY,
+          typeof cb === 'number' ? cb : Number.POSITIVE_INFINITY
+        ),
+      });
+    return fn;
   }
   #acquirePins(values: readonly string[]): void {
     for (const v of values) {

@@ -286,3 +286,70 @@ describe('#1013: cross-layer redaction of errors, logs and diagnostics', () => {
       assertNoSecret('config.hydrated', hydrated, ALL_SECRETS);
     });
 });
+
+/**
+ * #1013 review: the credential a request actually sent must stay redacted even when the
+ * current credential changes while that request is pending (OAuth refresh, reconfiguration).
+ */
+describe('#1013: credentials changed while a request is pending stay redacted', () => {
+  const OLD = ['old', 'cred', 'pending', '1013', 'aaaa'].join('-');
+  const NEW = ['new', 'cred', 'pending', '1013', 'bbbb'].join('-');
+  const base = {
+    CAMUNDA_REST_ADDRESS: 'https://api.test',
+    CAMUNDA_SDK_HTTP_RETRY_MAX_RETRIES: 0,
+    CAMUNDA_SDK_LOG_LEVEL: 'silent',
+  };
+  const oauthCfg = {
+    ...base,
+    CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+    CAMUNDA_CLIENT_ID: 'id-pending',
+    CAMUNDA_CLIENT_SECRET: 'secret-pending-1013-zzzz',
+    CAMUNDA_OAUTH_URL: 'https://auth.test/oauth/token',
+    CAMUNDA_TOKEN_AUDIENCE: 'api.test',
+    CAMUNDA_OAUTH_CACHE_DIR: '',
+  };
+  const bearerCfg = (t: string) => ({
+    ...base,
+    CAMUNDA_AUTH_STRATEGY: 'BEARER',
+    ['CAMUNDA_BEARER_' + 'TOKEN']: t,
+  });
+
+  for (const mode of ['oauth refresh', 'reconfigure'] as const)
+    for (const failure of ['network error', 'error response'] as const)
+      it(`${mode} during a pending request, ${failure}`, async () => {
+        let client: any;
+        let tokens = 0;
+        let sent = '';
+        const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          if (req.url.includes('/oauth/token')) {
+            const t = tokens++ === 0 ? OLD : NEW;
+            return new Response(
+              JSON.stringify({ access_token: t, token_type: 'Bearer', expires_in: 3600 }),
+              { status: 200, headers: { 'content-type': 'application/json' } }
+            );
+          }
+          const first = !sent;
+          sent ||= req.headers.get('authorization') ?? '';
+          if (!first) throw new TypeError('second attempt');
+          if (mode === 'oauth refresh') await client.forceAuthRefresh();
+          else client.configure({ config: bearerCfg(NEW) });
+          if (failure === 'network error') throw new TypeError(`fetch failed ${sent}`);
+          return new Response(
+            JSON.stringify({ title: 'Unauthorized', status: 401, detail: sent }),
+            {
+              status: 401,
+              headers: { 'content-type': 'application/problem+json' },
+            }
+          );
+        };
+        client = createCamundaClient({
+          fetch,
+          config: (mode === 'oauth refresh' ? oauthCfg : bearerCfg(OLD)) as any,
+        });
+        const err = await client.getTopology().catch((e: unknown) => e);
+        expect(sent).toContain(OLD);
+        expect(err).toBeInstanceOf(Error);
+        assertNoSecret('thrown error', err, [OLD]);
+      });
+});
