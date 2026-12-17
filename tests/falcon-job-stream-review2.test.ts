@@ -157,6 +157,19 @@ describe('failed frame writes', () => {
     c.stopAllWorkers();
   });
 
+  it('a throwing grant write rolls back the outstanding credits', async () => {
+    const { c, ws, stream } = await open();
+    const sub = stream.subscribe({ type: 'a', credits: 2 } as any);
+    const before = sub.credits;
+    ws.send = () => {
+      throw new Error('write failed');
+    };
+    expect(() => sub.grant(3)).toThrow();
+    // A failed grant must not be replayed on reconnect (it could exceed shared capacity).
+    expect(sub.credits).toBe(before);
+    c.stopAllWorkers();
+  });
+
   it('a throwing revoke write during unsubscribe still ends the subscription and iterator', async () => {
     const { c, ws, stream } = await open();
     const sub = stream.subscribe({ type: 'a' });

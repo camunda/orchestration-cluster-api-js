@@ -491,7 +491,14 @@ class FalconJobSubscription implements JobSubscription {
     if (n === 0) return;
     this.outstanding += n;
     // While the link is down the grant is kept: the reconnect replays the outstanding total.
-    this.falcon.grantCredits(this.type, n);
+    // A throwing write is a failed grant: roll it back, or the reconnect would replay credits
+    // the caller believes it never granted (and may have handed to another type).
+    try {
+      this.falcon.grantCredits(this.type, n);
+    } catch (err) {
+      this.outstanding -= n;
+      throw err;
+    }
   }
   revoke(): void {
     if (this.ended) return;
