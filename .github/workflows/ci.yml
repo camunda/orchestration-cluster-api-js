@@ -13,7 +13,7 @@ on:
 jobs:
   commitlint:
     if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@f8374c6c03faf96cbabd8d1db000166749db74e5 # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@b89cbd00303265f10900b3ac5c465ed3b94fde24 # v1
 
   test:
     runs-on: ubuntu-latest
