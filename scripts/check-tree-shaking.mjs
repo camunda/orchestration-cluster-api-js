@@ -173,7 +173,10 @@ const FN = {
   // the redaction fetch layer is installed synchronously in the constructor and configure()
   // (a provider can be added later), and this unsplit measurement inlines a dynamic import
   // anyway. The core measures ~198 KB (202,784 B) after merging #1023.
-  coreBudget: 200 * 1024,
+  // 201 KB: refusing malformed provider headers on direct fetch with a fixed message, and
+  // redacting unpinned transport errors while a provider is set (#1017), took the core to
+  // ~200.1 KB (204,907 B).
+  coreBudget: 201 * 1024,
   opBudget: 96 * 1024,
 };
 
