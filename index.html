@@ -26,7 +26,7 @@
 <li>Eventual consistency helper for polling endpoints</li>
 <li>Immutable, deep‑frozen configuration accessible through a factory‑created client instance</li>
 <li>Automatic body-level tenantId defaulting: if a request body supports an optional tenantId and you omit it, the SDK fills it from CAMUNDA_DEFAULT_TENANT_ID (path params are never auto-filled)</li>
-<li>Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY*). Non-retryable 500s fail fast. Job commands are retried only when not applied (see <a href="#job-command-retries-complete--fail--error">Job Command Retries</a>).</li>
+<li>Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY*). Non-retryable 500s fail fast. Initiating calls (create process instance, deploy, publish message, broadcast signal) fail fast on 429/503 with a typed <code>BackpressureSdkError</code> unless you opt in (see <a href="#initiating-calls-under-backpressure-429--503">Initiating Calls Under Backpressure</a>). Job commands are retried only when not applied (see <a href="#job-command-retries-complete--fail--error">Job Command Retries</a>).</li>
 <li>Per-method retry override: disable or customize retry policy on any individual API call without changing global settings</li>
 </ul>
 <h2 id="install" class="tsd-anchor-link">Install<a href="#install" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
@@ -273,6 +273,31 @@
 </tr>
 </tbody>
 </table>
+<h2 id="initiating-calls-under-backpressure-429-503" class="tsd-anchor-link">Initiating Calls Under Backpressure (429 / 503)<a href="#initiating-calls-under-backpressure-429-503" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
+<p>Initiating calls start new work on the cluster: <code>createProcessInstance</code>, <code>createDeployment</code> (including <code>deployResourcesFromFiles</code>), <code>publishMessage</code> and <code>broadcastSignal</code>. When the cluster answers one of them with HTTP <code>429</code> or <code>503</code>, the SDK <strong>does not retry it by default</strong>. The call is sent once and rejects with a typed <code>BackpressureSdkError</code>, so no hidden queue builds up inside the SDK on the producer path. The request was not applied, so your code can decide to wait, shed load or retry.</p>
+<p><code>BackpressureSdkError</code> is distinct from <code>HttpSdkError</code> (terminal and other statuses) and from errors marked <code>outcomeUnknown: true</code> (the request may have been applied, for example after a 504). It carries <code>status</code>, <code>operationId</code>, <code>attempts</code> and, when the opt-in budget was spent, <code>exhausted: true</code>.</p>
+<p>To have the SDK retry initiating calls on 429/503, opt in. Retries then use the normal HTTP retry backoff and budget (<code>CAMUNDA_SDK_HTTP_RETRY_*</code>, or a per-call <code>retry</code> override); a spent budget still raises <code>BackpressureSdkError</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Client option</th>
+<th>Environment variable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Retry initiating calls on 429/503 (default <code>false</code>)</td>
+<td><code>retryInitiationBackpressure: true</code></td>
+<td><code>CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE=true</code></td>
+</tr>
+</tbody>
+</table>
+<!-- snippet-exempt: short configuration and error-handling illustration -->
+<pre><code class="ts"><span class="hl-4">import</span><span class="hl-1"> { </span><span class="hl-5">createCamundaClient</span><span class="hl-1">, </span><span class="hl-5">isBackpressureSdkError</span><span class="hl-1"> } </span><span class="hl-4">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@camunda8/orchestration-cluster-api&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">client</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">(); </span><span class="hl-3">// default: fail fast on 429/503</span><br/><span class="hl-4">try</span><span class="hl-1"> {</span><br/><span class="hl-1">  </span><span class="hl-4">await</span><span class="hl-1"> </span><span class="hl-5">client</span><span class="hl-1">.</span><span class="hl-0">createProcessInstance</span><span class="hl-1">({ </span><span class="hl-5">processDefinitionId:</span><span class="hl-1"> </span><span class="hl-2">&#39;order&#39;</span><span class="hl-1"> </span><span class="hl-4">as</span><span class="hl-1"> </span><span class="hl-9">any</span><span class="hl-1"> });</span><br/><span class="hl-1">} </span><span class="hl-4">catch</span><span class="hl-1"> (</span><span class="hl-5">e</span><span class="hl-1">) {</span><br/><span class="hl-1">  </span><span class="hl-4">if</span><span class="hl-1"> (</span><span class="hl-0">isBackpressureSdkError</span><span class="hl-1">(</span><span class="hl-5">e</span><span class="hl-1">)) {</span><br/><span class="hl-1">    </span><span class="hl-3">// Not applied: back off and try again later, or shed load.</span><br/><span class="hl-1">  }</span><br/><span class="hl-1">}</span><br/><br/><span class="hl-3">// Opt in to SDK retries for initiating calls:</span><br/><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">retrying</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">({ </span><span class="hl-5">retryInitiationBackpressure:</span><span class="hl-1"> </span><span class="hl-6">true</span><span class="hl-1"> });</span>
+</code><button type="button">Copy</button></pre>
+
+<p>Job commands and all other calls keep their own retry rules. This follows the Camunda SDK contract rows <code>initiate.fail-fast</code> and <code>initiate.retry-backpressure</code> (<a href="https://github.com/camunda/orchestration-cluster-api-ada/issues/99">https://github.com/camunda/orchestration-cluster-api-ada/issues/99</a>).</p>
 <h2 id="job-command-retries-complete-fail--error" class="tsd-anchor-link">Job Command Retries (complete / fail / error)<a href="#job-command-retries-complete-fail--error" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>Job commands (<code>completeJob</code>, <code>failJob</code>, <code>throwJobError</code>, and the <code>job.complete()</code> / <code>job.fail()</code> / <code>job.error()</code> helpers) are not idempotent: if a command was applied but its response was lost, a retry gets <code>404 Job not found</code>. Whether a job command is retried depends on whether it carries a <strong>job lease token</strong> (<code>jobLeaseToken</code>). A job activated with a lease (<code>withLease: true</code> on the worker or on <code>activateJobs</code>, Camunda 8.10+) gets a token. Job workers and the activated job's helpers (<code>job.complete()</code>, <code>job.fail()</code>, <code>job.error()</code>, <code>job.modifyJobTimeout()</code>) send it automatically; direct client calls (<code>client.completeJob(...)</code>, <code>client.failJob(...)</code>, <code>client.throwJobError(...)</code>, <code>client.updateJob(...)</code>) send only the body you pass, so include the activated job's <code>jobLeaseToken</code> yourself. The engine rejects a command with a stale token with <code>409 INVALID_STATE</code>, so a fenced command cannot act on a newer activation of the same job.</p>
 <p>Outcomes:</p>
@@ -1678,6 +1703,7 @@ from the package entry point.</p>
 <li><a href="#disable-retry-for-a-single-call"><span>Disable <wbr/>Retry for a <wbr/>Single <wbr/>Call</span></a></li>
 <li><a href="#override-specific-retry-settings"><span>Override <wbr/>Specific <wbr/>Retry <wbr/>Settings</span></a></li>
 <li><a href="#how-it-works"><span>How <wbr/>It <wbr/>Works</span></a></li></ul></li>
+<li><a href="#initiating-calls-under-backpressure-429-503"><span>Initiating <wbr/>Calls <wbr/>Under <wbr/>Backpressure (429 / 503)</span></a></li>
 <li><a href="#job-command-retries-complete-fail--error"><span>Job <wbr/>Command <wbr/>Retries (complete / fail / error)</span></a></li>
 <li><a href="#advanced-http-retry-cockatiel-adapter-optional"><span>Advanced <wbr/>HTTP <wbr/>Retry: <wbr/>Cockatiel <wbr/>Adapter (<wbr/>Optional)</span></a></li>
 <li>
