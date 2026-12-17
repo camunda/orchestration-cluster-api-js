@@ -15,6 +15,8 @@ import {
   type FalconSelectionClient,
   nanoSupportsFalconLease,
   restBase,
+  tlsFingerprint,
+  within,
 } from './selection';
 import type { FalconTransport, JobFrame, Subscription } from './transport';
 
@@ -123,8 +125,16 @@ export type JobEnricher = (raw: Record<string, unknown>, commands: unknown) => u
 /** Streams opened per client, closed by stopAllWorkers(). */
 const openStreams = new WeakMap<object, Set<JobStream>>();
 
-/** Close every job stream opened on this client (stopAllWorkers). */
+/** openJobStream() calls still in progress per client: stopAllWorkers() cancels them too. */
+const pendingOpens = new WeakMap<object, Set<AbortController>>();
+
+/** Close every job stream opened on this client, and cancel every opening (stopAllWorkers). */
 export function closeJobStreams(client: object): void {
+  const pending = pendingOpens.get(client);
+  if (pending) {
+    pendingOpens.delete(client);
+    for (const a of pending) a.abort();
+  }
   const set = openStreams.get(client);
   if (!set) return;
   openStreams.delete(client);
@@ -164,6 +174,28 @@ export async function openJobStream(
   enrich: JobEnricher,
   options: OpenJobStreamOptions = {}
 ): Promise<JobStream> {
+  // Registered before the first await: stopAllWorkers() during discovery or the handshake
+  // cancels this opening instead of missing it.
+  const cancel = new AbortController();
+  let pending = pendingOpens.get(client);
+  if (!pending) {
+    pending = new Set();
+    pendingOpens.set(client, pending);
+  }
+  pending.add(cancel);
+  try {
+    return await openJobStreamInner(client, enrich, options, cancel.signal);
+  } finally {
+    pendingOpens.get(client)?.delete(cancel);
+  }
+}
+
+async function openJobStreamInner(
+  client: JobStreamClient,
+  enrich: JobEnricher,
+  options: OpenJobStreamOptions,
+  signal: AbortSignal
+): Promise<JobStream> {
   const log = client.logger().scope('falcon.stream');
   const cfg = client.getConfig();
   const connectTimeoutMs =
@@ -175,6 +207,22 @@ export async function openJobStream(
     log.info(`falcon.stream.unavailable: ${reason}`);
     return new UnavailableJobStream(reason);
   };
+  const CANCELLED = 'the stream was closed (stopAllWorkers) while opening';
+  // The stream is bound to the endpoint and TLS identity it was opened with: never send
+  // credentials (or a replacement TLS identity) to it after configure() changed either.
+  // Exact-address mode changes the socket URL without changing restAddress.
+  const boundAddress = cfg.restAddress;
+  const boundExact = cfg.restAddressExact === true;
+  const boundTls = tlsFingerprint(cfg);
+  const configChanged = () => {
+    const now = client.getConfig();
+    return (
+      now.restAddress !== boundAddress ||
+      (now.restAddressExact === true) !== boundExact ||
+      tlsFingerprint(now) !== boundTls
+    );
+  };
+  const CHANGED = 'the client configuration (endpoint or TLS) changed while opening';
   let tls: MtlsMaterial | undefined;
   let mod: typeof import('./transport');
   try {
@@ -182,6 +230,7 @@ export async function openJobStream(
   } catch (e) {
     return unavailable(`the Falcon transport could not be loaded (${(e as Error)?.message ?? e})`);
   }
+  if (signal.aborted) return unavailable(CANCELLED);
   if (cfg.mtls) {
     tls = getMtlsMaterial(cfg as unknown as CamundaConfig, log as any);
     if (!tls)
@@ -193,21 +242,38 @@ export async function openJobStream(
         'custom TLS (mTLS / CA) on the Falcon socket needs the optional peer dependency "ws" (npm install ws)'
       );
   }
-  let headers: Record<string, string> = {};
+  if (signal.aborted) return unavailable(CANCELLED);
+  if (configChanged()) return unavailable(CHANGED);
+  let headers: Record<string, string> | undefined;
   try {
-    headers = await client.getAuthHeaders();
+    // Bounded: a stalled auth provider must not leave openJobStream() pending forever.
+    headers = await within<Record<string, string> | undefined>(
+      client.getAuthHeaders(),
+      connectTimeoutMs,
+      () => undefined,
+      signal
+    );
   } catch (e) {
     return unavailable(`credential lookup failed (${(e as Error)?.message ?? e})`);
   }
-  const nano = await detectNano(cfg.restAddress, clientFetch(client), headers);
+  if (signal.aborted) return unavailable(CANCELLED);
+  if (!headers) return unavailable(`credential lookup timed out after ${connectTimeoutMs} ms`);
+  // The probe sends these credentials through the current client's fetch (TLS dispatcher).
+  if (configChanged()) return unavailable(CHANGED);
+  const nano = await detectNano(cfg.restAddress, clientFetch(client), headers, undefined, signal);
+  if (signal.aborted) return unavailable(CANCELLED);
   if (!nano) return unavailable('the server advertises no Falcon endpoint on /v2/topology');
-  const boundAddress = cfg.restAddress;
+  if (configChanged()) return unavailable(CHANGED);
   const transport = new mod.FalconTransport({
     url: mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), nano.falconPath),
     headers: async () => {
-      if (client.getConfig().restAddress !== boundAddress)
+      if (configChanged())
         throw new Error('falcon: client endpoint changed; not sending credentials');
-      return client.getAuthHeaders();
+      const h = await client.getAuthHeaders();
+      // Recheck after the lookup: configure() can land while it resolves.
+      if (configChanged())
+        throw new Error('falcon: client endpoint changed; not sending credentials');
+      return h;
     },
     connectTimeoutMs,
     warn: (m) => log.warn(m),
@@ -215,11 +281,20 @@ export async function openJobStream(
     clock: client.clock,
     random: client.random,
   });
+  const onAbort = () => transport.close();
+  signal.addEventListener('abort', onAbort, { once: true });
   try {
     await transport.connect();
   } catch (e) {
     transport.close();
+    if (signal.aborted) return unavailable(CANCELLED);
     return unavailable(`the Falcon connection failed (${(e as Error)?.message ?? e})`);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+  if (signal.aborted) {
+    transport.close();
+    return unavailable(CANCELLED);
   }
   const commands = mod.falconCommandClient(client as object, transport, boundAddress);
   const stream = new FalconJobStream(
@@ -375,9 +450,10 @@ class FalconJobSubscription implements JobSubscription {
       raw.jobLeaseToken ?? (typeof raw.leaseToken === 'string' ? raw.leaseToken : undefined);
     if (this.opts.withLease && (typeof jobLeaseToken !== 'string' || jobLeaseToken === '')) {
       // Never hand out a leased job unfenced. The push consumed a server credit the caller's
-      // grant still covers: return it.
+      // grant still covers: return it. Only while the caller still has an outstanding credit:
+      // a late push after revoke() must not grant the server a fresh credit.
       this.log.warn(`falcon.stream.missingLeaseToken: job ${raw.jobKey} left to time out`);
-      this.falcon.grantCredits(this.type, 1);
+      if (this.outstanding > 0) this.falcon.grantCredits(this.type, 1);
       return;
     }
     if (this.outstanding <= 0) {
@@ -398,7 +474,12 @@ class FalconJobSubscription implements JobSubscription {
     });
     if (this.opts.onJob) {
       try {
-        this.opts.onJob(job);
+        const r: unknown = this.opts.onJob(job);
+        // An async handler's rejection is logged, never left unhandled (no credit, no command).
+        if (r && typeof (r as PromiseLike<unknown>).then === 'function')
+          Promise.resolve(r).catch((e) =>
+            this.log.warn(`falcon.stream.onJob rejected for job ${raw.jobKey}`, e)
+          );
       } catch (e) {
         this.log.warn(`falcon.stream.onJob threw for job ${raw.jobKey}`, e);
       }
