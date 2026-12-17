@@ -208,6 +208,23 @@ const transportTls = new WeakMap<object, NonNullable<FalconTransportOptions['tls
  */
 const transportSockets = new WeakMap<object, WebSocket>();
 
+/** Minimum pause before a Falcon reconnect after a lost link (parity with the Ada kernel). */
+export const FALCON_RECONNECT_FLOOR_MS = 250;
+/** Maximum Falcon reconnect delay. */
+export const FALCON_RECONNECT_MAX_MS = 2000;
+
+/**
+ * Equal-jitter exponential backoff for Falcon reconnects: with
+ * `cap = min(MAX, 2 * FLOOR * 2^attempt)`, the delay is uniform in `[cap/2, cap)`.
+ * Attempt 0 waits 250-500 ms, so no reconnect is ever scheduled sooner than the floor,
+ * which avoids a reconnect storm when many workers lose the link at once.
+ */
+export function falconReconnectDelayMs(attempt: number, random: RandomSource): number {
+  const cap = Math.min(FALCON_RECONNECT_MAX_MS, 2 * FALCON_RECONNECT_FLOOR_MS * 2 ** attempt);
+  const half = cap / 2;
+  return Math.max(FALCON_RECONNECT_FLOOR_MS, Math.floor(half + random.next() * half));
+}
+
 export class FalconTransport {
   readonly url: string;
   private get ws(): WebSocket | null {
@@ -514,10 +531,8 @@ export class FalconTransport {
     settleShared();
   }
 
-  /** Full-jitter exponential backoff: uniform in [0, min(2000, 100 * 2^attempt)). */
   private backoffDelayMs(attempt: number): number {
-    const ceiling = Math.min(2000, 100 * 2 ** attempt);
-    return Math.floor(this.random.next() * ceiling);
+    return falconReconnectDelayMs(attempt, this.random);
   }
 
   private handle(f: Json, resolveConnect: () => void): void {
