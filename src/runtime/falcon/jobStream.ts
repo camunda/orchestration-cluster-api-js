@@ -8,6 +8,7 @@
 
 import { getMtlsMaterial, type MtlsMaterial } from '../auth';
 import type { CamundaConfig } from '../unifiedConfiguration';
+import { resolveWorkerTenantScope } from '../workerTenants';
 import { FalconUnavailableError } from './errors';
 import {
   DEFAULT_FALCON_CONNECT_TIMEOUT_MS,
@@ -149,6 +150,27 @@ export function _setJobStreamTransportLoader(
   loadTransport = loader ?? (() => import('./transport'));
 }
 
+/** The only tenant a Falcon subscription serves (subscriptions carry no tenant filter). */
+const FALCON_TENANT_ID = '<default>';
+
+/**
+ * Client settings a Falcon stream cannot honour, as a reason; undefined when it can. Mirrors the
+ * job worker's REST-only rules: a tenant scope other than the default tenant (Falcon serves only
+ * `<default>`), and response validation (pushed jobs bypass the generated validators). Read from
+ * the current configuration, so a configure() after opening is enforced on existing streams.
+ */
+export function streamIneligibleReason(client: JobStreamClient): string | undefined {
+  const scope = resolveWorkerTenantScope({}, (client as any).getConfig?.());
+  const tenants = scope.tenantIds ?? [];
+  if (scope.tenantFilter === 'ASSIGNED' || tenants.some((t) => t !== FALCON_TENANT_ID))
+    return `tenant scope ${tenants.join(',')} is not supported over Falcon, which only serves the '${FALCON_TENANT_ID}' tenant`;
+  // Fail closed on an unknown mode.
+  const resMode = (client as any)._validation?.settings?.res;
+  if (resMode !== undefined && resMode !== 'none')
+    return `response validation (CAMUNDA_SDK_VALIDATION res:${resMode}) is not applied to pushed Falcon jobs`;
+  return undefined;
+}
+
 function clientFetch(client: JobStreamClient): typeof fetch {
   const f = (client as any)._fetch;
   return typeof f === 'function' ? f : fetch;
@@ -223,21 +245,45 @@ async function openJobStreamInner(
     );
   };
   const CHANGED = 'the client configuration (endpoint or TLS) changed while opening';
+  const ineligible = streamIneligibleReason(client);
+  if (ineligible) return unavailable(ineligible);
   let tls: MtlsMaterial | undefined;
-  let mod: typeof import('./transport');
+  let mod: typeof import('./transport') | undefined;
   try {
-    mod = await loadTransport();
+    // Bounded and cancellable: a stalled module load must not keep openJobStream() pending.
+    mod = await within<typeof import('./transport') | undefined>(
+      loadTransport(),
+      connectTimeoutMs,
+      () => undefined,
+      signal
+    );
   } catch (e) {
     return unavailable(`the Falcon transport could not be loaded (${(e as Error)?.message ?? e})`);
   }
   if (signal.aborted) return unavailable(CANCELLED);
+  if (!mod)
+    return unavailable(`loading the Falcon transport timed out after ${connectTimeoutMs} ms`);
   if (cfg.mtls) {
     tls = getMtlsMaterial(cfg as unknown as CamundaConfig, log as any);
     if (!tls)
       return unavailable(
         'custom TLS (mTLS / CA) cannot be applied to a Falcon socket in this runtime'
       );
-    if (!(await mod.isWsAvailable()))
+    let ws: boolean | undefined;
+    try {
+      ws = await within<boolean | undefined>(
+        mod.isWsAvailable(),
+        connectTimeoutMs,
+        () => undefined,
+        signal
+      );
+    } catch {
+      ws = false;
+    }
+    if (signal.aborted) return unavailable(CANCELLED);
+    if (ws === undefined)
+      return unavailable(`loading the optional "ws" module timed out after ${connectTimeoutMs} ms`);
+    if (!ws)
       return unavailable(
         'custom TLS (mTLS / CA) on the Falcon socket needs the optional peer dependency "ws" (npm install ws)'
       );
@@ -296,11 +342,23 @@ async function openJobStreamInner(
     transport.close();
     return unavailable(CANCELLED);
   }
+  // configure() can land while the handshake is pending: never return a stream whose command
+  // client would capture a different endpoint (or settings) from the socket's.
+  if (configChanged()) {
+    transport.close();
+    return unavailable(CHANGED);
+  }
+  const lateIneligible = streamIneligibleReason(client);
+  if (lateIneligible) {
+    transport.close();
+    return unavailable(lateIneligible);
+  }
   const commands = mod.falconCommandClient(client as object, transport, boundAddress);
   const stream = new FalconJobStream(
     transport,
     nanoSupportsFalconLease(nano),
     (raw) => enrich(raw, commands),
+    () => streamIneligibleReason(client),
     log,
     () => openStreams.get(client)?.delete(stream)
   );
@@ -323,6 +381,7 @@ class FalconJobStream implements JobStream {
     private readonly falcon: FalconTransport,
     readonly leaseSupported: boolean,
     private readonly enrich: (raw: Record<string, unknown>) => unknown,
+    private readonly ineligible: () => string | undefined,
     private readonly log: Log,
     private readonly onClose: () => void
   ) {}
@@ -339,17 +398,28 @@ class FalconJobStream implements JobStream {
       throw new FalconUnavailableError(
         'withLease: this server does not advertise leased activation over Falcon (the "falconLease" capability)'
       );
+    const reason = this.ineligible();
+    if (reason) throw new FalconUnavailableError(`job stream unavailable: ${reason}`);
     const initial = checkCredits(options.credits ?? 0, 'credits');
     const sub = new FalconJobSubscription(
       this.falcon,
       options,
       initial,
       this.enrich,
+      this.ineligible,
       this.log,
-      () => this.subs.delete(options.type)
+      () => {
+        if (this.subs.get(options.type) === sub) this.subs.delete(options.type);
+      }
     );
     this.subs.set(options.type, sub);
-    sub.start();
+    try {
+      sub.start();
+    } catch (e) {
+      // The transport dropped its registration; drop ours too so the type can be retried.
+      if (this.subs.get(options.type) === sub) this.subs.delete(options.type);
+      throw e;
+    }
     return sub;
   }
   close(): void {
@@ -381,6 +451,7 @@ class FalconJobSubscription implements JobSubscription {
     private readonly opts: JobStreamSubscribeOptions,
     initialCredits: number,
     private readonly enrich: (raw: Record<string, unknown>) => unknown,
+    private readonly ineligible: () => string | undefined,
     private readonly log: Log,
     private readonly detach: () => void
   ) {
@@ -431,8 +502,12 @@ class FalconJobSubscription implements JobSubscription {
   }
   unsubscribe(): void {
     if (this.ended) return;
-    this.revoke();
-    this.end();
+    try {
+      this.revoke();
+    } finally {
+      // A failed frame write must not prevent detachment and iterator termination.
+      this.end();
+    }
   }
   /** End locally: no more deliveries; the iterator finishes. */
   end(): void {
@@ -462,6 +537,13 @@ class FalconJobSubscription implements JobSubscription {
       this.log.warn(
         `falcon.stream.overBudget: job ${raw.jobKey} of type '${this.type}' pushed without an outstanding credit; left to time out`
       );
+      return;
+    }
+    const reason = this.ineligible();
+    if (reason) {
+      // configure() changed the client after opening (tenant scope / validation): never hand
+      // out a job the current settings would not accept. Left to time out and be re-activated.
+      this.log.warn(`falcon.stream.ineligible: job ${raw.jobKey} left to time out (${reason})`);
       return;
     }
     this.outstanding -= 1;
