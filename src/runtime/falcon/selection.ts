@@ -3,7 +3,7 @@
 // Small and eager by design: the Falcon transport itself is reached only via the
 // dynamic `import('./transport')` below, so a REST-only consumer never loads it.
 
-import { getMtlsMaterial, type MtlsMaterial } from '../auth';
+import { discardResponseBody, getMtlsMaterial, type MtlsMaterial } from '../auth';
 import { type Clock, liveClock } from '../clock';
 import { liveRandom, type RandomSource } from '../random';
 import { isSecretLike, secretDigest } from '../secret';
@@ -303,7 +303,10 @@ export async function detectNano(
         ? { redirect: 'error' as const }
         : {}),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      await discardResponseBody(res);
+      return null;
+    }
     const body: any = await res.json().catch(() => ({}));
     const nano = body?.nano;
     if (nano && typeof nano.falconPath === 'string' && nano.falconPath) {

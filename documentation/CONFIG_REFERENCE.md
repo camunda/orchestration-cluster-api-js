@@ -7,6 +7,8 @@
 | `CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS` | int | `3` | Optional |  | Maximum total HTTP attempts (including the initial attempt) for transient failures (429,503, network). |
 | `CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS` | int | `100` | Optional |  | Base delay in milliseconds for exponential backoff (full jitter) for HTTP retries. |
 | `CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS` | int | `2000` | Optional |  | Maximum delay cap in milliseconds for HTTP retry backoff. |
+| `CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS` | int | `45000` | Optional |  | Node only: idle keep-alive timeout in milliseconds for pooled HTTP connections of the client's shared undici Agent (matches the Java client default). |
+| `CAMUNDA_SDK_HTTP_MAX_CONNECTIONS` | signedInt | `100` | Optional |  | Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. 0 or a negative value removes the limit. |
 | `CAMUNDA_TOKEN_AUDIENCE` | string | `zeebe.camunda.io` | Optional |  | Token audience for OAuth flows. |
 | `CAMUNDA_CLIENT_ID` | string | — | When CAMUNDA_AUTH_STRATEGY=OAUTH |  | OAuth client id (required when CAMUNDA_AUTH_STRATEGY=OAUTH). |
 | `CAMUNDA_CLIENT_SECRET` | string | — | When CAMUNDA_AUTH_STRATEGY=OAUTH | secret | OAuth client secret (required when CAMUNDA_AUTH_STRATEGY=OAUTH). |

@@ -1004,8 +1004,12 @@ export function wrapFetch(
             }
           } else if (/multipart\//i.test(ctype)) {
             respPreview = '[multipart body omitted]';
+            // Release the unread clone: a pending tee() branch blocks cancelling the original.
+            void cloned.body?.cancel().catch(() => undefined);
           } else if (/octet-stream|binary/i.test(ctype)) {
             respPreview = '[binary body omitted]';
+            // Release the unread clone: a pending tee() branch blocks cancelling the original.
+            void cloned.body?.cancel().catch(() => undefined);
           } else {
             // Fallback: attempt text anyway, may succeed
             try {

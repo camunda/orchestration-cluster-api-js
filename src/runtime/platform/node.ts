@@ -17,6 +17,12 @@ export const node: NodeBuiltins | undefined = {
   https,
   url,
   crypto,
+  createDispatcher: (tls, pool) =>
+    new UndiciAgent({
+      keepAliveTimeout: pool.keepAliveTimeoutMs,
+      connections: pool.connections,
+      ...(tls ? { connect: tls } : {}),
+    }),
   createTlsDispatcher: (tls) => new UndiciAgent({ connect: tls }),
   loadWorkerThreads: () => import('node:worker_threads'),
 };

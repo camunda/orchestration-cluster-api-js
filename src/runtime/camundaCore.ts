@@ -14,10 +14,11 @@
 import { createClient } from '../gen/client/client.gen';
 import type { Client, Config } from '../gen/client/types.gen';
 import {
+  carryHttpDispatcher,
   configuredSecretsForRedaction,
   createAuthFacade,
   currentAccessTokenForRedaction,
-  withMtlsDispatcher,
+  withHttpDispatcher,
 } from './auth';
 import { BackpressureManager } from './backpressure';
 import { type Clock, createLiveClock } from './clock';
@@ -803,7 +804,7 @@ export class CamundaCore {
     this._baseFetch = baseFetch;
     // mTLS / custom CA reach the TLS handshake only as an undici dispatcher (issue #836).
     this._fetch = withUserAgent(
-      withMtlsDispatcher(this._config, baseFetch as any, this._log) as any,
+      withHttpDispatcher(this._config, baseFetch as any, this._log) as any,
       () => this._config.userAgent
     );
     // Telemetry wrap (after logger & config known). Log mirroring is on when configured
@@ -964,6 +965,7 @@ export class CamundaCore {
     if (merged) this._setOverrides(candidate);
     // Track the env source this hydration used so telemetry auto-enable reads the same one.
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
+    const prevConfig = this._config;
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
     if (next.fetch) this._baseFetch = next.fetch;
     if (next.authProvider) this.#setProvider(next.authProvider);
@@ -973,9 +975,12 @@ export class CamundaCore {
     if (next.log?.level) this._log.setLevel(next.log.level);
     else this._log.setLevel(this._config.logLevel);
     if (next.log?.transport !== undefined) this._log.setTransport(next.log.transport);
+    // Keep the client's one Agent when pool / TLS settings are unchanged (issue #1037). Runs after
+    // the logger update so a TLS reread's failure or weak-key warning reaches the new settings.
+    carryHttpDispatcher(prevConfig, this._config, this._log);
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
     this._fetch = withUserAgent(
-      withMtlsDispatcher(this._config, this._baseFetch as any, this._log) as any,
+      withHttpDispatcher(this._config, this._baseFetch as any, this._log) as any,
       () => this._config.userAgent
     );
     // Re-wrap fetch if telemetry present OR env auto telemetry toggled

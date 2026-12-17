@@ -137,7 +137,7 @@ describe('#784 item 4: mTLS key material never reaches telemetry or logs', () =>
   };
   beforeEach(() => {
     thrown.length = 0;
-    vi.spyOn(platformNode as any, 'createTlsDispatcher').mockImplementation(
+    vi.spyOn(platformNode as any, 'createDispatcher').mockImplementation(
       (tls: any) => ({ __tls: { ...tls } }) as any
     );
   });
@@ -170,7 +170,7 @@ describe('#784 item 4: the key loaded for the mTLS agent is redacted after the f
   };
   beforeEach(() => {
     thrown.length = 0;
-    vi.spyOn(platformNode as any, 'createTlsDispatcher').mockImplementation(
+    vi.spyOn(platformNode as any, 'createDispatcher').mockImplementation(
       (tls: any) => ({ __tls: { ...tls } }) as any
     );
   });

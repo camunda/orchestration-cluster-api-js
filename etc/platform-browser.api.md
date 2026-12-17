@@ -20,6 +20,18 @@ export const node: NodeBuiltins | undefined;
 
 // @public
 interface NodeBuiltins {
+    createDispatcher(tls: {
+        cert?: string;
+        key?: string;
+        ca?: string;
+        passphrase?: string;
+    } | undefined, pool: {
+        keepAliveTimeoutMs: number;
+        connections: number | null;
+    }): object;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "NodeBuiltins"
+    //
+    // @deprecated
     createTlsDispatcher(tls: {
         cert?: string;
         key?: string;

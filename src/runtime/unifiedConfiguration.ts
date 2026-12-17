@@ -78,6 +78,8 @@ export interface CamundaConfig {
    */
   tenantIds: string[]; // branded at usage sites as TenantId
   httpRetry: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number }; // generic HTTP operation retry policy
+  /** Node connection pool of the client's shared undici Agent (issue #1037). */
+  httpPool: { keepAliveTimeoutMs: number; maxConnections: number };
   /**
    * Retry initiating calls on 429/503 (CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE, default
    * false: fail fast with a BackpressureSdkError).
@@ -816,6 +818,10 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
       maxAttempts: reqInt('CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS'),
       baseDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS'),
       maxDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS'),
+    },
+    httpPool: {
+      keepAliveTimeoutMs: reqInt('CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS'),
+      maxConnections: reqInt('CAMUNDA_SDK_HTTP_MAX_CONNECTIONS'),
     },
     initiationRetryBackpressure: reqBool('CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE'),
     jobCommandRetry: {
