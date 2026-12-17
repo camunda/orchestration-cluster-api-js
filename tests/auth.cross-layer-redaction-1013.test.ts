@@ -296,7 +296,7 @@ describe('#1013: credentials changed while a request is pending stay redacted', 
   const NEW = ['new', 'cred', 'pending', '1013', 'bbbb'].join('-');
   const base = {
     CAMUNDA_REST_ADDRESS: 'https://api.test',
-    CAMUNDA_SDK_HTTP_RETRY_MAX_RETRIES: 0,
+    CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
     CAMUNDA_SDK_LOG_LEVEL: 'silent',
   };
   const oauthCfg = {
@@ -343,13 +343,70 @@ describe('#1013: credentials changed while a request is pending stay redacted', 
             }
           );
         };
+        const logs: unknown[] = [];
         client = createCamundaClient({
           fetch,
           config: (mode === 'oauth refresh' ? oauthCfg : bearerCfg(OLD)) as any,
+          // Silly level: telemetry logs response previews before the fetch boundary redacts.
+          log: { level: 'silly', transport: (e: unknown) => logs.push(e) },
         });
         const err = await client.getTopology().catch((e: unknown) => e);
         expect(sent).toContain(OLD);
         expect(err).toBeInstanceOf(Error);
         assertNoSecret('thrown error', err, [OLD]);
+        assertNoSecret('logs', logs, [OLD]);
       });
+});
+
+/**
+ * #1013 review: the sent and current credential sets are redacted by one redactor, so
+ * overlapping credentials across a rotation, or a credential equal to the marker text,
+ * never leave part of either exposed.
+ */
+describe('#1013: overlapping credentials across a pending rotation', () => {
+  const cases = [
+    {
+      name: 'overlap',
+      old: 'abcd-1013-cred-xy',
+      now: '1013-cred-xyz-tail',
+      echo: 'abcd-1013-cred-xyz-tail',
+    },
+    {
+      name: 'marker collision',
+      old: 'REDACTED',
+      now: 'tok-REDACTED-1013',
+      echo: 'tok-REDACTED-1013',
+    },
+  ];
+  for (const c of cases)
+    it(c.name, async () => {
+      let client: any;
+      const fetch = async () => {
+        client.configure({
+          config: {
+            CAMUNDA_REST_ADDRESS: 'https://api.test',
+            CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+            CAMUNDA_SDK_LOG_LEVEL: 'silent',
+            CAMUNDA_AUTH_STRATEGY: 'BEARER',
+            ['CAMUNDA_BEARER_' + 'TOKEN']: c.now,
+          },
+        });
+        throw new TypeError(`fetch failed ${c.echo}`);
+      };
+      client = createCamundaClient({
+        fetch: fetch as any,
+        config: {
+          CAMUNDA_REST_ADDRESS: 'https://api.test',
+          CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+          CAMUNDA_SDK_LOG_LEVEL: 'silent',
+          CAMUNDA_AUTH_STRATEGY: 'BEARER',
+          ['CAMUNDA_BEARER_' + 'TOKEN']: c.old,
+        } as any,
+      });
+      const err: any = await client.getTopology().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      const text = `${err.message}\n${err.stack ?? ''}\n${inspect(err, { depth: 8 })}`;
+      for (const v of [c.now, c.old === 'REDACTED' ? undefined : c.old, 'cred-xyz-tail', 'z-tail'])
+        if (v) expect(text).not.toContain(v);
+    });
 });

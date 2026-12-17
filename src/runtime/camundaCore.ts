@@ -284,6 +284,7 @@ export class CamundaCore {
   /** Provider-credential redaction state; only consulted while an `authProvider` is set. */
   readonly #redaction = new ProviderRedaction(
     () => this._outputRedactor(),
+    () => this._outputSecrets(),
     () => this.#authProvider !== undefined
   );
   #setProvider(p: AuthProvider | undefined): void {
@@ -334,6 +335,19 @@ export class CamundaCore {
     prov: readonly string[];
     fn: (t: string) => string;
   };
+  /**
+   * The secret set behind {@link _outputRedactor}: configured credentials, the current access
+   * token and known provider values. Telemetry snapshots it per request, so a token refreshed
+   * while the request is pending stays redacted in its previews (#1013).
+   */
+  protected _outputSecrets(): string[] {
+    const token = currentAccessTokenForRedaction(this._auth);
+    return [
+      ...configuredSecretsForRedaction(this._config),
+      ...(typeof token === 'string' && token ? [token] : []),
+      ...this.#redaction.knownSecrets(),
+    ].filter((x): x is string => typeof x === 'string' && x.length > 0);
+  }
   /**
    * The redactor for every output sink (logger, support log): all configured credentials
    * (client secret, password, mTLS key + passphrase, id:secret pairs) plus the bearer token the
@@ -443,10 +457,7 @@ export class CamundaCore {
             : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
-        knownSecrets: () => [
-          ...configuredSecretsForRedaction(this._config),
-          ...this.#redaction.knownSecrets(),
-        ],
+        knownSecrets: () => this._outputSecrets(),
         mirrorToLog: opts.telemetry?.mirrorToLog ?? autoMirror,
       });
     }
@@ -618,10 +629,7 @@ export class CamundaCore {
             : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
-        knownSecrets: () => [
-          ...configuredSecretsForRedaction(this._config),
-          ...this.#redaction.knownSecrets(),
-        ],
+        knownSecrets: () => this._outputSecrets(),
         mirrorToLog: next.telemetry.mirrorToLog ?? this._autoMirrorPolicy(),
       });
     } else if (this._autoMirrorPolicy()) {
@@ -630,10 +638,7 @@ export class CamundaCore {
         correlation: this._config.telemetry?.correlation ? () => getCorrelation() : undefined,
         logger: this._log,
         supportLogger: this._supportLogSink,
-        knownSecrets: () => [
-          ...configuredSecretsForRedaction(this._config),
-          ...this.#redaction.knownSecrets(),
-        ],
+        knownSecrets: () => this._outputSecrets(),
         mirrorToLog: true,
       });
     }

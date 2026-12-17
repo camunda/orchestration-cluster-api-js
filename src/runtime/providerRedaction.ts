@@ -10,17 +10,24 @@
 // `CamundaCore` only wires it up: `wrapFetch` (outermost fetch layer), `redactError`,
 // `knownSecrets` (fed to the output redactor), and `recordRequest` / `recordLookup`.
 import { redactErrorChain } from './errorChainRedaction';
-import { MIN_REDACT_INPUT, REDACTED } from './secretRedaction';
+import { createRedactor, MIN_REDACT_INPUT, REDACTED, redactDeep } from './secretRedaction';
 
 export class ProviderRedaction {
   readonly #redactor: () => (t: string) => string;
+  readonly #secrets: () => readonly string[];
   readonly #active: () => boolean;
   /**
    * @param redactor the client's current output redactor (it includes {@link knownSecrets}).
+   * @param secrets the secret set the current output redactor is built from.
    * @param active whether an `authProvider` is currently configured.
    */
-  constructor(redactor: () => (t: string) => string, active: () => boolean) {
+  constructor(
+    redactor: () => (t: string) => string,
+    secrets: () => readonly string[],
+    active: () => boolean
+  ) {
     this.#redactor = redactor;
+    this.#secrets = secrets;
     this.#active = active;
   }
   /** Window values plus every value pinned by an in-flight request. Identity-stable while unchanged. */
@@ -140,8 +147,16 @@ export class ProviderRedaction {
         // Snapshot the redactor as the request is sent: it knows the credential this request
         // carries. A refresh or reconfiguration while the request is pending replaces the
         // current redactor, so everything derived from the request is redacted with both.
-        const sent = this.#redactor();
-        const redact = () => ProviderRedaction.#compose(sent, this.#redactor());
+        // One redactor over the union of both secret sets (never two passes in sequence: an
+        // overlapping old/current pair would leave part of one exposed, and a marker could
+        // reintroduce a secret masked by the other pass).
+        const sent = this.#snapshotSecrets();
+        const redact = () => {
+          const now = this.#snapshotSecrets();
+          if (now.every((x) => sent.includes(x)) && sent.every((x) => now.includes(x)))
+            return this.#redactor();
+          return createRedactor([...new Set([...sent, ...now])]);
+        };
         let res: Response;
         try {
           res = await inner(input, init);
@@ -202,21 +217,12 @@ export class ProviderRedaction {
       }
     };
   }
-  /** Applies both redactors; the effective input cap is the smaller of theirs. */
-  static #compose(a: (t: string) => string, b: (t: string) => string): (t: string) => string {
-    if (a === b) return a;
-    const cap = (f: (t: string) => string) => (f as { inputCap?: unknown }).inputCap;
-    const ca = cap(a);
-    const cb = cap(b);
-    const fn = (t: string) => b(a(t));
-    if (typeof ca === 'number' || typeof cb === 'number')
-      return Object.assign(fn, {
-        inputCap: Math.min(
-          typeof ca === 'number' ? ca : Number.POSITIVE_INFINITY,
-          typeof cb === 'number' ? cb : Number.POSITIVE_INFINITY
-        ),
-      });
-    return fn;
+  #snapshotSecrets(): string[] {
+    try {
+      return this.#secrets().filter((x): x is string => typeof x === 'string' && x.length > 0);
+    } catch {
+      return [];
+    }
   }
   #acquirePins(values: readonly string[]): void {
     for (const v of values) {
