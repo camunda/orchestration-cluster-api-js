@@ -6,6 +6,12 @@ import type { ActivatedJobResultWithJobLeaseToken, ActivatedJobResultWithoutJobL
 import { CamundaCore, type CamundaOptions } from '../runtime/camundaCore';
 import { type CancelablePromise, toCancelable } from '../runtime/cancelable';
 import { closeFalconTransport } from '../runtime/falcon/selection';
+import {
+  closeJobStreams,
+  type JobStream,
+  type OpenJobStreamOptions,
+  openJobStream as openJobStreamImpl,
+} from '../runtime/jobStream';
 import { JobWorker, type JobWorkerConfig } from '../runtime/jobWorker';
 import { EnrichedActivatedJob, EnrichedActivatedJobOf } from '../runtime/jobActions';
 import type { OperationOptions } from '../runtime/retry';
@@ -118,6 +124,35 @@ export class CamundaClientBase extends CamundaCore {
     }
     // Close the client's Falcon connection (job workers on CAMUNDA_WORKER_TRANSPORT=auto|falcon).
     closeFalconTransport(this);
+    // Close the job streams opened with openJobStream().
+    closeJobStreams(this);
+  }
+
+  /**
+   * Open a low-level job stream: one Falcon socket (Nano) carrying several job-type
+   * subscriptions whose credits the caller controls. For hosts that schedule one capacity
+   * across several job types themselves; most applications want `createJobWorker`.
+   *
+   * Resolves with `transport: 'unavailable'` (and a `reason`) when Falcon is not offered, so
+   * the host can fall back to its own REST activation loop. Jobs carry the usual
+   * `complete()` / `fail()` / `error()` helpers; their commands go over the socket where the
+   * frame can carry them, with the same 429/503 → REST and outcome-unknown rules as workers.
+   *
+   * @example
+   * ```ts
+   * const stream = await client.openJobStream();
+   * if (stream.transport === 'falcon') {
+   *   const sub = stream.subscribe({ type: 'payment', withLease: stream.leaseSupported });
+   *   sub.grant(1);
+   *   for await (const job of sub) {
+   *     await job.complete({ ok: true });
+   *     sub.grant(1);
+   *   }
+   * }
+   * ```
+   */
+  openJobStream(opts?: OpenJobStreamOptions): Promise<JobStream> {
+    return openJobStreamImpl(this as any, opts);
   }
 
   /** Get or lazily create the shared thread pool for threaded job workers. */
