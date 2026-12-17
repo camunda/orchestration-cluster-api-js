@@ -176,6 +176,9 @@ const FN = {
   // 201 KB: refusing malformed provider headers on direct fetch with a fixed message, and
   // redacting unpinned transport errors while a provider is set (#1017), took the core to
   // ~200.1 KB (204,907 B).
+  // 201 KB: syncing the contract kernel with the shared traces (#1050) — the HTTP gate
+  // transitions the core's backpressure manager reaches — took the core to ~200.02 KB
+  // (204,823 B).
   coreBudget: 201 * 1024,
   opBudget: 96 * 1024,
 };

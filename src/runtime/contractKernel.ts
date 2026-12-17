@@ -234,6 +234,10 @@ export interface StepArgs {
   sawUnknown?: boolean;
   /** Now is before `deadline - leaseMarginMs` and the `within-lease` switch is on. */
   withinCutoff?: boolean;
+  /** The call is safe to repeat (search / get). `false` stops on an unknown outcome (e.g. 504) unless `retryUnknownOutcome`. */
+  idempotent?: boolean;
+  /** The caller opted in to retrying unknown outcomes. Not yet used by the decision (issue 1051). */
+  retryUnknownOutcome?: boolean;
 }
 
 export interface RetryDecision {
@@ -299,6 +303,13 @@ export function step(args: StepArgs): RetryDecision {
     return stop('terminal');
   }
 
+  if (
+    args.idempotent === false &&
+    !args.retryUnknownOutcome &&
+    isJobCommandOutcomeUnknown(status, requestSent)
+  ) {
+    return stop('outcomeUnknown');
+  }
   if (isRetryableStatus(status)) {
     if (attempt < maxAttempts && attempt < MAX_ATTEMPTS) return retryNow();
     return stop('exhausted');
@@ -573,6 +584,29 @@ export function onHttpHealthy(g: HttpGateState, nowMs: number): HttpGateState {
   return maybeRecover(g, nowMs);
 }
 
+const FLOOR_BACKOFF_BASE_MS = 100;
+const FLOOR_BACKOFF_MAX_MS = 2000;
+
+/**
+ * Extra pacing while the capped gate sits at its floor: the wait range grows with each
+ * consecutive backpressure event and is zero while unlimited, above the floor, or healthy.
+ */
+export function httpGateFloorBackoff(g: HttpGateState): {
+  atFloor: boolean;
+  minMs: number;
+  maxMs: number;
+} {
+  if (gateIsUnlimited(g) || g.permitsMax > g.floor || g.consecutive <= 0) {
+    return { atFloor: false, minMs: 0, maxMs: 0 };
+  }
+  const maxMs = retryDelayMs(
+    Math.max(1, g.consecutive - 2),
+    FLOOR_BACKOFF_BASE_MS,
+    FLOOR_BACKOFF_MAX_MS
+  );
+  return { atFloor: true, minMs: idiv(maxMs, 2), maxMs };
+}
+
 export function gateIsUnlimited(g: HttpGateState): boolean {
   return g.unlimited;
 }
@@ -794,4 +828,370 @@ export function settleStep(
     case 'tick':
       return c.phase === 'sent' && elapsedMs >= c.ackTimeoutMs ? finish('unknown') : ignored;
   }
+}
+
+// ---------------------------------------------------------------------------------------
+// §8 Poll pacing (`Poll_Step`, Ada §11)
+// ---------------------------------------------------------------------------------------
+
+export const DEFAULT_POLL_ERROR_BASE_MS = 2_000;
+export const DEFAULT_POLL_ERROR_CAP_MS = 60_000;
+export const ERROR_STREAK_LAST = 100; // Error_Streak'Last
+
+export type ActivateErrorClass = 'auth' | 'transient';
+export type PollPacing = 'immediate' | 'empty' | 'error' | 'authHold';
+export type PollEvent =
+  | { type: 'activateOk'; nJobs: number }
+  | { type: 'activateError'; class: ActivateErrorClass }
+  | { type: 'tick'; elapsedMs: number };
+
+export interface PollState {
+  readonly pollIntervalMs: number;
+  readonly errorBaseMs: number;
+  readonly errorCapMs: number;
+  readonly streak: number;
+  readonly backoffMs: number;
+  readonly pacing: PollPacing;
+  readonly waitMinMs: number;
+  readonly waitMaxMs: number;
+}
+
+export interface PollOutput {
+  minMs: number;
+  maxMs: number;
+  pacing: PollPacing;
+  ready: boolean;
+}
+
+/** 401 / 403 are auth rejections; everything else is transient. */
+export function classifyActivateError(status: number): ActivateErrorClass {
+  return status === 401 || status === 403 ? 'auth' : 'transient';
+}
+
+export function makePoll(
+  args: { pollIntervalMs?: number; errorBaseMs?: number; errorCapMs?: number } = {}
+): PollState {
+  const errorBaseMs = clampInt(args.errorBaseMs ?? DEFAULT_POLL_ERROR_BASE_MS, 1, MAX_POSITIVE_MS);
+  return {
+    pollIntervalMs: clampInt(args.pollIntervalMs ?? 0, 0, MAX_POSITIVE_MS),
+    errorBaseMs,
+    errorCapMs: clampInt(
+      args.errorCapMs ?? DEFAULT_POLL_ERROR_CAP_MS,
+      errorBaseMs,
+      MAX_POSITIVE_MS
+    ),
+    streak: 0,
+    backoffMs: 0,
+    pacing: 'immediate',
+    waitMinMs: 0,
+    waitMaxMs: 0,
+  };
+}
+
+/** Equal jitter lower bound: half fixed, never zero for a positive delay. */
+export function jitterMin(d: number): number {
+  return d - idiv(d, 2);
+}
+
+/** Re-poll once at least `max(1, capacity/4)` slots are free and the worker is running. */
+export function shouldRepoll(s: SlotState): boolean {
+  return !s.stopped && freeSlots(s) >= activationFloor(s.capacity);
+}
+
+export function pollStep(p: PollState, e: PollEvent): { state: PollState; output: PollOutput } {
+  const floor = p.pollIntervalMs;
+  const floored = (d: number) => Math.max(d, floor);
+  let next: PollState;
+  switch (e.type) {
+    case 'tick':
+      return {
+        state: p,
+        output: {
+          minMs: p.waitMinMs,
+          maxMs: p.waitMaxMs,
+          pacing: p.pacing,
+          ready: e.elapsedMs >= p.waitMinMs,
+        },
+      };
+    case 'activateOk':
+      // The poll interval paces EMPTY polls only, never a full batch.
+      next =
+        e.nJobs === 0
+          ? { ...p, streak: 0, backoffMs: 0, pacing: 'empty', waitMinMs: floor, waitMaxMs: floor }
+          : { ...p, streak: 0, backoffMs: 0, pacing: 'immediate', waitMinMs: 0, waitMaxMs: 0 };
+      break;
+    case 'activateError':
+      if (e.class === 'auth') {
+        next = { ...p, pacing: 'authHold', waitMinMs: floor, waitMaxMs: floor };
+      } else {
+        const backoff =
+          p.streak === 0
+            ? p.errorBaseMs
+            : p.backoffMs > idiv(p.errorCapMs, 2)
+              ? p.errorCapMs
+              : 2 * p.backoffMs;
+        next = {
+          ...p,
+          streak: p.streak < ERROR_STREAK_LAST ? p.streak + 1 : p.streak,
+          backoffMs: backoff,
+          pacing: 'error',
+          waitMinMs: floored(jitterMin(backoff)),
+          waitMaxMs: floored(backoff),
+        };
+      }
+      break;
+  }
+  return {
+    state: next,
+    output: {
+      minMs: next.waitMinMs,
+      maxMs: next.waitMaxMs,
+      pacing: next.pacing,
+      ready: next.waitMinMs === 0,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// §9 Client-scoped auth backoff (`Auth_Step`, Ada §12)
+// ---------------------------------------------------------------------------------------
+
+export const DEFAULT_AUTH_BASE_MS = 2_000;
+export const DEFAULT_AUTH_CAP_MS = 60_000;
+
+export type AuthEventKind = 'rejected' | 'requestOk' | 'transientError' | 'probe' | 'tick';
+
+export interface AuthState {
+  readonly baseMs: number;
+  readonly capMs: number;
+  readonly reminderMs: number;
+  readonly isRejected: boolean;
+  readonly streak: number;
+  readonly windowMs: number;
+  readonly windowStartMs: number;
+  readonly probeTaken: boolean;
+  readonly lastLogMs: number;
+}
+
+export interface AuthOutput {
+  probeAllowed: boolean;
+  logRejected: boolean;
+  logRecovered: boolean;
+  logReminder: boolean;
+  /** How long until the window reopens (0 when not rejected). */
+  waitMs: number;
+}
+
+export function makeAuthBackoff(
+  args: { baseMs?: number; capMs?: number; reminderMs?: number } = {}
+): AuthState {
+  const baseMs = clampInt(args.baseMs ?? DEFAULT_AUTH_BASE_MS, 1, MAX_POSITIVE_MS);
+  return {
+    baseMs,
+    capMs: clampInt(args.capMs ?? DEFAULT_AUTH_CAP_MS, baseMs, MAX_POSITIVE_MS),
+    reminderMs: clampInt(args.reminderMs ?? 0, 0, MAX_POSITIVE_MS),
+    isRejected: false,
+    streak: 0,
+    windowMs: 0,
+    windowStartMs: 0,
+    probeTaken: false,
+    lastLogMs: 0,
+  };
+}
+
+export function authStep(
+  a: AuthState,
+  event: AuthEventKind,
+  nowMs: number
+): { state: AuthState; output: AuthOutput } {
+  const was = a.isRejected;
+  let s: AuthState = a;
+  let probeAllowed = true;
+  let logReminder = false;
+  const cleared: AuthState = {
+    ...a,
+    isRejected: false,
+    streak: 0,
+    windowMs: 0,
+    windowStartMs: 0,
+    probeTaken: false,
+  };
+  switch (event) {
+    case 'rejected':
+      if (!a.isRejected) {
+        s = {
+          ...a,
+          isRejected: true,
+          streak: 1,
+          windowMs: a.baseMs,
+          windowStartMs: nowMs,
+          probeTaken: true,
+          lastLogMs: nowMs,
+        };
+      } else {
+        s = {
+          ...a,
+          windowMs: a.windowMs > idiv(a.capMs, 2) ? a.capMs : 2 * a.windowMs,
+          streak: a.streak < ERROR_STREAK_LAST ? a.streak + 1 : a.streak,
+          windowStartMs: nowMs,
+          probeTaken: true,
+        };
+      }
+      break;
+    case 'requestOk':
+      s = { ...cleared, lastLogMs: was ? nowMs : a.lastLogMs };
+      break;
+    case 'transientError':
+      break;
+    case 'probe':
+      if (a.isRejected) {
+        if (!a.probeTaken || elapsedMs(nowMs, a.windowStartMs) >= a.windowMs) {
+          s = { ...a, windowStartMs: nowMs, probeTaken: true };
+        } else {
+          probeAllowed = false;
+        }
+      }
+      break;
+    case 'tick':
+      if (a.isRejected && a.reminderMs > 0 && elapsedMs(nowMs, a.lastLogMs) >= a.reminderMs) {
+        s = { ...a, lastLogMs: nowMs };
+        logReminder = true;
+      }
+      break;
+  }
+  if (event !== 'probe') probeAllowed = !s.isRejected;
+  let waitMs = 0;
+  if (s.isRejected) {
+    const e = elapsedMs(nowMs, s.windowStartMs);
+    waitMs = e >= s.windowMs ? 0 : s.windowMs - e;
+  }
+  return {
+    state: s,
+    output: {
+      probeAllowed,
+      logRejected: s.isRejected && !was,
+      logRecovered: was && !s.isRejected,
+      logReminder,
+      waitMs,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// §10 Call-class routing and the initiation limiter (Ada §14)
+// ---------------------------------------------------------------------------------------
+
+export const DEFAULT_INITIATION_CAP = 256;
+
+export type SignalClass = 'activation' | 'initiation' | 'exempt';
+export type SignalRoute = 'httpGate' | 'caller' | 'none';
+export type InitiationOverflow = 'failFast' | 'block';
+export type InitiationAdmission = 'admitted' | 'wait' | 'rejected';
+
+/** Where a backpressure signal of class `c` goes. */
+export function routeOf(c: SignalClass): SignalRoute {
+  return c === 'activation' ? 'httpGate' : c === 'initiation' ? 'caller' : 'none';
+}
+
+/** Only activation outcomes move the activation HTTP gate. */
+export function routeOutcome(
+  g: HttpGateState,
+  c: SignalClass,
+  status: number,
+  nowMs: number
+): HttpGateState {
+  if (c !== 'activation') return g;
+  if (status >= 200 && status <= 299) return onHttpHealthy(g, nowMs);
+  if (isBackpressureStatus(status)) return onHttpBackpressure(g, nowMs);
+  return g;
+}
+
+export interface InitiationLimiterState {
+  readonly enabled: boolean;
+  readonly cap: number;
+  readonly overflow: InitiationOverflow;
+  readonly maxWaitMs: number;
+  readonly inFlight: number;
+}
+
+/** Without arguments: the default, disabled limiter. */
+export function makeInitiationLimiter(args?: {
+  cap: number;
+  overflow: InitiationOverflow;
+  maxWaitMs: number;
+}): InitiationLimiterState {
+  if (!args) {
+    return {
+      enabled: false,
+      cap: DEFAULT_INITIATION_CAP,
+      overflow: 'failFast',
+      maxWaitMs: 0,
+      inFlight: 0,
+    };
+  }
+  return {
+    enabled: true,
+    cap: clampInt(args.cap, 1, MAX_SLOTS),
+    overflow: args.overflow,
+    maxWaitMs: clampInt(args.maxWaitMs, 0, MAX_POSITIVE_MS),
+    inFlight: 0,
+  };
+}
+
+export function initiationAcquire(
+  l: InitiationLimiterState,
+  waitedMs: number
+): { state: InitiationLimiterState; admission: InitiationAdmission } {
+  if (!l.enabled) return { state: l, admission: 'admitted' };
+  // The BLOCK deadline expired while waiting: never admit late, even if a slot freed.
+  if (l.overflow === 'block' && waitedMs > 0 && waitedMs >= l.maxWaitMs) {
+    return { state: l, admission: 'rejected' };
+  }
+  if (l.inFlight < l.cap)
+    return { state: { ...l, inFlight: l.inFlight + 1 }, admission: 'admitted' };
+  if (l.overflow === 'block' && waitedMs < l.maxWaitMs) return { state: l, admission: 'wait' };
+  return { state: l, admission: 'rejected' };
+}
+
+export function initiationRelease(l: InitiationLimiterState): InitiationLimiterState {
+  return l.inFlight > 0 ? { ...l, inFlight: l.inFlight - 1 } : l;
+}
+
+/**
+ * Retry decision for an initiating call. 429 / 503 give up at once (to the caller as a
+ * backpressure error) unless `retryBackpressure` is on; everything else follows `step`.
+ */
+export function initiationStep(args: {
+  attempt: number;
+  status: number;
+  requestSent: boolean;
+  maxAttempts: number;
+  baseMs: number;
+  maxDelayMs: number;
+  sawUnknown?: boolean;
+  retryBackpressure?: boolean;
+  retryUnknownOutcome?: boolean;
+}): RetryDecision {
+  if (isBackpressureStatus(args.status) && !args.retryBackpressure) {
+    return {
+      action: 'giveUp',
+      reason: args.sawUnknown ? 'outcomeUnknown' : 'terminal',
+      delayMs: 0,
+      nextAttempt: clampInt(args.attempt, 1, MAX_ATTEMPTS),
+    };
+  }
+  return step({
+    class: 'ordinary',
+    attempt: args.attempt,
+    status: args.status,
+    requestSent: args.requestSent,
+    maxAttempts: args.maxAttempts,
+    baseMs: args.baseMs,
+    maxDelayMs: args.maxDelayMs,
+    sawUnknown: args.sawUnknown,
+    // Initiating (create) calls are not idempotent: a 504 / lost response may have
+    // created the resource, so it must never be retried blindly.
+    idempotent: false,
+    retryUnknownOutcome: args.retryUnknownOutcome,
+  });
 }
