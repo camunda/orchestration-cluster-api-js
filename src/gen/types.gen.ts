@@ -12351,9 +12351,13 @@ export type SetVariableRequest = {
         [key: string]: unknown;
     };
     /**
-     * If set to `true`, the variables are merged strictly into the local scope (as specified
-     * by the `elementInstanceKey`). Otherwise, the variables are propagated to upper scopes
-     * and set at the outermost one.
+     * If set to `true`, the variables are written only to the scope given by the
+     * `elementInstanceKey`. Parent scopes are not changed.
+     *
+     * If set to `false`, each variable is written to the closest scope that already has a
+     * variable with that name. The search starts at the given scope and continues through its
+     * parent scopes up to the process instance. If no scope has such a variable, it is created
+     * in the process instance scope.
      *
      * Let's consider the following example:
      * There are two scopes '1' and '2'. Scope '1' is the parent scope of '2'. The effective
@@ -24002,7 +24006,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.0.0
-// specHash=sha256:a2e8ac4d4a3136e0c63d41e388d36cfd42d968d1ff81a43e34ffbbefdd1f6316
+// specHash=sha256:b790ff5655ded15ad96c3582d8049aaaf72451388822d8c50265a6a911de1cf8
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
