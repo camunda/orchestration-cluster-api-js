@@ -67,6 +67,8 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
         CAMUNDA_AUTH_STRATEGY: 'NONE',
         CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
         CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: maxAttempts,
+        // These ops are initiating calls: opt in to their 429/503 retry (#1023).
+        CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: true,
         CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
         CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
         CAMUNDA_SDK_LOG_LEVEL: 'silent',
@@ -117,7 +119,7 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
   ] as const) {
     it.each(operations)(
       `%s: ${label} attempts carry no stack; the final error does`,
-      async (_op, invoke) => {
+      async (op, invoke) => {
         answer = retryable;
         const thrown = spyAttempts();
         const err: any = await invoke(client(4)).then(
@@ -134,7 +136,12 @@ describe('retryable HTTP errors build no stack per retried attempt (#989)', () =
         for (const st of thrown.builtStacks) expect(hasFrames(st)).toBe(false);
         // The user-facing error is unchanged in shape and has a useful stack.
         expect(err).toBeInstanceOf(Error);
-        expect(err.name).toBe('HttpSdkError');
+        // Initiating calls surface 429/503 as the typed backpressure error (#1023).
+        expect(err.name).toBe(
+          ['createProcessInstance', 'publishMessage'].includes(op)
+            ? 'BackpressureSdkError'
+            : 'HttpSdkError'
+        );
         expect(err.status).toBe(retryable.status);
         expect(err.title).toBe(retryable.body.title);
         expect(err.detail).toBe(retryable.body.detail);

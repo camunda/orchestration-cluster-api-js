@@ -46,6 +46,7 @@ const DEFAULT_BUDGET = 8 * 1024;
 // Raised to 672 KB when upstream added getCase (camunda/camunda c48a41876e): CI generates
 // from the live upstream spec, and ./effect layerFromConfig measured 655,509 B (640 KB + 149 B).
 // The extra headroom covers a few more upstream operations until the spec is synced by PR (#988).
+// The client-shared 401/403 activation backoff (#964) adds ~2 KB and fits in this headroom.
 const CLIENT_BUDGET = 672 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
@@ -159,7 +160,15 @@ const FN = {
   // replaces a ReDoS-prone regex (code scanning #28/#29) took the core to ~188.05 KB.
   // 190 KB: deferred, lazily materialized stacks for retried/backpressure errors (#989)
   // took the core ~336 B over 189 KB (~189.3 KB).
-  coreBudget: 190 * 1024,
+  // 195 KB: bring-your-own auth provider (#4) — per-request provider headers, and the single
+  // redaction boundary that pins provider values for in-flight requests (SDK client and the
+  // Falcon topology probe) and sanitizes their errors/bodies — took the core to ~194.3 KB
+  // (198,960 B).
+  // 200 KB: merging main (Falcon leased activation, backpressure follow-ups) took the core to
+  // ~196 KB (200,756 B) with #4's changes.
+  // 192 KB: fail-fast initiating calls on 429/503 with a typed BackpressureSdkError and the
+  // CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE opt-in (#1023) took the core to ~191.2 KB.
+  coreBudget: 200 * 1024,
   opBudget: 96 * 1024,
 };
 

@@ -230,6 +230,11 @@ export const SCHEMA = {
     default: false,
     doc: 'Alias for CAMUNDA_SUPPORT_LOG_ENABLED (deprecated).',
   },
+  CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: {
+    type: 'boolean',
+    default: false,
+    doc: 'Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.',
+  },
   CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
     type: 'enum',
     choices: ['off', 'within-lease'] as const,

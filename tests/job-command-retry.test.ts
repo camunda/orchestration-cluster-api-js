@@ -52,6 +52,8 @@ type Reply =
 
 /** Resolved by a `hang` reply once its abort listener is registered (the command is in flight). */
 let markInFlight: () => void = () => {};
+/** When set, clients use a custom authProvider (exercises the provider redaction fetch wrapper). */
+let useAuthProvider = false;
 
 function makeServer(command: Command, replies: Reply[], logEvents?: any[]) {
   const counts = { command: 0, failJob: 0 };
@@ -128,6 +130,9 @@ function makeServer(command: Command, replies: Reply[], logEvents?: any[]) {
       CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
     } as any,
     fetch: fetchMock as unknown as typeof fetch,
+    ...(useAuthProvider
+      ? { authProvider: { getAuthHeaders: async () => ({ 'X-Custom': 'byo-value' }) } }
+      : {}),
     ...(logEvents ? { log: { level: 'debug', transport: (e: any) => logEvents.push(e) } } : {}),
   } as any);
   return { client, counts };
@@ -634,5 +639,37 @@ describe('job commands: review follow-ups (#737)', () => {
         }
       });
     }
+  }
+});
+
+describe('job commands: unreadable error bodies keep classification with a custom authProvider', () => {
+  for (const command of ['complete', 'fail', 'error'] as Command[]) {
+    for (const status of [429, 503]) {
+      it(`${command}: ${status} with an unreadable body is still retried`, async () => {
+        useAuthProvider = true;
+        try {
+          const counts = await runWorker(command, [{ status, unreadable: true }, { status: 204 }]);
+          expect(counts.command).toBe(2);
+          if (command !== 'fail') expect(counts.failJob).toBe(0);
+        } finally {
+          useAuthProvider = false;
+        }
+      });
+    }
+    it(`${command}: 404 with an unreadable body is not-found`, async () => {
+      useAuthProvider = true;
+      try {
+        const counts = await runWorker(command, [{ status: 404, unreadable: true }], async (j) => {
+          const e: any = await defaultHandler(command)(j, undefined).catch((x: any) => x);
+          expect(e?.status).toBe(404);
+          expect(classifyJobCommandFailure(e)).toBe('not-found');
+          throw e;
+        });
+        expect(counts.command).toBe(1);
+        if (command !== 'fail') expect(counts.failJob).toBe(0);
+      } finally {
+        useAuthProvider = false;
+      }
+    });
   }
 });

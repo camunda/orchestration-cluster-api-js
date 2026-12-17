@@ -167,6 +167,49 @@ export async function executeWithHttpRetry<T>(
 }
 
 /**
+ * Initiating calls: they start new work on the cluster. On HTTP 429/503 (backpressure) they
+ * fail fast by default with a BackpressureSdkError instead of being retried, so the SDK
+ * builds no hidden queue on the producer path (Ada contract `initiate.fail-fast`). The
+ * opt-in `CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE` (`initiate.retry-backpressure`)
+ * retries them with the normal HTTP retry backoff and budget.
+ */
+export const INITIATING_OPERATIONS: ReadonlySet<string> = new Set([
+  'createProcessInstance',
+  'createDeployment',
+  'publishMessage',
+  'broadcastSignal',
+]);
+
+export function isInitiatingOperation(opId: string | undefined): boolean {
+  return typeof opId === 'string' && INITIATING_OPERATIONS.has(opId);
+}
+
+/** True when an error is an HTTP 429 or 503 response (backpressure for initiating calls). */
+export function isInitiationBackpressureStatus(err: any): boolean {
+  const s = err?.status ?? err?.response?.status;
+  return s === 429 || s === 503;
+}
+
+/**
+ * Wrap a classifier for an initiating call: 429/503 is retryable only when the opt-in is on
+ * (any 503 counts, as in the Ada contract); everything else keeps the base classification.
+ */
+export function initiationClassifier(
+  base: (err: any) => RetryClassification,
+  retryBackpressure: boolean
+): (err: any) => RetryClassification {
+  return (err) => {
+    if (isInitiationBackpressureStatus(err)) {
+      const status = err?.status ?? err?.response?.status;
+      return retryBackpressure
+        ? { retryable: true, reason: status === 429 ? 'http-429' : 'backpressure-503' }
+        : { retryable: false, reason: 'initiation-fail-fast' };
+    }
+    return base(err);
+  };
+}
+
+/**
  * Job commands are not idempotent: if one was applied but its response was lost, a retry
  * gets 404 (job not found) and the worker reports a failure for a job that succeeded.
  * They are therefore retried only when the command was demonstrably NOT applied:

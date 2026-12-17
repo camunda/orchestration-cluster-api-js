@@ -2489,6 +2489,9 @@ interface Auth {
 }
 
 // @public
+type AuthBackoffJitter = 'equal' | 'full' | 'none';
+
+// @public
 export type AuthenticatedCamundaUserResult = CamundaUserResult & {
     isAnonymous?: false;
     username?: Username;
@@ -2517,6 +2520,15 @@ interface AuthFacade {
     //
     // (undocumented)
     registerHeadersHook(h: HeadersHook): void;
+}
+
+// @public
+interface AuthFailureBackoffWorkerConfig {
+    // Warning: (ae-forgotten-export) The symbol "AuthBackoffJitter" needs to be exported by the entry point index.d.cts
+    authFailureBackoffJitter?: AuthBackoffJitter;
+    authFailureBackoffMaxMs?: number;
+    authFailureBackoffMinMs?: number;
+    authFailureReminderMs?: number;
 }
 
 // @public (undocumented)
@@ -2594,6 +2606,12 @@ export type AuthorizationSearchQuerySortRequest = {
 export type AuthorizationSearchResult = SearchQueryResponse & {
     items: Array<AuthorizationResult>;
 };
+
+// @public
+export interface AuthProvider {
+    // (undocumented)
+    getAuthHeaders(): Promise<Record<string, string>>;
+}
 
 // @public (undocumented)
 interface AuthSdkError extends Error {
@@ -2685,6 +2703,28 @@ interface BackpressureManagerOptions {
     now?: () => number;
     // (undocumented)
     sleep?: (ms: number) => Promise<void>;
+}
+
+// @public
+export interface BackpressureSdkError extends Error {
+    attempts?: number;
+    // (undocumented)
+    cause?: unknown;
+    // (undocumented)
+    detail?: string;
+    exhausted?: boolean;
+    // (undocumented)
+    instance?: string;
+    // (undocumented)
+    name: 'BackpressureSdkError';
+    // (undocumented)
+    operationId?: string;
+    // (undocumented)
+    status: number;
+    // (undocumented)
+    title?: string;
+    // (undocumented)
+    type?: string;
 }
 
 // @public (undocumented)
@@ -3612,6 +3652,7 @@ export interface CamundaConfig {
         baseDelayMs: number;
         maxDelayMs: number;
     };
+    initiationRetryBackpressure: boolean;
     jobCommandRetry: {
         unfencedFailAndError: 'off' | 'within-lease';
         leaseMarginMs: number;
@@ -3781,6 +3822,7 @@ export type CamundaKey<T extends string = string> = string & {
 export interface CamundaOptions {
     // @internal
     __camundaComponent?: 'CamundaCore' | 'CamundaClient';
+    authProvider?: AuthProvider;
     // (undocumented)
     clock?: Clock;
     // (undocumented)
@@ -3797,6 +3839,7 @@ export interface CamundaOptions {
     };
     // (undocumented)
     random?: RandomSource;
+    retryInitiationBackpressure?: boolean;
     // (undocumented)
     supportLogger?: SupportLogger;
     // (undocumented)
@@ -12420,6 +12463,9 @@ class Interceptors<Interceptor> {
     use(fn: Interceptor): number;
 }
 
+// @public
+export function isBackpressureSdkError(e: unknown): e is BackpressureSdkError;
+
 // @public (undocumented)
 type IsBrandedKey<T> = T extends string & {
     readonly __brand: infer _B;
@@ -12905,8 +12951,10 @@ export class JobWorker {
     get transport(): WorkerTransportKind;
 }
 
+// Warning: (ae-forgotten-export) The symbol "AuthFailureBackoffWorkerConfig" needs to be exported by the entry point index.d.cts
+//
 // @public (undocumented)
-export interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> {
+export interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> extends AuthFailureBackoffWorkerConfig {
     autoStart?: boolean;
     customHeadersSchema?: Headers;
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
@@ -16299,6 +16347,11 @@ const SCHEMA: {
         readonly default: false;
         readonly doc: "Alias for CAMUNDA_SUPPORT_LOG_ENABLED (deprecated).";
     };
+    readonly CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: {
+        readonly type: "boolean";
+        readonly default: false;
+        readonly doc: "Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.";
+    };
     readonly CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
         readonly type: "enum";
         readonly choices: readonly ["off", "within-lease"];
@@ -16365,7 +16418,7 @@ export type ScopeKeyWritable = ProcessInstanceKeyWritable | ElementInstanceKeyWr
 // Warning: (ae-forgotten-export) The symbol "CancelSdkError" needs to be exported by the entry point index.d.cts
 //
 // @public (undocumented)
-export type SdkError = HttpSdkError | ValidationSdkError | AuthSdkError | NetworkSdkError | CancelSdkError | PresentWhenUnsupportedError;
+export type SdkError = HttpSdkError | BackpressureSdkError | ValidationSdkError | AuthSdkError | NetworkSdkError | CancelSdkError | PresentWhenUnsupportedError;
 
 // @public
 const searchAgentDefinitions$1: <ThrowOnError extends boolean = true>(options?: Options<SearchAgentDefinitionsData, ThrowOnError>) => RequestResult<SearchAgentDefinitionsResponses, SearchAgentDefinitionsErrors, ThrowOnError>;
@@ -20387,7 +20440,7 @@ export class ThreadedJobWorker {
 }
 
 // @public
-export interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> {
+export interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> extends AuthFailureBackoffWorkerConfig {
     autoStart?: boolean;
     customHeadersSchema?: Headers;
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];

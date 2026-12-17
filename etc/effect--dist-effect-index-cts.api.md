@@ -2482,6 +2482,9 @@ interface Auth {
 }
 
 // @public
+type AuthBackoffJitter = 'equal' | 'full' | 'none';
+
+// @public
 type AuthenticationConfigurationResponse = {
     canLogout: boolean;
     isLoginDelegated: boolean;
@@ -2504,6 +2507,15 @@ interface AuthFacade {
     //
     // (undocumented)
     registerHeadersHook(h: HeadersHook): void;
+}
+
+// @public
+interface AuthFailureBackoffWorkerConfig {
+    // Warning: (ae-forgotten-export) The symbol "AuthBackoffJitter" needs to be exported by the entry point index.d.cts
+    authFailureBackoffJitter?: AuthBackoffJitter;
+    authFailureBackoffMaxMs?: number;
+    authFailureBackoffMinMs?: number;
+    authFailureReminderMs?: number;
 }
 
 // @public (undocumented)
@@ -2584,6 +2596,14 @@ type AuthorizationSearchQuerySortRequest = {
 type AuthorizationSearchResult = SearchQueryResponse & {
     items: Array<AuthorizationResult>;
 };
+
+// Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "CamundaOptions"
+//
+// @public
+interface AuthProvider {
+    // (undocumented)
+    getAuthHeaders(): Promise<Record<string, string>>;
+}
 
 // @public (undocumented)
 type AuthStrategy = 'NONE' | 'OAUTH' | 'BASIC' | 'BEARER';
@@ -3959,6 +3979,7 @@ interface CamundaConfig_2 {
         baseDelayMs: number;
         maxDelayMs: number;
     };
+    initiationRetryBackpressure: boolean;
     jobCommandRetry: {
         unfencedFailAndError: 'off' | 'within-lease';
         leaseMarginMs: number;
@@ -4206,6 +4227,8 @@ export const CamundaMetrics: {
 interface CamundaOptions {
     // @internal
     __camundaComponent?: 'CamundaCore' | 'CamundaClient';
+    // Warning: (ae-forgotten-export) The symbol "AuthProvider" needs to be exported by the entry point index.d.cts
+    authProvider?: AuthProvider;
     // (undocumented)
     clock?: Clock;
     // (undocumented)
@@ -4222,6 +4245,7 @@ interface CamundaOptions {
     };
     // (undocumented)
     random?: RandomSource;
+    retryInitiationBackpressure?: boolean;
     // (undocumented)
     supportLogger?: SupportLogger;
     // (undocumented)
@@ -12963,8 +12987,10 @@ class JobWorker {
     get transport(): WorkerTransportKind;
 }
 
+// Warning: (ae-forgotten-export) The symbol "AuthFailureBackoffWorkerConfig" needs to be exported by the entry point index.d.cts
+//
 // @public (undocumented)
-interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> {
+interface JobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> extends AuthFailureBackoffWorkerConfig {
     autoStart?: boolean;
     customHeadersSchema?: Headers;
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
@@ -16306,6 +16332,11 @@ const SCHEMA: {
         readonly type: "boolean";
         readonly default: false;
         readonly doc: "Alias for CAMUNDA_SUPPORT_LOG_ENABLED (deprecated).";
+    };
+    readonly CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: {
+        readonly type: "boolean";
+        readonly default: false;
+        readonly doc: "Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.";
     };
     readonly CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
         readonly type: "enum";
@@ -20244,7 +20275,7 @@ class ThreadedJobWorker {
 }
 
 // @public
-interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> {
+interface ThreadedJobWorkerConfig<In extends z.ZodTypeAny = any, Out extends z.ZodTypeAny = any, Headers extends z.ZodTypeAny = any> extends AuthFailureBackoffWorkerConfig {
     autoStart?: boolean;
     customHeadersSchema?: Headers;
     fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];

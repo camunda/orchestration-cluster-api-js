@@ -25,10 +25,15 @@ export {
   liveClock,
   type TestClock,
 } from './runtime/clock';
-export type { PresentWhenUnsupportedError, SdkError } from './runtime/errors';
+export type {
+  BackpressureSdkError,
+  PresentWhenUnsupportedError,
+  SdkError,
+} from './runtime/errors';
 export {
   CamundaValidationError,
   EventualConsistencyTimeoutError,
+  isBackpressureSdkError,
   isPresentWhenUnsupportedError,
   isSdkError,
 } from './runtime/errors';

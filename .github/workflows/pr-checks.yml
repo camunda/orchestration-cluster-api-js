@@ -27,11 +27,11 @@ concurrency:
 jobs:
   commitlint:
     if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@d29fbb9edf626efdba65ac3d319dbd350ae6ba0d # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@4a5d0b829353cadbfa7c23770e1a1010d4feb5c7 # v1
 
   breaking-change-guard:
     if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@d29fbb9edf626efdba65ac3d319dbd350ae6ba0d # v1
+    uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@4a5d0b829353cadbfa7c23770e1a1010d4feb5c7 # v1
     # The guard reads the PR's labels to honour `breaking-change-approved`.
     permissions:
       contents: read

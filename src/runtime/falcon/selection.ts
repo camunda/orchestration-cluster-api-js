@@ -226,6 +226,17 @@ function tlsFingerprint(cfg: ReturnType<FalconSelectionClient['getConfig']>): st
  * Key of the configuration a Falcon selection was made for. A worker compares it with the
  * current key to detect that its active subscription no longer matches the configuration.
  */
+const authIdentities = new WeakMap<object, string>();
+
+/**
+ * Record an opaque identity for auth that the config does not describe (a bring-your-own
+ * auth provider hydrates as NONE). Changing it invalidates the client's Falcon selection.
+ */
+export function setFalconAuthIdentity(client: object, identity: string | undefined): void {
+  if (identity === undefined) authIdentities.delete(client);
+  else authIdentities.set(client, identity);
+}
+
 export function falconSelectionKey(client: FalconSelectionClient): string {
   const cfg = client.getConfig();
   // The socket authenticates once at connect: a credentials change (same address) needs a
@@ -239,6 +250,7 @@ export function falconSelectionKey(client: FalconSelectionClient): string {
     `aud:${cfg.tokenAudience ?? ''}`,
     // TLS settings decide whether Falcon is usable at all, so a change invalidates the selection.
     tlsFingerprint(cfg),
+    `prov:${authIdentities.get(client) ?? '-'}`,
   ].join('|');
 }
 
@@ -285,6 +297,11 @@ export async function detectNano(
     const res = await fetchImpl(`${stripTrailingSlashes(restAddress)}/topology`, {
       headers: { accept: 'application/json', ...headers },
       signal: cancel.signal,
+      // fetch strips only Authorization on a cross-origin redirect: with any other credential
+      // header (custom auth provider) a redirect fails the probe (REST fallback) instead.
+      ...(Object.keys(headers).some((k) => k.toLowerCase() !== 'authorization')
+        ? { redirect: 'error' as const }
+        : {}),
     });
     if (!res.ok) return null;
     const body: any = await res.json().catch(() => ({}));
