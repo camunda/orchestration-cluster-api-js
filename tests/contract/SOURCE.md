@@ -15,7 +15,9 @@ https://github.com/camunda/orchestration-cluster-api-ada/issues/62) and `handler
   https://github.com/camunda/orchestration-cluster-api-js/issues/1052. `traces/backpressure.json`
   is byte-identical at both commits. The rest of the corpus moves to a newer pin in
   https://github.com/camunda/orchestration-cluster-api-js/issues/1050.
-- `schema.json` — `spec/schema.json`, byte-for-byte.
+- `schema.json` — `spec/schema.json` from `93ff2983e509a2a20c79807ab04f1176e564d3b3`,
+  byte-for-byte, so it describes the refreshed `http_gate` trace (new state fields and the
+  `floorBackoff` event).
 
 Never edit these by hand. To update, re-download every file from a newer pinned commit and
 update the SHA above:

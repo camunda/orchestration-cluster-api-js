@@ -897,6 +897,7 @@ export class CamundaCore {
     // Initialize global backpressure manager with tuned config
     this._bp = new BackpressureManager({
       logger: this._log.scope('bp'),
+      random: this._random,
       now: () => this._clock.now(),
       sleep: (ms) => this._clock.sleep(ms),
       config: {
