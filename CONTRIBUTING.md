@@ -36,7 +36,7 @@ Current policy:
 - Do **not** reintroduce wall‑clock timestamps, date banners, or build times into any committed generated file (TypeScript, JSON, Markdown) unless they are logically required for runtime behavior.
 - If you need provenance, prefer stable content hashes (already present: `specHash`, branding key hashes) or add a new hash field rather than a timestamp.
 - Where an external generator insists on stamping one — `assert-json-body extract` writes `metadata.generatedAt` into `json-body-assertions/responses.json` — strip it afterwards. `npm run responses:strip-timestamps` does this, and `tests/response-fixture-determinism.test.ts` fails if a regeneration script skips it.
-- The publish workflow sets `CAMUNDA_SDK_SKIP_FETCH_SPEC=1` to avoid pulling a moving upstream spec mid‑release.
+- Builds never fetch the upstream spec: they use the committed `external-spec/`. Upstream changes arrive through the Spec sync PR (`.github/workflows/spec-sync.yml` on `main`), so a release is exactly the commit its CI tested.
 
 Rationale:
 
@@ -61,11 +61,9 @@ We use Conventional Commits enforced by commitlint.
 Format:
 
 ```
-<type>(optional scope): <subject>
+<type>(optional scope)[!]: <subject>
 
 <body>
-
-BREAKING CHANGE: <explanation>
 ```
 
 Allowed `type` values (common set):
@@ -87,7 +85,7 @@ Rules:
 - Use imperative mood ("add support", not "added support").
 - Lowercase subject (except proper nouns). No PascalCase subjects (rule enforced).
 - Keep subject concise; body can include details, rationale, links.
-- Prefix breaking changes with `BREAKING CHANGE:` either in body or footer.
+- Mark a breaking change with `!` before the colon (`feat!:`, `feat(api)!:`) and explain the break in the body. It releases a new major version and needs the `breaking-change-approved` label. A `BREAKING CHANGE:` footer no longer counts, and the breaking-change guard rejects it.
 
 Examples:
 
@@ -101,7 +99,7 @@ refactor(auth): simplify token refresh jitter logic
 
 ### Breaking change commits
 
-Breaking change markers (`BREAKING CHANGE:` in the body/footer) trigger a major version bump and a CHANGELOG entry. **Never** use these markers for intra-branch corrections on a feature branch — they pollute the release history and cause unnecessary major version increments.
+A breaking change marker (`!` in a commit header or the PR title, e.g. `feat!:`) triggers a major version bump. **Never** use it for intra-branch corrections on a feature branch — they pollute the release history and cause unnecessary major version increments.
 
 PR CI includes a breaking change guard that fails when it detects these markers. If the breaking change is intentional, add the `breaking-change-approved` label to the PR. Otherwise, rewrite the commit history to remove the markers before merging.
 

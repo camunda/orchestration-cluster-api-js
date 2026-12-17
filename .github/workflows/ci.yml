@@ -11,14 +11,6 @@ on:
       - 'stable/**'
 
 jobs:
-  commitlint:
-    if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-commitlint.yml@b89cbd00303265f10900b3ac5c465ed3b94fde24 # v1
-
-  breaking-change-guard:
-    if: github.event_name == 'pull_request'
-    uses: camunda/sdk-infra/.github/workflows/sdk-breaking-change-guard.yml@b89cbd00303265f10900b3ac5c465ed3b94fde24 # v1
-
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -44,11 +36,11 @@ jobs:
   # Blocking guard: regenerating from the spec COMMITTED IN THIS BRANCH must
   # reproduce the committed `src/gen` / `src/facade` byte-for-byte.
   #
-  # This is deliberately *not* `npm run generate`, which re-bundles the spec from
-  # camunda/camunda@main. Pinning to the committed bundle makes the check
+  # It regenerates from the committed bundle, as every build does: upstream spec
+  # changes arrive only through the Spec sync PR. That makes the check
   # deterministic and attributable to the PR: an unrelated upstream spec change
-  # can no longer turn it red, but a change to the generator version or to the
-  # hooks in `hooks/` must land together with its regenerated output.
+  # cannot turn it red, but a change to the generator version or to the hooks in
+  # `hooks/` must land together with its regenerated output.
   #
   # Why it is blocking: a Renovate bump of @hey-api/openapi-ts touches only
   # package.json and the lockfile, so the several-thousand-line behavioural
@@ -141,30 +133,6 @@ jobs:
         run: node scripts/check-example-coverage.cjs
       - name: Check Method Example Completeness
         run: node scripts/check-method-example-completeness.cjs
-      # This job builds via `npm run build`, which re-bundles the spec from
-      # camunda/camunda@main. Any diff here therefore reflects *upstream spec*
-      # movement, which is not this PR's responsibility — hence non-blocking.
-      # Toolchain-attributable drift is caught by the blocking `generation-drift`
-      # job, which regenerates from the committed spec bundle instead.
-      - name: Detect Upstream Spec Drift (non-blocking)
-        id: drift
-        run: |
-          if ! git diff --quiet; then
-            echo 'drift=true' >> $GITHUB_OUTPUT
-            echo 'Upstream spec produced changes (reporting only).' >&2
-            git diff --name-only | sed 's/^/CHANGED: /'
-            git diff > _upstream-spec-drift.patch || true
-          else
-            echo 'drift=false' >> $GITHUB_OUTPUT
-          fi
-      - name: Upload Upstream Spec Drift Patch
-        # Only upload a single canonical drift patch from the lowest supported
-        # Node to avoid artifact 409 conflicts
-        if: steps.drift.outputs.drift == 'true' && matrix.node == '22.x' && matrix.stack == 'simple'
-        uses: actions/upload-artifact@v7
-        with:
-          name: upstream-spec-drift
-          path: _upstream-spec-drift.patch
       - name: Unit Tests
         run: npm test
 
@@ -224,15 +192,9 @@ jobs:
         if: always()
         run: |
           status="${{ job.status }}"
-          driftFlag="${{ steps.drift.outputs.drift }}"
           {
             echo "### Node ${{ matrix.node }} (${{ matrix.stack }}) Summary";
             echo "- Status: ${status}";
-            if [ "${driftFlag}" = "true" ]; then
-              echo "- Upstream Spec Drift: detected";
-            else
-              echo "- Upstream Spec Drift: none";
-            fi
             echo "";
           } >> $GITHUB_STEP_SUMMARY
 
