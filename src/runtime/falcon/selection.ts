@@ -3,7 +3,7 @@
 // Small and eager by design: the Falcon transport itself is reached only via the
 // dynamic `import('./transport')` below, so a REST-only consumer never loads it.
 
-import { getMtlsMaterial, type MtlsMaterial } from '../auth';
+import { discardResponseBody, getMtlsMaterial, type MtlsMaterial } from '../auth';
 import { type Clock, liveClock } from '../clock';
 import { liveRandom, type RandomSource } from '../random';
 import { isSecretLike, secretDigest } from '../secret';
@@ -195,7 +195,7 @@ const materialDigests = new WeakMap<object, string>();
  * renewed in place keep the same paths, so the settings alone would not change; REST re-reads
  * them for a new configuration object, and Falcon must notice the same rotation.
  */
-function tlsFingerprint(cfg: ReturnType<FalconSelectionClient['getConfig']>): string {
+export function tlsFingerprint(cfg: ReturnType<FalconSelectionClient['getConfig']>): string {
   if (!cfg.mtls) return '-';
   let material: MtlsMaterial | undefined;
   try {
@@ -303,7 +303,10 @@ export async function detectNano(
         ? { redirect: 'error' as const }
         : {}),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      await discardResponseBody(res);
+      return null;
+    }
     const body: any = await res.json().catch(() => ({}));
     const nano = body?.nano;
     if (nano && typeof nano.falconPath === 'string' && nano.falconPath) {
@@ -335,7 +338,7 @@ export async function detectNano(
  * (credential lookup, module load) that might never settle: it fires even when the client's
  * clock is pinned.
  */
-async function within<T>(
+export async function within<T>(
   p: Promise<T>,
   ms: number,
   fallback: () => T | Promise<T>,

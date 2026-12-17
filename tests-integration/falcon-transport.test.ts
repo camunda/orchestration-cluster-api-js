@@ -263,3 +263,138 @@ describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: withLease over Falcon', (
     }
   });
 });
+
+/**
+ * Low-level job stream with caller-controlled credits against a live Nano (issue #1015). Every
+ * test deploys its own job types, so parallel files never compete for its jobs.
+ */
+describe.skipIf(!process.env.NANO_REST_ADDRESS)('Nano: openJobStream', () => {
+  const base = { CAMUNDA_REST_ADDRESS: process.env.NANO_REST_ADDRESS ?? '' };
+
+  async function deployType(camunda: ReturnType<typeof createCamundaClient>, tag: string) {
+    const jobType = `falcon-stream-it-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const processId = jobType.replace(/-/g, '_');
+    const xml = readFileSync('./tests-integration/fixtures/falcon-it-process.bpmn', 'utf8')
+      .replace('type="falcon-it-job"', `type="${jobType}"`)
+      .replace(/falcon_it_process/g, processId);
+    const dir = mkdtempSync(join(tmpdir(), 'falcon-stream-it-'));
+    const file = join(dir, `${processId}.bpmn`);
+    writeFileSync(file, xml);
+    const res = await camunda.deployResourcesFromFiles([file]);
+    return { jobType, processDefinitionKey: res.processes[0].processDefinitionKey };
+  }
+
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('one socket, several subscriptions, a shared caller budget that is never exceeded', async () => {
+    const camunda = createCamundaClient({ config: base } as any);
+    try {
+      const a = await deployType(camunda, 'a');
+      const b = await deployType(camunda, 'b');
+      const stream = await camunda.openJobStream();
+      expect(stream.transport).toBe('falcon');
+      // 3 instances of each type are waiting before any credit is granted.
+      for (let i = 0; i < 3; i++) {
+        await camunda.createProcessInstance({ processDefinitionKey: a.processDefinitionKey });
+        await camunda.createProcessInstance({ processDefinitionKey: b.processDefinitionKey });
+      }
+      const CAPACITY = 2;
+      let inFlight = 0;
+      let maxInFlight = 0;
+      let handled = 0;
+      const jobs: any[] = [];
+      const onJob = (job: any) => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        jobs.push(job);
+      };
+      const subA = stream.subscribe({ type: a.jobType, timeout: 20_000, onJob });
+      const subB = stream.subscribe({ type: b.jobType, timeout: 20_000, onJob });
+      // Nothing is pushed without credits.
+      await sleep(500);
+      expect(jobs).toHaveLength(0);
+      // The host spreads its budget: one slot each.
+      subA.grant(1);
+      subB.grant(1);
+      while (handled < 6) {
+        await vi.waitFor(() => expect(jobs.length).toBeGreaterThan(0), { timeout: 10_000 });
+        const job = jobs.shift();
+        await job.complete({});
+        inFlight--;
+        handled++;
+        // The freed slot goes back to the job's own type.
+        (job.type === a.jobType ? subA : subB).grant(1);
+      }
+      expect(maxInFlight).toBeLessThanOrEqual(CAPACITY);
+      stream.close();
+    } finally {
+      camunda.stopAllWorkers();
+    }
+  });
+
+  it('revoke stops pushes without closing the socket', async () => {
+    const camunda = createCamundaClient({ config: base } as any);
+    try {
+      const a = await deployType(camunda, 'revoke');
+      const stream = await camunda.openJobStream();
+      const jobs: any[] = [];
+      const sub = stream.subscribe({
+        type: a.jobType,
+        timeout: 20_000,
+        onJob: (j) => jobs.push(j),
+      });
+      sub.grant(5);
+      sub.revoke();
+      await camunda.createProcessInstance({ processDefinitionKey: a.processDefinitionKey });
+      await sleep(1_000);
+      expect(jobs).toHaveLength(0);
+      expect(stream.isOpen).toBe(true);
+      sub.grant(1);
+      await vi.waitFor(() => expect(jobs).toHaveLength(1), { timeout: 10_000 });
+      await jobs[0].complete({});
+      stream.close();
+    } finally {
+      camunda.stopAllWorkers();
+    }
+  });
+
+  it('leased jobs: commands are fenced by the lease token', async () => {
+    const camunda = createCamundaClient({ config: base } as any);
+    try {
+      const a = await deployType(camunda, 'lease');
+      const stream = await camunda.openJobStream();
+      expect(stream.leaseSupported).toBe(true);
+      const jobs: any[] = [];
+      const sub = stream.subscribe({
+        type: a.jobType,
+        withLease: true,
+        timeout: 20_000,
+        credits: 1,
+        onJob: (j) => jobs.push(j),
+      });
+      const outcome = camunda.createProcessInstance({
+        processDefinitionKey: a.processDefinitionKey,
+        awaitCompletion: true,
+      });
+      await vi.waitFor(() => expect(jobs).toHaveLength(1), { timeout: 10_000 });
+      expect(typeof jobs[0].jobLeaseToken).toBe('string');
+      expect(sub.delivered).toBe(1);
+      await jobs[0].complete({ serviceTaskOutcome: 'stream-leased' });
+      await expect(outcome).resolves.toMatchObject({
+        variables: { serviceTaskOutcome: 'stream-leased' },
+      });
+      stream.close();
+    } finally {
+      camunda.stopAllWorkers();
+    }
+  });
+});
+
+describe.skipIf(!!process.env.NANO_REST_ADDRESS)('Camunda 8: openJobStream', () => {
+  it('reports unavailable when the server offers no Falcon endpoint', async () => {
+    const camunda = createCamundaClient();
+    const stream = await camunda.openJobStream();
+    expect(stream.transport).toBe('unavailable');
+    expect(stream.unavailableReason).toBeTruthy();
+  });
+});

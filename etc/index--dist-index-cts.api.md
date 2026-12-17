@@ -3380,6 +3380,9 @@ export class CamundaClientBase extends CamundaCore {
     modifyProcessInstance(input: modifyProcessInstanceInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof modifyProcessInstance$1>>;
     // Warning: (ae-forgotten-export) The symbol "modifyProcessInstancesBatchOperation$1" needs to be exported by the entry point index.d.cts
     modifyProcessInstancesBatchOperation(input: modifyProcessInstancesBatchOperationInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof modifyProcessInstancesBatchOperation$1>>;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "createJobWorker"
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "stopAllWorkers"
+    openJobStream(options?: OpenJobStreamOptions): Promise<JobStream<EnrichedActivatedJob>>;
     // Warning: (ae-forgotten-export) The symbol "pauseClusterExporting$1" needs to be exported by the entry point index.d.cts
     pauseClusterExporting(input: pauseClusterExportingInput, options?: OperationOptions): CancelablePromise<_DataOf<typeof pauseClusterExporting$1>>;
     // Warning: (ae-forgotten-export) The symbol "pauseExporting$1" needs to be exported by the entry point index.d.cts
@@ -3648,6 +3651,10 @@ export interface CamundaConfig {
         transport: 'rest' | 'auto' | 'falcon';
         connectTimeoutMs?: number;
     };
+    httpPool: {
+        keepAliveTimeoutMs: number;
+        maxConnections: number;
+    };
     // (undocumented)
     httpRetry: {
         maxAttempts: number;
@@ -3689,6 +3696,7 @@ export interface CamundaConfig {
     restAddress: string;
     // (undocumented)
     restAddressExact: boolean;
+    retryUnknownOutcome: boolean;
     // (undocumented)
     supportLog?: {
         enabled: boolean;
@@ -3842,6 +3850,7 @@ export interface CamundaOptions {
     // (undocumented)
     random?: RandomSource;
     retryInitiationBackpressure?: boolean;
+    retryUnknownOutcome?: boolean;
     // (undocumented)
     supportLogger?: SupportLogger;
     // (undocumented)
@@ -4445,7 +4454,12 @@ interface ClientMeta {
 }
 
 // @public (undocumented)
-interface ClientOptions$1 {
+export type ClientOptions = {
+    baseUrl: '{schema}://{host}:{port}/v2' | '{schema}://{host}:{port}' | (string & {});
+};
+
+// @public (undocumented)
+interface ClientOptions_2 {
     // (undocumented)
     baseUrl?: string;
     // Warning: (ae-forgotten-export) The symbol "ResponseStyle" needs to be exported by the entry point index.d.cts
@@ -4455,11 +4469,6 @@ interface ClientOptions$1 {
     // (undocumented)
     throwOnError?: boolean;
 }
-
-// @public (undocumented)
-export type ClientOptions = {
-    baseUrl: '{schema}://{host}:{port}/v2' | '{schema}://{host}:{port}' | (string & {});
-};
 
 // @public
 export interface Clock {
@@ -5050,11 +5059,11 @@ interface Config$1 {
     responseValidator?: (data: unknown) => Promise<unknown>;
 }
 
-// Warning: (ae-forgotten-export) The symbol "ClientOptions$1" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "ClientOptions_2" needs to be exported by the entry point index.d.cts
 // Warning: (ae-forgotten-export) The symbol "Config$1" needs to be exported by the entry point index.d.cts
 //
 // @public (undocumented)
-interface Config<T extends ClientOptions$1 = ClientOptions$1> extends Omit<RequestInit, 'body' | 'headers' | 'method'>, Config$1 {
+interface Config<T extends ClientOptions_2 = ClientOptions_2> extends Omit<RequestInit, 'body' | 'headers' | 'method'>, Config$1 {
     baseUrl?: T['baseUrl'];
     fetch?: typeof fetch;
     next?: never;
@@ -5990,6 +5999,7 @@ export type CreateProcessInstanceResult = {
     processInstanceKey: ProcessInstanceKey;
     tags: TagSet;
     businessId: BusinessId | null;
+    processName: string;
 };
 
 // @public
@@ -7721,6 +7731,7 @@ export type DeploymentProcessResult = {
     processDefinitionId: ProcessDefinitionId;
     processDefinitionVersion: number;
     resourceName: string;
+    processName: string | null;
     tenantId: TenantId;
     processDefinitionKey: ProcessDefinitionKey;
 };
@@ -12486,6 +12497,9 @@ export const isOk: <T, E>(r: Result<T, E>) => r is {
 };
 
 // @public
+export function isOutcomeUnknownSdkError(e: unknown): e is OutcomeUnknownSdkError;
+
+// @public
 export function isPresentWhenUnsupportedError(e: unknown): e is PresentWhenUnsupportedError;
 
 // @public (undocumented)
@@ -12859,6 +12873,42 @@ export type JobStateExactMatchWritable = JobStateEnum;
 
 // @public
 export type JobStateFilterProperty = JobStateExactMatch | AdvancedJobStateFilter;
+
+// @public
+export interface JobStream<Job = any> {
+    close(): void;
+    readonly isOpen: boolean;
+    readonly leaseSupported: boolean;
+    subscribe(options: JobStreamSubscribeOptions<Job>): JobSubscription<Job>;
+    readonly transport: JobStreamTransport;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "transport"
+    readonly unavailableReason?: string;
+}
+
+// @public
+export interface JobStreamSubscribeOptions<Job = any> {
+    credits?: number;
+    fetchVariable?: string[];
+    onJob?: (job: Job) => void;
+    timeout?: number;
+    type: string;
+    withLease?: boolean;
+    worker?: string;
+}
+
+// @public
+export type JobStreamTransport = 'falcon' | 'unavailable';
+
+// @public
+export interface JobSubscription<Job = any> extends AsyncIterable<Job> {
+    readonly closed: boolean;
+    readonly credits: number;
+    readonly delivered: number;
+    grant(n: number): void;
+    revoke(): void;
+    readonly type: string;
+    unsubscribe(): void;
+}
 
 // @public
 export type JobTimeSeriesStatisticsFilter = {
@@ -13981,6 +14031,11 @@ export type OffsetPagination = {
 type OmitKeys<T, K> = Pick<T, Exclude<keyof T, K>>;
 
 // @public
+export interface OpenJobStreamOptions {
+    connectTimeoutMs?: number;
+}
+
+// @public
 export interface OperationOptions {
     headers?: Record<string, string>;
     jobCommandRetry?: JobCommandRetryOptions;
@@ -14010,6 +14065,27 @@ type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean
     client?: Client;
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+// @public
+export interface OutcomeUnknownSdkError extends Error {
+    attempts?: number;
+    // (undocumented)
+    cause?: unknown;
+    // (undocumented)
+    detail?: string;
+    // (undocumented)
+    instance?: string;
+    // (undocumented)
+    name: 'OutcomeUnknownSdkError';
+    // (undocumented)
+    operationId?: string;
+    outcomeUnknown: true;
+    status?: number;
+    // (undocumented)
+    title?: string;
+    // (undocumented)
+    type?: string;
+}
 
 // @public (undocumented)
 export type OwnAuthorizationSearchResult = AuthorizationSearchResult & {
@@ -16118,6 +16194,16 @@ const SCHEMA: {
         readonly type: "int";
         readonly default: 2000;
     };
+    readonly CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: {
+        readonly desc: "Node only: idle keep-alive timeout in milliseconds for pooled HTTP connections of the client's shared undici Agent (matches the Java client default).";
+        readonly type: "int";
+        readonly default: 45000;
+    };
+    readonly CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: {
+        readonly desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. 0 or a negative value removes the limit.";
+        readonly type: "signedInt";
+        readonly default: 100;
+    };
     readonly CAMUNDA_TOKEN_AUDIENCE: {
         readonly type: "string";
         readonly default: "zeebe.camunda.io";
@@ -16354,6 +16440,11 @@ const SCHEMA: {
         readonly default: false;
         readonly doc: "Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.";
     };
+    readonly CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: {
+        readonly type: "boolean";
+        readonly default: false;
+        readonly doc: "Retry non-idempotent creates (createProcessInstance, createDeployment, publishMessage, broadcastSignal) after an unknown outcome (HTTP 502/504, or a transport error after the request was sent) using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. A retry may apply the call twice (e.g. start a second process instance). Default false: they are not retried and raise an OutcomeUnknownSdkError. The retryUnknownOutcome client option overrides this.";
+    };
     readonly CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
         readonly type: "enum";
         readonly choices: readonly ["off", "within-lease"];
@@ -16420,7 +16511,7 @@ export type ScopeKeyWritable = ProcessInstanceKeyWritable | ElementInstanceKeyWr
 // Warning: (ae-forgotten-export) The symbol "CancelSdkError" needs to be exported by the entry point index.d.cts
 //
 // @public (undocumented)
-export type SdkError = HttpSdkError | BackpressureSdkError | ValidationSdkError | AuthSdkError | NetworkSdkError | CancelSdkError | PresentWhenUnsupportedError;
+export type SdkError = HttpSdkError | BackpressureSdkError | OutcomeUnknownSdkError | ValidationSdkError | AuthSdkError | NetworkSdkError | CancelSdkError | PresentWhenUnsupportedError;
 
 // @public
 const searchAgentDefinitions$1: <ThrowOnError extends boolean = true>(options?: Options<SearchAgentDefinitionsData, ThrowOnError>) => RequestResult<SearchAgentDefinitionsResponses, SearchAgentDefinitionsErrors, ThrowOnError>;
@@ -19468,7 +19559,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:f309efb6f4f5d814b6d75e7e286f399a1a0c003804c59a28446b2106c90dd087";
+export const SPEC_HASH: "sha256:2ba4b2e67922b7989d24c165338dac444efc57bff910ff3dc4effae832b64b94";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //
@@ -22969,6 +23060,7 @@ export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 
 // Warnings were encountered during analysis:
 //
+// (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "SerializerOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ArrayStyle" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ObjectStyle" needs to be exported by the entry point index.d.cts
@@ -22979,7 +23071,6 @@ export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.cts
-// (ae-forgotten-export) The symbol "InferOrUnknown" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ClientCallJobContext" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "VariableConsistencyOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "CollectClock" needs to be exported by the entry point index.d.cts

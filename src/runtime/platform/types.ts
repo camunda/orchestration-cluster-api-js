@@ -20,9 +20,18 @@ export interface NodeBuiltins {
   url: typeof import('node:url');
   crypto: typeof import('node:crypto');
   /**
-   * Builds an undici dispatcher carrying TLS options (client cert/key, CA, passphrase).
-   * Node's global `fetch` is undici-based and ignores `agent`; it only applies TLS
-   * settings passed as `init.dispatcher` (issue #836).
+   * Builds the client's single undici dispatcher (issue #1037): an explicit connection pool
+   * (keep-alive timeout, connections per origin) plus, when configured, TLS options (client
+   * cert/key, CA, passphrase). Node's global `fetch` is undici-based and ignores `agent`; it
+   * only applies these settings passed as `init.dispatcher` (issue #836).
+   */
+  createDispatcher(
+    tls: { cert?: string; key?: string; ca?: string; passphrase?: string } | undefined,
+    pool: { keepAliveTimeoutMs: number; connections: number | null }
+  ): object;
+  /**
+   * Builds an undici dispatcher carrying only TLS options, with undici's default pool.
+   * @deprecated The SDK uses {@link NodeBuiltins.createDispatcher} (issue #1037).
    */
   createTlsDispatcher(tls: {
     cert?: string;

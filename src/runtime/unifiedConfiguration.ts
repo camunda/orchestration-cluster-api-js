@@ -78,11 +78,18 @@ export interface CamundaConfig {
    */
   tenantIds: string[]; // branded at usage sites as TenantId
   httpRetry: { maxAttempts: number; baseDelayMs: number; maxDelayMs: number }; // generic HTTP operation retry policy
+  /** Node connection pool of the client's shared undici Agent (issue #1037). */
+  httpPool: { keepAliveTimeoutMs: number; maxConnections: number };
   /**
    * Retry initiating calls on 429/503 (CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE, default
    * false: fail fast with a BackpressureSdkError).
    */
   initiationRetryBackpressure: boolean;
+  /**
+   * Retry non-idempotent creates after an unknown outcome (CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME,
+   * default false: no retry, OutcomeUnknownSdkError).
+   */
+  retryUnknownOutcome: boolean;
   /** Job-command retry rule for unfenced failJob/throwJobError (issue #744). */
   jobCommandRetry: {
     unfencedFailAndError: 'off' | 'within-lease';
@@ -817,7 +824,12 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
       baseDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS'),
       maxDelayMs: reqInt('CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS'),
     },
+    httpPool: {
+      keepAliveTimeoutMs: reqInt('CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS'),
+      maxConnections: reqInt('CAMUNDA_SDK_HTTP_MAX_CONNECTIONS'),
+    },
     initiationRetryBackpressure: reqBool('CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE'),
+    retryUnknownOutcome: reqBool('CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME'),
     jobCommandRetry: {
       unfencedFailAndError:
         reqStr('CAMUNDA_JOB_COMMAND_RETRY_UNFENCED') === 'within-lease' ? 'within-lease' : 'off',

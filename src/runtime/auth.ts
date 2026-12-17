@@ -80,8 +80,44 @@ async function snapshotTokenResponse(
   const rawStatus: unknown = res?.status;
   const status =
     typeof rawStatus === 'number' && Number.isInteger(rawStatus) ? rawStatus : undefined;
-  if (!ok) return { ok, status };
+  if (!ok) {
+    // Release the pooled connection: an unread error body holds its socket, and with a small
+    // CAMUNDA_SDK_HTTP_MAX_CONNECTIONS that blocks the retry and every request to the origin.
+    await discardResponseBody(res);
+    return { ok, status };
+  }
   return { ok, status, json: await res.json() };
+}
+
+/** Upper bound on waiting for a response body cancel to settle. */
+const DISCARD_BODY_TIMEOUT_MS = 1000;
+
+/**
+ * Cancels an unread response body so its pooled connection is released (issue #1037). Used on
+ * every path that drops a response without reading it. Never throws.
+ */
+export async function discardResponseBody(res: unknown): Promise<void> {
+  try {
+    const body: any = (res as any)?.body;
+    if (body && typeof body.cancel === 'function' && !body.locked) {
+      // Bounded: cancelling one branch of a tee()'d (cloned) body waits for the other branch,
+      // so an unread clone elsewhere must never hang the caller.
+      const bound = liveClock.deadline(DISCARD_BODY_TIMEOUT_MS);
+      try {
+        await Promise.race([
+          Promise.resolve(body.cancel()).catch(() => undefined),
+          new Promise<void>((resolve) => {
+            if (bound.signal.aborted) resolve();
+            else bound.signal.addEventListener('abort', () => resolve(), { once: true });
+          }),
+        ]);
+      } finally {
+        bound.dispose();
+      }
+    }
+  } catch {
+    /* never throw */
+  }
 }
 
 /**
@@ -737,8 +773,8 @@ export interface MtlsMaterial {
  * WebSocket (issue #873) both use exactly this object, so the two transports never drift.
  */
 const mtlsMaterials = new WeakMap<object, MtlsMaterial | null>();
-/** One TLS dispatcher per configuration, shared by the REST client and the OAuth manager. */
-const mtlsDispatchers = new WeakMap<object, object | null>();
+/** One dispatcher per configuration, shared by the REST client, workers and the OAuth manager. */
+const httpDispatchers = new WeakMap<object, object | null>();
 
 /**
  * Returns the configured mTLS / custom-CA material (inline PEM wins over a path), or
@@ -798,26 +834,96 @@ function logMtlsFailure(cfg: CamundaConfig, e: unknown, logger?: Logger): void {
 }
 
 /**
- * Returns the undici dispatcher carrying the configured mTLS / custom-CA material, or
- * undefined when none is configured (or outside Node). Node's global `fetch` ignores an
- * `https.Agent` passed as `agent`; TLS settings only take effect via `dispatcher` (issue #836).
+ * Returns the client's single undici dispatcher (issue #1037): an explicit connection pool
+ * (CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS, CAMUNDA_SDK_HTTP_MAX_CONNECTIONS) carrying the
+ * configured mTLS / custom-CA material, if any. One per configuration, so the REST client, every
+ * worker and the OAuth token fetches share one pool. Undefined outside Node. Node's global
+ * `fetch` ignores an `https.Agent` passed as `agent`; settings only apply via `dispatcher`
+ * (issue #836).
  */
-export function getMtlsDispatcher(cfg: CamundaConfig, logger?: Logger): object | undefined {
-  if (!cfg.mtls || !node || typeof process === 'undefined' || !process.versions?.node)
-    return undefined;
-  const known = mtlsDispatchers.get(cfg);
+/** True when two configurations would build an identical dispatcher (pool + TLS settings). */
+function sameTransportSettings(a: CamundaConfig, b: CamundaConfig): boolean {
+  const pa = a.httpPool;
+  const pb = b.httpPool;
+  if (pa?.keepAliveTimeoutMs !== pb?.keepAliveTimeoutMs) return false;
+  if (pa?.maxConnections !== pb?.maxConnections) return false;
+  const ma = a.mtls;
+  const mb = b.mtls;
+  if (!ma || !mb) return !ma && !mb;
+  return (
+    ma.cert === mb.cert &&
+    ma.ca === mb.ca &&
+    ma.certPath === mb.certPath &&
+    ma.keyPath === mb.keyPath &&
+    ma.caPath === mb.caPath &&
+    ma.key?.reveal() === mb.key?.reveal() &&
+    ma.keyPassphrase?.reveal() === mb.keyPassphrase?.reveal()
+  );
+}
+
+/**
+ * On reconfiguration, carries the previous configuration's dispatcher (and its TLS material)
+ * over to the new configuration when the pool and TLS settings are unchanged, so a
+ * `configure()` that only touches e.g. logging keeps one Agent per client: in-flight long polls
+ * and new requests then share one connection limit. When the settings differ the new
+ * configuration builds its own Agent; the old one is left to finish its in-flight requests
+ * and closes its idle sockets after the keep-alive timeout (it is never force-closed, since
+ * in-flight requests may still hold it). Never throws.
+ */
+export function carryHttpDispatcher(
+  prev: CamundaConfig,
+  next: CamundaConfig,
+  logger?: Logger
+): void {
+  try {
+    if (prev === next || !sameTransportSettings(prev, next)) return;
+    if (!httpDispatchers.has(prev) || httpDispatchers.has(next)) return;
+    const m = next.mtls;
+    if (m && (m.certPath || m.keyPath || m.caPath) && mtlsMaterials.has(prev)) {
+      // Same paths do not mean same files: a certificate, key or CA rotated in place must
+      // produce a new Agent. Re-read the files for `next` and carry only when they match.
+      const before = mtlsMaterials.get(prev) ?? undefined;
+      const after = getMtlsMaterial(next, logger);
+      if (
+        before?.cert !== after?.cert ||
+        before?.key !== after?.key ||
+        before?.ca !== after?.ca ||
+        before?.passphrase !== after?.passphrase
+      )
+        return;
+    }
+    if (mtlsMaterials.has(prev) && !mtlsMaterials.has(next)) {
+      mtlsMaterials.set(next, mtlsMaterials.get(prev) as MtlsMaterial | null);
+      const key = loadedMtlsKeys.get(prev);
+      if (key !== undefined) loadedMtlsKeys.set(next, key);
+    }
+    httpDispatchers.set(next, httpDispatchers.get(prev) as object | null);
+  } catch {
+    /* never throw */
+  }
+}
+
+export function getHttpDispatcher(cfg: CamundaConfig, logger?: Logger): object | undefined {
+  if (!node || typeof process === 'undefined' || !process.versions?.node) return undefined;
+  const known = httpDispatchers.get(cfg);
   if (known !== undefined) return known ?? undefined;
   let dispatcher: object | null = null;
-  const material = getMtlsMaterial(cfg, logger);
-  if (material) {
-    try {
-      dispatcher = node.createTlsDispatcher({ ...material });
-    } catch (e) {
-      logMtlsFailure(cfg, e, logger);
-    }
+  const material = cfg.mtls ? getMtlsMaterial(cfg, logger) : undefined;
+  const pool = cfg.httpPool;
+  const keepAlive = pool?.keepAliveTimeoutMs;
+  const max = pool?.maxConnections;
+  try {
+    dispatcher = node.createDispatcher(material ? { ...material } : undefined, {
+      keepAliveTimeoutMs: typeof keepAlive === 'number' && keepAlive > 0 ? keepAlive : 45_000,
+      // 0 or negative: no limit (undici's default).
+      connections: typeof max === 'number' && max > 0 ? max : null,
+    });
+  } catch (e) {
+    if (material) logMtlsFailure(cfg, e, logger);
+    else logger?.warn('Failed to create HTTP connection pool – using the default dispatcher');
   }
   try {
-    mtlsDispatchers.set(cfg, dispatcher);
+    httpDispatchers.set(cfg, dispatcher);
   } catch {
     /* ignore */
   }
@@ -903,15 +1009,16 @@ function warnWeakMtlsKeys(
 }
 
 /**
- * Wraps a fetch so every request carries the configured mTLS / custom-CA dispatcher. Returns
- * `base` unchanged when no TLS material is configured. A missing `base` means global fetch.
+ * Wraps a fetch so every request carries the client's shared dispatcher (connection pool plus
+ * any mTLS / custom-CA material). Returns `base` unchanged outside Node. A missing `base` means
+ * global fetch.
  */
-export function withMtlsDispatcher<F extends FetchLike | undefined>(
+export function withHttpDispatcher<F extends FetchLike | undefined>(
   cfg: CamundaConfig,
   base: F,
   logger?: Logger
 ): F extends undefined ? FetchLike | undefined : FetchLike {
-  const dispatcher = getMtlsDispatcher(cfg, logger);
+  const dispatcher = getHttpDispatcher(cfg, logger);
   if (!dispatcher) return base as any;
   const f: FetchLike = base ?? ((i, init) => fetch(i, init));
   return ((input: RequestInfo, init?: RequestInit) =>
@@ -971,8 +1078,8 @@ export function createAuthFacade(
   }
   const fetcher = (input: RequestInfo, init?: RequestInit) =>
     opts?.fetch ? opts.fetch(input, init) : fetch(input, init);
-  // mTLS / custom CA: applied as an undici dispatcher (issue #836).
-  const withAgent = withMtlsDispatcher(cfg, fetcher, authLogger);
+  // Shared pool + mTLS / custom CA: applied as an undici dispatcher (issues #836, #1037).
+  const withAgent = withHttpDispatcher(cfg, fetcher, authLogger);
   const facade: AuthFacade = {
     async getAuthHeaders() {
       const h: Record<string, string> = {};

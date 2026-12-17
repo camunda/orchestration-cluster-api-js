@@ -30,6 +30,16 @@ export const SCHEMA = {
     type: 'int',
     default: 2000,
   },
+  CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: {
+    desc: "Node only: idle keep-alive timeout in milliseconds for pooled HTTP connections of the client's shared undici Agent (matches the Java client default).",
+    type: 'int',
+    default: 45000,
+  },
+  CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: {
+    desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. 0 or a negative value removes the limit.",
+    type: 'signedInt',
+    default: 100,
+  },
   CAMUNDA_TOKEN_AUDIENCE: {
     type: 'string',
     default: 'zeebe.camunda.io',
@@ -234,6 +244,11 @@ export const SCHEMA = {
     type: 'boolean',
     default: false,
     doc: 'Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.',
+  },
+  CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: {
+    type: 'boolean',
+    default: false,
+    doc: 'Retry non-idempotent creates (createProcessInstance, createDeployment, publishMessage, broadcastSignal) after an unknown outcome (HTTP 502/504, or a transport error after the request was sent) using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. A retry may apply the call twice (e.g. start a second process instance). Default false: they are not retried and raise an OutcomeUnknownSdkError. The retryUnknownOutcome client option overrides this.',
   },
   CAMUNDA_JOB_COMMAND_RETRY_UNFENCED: {
     type: 'enum',

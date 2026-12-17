@@ -28,10 +28,13 @@ interface TraceFile {
 
 const TRACE_DIR = join(__dirname, 'contract', 'traces');
 const EXPECTED_FILES = [
+  'auth.json',
   'backpressure.json',
   'handler.json',
   'http_gate.json',
+  'initiation.json',
   'lease.json',
+  'poll.json',
   'retry.json',
   'rpc_gate.json',
   'settle.json',
@@ -145,6 +148,8 @@ const retry: Machine<null> = {
           output: {
             isRetryable: K.isRetryableStatus(e.status),
             isBackpressure: K.isBackpressureStatus(e.status),
+            notApplied: K.isNotAppliedStatus(e.status),
+            outcomeUnknown: K.isOutcomeUnknownStatus(e.status),
           },
         };
       case 'classifyJobCommand':
@@ -175,6 +180,8 @@ const retry: Machine<null> = {
             fenced: e.fenced,
             sawUnknown: e.sawUnknown,
             withinCutoff: e.withinCutoff,
+            idempotent: e.idempotent,
+            retryUnknownOutcome: e.retryUnknownOutcome,
           }),
         };
       default:
@@ -241,6 +248,12 @@ const httpGate: Machine<K.HttpGateState> = {
       }
       out[k] = s[k];
     }
+    // Project every other field the trace expects too, so a field the kernel lacks shows up
+    // as a kernel mismatch (undefined) rather than being silently dropped by the adapter.
+    for (const k of Object.keys(expected)) {
+      if (!(k in out) && k !== 'generationIfAbsent')
+        out[k] = (s as unknown as Record<string, unknown>)[k];
+    }
     return out;
   },
 };
@@ -302,6 +315,103 @@ const settle: Machine<K.CommandSettle> = {
   }),
 };
 
+const poll: Machine<K.PollState> = {
+  make: (i) =>
+    K.makePoll({
+      pollIntervalMs: i.pollIntervalMs,
+      errorBaseMs: i.errorBaseMs,
+      errorCapMs: i.errorCapMs,
+    }),
+  apply(s, e) {
+    switch (e.type) {
+      case 'activateOk':
+        return K.pollStep(s, { type: 'activateOk', nJobs: e.nJobs });
+      case 'activateError':
+        // The trace records the class the kernel derives from the status; check both.
+        expect(K.classifyActivateError(e.status), 'poll: classifyActivateError').toBe(e.class);
+        return K.pollStep(s, { type: 'activateError', class: e.class });
+      case 'tick':
+        return K.pollStep(s, { type: 'tick', elapsedMs: e.elapsedMs });
+      case 'shouldRepoll': {
+        let slotState = K.reserveSlots(K.makeSlotState(e.capacity), e.inFlight).state;
+        if (e.stopped) slotState = K.markStopped(slotState);
+        return { state: s, output: { shouldRepoll: K.shouldRepoll(slotState) } };
+      }
+      default:
+        return unknownEvent('poll', e.type);
+    }
+  },
+  project: (s) => ({ ...s }),
+};
+
+const AUTH_EVENTS = new Set<string>(['rejected', 'requestOk', 'transientError', 'probe', 'tick']);
+
+const auth: Machine<K.AuthState> = {
+  make: (i) => K.makeAuthBackoff({ baseMs: i.baseMs, capMs: i.capMs, reminderMs: i.reminderMs }),
+  apply(s, e) {
+    if (!AUTH_EVENTS.has(e.type)) return unknownEvent('auth', e.type);
+    return K.authStep(s, e.type as K.AuthEventKind, e.nowMs);
+  },
+  project: (s) => ({
+    isRejected: s.isRejected,
+    streak: s.streak,
+    windowMs: s.windowMs,
+    windowStartMs: s.windowStartMs,
+    probeTaken: s.probeTaken,
+    lastLogMs: s.lastLogMs,
+  }),
+};
+
+interface InitiationState {
+  limiter: K.InitiationLimiterState;
+  activationGate: K.HttpGateState;
+}
+
+const initiation: Machine<InitiationState> = {
+  make: (i) => ({
+    limiter: i.enabled
+      ? K.makeInitiationLimiter({ cap: i.cap, overflow: i.overflow, maxWaitMs: i.maxWaitMs })
+      : K.makeInitiationLimiter(),
+    activationGate: K.makeHttpGate(),
+  }),
+  apply(s, e, i) {
+    switch (e.type) {
+      case 'acquire': {
+        const r = K.initiationAcquire(s.limiter, e.waitedMs);
+        return { state: { ...s, limiter: r.state }, output: { admission: r.admission } };
+      }
+      case 'release':
+        return { state: { ...s, limiter: K.initiationRelease(s.limiter) }, output: {} };
+      case 'outcome':
+        return {
+          state: {
+            ...s,
+            activationGate: K.routeOutcome(s.activationGate, e.class, e.status, e.nowMs),
+          },
+          output: { route: K.routeOf(e.class) },
+        };
+      case 'step':
+        return {
+          state: s,
+          output: K.initiationStep({
+            attempt: e.attempt,
+            status: e.status,
+            requestSent: e.requestSent,
+            maxAttempts: i.maxAttempts,
+            baseMs: i.baseMs,
+            maxDelayMs: i.maxDelayMs,
+            sawUnknown: e.sawUnknown,
+            retryBackpressure: e.retryBackpressure,
+            retryUnknownOutcome: e.retryUnknownOutcome,
+          }),
+        };
+      default:
+        return unknownEvent('initiation', e.type);
+    }
+  },
+  project: (s) => ({ ...s.limiter, activationGate: K.gateSnapshot(s.activationGate) }),
+};
+
 const MACHINES: Record<string, Machine<any>> = {
   'slots.json': slots,
   'backpressure.json': backpressure,
@@ -311,6 +421,9 @@ const MACHINES: Record<string, Machine<any>> = {
   'http_gate.json': httpGate,
   'handler.json': handler,
   'settle.json': settle,
+  'poll.json': poll,
+  'auth.json': auth,
+  'initiation.json': initiation,
 };
 
 function normalizeExpectedState(file: string, st: Record<string, any>): Record<string, any> {
@@ -320,12 +433,31 @@ function normalizeExpectedState(file: string, st: Record<string, any>): Record<s
   return st;
 }
 
+// Reviewed exception list: cases that fail against the current kernel for a known reason.
+// Each runs as `it.fails`, so a case that starts passing fails the replay until its entry is
+// removed here. Empty since the http_gate kernel adoption
+// (https://github.com/camunda/orchestration-cluster-api-js/issues/1052): the whole corpus replays green.
+const KNOWN_FAILURES: Record<string, Record<string, string>> = {};
+
 describe('contract kernel — golden trace replay', () => {
   it('vendors every trace file in the pinned corpus', () => {
     const files = readdirSync(TRACE_DIR)
       .filter((f) => f.endsWith('.json'))
       .sort();
     expect(files).toEqual(EXPECTED_FILES);
+  });
+
+  it('lists only existing cases as known failures', () => {
+    for (const [file, cases] of Object.entries(KNOWN_FAILURES)) {
+      const trace = JSON.parse(readFileSync(join(TRACE_DIR, file), 'utf8')) as TraceFile;
+      const names = new Set(trace.cases.map((c) => c.name));
+      for (const name of Object.keys(cases))
+        expect(names.has(name), `${file} :: ${name}`).toBe(true);
+    }
+  });
+
+  it('has an adapter for every trace file', () => {
+    expect(Object.keys(MACHINES).sort()).toEqual(EXPECTED_FILES);
   });
 
   for (const file of EXPECTED_FILES) {
@@ -337,7 +469,10 @@ describe('contract kernel — golden trace replay', () => {
         expect(trace.cases.length).toBeGreaterThan(0);
       });
       for (const c of trace.cases) {
-        it(c.name, () => {
+        const knownFailure = KNOWN_FAILURES[file]?.[c.name];
+        const run = knownFailure ? it.fails : it;
+        const title = knownFailure ? `${c.name} (known failure: ${knownFailure})` : c.name;
+        run(title, () => {
           let state = machine.make(c.initial);
           c.steps.forEach((s, idx) => {
             const where = `${file} :: ${c.name} :: step ${idx} (${s.event.type})`;

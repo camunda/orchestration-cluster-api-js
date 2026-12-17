@@ -168,9 +168,22 @@ const FN = {
   // ~196 KB (200,756 B) with #4's changes.
   // 192 KB: fail-fast initiating calls on 429/503 with a typed BackpressureSdkError and the
   // CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE opt-in (#1023) took the core to ~191.2 KB.
-  // 202 KB: the Ada http_gate contract kernel's recovery windows and the forwarded client
-  // random source (#1052) took the core to ~201.5 KB (206,344 B).
-  coreBudget: 202 * 1024,
+  // 200 KB (unchanged): #1028 moved the provider redaction out of CamundaCore into
+  // src/runtime/providerRedaction.ts. It cannot be loaded only when an authProvider is set:
+  // the redaction fetch layer is installed synchronously in the constructor and configure()
+  // (a provider can be added later), and this unsplit measurement inlines a dynamic import
+  // anyway. The core measures ~198 KB (202,784 B) after merging #1023.
+  // 201 KB: refusing malformed provider headers on direct fetch with a fixed message, and
+  // redacting unpinned transport errors while a provider is set (#1017), took the core to
+  // ~200.1 KB (204,907 B).
+  // 201 KB: syncing the contract kernel with the shared traces (#1050) — the HTTP gate
+  // transitions the core's backpressure manager reaches — took the core to ~200.02 KB
+  // (204,823 B).
+  // 203 KB: not retrying creates after an unknown outcome plus the `retryUnknownOutcome`
+  // opt-in (#1051), on top of the kernel sync above, took the core to ~202.5 KB (207,386 B).
+  // 205 KB: adopting Ada's http_gate kernel (#1052: recovery windows, floor backoff, forwarded
+  // client random source) on top of #1050 and #1051 took the core to ~204.3 KB (209,247 B).
+  coreBudget: 205 * 1024,
   opBudget: 96 * 1024,
 };
 

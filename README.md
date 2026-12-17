@@ -20,7 +20,7 @@ Type‑safe, promise‑based client for the Camunda 8 Orchestration Cluster REST
 - Eventual consistency helper for polling endpoints
 - Immutable, deep‑frozen configuration accessible through a factory‑created client instance
 - Automatic body-level tenantId defaulting: if a request body supports an optional tenantId and you omit it, the SDK fills it from CAMUNDA_DEFAULT_TENANT_ID (path params are never auto-filled)
-- Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY\*). Non-retryable 500s fail fast. Initiating calls (create process instance, deploy, publish message, broadcast signal) fail fast on 429/503 with a typed `BackpressureSdkError` unless you opt in (see [Initiating Calls Under Backpressure](#initiating-calls-under-backpressure-429--503)). Job commands are retried only when not applied (see [Job Command Retries](#job-command-retries-complete--fail--error)).
+- Automatic transient HTTP retry (429, 503, network) with exponential backoff + full jitter (configurable via CAMUNDA_SDK_HTTP_RETRY\*). Non-retryable 500s fail fast. Initiating calls (create process instance, deploy, publish message, broadcast signal) fail fast on 429/503 with a typed `BackpressureSdkError` unless you opt in (see [Initiating Calls Under Backpressure](#initiating-calls-under-backpressure-429--503)), and are not retried after an unknown outcome such as a 504 (see [Creates With an Unknown Outcome](#creates-with-an-unknown-outcome-504--502--500)). Job commands are retried only when not applied (see [Job Command Retries](#job-command-retries-complete--fail--error)).
 - Per-method retry override: disable or customize retry policy on any individual API call without changing global settings
 
 ## Install
@@ -376,6 +376,35 @@ const retrying = createCamundaClient({ retryInitiationBackpressure: true });
 ```
 
 Job commands and all other calls keep their own retry rules. This follows the Camunda SDK contract rows `initiate.fail-fast` and `initiate.retry-backpressure` (https://github.com/camunda/orchestration-cluster-api-ada/issues/99).
+
+## Creates With an Unknown Outcome (504 / 502 / 500)
+
+The same initiating calls are not idempotent. A `504` is the gateway's `DEADLINE_EXCEEDED`: the broker may already have applied the call, so resending `createProcessInstance` can start a second instance. When one of these calls ends with an **unknown outcome** (any 5xx other than `503`, or a connection reset / read timeout after the request was sent), the SDK **does not retry it by default** and rejects with a typed `OutcomeUnknownSdkError` (`outcomeUnknown: true`, plus `status`, `operationId` and `attempts`). Catch it to reconcile, for example by searching for the instance by business key. A transport error *before* the request was sent (connection refused, DNS failure) was not applied and is still retried. Searches and other idempotent reads are unaffected.
+
+To accept possible duplicates and retry anyway, opt in. A `502`, a `504` or a transport error after send is then retried with the normal HTTP retry backoff and budget; a spent budget still raises `OutcomeUnknownSdkError`, and so does a later rejection after an unknown attempt.
+
+| Setting                         | Client option                         | Environment variable                         |
+| ------------------------------- | ------------------------------------- | -------------------------------------------- |
+| Retry creates after an unknown outcome (default `false`) | `retryUnknownOutcome: true` | `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME=true` |
+
+<!-- snippet-exempt: short configuration and error-handling illustration -->
+```ts
+import { createCamundaClient, isOutcomeUnknownSdkError } from '@camunda8/orchestration-cluster-api';
+
+const client = createCamundaClient(); // default: no retry after an unknown outcome
+try {
+  await client.createProcessInstance({ processDefinitionId: 'order' as any });
+} catch (e) {
+  if (isOutcomeUnknownSdkError(e)) {
+    // May have been applied: look the instance up before creating it again.
+  }
+}
+
+// Opt in to retries (may create duplicates):
+const retrying = createCamundaClient({ retryUnknownOutcome: true });
+```
+
+This follows the Camunda SDK retry contract for non-idempotent calls (https://github.com/camunda/orchestration-cluster-api-ada/issues/87).
 
 ## Job Command Retries (complete / fail / error)
 
@@ -1247,6 +1276,46 @@ The Falcon connection reuses the client's authentication: the upgrade request ca
 
 Falcon errors are exported for `instanceof` checks: `ConnectTimeoutError` (handshake did not finish in time), `MalformedFrameError` (the server sent a frame missing a required field), `SubmissionTimeoutError` (no submission credit granted in time) and `FalconUnavailableError`.
 
+#### Low-level job stream (custom schedulers)
+
+`createJobWorker` runs one self-scheduling worker per job type. A host that schedules one capacity across several job types itself can use the transport underneath: `client.openJobStream()` opens one Falcon socket on which it subscribes to any number of job types and grants credits itself.
+
+<!-- snippet-source: examples/readme.ts | regions: ReadmeJobStream -->
+```ts
+const stream = await client.openJobStream();
+if (stream.transport === 'unavailable') {
+  // No Falcon on this server: keep your own activateJobs loop.
+  console.log(stream.unavailableReason);
+} else {
+  // One socket, several job types, one capacity the host schedules itself.
+  const payment = stream.subscribe({
+    type: 'payment',
+    timeout: 30_000,
+    withLease: stream.leaseSupported,
+    onJob: async (job) => {
+      await job.complete({ paid: true });
+      payment.grant(1); // the freed slot goes back to 'payment'
+    },
+  });
+  const shipping = stream.subscribe({ type: 'shipping', timeout: 30_000 });
+  payment.grant(2); // the server may push at most 2 'payment' jobs
+  shipping.grant(1);
+  for await (const job of shipping) {
+    await job.complete();
+    shipping.revoke(); // pause 'shipping' without closing the socket
+    break;
+  }
+  stream.close();
+}
+```
+
+- **Availability.** `openJobStream()` never rejects for a server without Falcon: `stream.transport` is `'falcon'`, or `'unavailable'` with `stream.unavailableReason` (no Falcon endpoint on `GET /v2/topology`, the connection failed, or custom TLS without `ws`). Fall back to your own `activateJobs` loop then. It is independent of `CAMUNDA_WORKER_TRANSPORT`, which governs job workers.
+- **Caller-owned credits.** A subscription starts with `credits` (default 0), so nothing is pushed until `sub.grant(n)`. Credits are never replenished automatically: grant one per free slot. `sub.credits` is the number of jobs the server may still push. A push without an outstanding credit (a duplicate, or one the server dispatched before it saw a revoke) is not delivered and becomes available again after its job timeout, so the granted budget is never exceeded.
+- **Revoke.** `sub.revoke()` resets the subscription's credits to 0 on the server (the socket stays open); `sub.unsubscribe()` also removes it and ends its async iterator. One subscription per job type per stream.
+- **Jobs.** Receive them with `onJob`, or with `for await (const job of sub)`. They are the same objects a job worker's handler gets: `job.complete()` / `job.fail()` / `job.error()` go over the socket with the same rules (429/503 re-sent over REST, any other 5xx, a dropped link or no reply in 30 seconds rejects with `outcomeUnknown: true`), and `job.modifyJobTimeout()` / `job.modifyRetries()` go over REST.
+- **Leases.** `withLease: true` needs a server that advertises it (`stream.leaseSupported`; `subscribe` throws otherwise). Every command of a leased job carries its `jobLeaseToken`, and a leased job pushed without a token is never delivered.
+- **Reconnects.** A dropped socket reconnects with backoff and re-subscribes every type with exactly its outstanding credits. `stream.close()` or `stopAllWorkers()` closes it.
+
 ### Receipt Type (Unique Symbol)
 
 Action methods return a unique symbol (not a string) to avoid accidental misuse and allow internal metrics. If you store the receipt, annotate its type as `JobActionReceipt` to preserve uniqueness:
@@ -1444,6 +1513,14 @@ CAMUNDA_BEARER_TOKEN=<the NANOBPM_API_TOKEN value>
 ```
 
 Bring your own auth: pass an `authProvider` to plug in any scheme (custom token source, signed headers, etc.). Its `getAuthHeaders()` is called before every request, and each returned header the request does not already set is added. While a provider is set, `CAMUNDA_AUTH_STRATEGY` is not used for request headers (mTLS settings still apply). Caching and refreshing credentials is up to the provider.
+
+Behaviour to be aware of while a provider is set:
+
+- **Redirects are refused.** Every request is sent with `redirect: 'error'`, including same-origin redirects, because fetch strips only `Authorization` on a cross-origin redirect and would forward custom headers such as `X-Access-Token`. A gateway that redirects (for example a trailing-slash or HTTP→HTTPS redirect) makes the request fail, not return a 3xx response: client methods throw a `NetworkSdkError` whose `cause` is the fetch `TypeError`. Point `CAMUNDA_REST_ADDRESS` at the final URL. The Falcon worker transport's topology probe does the same when the provider returns headers other than `Authorization`, so a redirecting gateway means the worker falls back to REST.
+- **`configure()` cannot remove a provider.** `configure()` keeps the current provider unless a new one is passed, so an existing client cannot go back to `CAMUNDA_AUTH_STRATEGY`. Create a new client without `authProvider` instead.
+- **The configured strategy is reported as `NONE`.** The hydrated config (`getConfig()`, support logs) shows `CAMUNDA_AUTH_STRATEGY` as `NONE`; the provider supplies the auth.
+- **Invalid header values reject the request.** If `getAuthHeaders()` returns a header name or value that fetch would reject, client methods throw a `ValidationSdkError` with the message "authProvider returned an invalid header name or value; request refused". Its `cause` is a sanitized `TypeError` that itself has no `cause`, so the value is not leaked.
+- **Error bodies are rewritten.** In the body of a non-2xx response, values returned by the provider are redacted, and the body may be reduced to its Problem Details fields.
 
 <!-- snippet-source: examples/readme.ts | regions: ReadmeCustomAuth -->
 ```ts

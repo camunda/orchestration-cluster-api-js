@@ -44,6 +44,8 @@ Comprehensive reference and examples for the unified configuration system poweri
 | CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS  | int         | 3                                          | —                                   |        | Max HTTP attempts (initial + retries) for transient failures (429,503, network). |
 | CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS | int         | 100                                        | —                                   |        | Base delay for exponential backoff (full jitter) for HTTP retries.               |
 | CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS  | int         | 2000                                       | —                                   |        | Max backoff cap in ms for HTTP retries.                                          |
+| CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS | int     | 45000                                      | —                                   |        | Node: idle keep-alive (ms) of the client's shared connection pool.              |
+| CAMUNDA_SDK_HTTP_MAX_CONNECTIONS     | int         | 100                                        | —                                   |        | Node: max connections per origin, shared by all workers and token fetches.       |
 
 ## Precedence
 

@@ -5013,6 +5013,10 @@ export type DeploymentProcessResult = {
      */
     resourceName: string;
     /**
+     * The name of the process.
+     */
+    processName: string | null;
+    /**
      * The tenant ID of the deployed process.
      */
     tenantId: TenantId;
@@ -10852,6 +10856,12 @@ export type CreateProcessInstanceResult = {
      * Business id as provided on creation.
      */
     businessId: BusinessId | null;
+    /**
+     * The name of the process which this instance was created for, as defined in the BPMN.
+     * Returns an empty string if no name was defined in the BPMN.
+     *
+     */
+    processName: string;
 };
 
 export type ProcessInstanceSearchQuerySortRequest = {
@@ -26184,7 +26194,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.2.0
-// specHash=sha256:f309efb6f4f5d814b6d75e7e286f399a1a0c003804c59a28446b2106c90dd087
+// specHash=sha256:2ba4b2e67922b7989d24c165338dac444efc57bff910ff3dc4effae832b64b94
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

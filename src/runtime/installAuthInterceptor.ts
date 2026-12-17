@@ -1,4 +1,5 @@
 import type { Client } from '../gen/client/types.gen';
+import { markPreSend } from './sendTracking';
 
 /**
  * Installs a request interceptor on the provided client that injects the Authorization
@@ -31,6 +32,9 @@ export function installAuthInterceptor(
     } catch (error) {
       // A failed lookup must not bypass the post-lookup identity check: the client may
       // have been replaced while it was pending.
+      // Never sent: a status the lookup error carries (e.g. a 502 from the token endpoint)
+      // is not an answer to this request, so it must not make a create's outcome unknown.
+      markPreSend(error);
       check();
       // Sending the request without credentials would turn the lookup failure (e.g.
       // TOKEN_FETCH_FAILED for a wrong OAuth URL) into a misleading 401 from the cluster.
