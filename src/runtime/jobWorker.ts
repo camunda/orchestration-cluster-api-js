@@ -69,7 +69,7 @@ export interface JobWorkerConfig<
   outputSchema?: Out;
   /** Zod schema for custom headers in the activated job */
   customHeadersSchema?: Headers;
-  /** Backoff between polls - default 1ms */
+  /** Delay (ms) before re-polling after an empty activation (Ada `activate.empty-pacing`). Re-polls immediately after a batch with jobs. Default `100`. */
   pollIntervalMs?: number;
   /**
    * Floor (ms) of the exponential backoff applied between *failed* activation
@@ -283,7 +283,7 @@ export class JobWorker {
     // spread would let `maxParallelJobs: undefined` override the default).
     this._cfg = {
       ...cfg,
-      pollIntervalMs: cfg.pollIntervalMs ?? 1,
+      pollIntervalMs: cfg.pollIntervalMs ?? 100,
       pollBackoffMinMs: cfg.pollBackoffMinMs ?? DEFAULT_POLL_BACKOFF_MIN_MS,
       pollBackoffMaxMs: cfg.pollBackoffMaxMs ?? DEFAULT_POLL_BACKOFF_MAX_MS,
       autoStart: cfg.autoStart ?? true,
