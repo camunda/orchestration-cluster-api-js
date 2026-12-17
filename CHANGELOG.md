@@ -1,3 +1,12 @@
+# [11.0.0-alpha.51](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.50...v11.0.0-alpha.51) (2026-12-17)
+
+
+### Features
+
+* add bring-your-own authProvider option ([#999](https://github.com/camunda/orchestration-cluster-api-js/issues/999)) ([b047efc](https://github.com/camunda/orchestration-cluster-api-js/commit/b047efc0099a8f5a888f16599fb4e0d90d895d03)), closes [#4](https://github.com/camunda/orchestration-cluster-api-js/issues/4) [#4](https://github.com/camunda/orchestration-cluster-api-js/issues/4)
+* fail fast on 429/503 for initiating calls with a typed backpressure error ([#1027](https://github.com/camunda/orchestration-cluster-api-js/issues/1027)) ([579f91d](https://github.com/camunda/orchestration-cluster-api-js/commit/579f91ddbf4b9a2c5a903d67f2ba61f1c5880810)), closes [#1023](https://github.com/camunda/orchestration-cluster-api-js/issues/1023)
+* **worker:** back off per client on 401/403 job activation ([#1005](https://github.com/camunda/orchestration-cluster-api-js/issues/1005)) ([680eb27](https://github.com/camunda/orchestration-cluster-api-js/commit/680eb271c1583bbdbb4fda202b9052f34a28baf9)), closes [#964](https://github.com/camunda/orchestration-cluster-api-js/issues/964)
+
 # [11.0.0-alpha.50](https://github.com/camunda/orchestration-cluster-api-js/compare/v11.0.0-alpha.49...v11.0.0-alpha.50) (2026-12-16)
 
 
