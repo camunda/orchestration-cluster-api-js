@@ -115,5 +115,23 @@ describe('authProvider: transport error trees are redacted', () => {
       expect(e).toBeDefined();
       expect(dump(e)).not.toContain(S);
     });
+    it(`unpinned direct fetch: ${label}`, async () => {
+      const client: any = createCamundaClient({
+        fetch: async () => {
+          throw make();
+        },
+        env: {},
+        config: cfg(),
+        authProvider: { getAuthHeaders: async () => ({ 'X-Key': S }) },
+      });
+      // Register the credential in the window, then send headers that carry no known value,
+      // so the request is not pinned and only the unpinned catch can redact the echo.
+      await client.getAuthHeaders();
+      const e = await client
+        ._fetch('http://127.0.0.1:1/v2/topology', { headers: { 'X-Other': 'plain' } })
+        .catch((x: unknown) => x);
+      expect(e).toBeDefined();
+      expect(dump(e)).not.toContain(S);
+    });
   }
 });
