@@ -80,8 +80,26 @@ async function snapshotTokenResponse(
   const rawStatus: unknown = res?.status;
   const status =
     typeof rawStatus === 'number' && Number.isInteger(rawStatus) ? rawStatus : undefined;
-  if (!ok) return { ok, status };
+  if (!ok) {
+    // Release the pooled connection: an unread error body holds its socket, and with a small
+    // CAMUNDA_SDK_HTTP_MAX_CONNECTIONS that blocks the retry and every request to the origin.
+    await discardResponseBody(res);
+    return { ok, status };
+  }
   return { ok, status, json: await res.json() };
+}
+
+/**
+ * Cancels an unread response body so its pooled connection is released (issue #1037). Used on
+ * every path that drops a response without reading it. Never throws.
+ */
+export async function discardResponseBody(res: unknown): Promise<void> {
+  try {
+    const body: any = (res as any)?.body;
+    if (body && typeof body.cancel === 'function' && !body.locked) await body.cancel();
+  } catch {
+    /* never throw */
+  }
 }
 
 /**
@@ -838,6 +856,20 @@ export function carryHttpDispatcher(prev: CamundaConfig, next: CamundaConfig): v
   try {
     if (prev === next || !sameTransportSettings(prev, next)) return;
     if (!httpDispatchers.has(prev) || httpDispatchers.has(next)) return;
+    const m = next.mtls;
+    if (m && (m.certPath || m.keyPath || m.caPath) && mtlsMaterials.has(prev)) {
+      // Same paths do not mean same files: a certificate, key or CA rotated in place must
+      // produce a new Agent. Re-read the files for `next` and carry only when they match.
+      const before = mtlsMaterials.get(prev) ?? undefined;
+      const after = getMtlsMaterial(next);
+      if (
+        before?.cert !== after?.cert ||
+        before?.key !== after?.key ||
+        before?.ca !== after?.ca ||
+        before?.passphrase !== after?.passphrase
+      )
+        return;
+    }
     if (mtlsMaterials.has(prev) && !mtlsMaterials.has(next)) {
       mtlsMaterials.set(next, mtlsMaterials.get(prev) as MtlsMaterial | null);
       const key = loadedMtlsKeys.get(prev);

@@ -1,8 +1,12 @@
+import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
-import { getHttpDispatcher } from '../src/runtime/auth';
+import { createAuthFacade, getHttpDispatcher, getMtlsMaterial } from '../src/runtime/auth';
+import { detectNano } from '../src/runtime/falcon/selection';
 import { node as platformNode } from '../src/runtime/platform/node';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
@@ -184,6 +188,84 @@ describe('#1037 shared connection pool', () => {
     expect(second).not.toBe(first);
     client.configure({ config: { CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: 1000 } as any });
     expect(agentOf()).not.toBe(second);
+  });
+
+  it.each([
+    ['CAMUNDA_MTLS_CA_PATH', 'ca'],
+    ['CAMUNDA_MTLS_CERT_PATH', 'cert'],
+    ['CAMUNDA_MTLS_KEY_PATH', 'key'],
+  ] as const)(
+    'configure() rereads %s rotated in place instead of carrying the old Agent',
+    (_envVar, field) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-1037-'));
+      try {
+        const files: Record<string, string> = {};
+        for (const f of ['ca', 'cert', 'key']) {
+          files[f] = path.join(dir, `${f}.pem`);
+          fs.writeFileSync(files[f], `old-${f}`);
+        }
+        const client = createCamundaClient({
+          config: {
+            CAMUNDA_REST_ADDRESS: 'https://127.0.0.1:1',
+            CAMUNDA_AUTH_STRATEGY: 'NONE',
+            CAMUNDA_MTLS_CA_PATH: files.ca,
+            CAMUNDA_MTLS_CERT_PATH: files.cert,
+            CAMUNDA_MTLS_KEY_PATH: files.key,
+          } as any,
+        });
+        const cfg = () => (client as any)._config;
+        getHttpDispatcher(cfg());
+        expect(getMtlsMaterial(cfg())?.[field]).toBe(`old-${field}`);
+        fs.writeFileSync(files[field], `new-${field}`);
+        client.configure({ config: { CAMUNDA_SDK_LOG_LEVEL: 'debug' } as any });
+        getHttpDispatcher(cfg());
+        expect(getMtlsMaterial(cfg())?.[field]).toBe(`new-${field}`);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  /** A non-ok response whose body records whether it was released. */
+  function errorResponse(status: number) {
+    const state = { cancelled: false };
+    const body = new ReadableStream({
+      pull(c) {
+        c.enqueue(new Uint8Array(1024));
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    });
+    return { res: new Response(body, { status }), state };
+  }
+
+  it('releases the body of a failed OAuth token response before retrying', async () => {
+    const { res, state } = errorResponse(500);
+    const ok = new Response(JSON.stringify({ access_token: 't', expires_in: 120 }), {
+      status: 200,
+    });
+    const fetchMock = vi.fn().mockResolvedValueOnce(res).mockResolvedValueOnce(ok);
+    const { config } = hydrateConfig({
+      env: {
+        CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+        CAMUNDA_CLIENT_ID: 'id',
+        CAMUNDA_CLIENT_SECRET: 'secret',
+        CAMUNDA_OAUTH_URL: 'http://127.0.0.1:1/token',
+        CAMUNDA_OAUTH_RETRY_BASE_DELAY_MS: '1',
+      },
+    });
+    const auth = createAuthFacade(config, { fetch: fetchMock });
+    await auth.getAuthHeaders();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(state.cancelled).toBe(true);
+  });
+
+  it('releases the body of a failed nano probe response', async () => {
+    const { res, state } = errorResponse(404);
+    const info = await detectNano('http://127.0.0.1:1', vi.fn().mockResolvedValue(res) as any);
+    expect(info).toBeNull();
+    expect(state.cancelled).toBe(true);
   });
 
   it('reuses an idle pooled socket after a gap longer than the old 4 s default', async () => {
