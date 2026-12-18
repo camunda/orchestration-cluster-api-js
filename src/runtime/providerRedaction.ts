@@ -200,29 +200,33 @@ export class ProviderRedaction {
           // Successful bytes pass through unchanged, but a body stream that fails mid-read can
           // still carry a credential (message or nested cause): redact its error chain.
           let src: ReadableStreamDefaultReader<Uint8Array> | undefined = res.body.getReader();
-          const okBody = new ReadableStream<Uint8Array>(
-            {
-              async pull(c) {
-                const rd = src as ReadableStreamDefaultReader<Uint8Array>;
-                try {
+          const okBody = ProviderRedaction.#byteStream({
+            async pull(c) {
+              const rd = src as ReadableStreamDefaultReader<Uint8Array>;
+              try {
+                for (;;) {
                   const { done, value } = await rd.read();
                   if (done) {
                     src = undefined;
-                    c.close();
-                  } else c.enqueue(value);
-                } catch (e) {
-                  src = undefined;
-                  c.error(ProviderRedaction.#redactErrorChain(e, redact()));
+                    ProviderRedaction.#closeByteStream(c);
+                    return;
+                  }
+                  const bytes = ProviderRedaction.#chunkCopy(value);
+                  if (bytes.byteLength === 0) continue; // byte streams reject empty chunks
+                  c.enqueue(bytes);
+                  return;
                 }
-              },
-              cancel(reason) {
-                const rd = src;
+              } catch (e) {
                 src = undefined;
-                return rd?.cancel(reason).catch(() => {});
-              },
+                c.error(redactErrorChain(e, redact()));
+              }
             },
-            { highWaterMark: 0 }
-          );
+            cancel(reason) {
+              const rd = src;
+              src = undefined;
+              return rd?.cancel(reason).catch(() => {});
+            },
+          });
           return ProviderRedaction.#withMeta(
             new Response(okBody, {
               status: ProviderRedaction.#responseStatus(res.status),
@@ -259,47 +263,69 @@ export class ProviderRedaction {
         // Read through an explicit reader so cancel() can abort a pending read: once text()
         // locks the body, body.cancel() rejects and the stalled read (and r) would stay alive.
         let reader: ReadableStreamDefaultReader<Uint8Array> | undefined = res.body.getReader();
-        const body = new ReadableStream<Uint8Array>(
-          {
-            async pull(c) {
-              const rd = reader as ReadableStreamDefaultReader<Uint8Array>;
-              const h = held as string[];
-              let red: ((t: string) => string) | undefined;
-              try {
-                const dec = new TextDecoder();
-                let raw = '';
-                for (;;) {
-                  const { done, value } = await rd.read();
-                  if (done) break;
-                  raw += dec.decode(value, { stream: true });
-                }
-                raw += dec.decode();
-                if (reader === undefined) return; // cancelled while reading
-                red = settle(h);
-                c.enqueue(new TextEncoder().encode(ProviderRedaction.#redactBody(raw, red)));
-                c.close();
-              } catch (e) {
-                // Keep the status (retry / not-found classification): the body read rejects instead.
-                if (reader !== undefined) c.error(redactErrorChain(e, red ?? settle(h)));
-              } finally {
-                reader = undefined;
-                held = undefined;
+        const body = ProviderRedaction.#byteStream({
+          async pull(c) {
+            const rd = reader as ReadableStreamDefaultReader<Uint8Array>;
+            const h = held as string[];
+            let red: ((t: string) => string) | undefined;
+            try {
+              const dec = new TextDecoder();
+              let raw = '';
+              for (;;) {
+                const { done, value } = await rd.read();
+                if (done) break;
+                raw += dec.decode(value, { stream: true });
               }
-            },
-            cancel(reason) {
-              const rd = reader;
+              raw += dec.decode();
+              if (reader === undefined) return; // cancelled while reading
+              red = settle(h);
+              const out = new TextEncoder().encode(ProviderRedaction.#redactBody(raw, red));
+              if (out.byteLength > 0) c.enqueue(out); // byte streams reject empty chunks
+              ProviderRedaction.#closeByteStream(c);
+            } catch (e) {
+              // Keep the status (retry / not-found classification): the body read rejects instead.
+              if (reader !== undefined)
+                c.error(redactErrorChain(e, red ?? settle(h)));
+            } finally {
               reader = undefined;
               held = undefined;
-              return rd?.cancel(reason).catch(() => {});
-            },
+            }
           },
-          { highWaterMark: 0 }
-        ); // demand-driven: an unread body never reads the transport
+          cancel(reason) {
+            const rd = reader;
+            reader = undefined;
+            held = undefined;
+            return rd?.cancel(reason).catch(() => {});
+          },
+        }); // demand-driven: an unread body never reads the transport
         return ProviderRedaction.#withMeta(new Response(body, resInit), res);
       } finally {
         if (pinned) this.#releasePins(pinned);
       }
     };
+  }
+  /**
+   * A demand-driven body stream that keeps BYOB reader support (`getReader({ mode: 'byob' })`)
+   * where byte streams exist, falling back to a default stream elsewhere.
+   */
+  static #byteStream(source: UnderlyingDefaultSource<Uint8Array>): ReadableStream<Uint8Array> {
+    try {
+      return new ReadableStream({ ...source, type: 'bytes' } as never, { highWaterMark: 0 });
+    } catch {
+      return new ReadableStream<Uint8Array>(source, { highWaterMark: 0 });
+    }
+  }
+  /** Close a (byte) stream; a pending BYOB read resolves only via respond(0). */
+  static #closeByteStream(c: ReadableStreamDefaultController<Uint8Array>): void {
+    c.close();
+    (c as { byobRequest?: { respond(n: number): void } | null }).byobRequest?.respond(0);
+  }
+  /** A byte stream detaches enqueued buffers and rejects non-views: enqueue a private copy. */
+  static #chunkCopy(chunk: unknown): Uint8Array {
+    if (ArrayBuffer.isView(chunk))
+      return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice();
+    if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk.slice(0));
+    throw new TypeError('Response body chunk is not an ArrayBuffer or ArrayBufferView');
   }
   /** Keep the original response's `url` and `redirected` on the rewrapped one. */
   static #withMeta(out: Response, res: Response): Response {
