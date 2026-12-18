@@ -120,6 +120,26 @@ export class ProviderRedaction {
     }
     return out;
   }
+  /** Secrets current when each request entered the client (before telemetry hooks ran). */
+  #sendTimeSecrets = new WeakMap<object, readonly string[]>();
+  /**
+   * Outermost fetch layer: snapshots the client's secrets as the request enters, before any
+   * telemetry `beforeRequest` hook runs. A hook that rotates credentials (e.g. reconfigures
+   * mTLS) would otherwise replace them before {@link wrapFetch} snapshots, leaving the pending
+   * request's old key or passphrase unredacted in its transport error or error body (#1013).
+   */
+  captureFetch(inner: (input: any, init?: any) => Promise<Response>) {
+    return (input: any, init?: any) => {
+      const key = ProviderRedaction.#captureKey(input, init);
+      if (key) this.#sendTimeSecrets.set(key, this.#snapshotSecrets());
+      return inner(input, init);
+    };
+  }
+  static #captureKey(input: unknown, init: unknown): object | undefined {
+    if (input && typeof input === 'object') return input;
+    if (init && typeof init === 'object') return init;
+    return undefined;
+  }
   /** Fetch wrapper (outermost) pinning provider secrets until the request settles. */
   wrapFetch(inner: (input: any, init?: any) => Promise<Response>) {
     return async (input: any, init?: any) => {
@@ -155,6 +175,7 @@ export class ProviderRedaction {
         // so the snapshot alone could miss it.
         const sent = [
           ...new Set([
+            ...this.#takeSendTimeSecrets(input, init),
             ...this.#snapshotSecrets(),
             ...ProviderRedaction.#authorizationIn(input, init),
           ]),
@@ -261,6 +282,13 @@ export class ProviderRedaction {
     if (typeof Request !== 'undefined' && input instanceof Request) scan(input.headers);
     scan(init?.headers);
     return out;
+  }
+  #takeSendTimeSecrets(input: unknown, init: unknown): readonly string[] {
+    const key = ProviderRedaction.#captureKey(input, init);
+    if (!key) return [];
+    const v = this.#sendTimeSecrets.get(key) ?? [];
+    this.#sendTimeSecrets.delete(key);
+    return v;
   }
   #snapshotSecrets(): string[] {
     try {

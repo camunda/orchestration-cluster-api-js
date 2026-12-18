@@ -469,6 +469,8 @@ export class CamundaCore {
         mirrorToLog: opts.telemetry?.mirrorToLog ?? autoMirror,
       });
     }
+    // Outermost: snapshot the secrets before telemetry hooks can rotate them (#1013).
+    this._fetch = this.#redaction.captureFetch(this._fetch as any) as any;
     this._client = createClient({
       baseUrl: this._config.restAddress,
       fetch: trackSend(this._fetch as any) as any,
@@ -654,6 +656,8 @@ export class CamundaCore {
         mirrorToLog: true,
       });
     }
+    // Outermost: snapshot the secrets before telemetry hooks can rotate them (#1013).
+    this._fetch = this.#redaction.captureFetch(this._fetch as any) as any;
     this._client = createClient({
       baseUrl: this._config.restAddress,
       fetch: trackSend(this._fetch as any) as any,

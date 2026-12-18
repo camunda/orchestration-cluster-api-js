@@ -186,6 +186,9 @@ const FN = {
   // 206 KB: classifying pre-connect fetch validation errors (invalid URL, including one raised by
   // a followed redirect's Location) as not sent / outcome-unknown (#1075), merged with the Ada
   // defaults contract (#1077), took the core to ~205.5 KB (210,469 B).
+  // 205 KB: cross-layer redaction of transport errors and error bodies for every auth layer,
+  // including the send-time secret snapshot taken before telemetry hooks run (#1013), took the
+  // core to ~204.4 KB (209,282 B).
   coreBudget: 206 * 1024,
   opBudget: 96 * 1024,
 };
