@@ -1,5 +1,6 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
 
+import { basicCredentialVariants } from './basicCredentials';
 import { liveClock } from './clock';
 import type { Logger } from './logger';
 import { OPERATION_KEY_HEADER } from './operationKeyHeader';
@@ -433,16 +434,7 @@ function headerSecrets(input: unknown, init: RequestInit | undefined): string[] 
       if (!m) continue;
       out.push(m[2]);
       if (m[1].toLowerCase() === 'basic') {
-        try {
-          const decoded = typeof atob === 'function' ? atob(m[2]) : '';
-          if (decoded) {
-            out.push(decoded);
-            const i = decoded.indexOf(':');
-            if (i >= 0 && i < decoded.length - 1) out.push(decoded.slice(i + 1));
-          }
-        } catch {
-          /* not base64 */
-        }
+        out.push(...basicCredentialVariants(m[2], false));
       }
     }
   }
@@ -786,9 +778,18 @@ export function wrapFetch(
   // precomputes every variant, which is too costly to repeat per request).
   let cachedKey: string | undefined;
   let cachedRedactor: (s: string) => string = (x) => x;
-  function configuredRedactor(): (s: string) => string {
+  function configuredRedactor(input?: unknown, init?: RequestInit): (s: string) => string {
     try {
-      const known = (opts!.knownSecrets?.() ?? []).filter(
+      // The credentials this request actually carries join the configured set: an inner
+      // wrapper may send a value (e.g. a token refreshed away) the configured set no longer
+      // names, and previews are built before that wrapper runs (#1013).
+      let sent: string[] = [];
+      try {
+        sent = headerSecrets(input, init);
+      } catch {
+        /* malformed headers: the transport refuses the request */
+      }
+      const known = [...(opts!.knownSecrets?.() ?? []), ...sent].filter(
         (k): k is string => typeof k === 'string' && k.length > 0
       );
       const key = JSON.stringify(known);
@@ -815,7 +816,7 @@ export function wrapFetch(
     else origUrl = (input as any)?.url || input?.toString?.() || String(input);
     // Configured credentials (the OAuth client secret) are redacted by value from every string
     // this wrapper reports (URL, body and response previews), in all encodings.
-    const configured = configuredRedactor();
+    const configured = configuredRedactor(input, init);
     const redactedUrl = configured(redactUrl(origUrl));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;

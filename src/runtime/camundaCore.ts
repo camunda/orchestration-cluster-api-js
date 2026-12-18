@@ -336,11 +336,11 @@ export class CamundaCore {
     fn: (t: string) => string;
   };
   /**
-   * The secret set behind {@link _outputRedactor}: configured credentials, the current access
+   * The secret set behind `_outputRedactor()`: configured credentials, the current access
    * token and known provider values. Telemetry snapshots it per request, so a token refreshed
    * while the request is pending stays redacted in its previews (#1013).
    */
-  protected _outputSecrets(): string[] {
+  private _outputSecrets(): string[] {
     const token = currentAccessTokenForRedaction(this._auth);
     return [
       ...configuredSecretsForRedaction(this._config),

@@ -10,6 +10,7 @@
 // `CamundaCore` only wires it up: `wrapFetch` (outermost fetch layer), `redactError`,
 // `knownSecrets` (fed to the output redactor), and `recordRequest` / `recordLookup`.
 import { redactErrorChain } from './errorChainRedaction';
+import { basicCredentialVariants } from './basicCredentials';
 import { createRedactor, MIN_REDACT_INPUT, REDACTED, redactDeep } from './secretRedaction';
 
 export class ProviderRedaction {
@@ -105,17 +106,7 @@ export class ProviderRedaction {
       const payload = m[2].replace(/[\t ]+$/, '');
       add(payload);
       if (m[1].toLowerCase() === 'basic') {
-        try {
-          const decoded = atob(payload);
-          add(decoded);
-          const i = decoded.indexOf(':');
-          if (i >= 0) {
-            add(decoded.slice(0, i));
-            add(decoded.slice(i + 1));
-          }
-        } catch {
-          /* not base64 */
-        }
+        for (const x of basicCredentialVariants(payload)) add(x);
       }
     }
     return out;
@@ -178,7 +169,13 @@ export class ProviderRedaction {
         // Capture the redactor while the values are pinned; it alone keeps them, and only as
         // long as this response body is unread.
         let r: ((t: string) => string) | undefined = redact();
-        const resInit = { status: res.status, statusText: r(res.statusText), headers };
+        // A non-numeric status (a hostile or buggy fetch) would make `new Response` throw and
+        // turn a delivered response into a transport error: keep its leading code, else 500.
+        const resInit = {
+          status: ProviderRedaction.#responseStatus(res.status),
+          statusText: r(String(res.statusText ?? '')),
+          headers,
+        };
         // Return the status now and redact the body lazily: buffering it first would hide a
         // 429/503 (proof of not-applied) from send tracking until the body finished, so a
         // cancel while the body is pending would wrongly report an unknown outcome.
@@ -224,6 +221,10 @@ export class ProviderRedaction {
         if (pinned) this.#releasePins(pinned);
       }
     };
+  }
+  static #responseStatus(s: unknown): number {
+    const n = typeof s === 'number' ? s : Number.parseInt(String(s), 10);
+    return Number.isInteger(n) && n >= 200 && n <= 599 ? n : 500;
   }
   /** Redaction variants of every Authorization value a request carries (Request input and init). */
   static #authorizationIn(input: any, init?: any): string[] {
