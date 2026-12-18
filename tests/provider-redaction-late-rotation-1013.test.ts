@@ -105,3 +105,64 @@ describe('#1013: successful bodies and URL-only calls', () => {
     expect(String(e.message)).not.toContain('old-key');
   });
 });
+
+describe('#1013: placeholders never reveal a marker-like secret', () => {
+  const secrets = ['[REDACTED]', '987654321'];
+  const pr = make(() => secrets);
+  const fail = (v: unknown) =>
+    pr.wrapFetch(async () => {
+      throw v;
+    })('https://example.com/x');
+  const leaks = (v: unknown) => /\[REDACTED\]|987654321/.test(String(v));
+
+  it('a numeric rejection', async () => {
+    expect(leaks(await fail(987654321).catch((x) => x))).toBe(false);
+  });
+  it('a bigint rejection', async () => {
+    expect(leaks(await fail(987654321n).catch((x) => x))).toBe(false);
+  });
+  it('a numeric cause', async () => {
+    const e = await fail(new TypeError('fetch failed', { cause: 987654321 })).catch((x) => x);
+    expect(leaks(e.cause)).toBe(false);
+  });
+  it('a numeric JSON error body', async () => {
+    const res = await pr.wrapFetch(
+      async () => new Response('{"detail":987654321}', { status: 500 })
+    )('https://example.com/x');
+    expect(leaks(await res.text())).toBe(false);
+  });
+});
+
+describe('#1013: non-array `errors` on an error is redacted', () => {
+  const secret = 's3cr3t-value-xyz';
+  const pr = make(() => [secret]);
+  for (const errors of [secret, { inner: secret }, [secret]])
+    it(`transport failure with errors=${JSON.stringify(errors)}`, async () => {
+      const a: any = new Error('boom');
+      a.errors = errors;
+      const e = await pr
+        .wrapFetch(async () => {
+          throw a;
+        })('https://example.com/x')
+        .catch((x) => x);
+      expect(JSON.stringify(e.errors) ?? '').not.toContain(secret);
+    });
+  it('stream failure with string errors', async () => {
+    const a: any = new Error('boom');
+    a.errors = secret;
+    const res = await pr.wrapFetch(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(c) {
+              c.error(a);
+            },
+          }),
+          { status: 200 }
+        )
+    )('https://example.com/x');
+    const e = await res.text().catch((x) => x);
+    const all = [e, e?.cause, e?.cause?.cause].map((x) => JSON.stringify(x?.errors) ?? '');
+    expect(all.join('')).not.toContain(secret);
+  });
+});

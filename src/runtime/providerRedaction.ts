@@ -418,7 +418,7 @@ export class ProviderRedaction {
       const pre = text.replace(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (m) => {
         if (m.startsWith('"') || r(m) === m) return m;
         hit = true;
-        return JSON.stringify(REDACTED);
+        return JSON.stringify(r(REDACTED));
       });
       parsed = JSON.parse(pre);
     } catch {
@@ -435,7 +435,7 @@ export class ProviderRedaction {
         const t = String(v);
         if (r(t) === t) return v;
         hit = true;
-        return REDACTED;
+        return r(REDACTED);
       }
       if (!v || typeof v !== 'object' || d > 64) return d > 64 ? null : v;
       if (Array.isArray(v)) return v.map((x) => walk(x, d + 1));
@@ -451,7 +451,7 @@ export class ProviderRedaction {
     if (hit || !ProviderRedaction.#rawHasSecret(text, r)) return JSON.stringify(walked);
     // The raw text holds a secret the parsed values no longer show: keep the result valid
     // JSON, retaining only the (redacted) Problem Details fields and dropping the rest.
-    const keep: Record<string, unknown> = { detail: REDACTED };
+    const keep: Record<string, unknown> = { detail: r(REDACTED) };
     if (walked && typeof walked === 'object' && !Array.isArray(walked)) {
       for (const k of ['type', 'title', 'status', 'instance']) {
         const v = (walked as Record<string, unknown>)[k];

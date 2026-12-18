@@ -17,7 +17,7 @@ export function redactErrorChain(e: unknown, r: (t: string) => string, d = 0): u
   const cur: any = e;
   if (d >= 8) {
     // Beyond the depth limit: a redacted placeholder, never the raw subtree.
-    const t: any = new Error(`${REDACTED} [error chain truncated]`);
+    const t: any = new Error(`${r(REDACTED)} [error chain truncated]`);
     t.stack = undefined;
     return t;
   }
@@ -46,6 +46,10 @@ export function redactErrorChain(e: unknown, r: (t: string) => string, d = 0): u
   if (Array.isArray(errors)) {
     const next = errors.map((x) => redactErrorChain(x, r, d + 1));
     want.errors = next.every((x, i) => x === errors[i]) ? errors : next;
+  } else if (errors !== undefined) {
+    // A non-array `errors` (string, object, number) is sanitized like any other value.
+    const safe = redactDeep(errors, r);
+    if (safe !== errors) want.errors = safe;
   }
   if (stack !== undefined) want.stack = redactDeep(stack, r);
   if (cause !== undefined) want.cause = redactErrorChain(cause, r, d + 1);
