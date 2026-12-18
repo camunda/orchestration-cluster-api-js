@@ -12,8 +12,8 @@ import { REDACTED, redactDeep } from './secretRedaction';
  * rewritten in place (frozen, read-only) are replaced by a sanitized copy keeping name/code.
  */
 export function redactErrorChain(e: unknown, r: (t: string) => string, d = 0): unknown {
-  if (typeof e === 'string') return r(e);
-  if (!e || typeof e !== 'object') return e;
+  // Primitive rejections (a numeric credential included) go through redactDeep.
+  if (!e || typeof e !== 'object') return redactDeep(e, r);
   const cur: any = e;
   if (d >= 8) {
     // Beyond the depth limit: a redacted placeholder, never the raw subtree.
@@ -35,15 +35,19 @@ export function redactErrorChain(e: unknown, r: (t: string) => string, d = 0): u
   const code = read('code');
   const errors = read('errors');
   const want: Record<string, unknown> = {};
-  if (typeof msg === 'string') want.message = r(msg);
-  if (typeof name === 'string') want.name = r(name);
-  if (typeof code === 'string') want.code = r(code);
+  // Non-string metadata (a numeric `code`, a numeric message) is redacted like any value.
+  if (msg !== undefined) want.message = redactDeep(msg, r);
+  if (name !== undefined) want.name = redactDeep(name, r);
+  if (code !== undefined && (code === null || typeof code !== 'object')) {
+    const c = redactDeep(code, r);
+    if (c !== code) want.code = c;
+  } else if (code !== undefined) want.code = redactDeep(code, r);
   // Aggregate members are kept (retry classification inspects them) and sanitized recursively.
   if (Array.isArray(errors)) {
     const next = errors.map((x) => redactErrorChain(x, r, d + 1));
     want.errors = next.every((x, i) => x === errors[i]) ? errors : next;
   }
-  if (typeof stack === 'string') want.stack = r(stack);
+  if (stack !== undefined) want.stack = redactDeep(stack, r);
   if (cause !== undefined) want.cause = redactErrorChain(cause, r, d + 1);
   // Every other own property (structured metadata such as status, errno, details) is
   // sanitized too; non-secret primitives survive unchanged, so retry classification still works.

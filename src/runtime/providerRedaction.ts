@@ -177,12 +177,20 @@ export class ProviderRedaction {
         headers.delete('content-encoding'); // text() already decoded it
         // Capture the redactor while the values are pinned; it alone keeps them, and only as
         // long as this response body is unread.
-        let r: ((t: string) => string) | undefined = redact();
+        // Keep the secret set (not a frozen redactor): credentials can rotate while the body is
+        // pending, so the body is redacted with the union of these and the secrets current when
+        // the read settles. One redactor over the union, never sequential passes.
+        let held: string[] | undefined = [...new Set([...sent, ...this.#snapshotSecrets()])];
+        const settle = (h: readonly string[]) => {
+          const now = this.#snapshotSecrets();
+          return createRedactor([...new Set([...h, ...now])]);
+        };
+        const r0 = settle(held);
         // A non-numeric status (a hostile or buggy fetch) would make `new Response` throw and
         // turn a delivered response into a transport error: keep its leading code, else 500.
         const resInit = {
           status: ProviderRedaction.#responseStatus(res.status),
-          statusText: r(String(res.statusText ?? '')),
+          statusText: r0(String(res.statusText ?? '')),
           headers,
         };
         // Return the status now and redact the body lazily: buffering it first would hide a
@@ -195,7 +203,8 @@ export class ProviderRedaction {
           {
             async pull(c) {
               const rd = reader as ReadableStreamDefaultReader<Uint8Array>;
-              const red = r as (t: string) => string;
+              const h = held as string[];
+              let red: ((t: string) => string) | undefined;
               try {
                 const dec = new TextDecoder();
                 let raw = '';
@@ -206,20 +215,21 @@ export class ProviderRedaction {
                 }
                 raw += dec.decode();
                 if (reader === undefined) return; // cancelled while reading
+                red = settle(h);
                 c.enqueue(new TextEncoder().encode(ProviderRedaction.#redactBody(raw, red)));
                 c.close();
               } catch (e) {
                 // Keep the status (retry / not-found classification): the body read rejects instead.
-                if (reader !== undefined) c.error(redactErrorChain(e, red));
+                if (reader !== undefined) c.error(redactErrorChain(e, red ?? settle(h)));
               } finally {
                 reader = undefined;
-                r = undefined;
+                held = undefined;
               }
             },
             cancel(reason) {
               const rd = reader;
               reader = undefined;
-              r = undefined;
+              held = undefined;
               return rd?.cancel(reason).catch(() => {});
             },
           },
