@@ -341,7 +341,9 @@ const poll: Machine<K.PollState> = {
         return K.pollStep(s, { type: 'activateOk', nJobs: e.nJobs });
       case 'activateError':
         // The trace records the class the kernel derives from the status; check both.
-        expect(K.classifyActivateError(e.status), 'poll: classifyActivateError').toBe(e.class);
+        expect(K.classifyActivateError(e.status, e.title), 'poll: classifyActivateError').toBe(
+          e.class
+        );
         return K.pollStep(s, { type: 'activateError', class: e.class });
       case 'tick':
         return K.pollStep(s, { type: 'tick', elapsedMs: e.elapsedMs });
