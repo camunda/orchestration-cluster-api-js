@@ -806,9 +806,15 @@ export function wrapFetch(
   // masked jointly with the sent one, or an overlapping value leaks its suffix (#1013).
   function configuredRedactor(sent: readonly string[]): (s: string) => string {
     try {
-      const known = [...(opts!.knownSecrets?.() ?? []), ...sent].filter(
-        (k): k is string => typeof k === 'string' && k.length > 0
-      );
+      // De-duplicated, so a request whose sent values are already configured reuses the
+      // cached redactor instead of rebuilding one per request.
+      const known = [
+        ...new Set(
+          [...(opts!.knownSecrets?.() ?? []), ...sent].filter(
+            (k): k is string => typeof k === 'string' && k.length > 0
+          )
+        ),
+      ];
       const key = JSON.stringify(known);
       if (key !== cachedKey) {
         cachedRedactor = known.length ? createRedactor(known) : (x) => x;
@@ -833,7 +839,14 @@ export function wrapFetch(
     else origUrl = (input as any)?.url || input?.toString?.() || String(input);
     // Configured credentials (the OAuth client secret) are redacted by value from every string
     // this wrapper reports (URL, body and response previews), in all encodings.
+    // Retain the send-time configured secrets too: a non-header credential (mTLS passphrase,
+    // client secret) rotated while the request is pending may be echoed in the response (#1013).
     const sent = sentSecrets(input, init);
+    try {
+      for (const k of opts.knownSecrets?.() ?? []) if (typeof k === 'string' && k) sent.push(k);
+    } catch {
+      /* no configured secrets */
+    }
     const configured = configuredRedactor(sent);
     const redactedUrl = configured(redactUrl(origUrl));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;

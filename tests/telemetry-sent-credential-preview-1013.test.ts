@@ -109,3 +109,25 @@ describe('telemetry response previews redact sent and current credentials jointl
     expect(all).not.toContain('abcd');
   });
 });
+
+describe('telemetry response previews retain send-time non-header secrets (#1013)', () => {
+  it('a configured secret rotated during a pending request is still redacted', async () => {
+    const oldSecret = 'old-mtls-passphrase-1013-q9';
+    let current = oldSecret;
+    const lines: string[] = [];
+    const body = JSON.stringify({ echoed: oldSecret });
+    const orig = async () => {
+      current = 'new-mtls-passphrase-1013-z7';
+      return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const wrapped = wrapFetch(
+      orig as any,
+      { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => [current] } as any
+    );
+    const res = await wrapped('https://mock.local/v2/thing', { method: 'GET' });
+    expect(await res.text()).toBe(body);
+    const all = lines.join('\n');
+    expect(all).toContain('http.response');
+    expect(all).not.toContain(oldSecret);
+  });
+});
