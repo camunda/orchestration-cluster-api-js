@@ -76,11 +76,11 @@ export interface JobWorkerConfig<
    * requests (connection refused, connect timeout, broker restart, LAN blip …).
    * The first retry waits ≈ this/2–this ms; subsequent consecutive failures
    * double the window up to {@link pollBackoffMaxMs}, with jitter, and reset to
-   * zero on the first successful poll. Default `1000`. Set to `0` to disable backoff (failed polls then fall back to {@link pollIntervalMs} rather than retrying immediately).
+   * zero on the first successful (or empty) poll. Default `2000` (Ada `activate.error-backoff`). Set to `0` to disable backoff (failed polls then fall back to {@link pollIntervalMs} rather than retrying immediately).
    */
   pollBackoffMinMs?: number;
   /**
-   * Ceiling (ms) of the between-failed-poll exponential backoff. Default `30000`.
+   * Ceiling (ms) of the between-failed-poll exponential backoff. Default `60000` (Ada `activate.error-backoff`).
    */
   pollBackoffMaxMs?: number;
   /**

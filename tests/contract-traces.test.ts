@@ -8,7 +8,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createCamundaClient } from '../src';
 import * as K from '../src/runtime/contractKernel';
+import { ACK_TIMEOUT_MS } from '../src/runtime/falcon/transport';
+import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 interface TraceStep {
   event: Record<string, any> & { type: string };
@@ -30,6 +33,7 @@ const TRACE_DIR = join(__dirname, 'contract', 'traces');
 const EXPECTED_FILES = [
   'auth.json',
   'backpressure.json',
+  'defaults.json',
   'handler.json',
   'http_gate.json',
   'initiation.json',
@@ -40,6 +44,15 @@ const EXPECTED_FILES = [
   'settle.json',
   'slots.json',
 ];
+
+// Reviewed exceptions: vendored trace files with no adapter yet. Each links the issue that
+// tracks porting its machine. Every vendored file is either replayed or listed here.
+const EXEMPT_FILES: Record<string, string> = {
+  'falcon_link.json':
+    'no kernel port of the Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
+  'transport_pool.json':
+    'connection pooling is delegated to the platform fetch agent (https://github.com/camunda/orchestration-cluster-api-js/issues/1071)',
+};
 
 /** One machine adapter: build from `initial`, apply an event, project the state. */
 interface Machine<S> {
@@ -412,6 +425,106 @@ const initiation: Machine<InitiationState> = {
   project: (s) => ({ ...s.limiter, activationGate: K.gateSnapshot(s.activationGate) }),
 };
 
+// ---------------------------------------------------------------------------------------
+// defaults.json — Ada's SDK defaults contract (spec/defaults.json) replayed against this
+// SDK's real configuration: the hydrated client config, a constructed job worker and the
+// client's HTTP gate. Each case names an Ada key and an optional env override; the adapter
+// maps the key onto this SDK's config schema and converts the value to Ada's spelling.
+// ---------------------------------------------------------------------------------------
+
+interface DefaultsCase {
+  name: string;
+  key: string;
+  env: { name: string; value: string } | null;
+  expect: { value?: unknown; error?: boolean };
+}
+
+/** Ada enum spellings for this SDK's lower-case config enums. */
+const ADA_UNFENCED: Record<string, string> = { off: 'Off', 'within-lease': 'Within_Lease' };
+
+function workerConfigDefaults(): Record<string, any> {
+  const client = createCamundaClient({ config: { CAMUNDA_SDK_LOG_LEVEL: 'silent' }, env: {} });
+  const w: any = client.createJobWorker({
+    jobType: 'defaults-contract',
+    autoStart: false,
+    jobHandler: (j: any) => j.complete(),
+  });
+  const cfg = { ...w._cfg, bp: { ...(client as any)._bp.cfg } };
+  client.stopAllWorkers();
+  return cfg;
+}
+
+/** Ada key → this SDK's value, read from the live configuration it would run with. */
+const DEFAULT_READERS: Record<string, (env: Record<string, string>) => unknown> = {
+  'worker.pollIntervalMs': () => workerConfigDefaults().pollIntervalMs,
+  'worker.pollErrorBaseMs': () => workerConfigDefaults().pollBackoffMinMs,
+  'worker.pollErrorCapMs': () => workerConfigDefaults().pollBackoffMaxMs,
+  'jobCommandRetry.unfencedFailAndError': (env) =>
+    ADA_UNFENCED[hydrateConfig({ env }).config.jobCommandRetry.unfencedFailAndError],
+  'jobCommandRetry.leaseMarginMs': (env) =>
+    hydrateConfig({ env }).config.jobCommandRetry.leaseMarginMs,
+  'worker.commandAckTimeoutMs': () => ACK_TIMEOUT_MS,
+  'call.maxAttempts': (env) => hydrateConfig({ env }).config.httpRetry.maxAttempts,
+  'call.retryBaseMs': (env) => hydrateConfig({ env }).config.httpRetry.baseDelayMs,
+  'call.retryMaxMs': (env) => hydrateConfig({ env }).config.httpRetry.maxDelayMs,
+  'call.retryUnknownOutcome': (env) => hydrateConfig({ env }).config.retryUnknownOutcome,
+  'gate.floorBackoffBaseMs': () => workerConfigDefaults().bp.backoffInitialMs,
+  'gate.floorBackoffCapMs': () => workerConfigDefaults().bp.backoffMaxMs,
+  'initiation.retryBackpressure': (env) =>
+    hydrateConfig({ env }).config.initiationRetryBackpressure,
+};
+
+// Reviewed exceptions: Ada keys this SDK deliberately does not support (yet). Their cases run
+// as `it.fails`, so a key that starts matching fails the replay until it moves to
+// DEFAULT_READERS. Each links the issue that settles it.
+const DEFAULTS_UNSUPPORTED_KEYS: Record<string, string> = {
+  'worker.maxJobsActive':
+    'maxParallelJobs (default 10) is the nearest knob (https://github.com/camunda/orchestration-cluster-api-js/issues/1074)',
+  'auth.backoffBaseMs':
+    'authFailureBackoffMinMs defaults to 5000 (https://github.com/camunda/orchestration-cluster-api-js/issues/1073)',
+  'auth.backoffCapMs':
+    'authFailureBackoffMaxMs defaults to 300000 (https://github.com/camunda/orchestration-cluster-api-js/issues/1073)',
+  'initiation.maxInFlight':
+    'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
+  'initiation.overflow':
+    'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
+  'initiation.maxWaitMs':
+    'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
+  'falcon.reconnectBaseMs':
+    'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
+  'falcon.reconnectCapMs':
+    'reconnect backoff caps at 2000 ms (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
+  'falcon.maxFailures':
+    'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
+  'falcon.reprobeMs':
+    'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
+  'falcon.minUpMs':
+    'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
+};
+
+// Reviewed exceptions for single cases of a supported key: deliberate, permanent divergence.
+const DEFAULTS_CASE_EXCEPTIONS: Record<string, string> = {
+  'env/call.retryUnknownOutcome=maybe':
+    'this SDK rejects an unrecognised boolean (CONFIG_INVALID_BOOLEAN) instead of falling back to false',
+  'env/initiation.retryBackpressure=maybe':
+    'this SDK rejects an unrecognised boolean (CONFIG_INVALID_BOOLEAN) instead of falling back to false',
+};
+
+function defaultsException(c: DefaultsCase): string | undefined {
+  return DEFAULTS_UNSUPPORTED_KEYS[c.key] ?? DEFAULTS_CASE_EXCEPTIONS[c.name];
+}
+
+function replayDefaultsCase(c: DefaultsCase): void {
+  const read = DEFAULT_READERS[c.key];
+  if (!read) throw new Error(`defaults: no reader for Ada key '${c.key}'`);
+  const env: Record<string, string> = c.env ? { [c.env.name]: c.env.value } : {};
+  if (c.expect.error) {
+    expect(() => read(env), `${c.name}: rejects`).toThrow();
+    return;
+  }
+  expect(read(env), c.name).toEqual(c.expect.value);
+}
+
 const MACHINES: Record<string, Machine<any>> = {
   'slots.json': slots,
   'backpressure.json': backpressure,
@@ -444,7 +557,7 @@ describe('contract kernel — golden trace replay', () => {
     const files = readdirSync(TRACE_DIR)
       .filter((f) => f.endsWith('.json'))
       .sort();
-    expect(files).toEqual(EXPECTED_FILES);
+    expect(files).toEqual([...EXPECTED_FILES, ...Object.keys(EXEMPT_FILES)].sort());
   });
 
   it('lists only existing cases as known failures', () => {
@@ -457,10 +570,11 @@ describe('contract kernel — golden trace replay', () => {
   });
 
   it('has an adapter for every trace file', () => {
-    expect(Object.keys(MACHINES).sort()).toEqual(EXPECTED_FILES);
+    expect([...Object.keys(MACHINES), 'defaults.json'].sort()).toEqual(EXPECTED_FILES);
   });
 
   for (const file of EXPECTED_FILES) {
+    if (file === 'defaults.json') continue;
     const trace = JSON.parse(readFileSync(join(TRACE_DIR, file), 'utf8')) as TraceFile;
     const machine = MACHINES[file];
     describe(`${file} (${trace.machine})`, () => {
@@ -487,4 +601,52 @@ describe('contract kernel — golden trace replay', () => {
       }
     });
   }
+
+  describe('defaults.json (defaults)', () => {
+    const trace = JSON.parse(readFileSync(join(TRACE_DIR, 'defaults.json'), 'utf8')) as {
+      schemaVersion: number;
+      machine: string;
+      cases: DefaultsCase[];
+    };
+    const contract = JSON.parse(
+      readFileSync(join(__dirname, 'contract', 'defaults.json'), 'utf8')
+    ) as { schemaVersion: number; defaults: Array<{ key: string; value: unknown }> };
+
+    it('replays every key of the vendored defaults contract', () => {
+      expect(trace.schemaVersion).toBe(1);
+      expect(trace.machine).toBe('defaults');
+      expect(contract.schemaVersion).toBe(1);
+      const contractKeys = contract.defaults.map((d) => d.key).sort();
+      expect([...new Set(trace.cases.map((c) => c.key))].sort()).toEqual(contractKeys);
+      // Every key is either read from this SDK's config or a reviewed exception — never both.
+      for (const key of contractKeys) {
+        const supported = key in DEFAULT_READERS;
+        const exempt = key in DEFAULTS_UNSUPPORTED_KEYS;
+        expect(supported !== exempt, `${key}: exactly one of reader / exception`).toBe(true);
+      }
+      for (const key of [
+        ...Object.keys(DEFAULT_READERS),
+        ...Object.keys(DEFAULTS_UNSUPPORTED_KEYS),
+      ])
+        expect(contractKeys, `stale key ${key}`).toContain(key);
+      const names = new Set(trace.cases.map((c) => c.name));
+      for (const name of Object.keys(DEFAULTS_CASE_EXCEPTIONS))
+        expect(names.has(name), `stale case exception ${name}`).toBe(true);
+    });
+
+    it('agrees with the default value of every case in the contract', () => {
+      for (const d of contract.defaults) {
+        const c = trace.cases.find((x) => x.name === `default/${d.key}`);
+        expect(c?.expect.value, d.key).toEqual(d.value);
+      }
+    });
+
+    for (const c of trace.cases) {
+      const exception = defaultsException(c);
+      const run = exception ? it.fails : it;
+      run(exception ? `${c.name} (reviewed exception: ${exception})` : c.name, () =>
+        replayDefaultsCase(c)
+      );
+    }
+  });
 });
