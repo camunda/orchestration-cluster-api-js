@@ -613,5 +613,8 @@ describe('#1013: custom-header provider credentials survive window eviction in p
     const text = JSON.stringify(logs); // inspect() caps arrays at 100 entries
     expect(tokens.length).toBe(N);
     expect(tokens.filter((t) => text.includes(t))).toEqual([]);
-  });
+    // ~3.6 s alone (100 requests with silly logging); the full suite on a 2-core CI runner
+    // pushed it past the 15 s default. This timeout is a safety net, not a correctness
+    // signal: the gate opens deterministically once all N lookups have started.
+  }, 60_000);
 });
