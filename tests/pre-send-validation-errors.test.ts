@@ -103,6 +103,8 @@ describe('validation failures after a followed redirect are not "not sent" (#107
   const targets: Record<string, string> = {
     'redirect to a blocked port': 'http://127.0.0.1:9/v2/deployments',
     'redirect to an unknown scheme': 'ftp://127.0.0.1/v2/deployments',
+    // undici's redirect URL parser throws a coded ERR_INVALID_URL for this Location.
+    'redirect to a malformed Location': 'http://',
   };
   for (const [name, location] of Object.entries(targets)) {
     it(`${name}: POST reached the server, so createDeployment is OutcomeUnknownSdkError`, async () => {

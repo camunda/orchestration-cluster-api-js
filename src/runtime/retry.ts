@@ -304,9 +304,10 @@ const PRE_SEND_CODES = new Set([
   'ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE',
   'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION',
   'ERR_SSL_TLSV1_ALERT_UNKNOWN_CA',
-  // Raised while the request is validated, before any socket is opened: an unparseable
-  // URL (WHATWG URL parser) and undici's own argument validation (bad header, method, ...).
-  'ERR_INVALID_URL',
+  // undici's own argument validation (bad header, method, ...), before any socket is opened.
+  // ERR_INVALID_URL is deliberately absent: undici also throws it when parsing a redirect's
+  // Location, after the request reached the server. An unparseable request URL is covered by
+  // the code-less `Failed to parse URL from ...` message below.
   'UND_ERR_INVALID_ARG',
 ]);
 const PRE_SEND_SYSCALLS = new Set(['connect', 'getaddrinfo']);
