@@ -12541,6 +12541,12 @@ export type UserTaskSearchQuery = SearchQueryRequest & {
      * The request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10
      * variables or if `page.limit` is greater than 100. An empty array is not limited.
      *
+     * Keep the values of the named variables small. The cost of a request grows with the size
+     * of its page: user tasks × variables × characters per value. Naming short, known
+     * variables (ids, statuses, amounts) keeps the search fast and does not affect other
+     * requests served by the cluster; long values make each request heavier, and many of them
+     * at the same time slow down every other search.
+     *
      */
     includeVariables?: Array<string>;
 };
@@ -26227,7 +26233,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.2.0
-// specHash=sha256:244e093476b12409a3b425f1591225c365c23f6918a16060a1d0377e0051d7b0
+// specHash=sha256:cfb7ef9b5a5556b9776784cd6c2812de08181618e5f51d42dd9826e80fac8599
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
