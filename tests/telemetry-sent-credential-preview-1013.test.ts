@@ -81,3 +81,31 @@ describe('basicCredentialVariants', () => {
     expect(basicCredentialVariants('***not base64***')).toEqual([]);
   });
 });
+
+describe('telemetry response previews redact sent and current credentials jointly (#1013)', () => {
+  it('a credential rotated during a pending request leaks no overlapping suffix', async () => {
+    const sentTok = 'abcd-1013-cred-xy';
+    const rotated = '1013-cred-xyz-tail';
+    const echoed = 'abcd-1013-cred-xyz-tail';
+    let current = sentTok;
+    const lines: string[] = [];
+    const body = JSON.stringify({ echoed });
+    const orig = async () => {
+      current = rotated; // rotation lands while the request is pending
+      return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const wrapped = wrapFetch(
+      orig as any,
+      { logger: sillyLogger(lines), mirrorToLog: true, knownSecrets: () => [current] } as any
+    );
+    const res = await wrapped('https://mock.local/v2/thing', {
+      method: 'GET',
+      headers: { authorization: `Bearer ${sentTok}` },
+    });
+    expect(await res.text()).toBe(body); // returned body untouched
+    const all = lines.join('\n');
+    expect(all).toContain('http.response');
+    expect(all).not.toContain('z-tail');
+    expect(all).not.toContain('abcd');
+  });
+});

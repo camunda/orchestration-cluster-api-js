@@ -784,22 +784,28 @@ export function wrapFetch(
   // precomputes every variant, which is too costly to repeat per request).
   let cachedKey: string | undefined;
   let cachedRedactor: (s: string) => string = (x) => x;
-  function configuredRedactor(input?: unknown, init?: RequestInit): (s: string) => string {
+  // The credentials a request actually carries: an inner wrapper may send a value (e.g. a
+  // token refreshed away) the configured set no longer names, and previews are built before
+  // that wrapper runs (#1013).
+  function sentSecrets(input?: unknown, init?: RequestInit): string[] {
+    let sent: string[] = [];
     try {
-      // The credentials this request actually carries join the configured set: an inner
-      // wrapper may send a value (e.g. a token refreshed away) the configured set no longer
-      // names, and previews are built before that wrapper runs (#1013).
-      let sent: string[] = [];
-      try {
-        sent = headerSecrets(input, init);
-      } catch {
-        /* malformed headers: the transport refuses the request */
-      }
-      try {
-        sent.push(...(opts!.requestSecrets?.(input) ?? []));
-      } catch {
-        /* no recorded request secrets */
-      }
+      sent = headerSecrets(input, init);
+    } catch {
+      /* malformed headers: the transport refuses the request */
+    }
+    try {
+      sent.push(...(opts!.requestSecrets?.(input) ?? []));
+    } catch {
+      /* no recorded request secrets */
+    }
+    return sent;
+  }
+  // Redacts the given sent credentials together with the credentials configured *now*. Call
+  // it again after awaiting the response: a credential rotated in the meantime must be
+  // masked jointly with the sent one, or an overlapping value leaks its suffix (#1013).
+  function configuredRedactor(sent: readonly string[]): (s: string) => string {
+    try {
       const known = [...(opts!.knownSecrets?.() ?? []), ...sent].filter(
         (k): k is string => typeof k === 'string' && k.length > 0
       );
@@ -827,7 +833,8 @@ export function wrapFetch(
     else origUrl = (input as any)?.url || input?.toString?.() || String(input);
     // Configured credentials (the OAuth client secret) are redacted by value from every string
     // this wrapper reports (URL, body and response previews), in all encodings.
-    const configured = configuredRedactor(input, init);
+    const sent = sentSecrets(input, init);
+    const configured = configuredRedactor(sent);
     const redactedUrl = configured(redactUrl(origUrl));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
@@ -1008,7 +1015,7 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = configured(redactBodyPreview(text, ctype));
+              const safe = configuredRedactor(sent)(redactBodyPreview(text, ctype));
               respPreview = safe.slice(0, 4000);
               if (safe.length > 4000) respPreview += '…';
             } catch {
@@ -1028,7 +1035,7 @@ export function wrapFetch(
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = configured(redactBodyPreview(text, ctype));
+                const safe = configuredRedactor(sent)(redactBodyPreview(text, ctype));
                 respPreview = safe.slice(0, 200); // shorter for unknown types
                 if (safe.length > 200) respPreview += '…';
               }
