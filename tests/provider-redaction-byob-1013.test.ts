@@ -50,3 +50,19 @@ describe('#1013: redaction keeps BYOB reader support', () => {
       expect(await readByob(res.body as ReadableStream<Uint8Array>)).toBe(expected);
     });
 });
+
+describe('#1013: redaction keeps response metadata (type, url, redirected)', () => {
+  for (const status of [200, 500] as const)
+    it(`status ${status}`, async () => {
+      const res = await pr.wrapFetch(async () => {
+        const r = new Response(`body ${SECRET}`, { status });
+        Object.defineProperty(r, 'type', { value: 'cors' });
+        Object.defineProperty(r, 'url', { value: 'https://example.com/final' });
+        Object.defineProperty(r, 'redirected', { value: true });
+        return r;
+      })('https://example.com/x');
+      expect(res.type).toBe('cors');
+      expect(res.url).toBe('https://example.com/final');
+      expect(res.redirected).toBe(true);
+    });
+});

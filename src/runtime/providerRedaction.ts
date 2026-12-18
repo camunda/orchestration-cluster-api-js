@@ -327,9 +327,9 @@ export class ProviderRedaction {
     if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk.slice(0));
     throw new TypeError('Response body chunk is not an ArrayBuffer or ArrayBufferView');
   }
-  /** Keep the original response's `url` and `redirected` on the rewrapped one. */
+  /** Keep the original response's `url`, `redirected` and `type` on the rewrapped one. */
   static #withMeta(out: Response, res: Response): Response {
-    for (const k of ['url', 'redirected'] as const) {
+    for (const k of ['url', 'redirected', 'type'] as const) {
       try {
         const v = (res as any)[k];
         if (v !== undefined && (out as any)[k] !== v)
