@@ -131,3 +131,31 @@ describe('telemetry response previews retain send-time non-header secrets (#1013
     expect(all).not.toContain(oldSecret);
   });
 });
+
+describe('a credential rotated by beforeRequest withholds the request body preview (#1013)', () => {
+  it('omits the preview instead of logging an exposed suffix', async () => {
+    const lines: string[] = [];
+    let current = ['abcd-1013-cred-xy'];
+    const wrapped = wrapFetch(
+      (async () => new Response('ok', { status: 200 })) as any,
+      {
+        logger: sillyLogger(lines),
+        mirrorToLog: true,
+        knownSecrets: () => current,
+        hooks: {
+          beforeRequest: () => {
+            current = ['1013-cred-xyz-tail'];
+          },
+        },
+      } as any
+    );
+    await wrapped('https://mock.local/v2/thing', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ note: 'abcd-1013-cred-xyz-tail' }),
+    });
+    const text = lines.join('\n');
+    expect(text).toContain('body preview omitted: credentials changed');
+    expect(text).not.toContain('z-tail');
+  });
+});

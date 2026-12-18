@@ -64,5 +64,7 @@ describe('#1013: redaction keeps response metadata (type, url, redirected)', () 
       expect(res.type).toBe('cors');
       expect(res.url).toBe('https://example.com/final');
       expect(res.redirected).toBe(true);
+      const c = res.clone().clone();
+      expect([c.type, c.url, c.redirected]).toEqual(['cors', 'https://example.com/final', true]);
     });
 });

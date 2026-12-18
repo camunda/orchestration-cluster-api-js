@@ -338,6 +338,16 @@ export class ProviderRedaction {
         /* metadata is best-effort */
       }
     }
+    // `clone()` copies internal state only: carry the metadata onto clones too.
+    try {
+      const clone = out.clone;
+      Object.defineProperty(out, 'clone', {
+        value: () => ProviderRedaction.#withMeta(clone.call(out), res),
+        configurable: true,
+      });
+    } catch {
+      /* metadata is best-effort */
+    }
     return out;
   }
   static #responseStatus(s: unknown): number {

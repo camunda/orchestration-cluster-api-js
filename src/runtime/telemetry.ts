@@ -804,6 +804,17 @@ export function wrapFetch(
   // Redacts the given sent credentials together with the credentials configured *now*. Call
   // it again after awaiting the response: a credential rotated in the meantime must be
   // masked jointly with the sent one, or an overlapping value leaks its suffix (#1013).
+  // True when a credential configured now was not among the given snapshot (fail closed).
+  function newSecretsSince(snapshot: readonly string[]): boolean {
+    try {
+      const seen = new Set(snapshot);
+      return (opts!.knownSecrets?.() ?? []).some(
+        (k) => typeof k === 'string' && k.length > 0 && !seen.has(k)
+      );
+    } catch {
+      return true;
+    }
+  }
   function configuredRedactor(sent: readonly string[]): (s: string) => string {
     try {
       // De-duplicated, so a request whose sent values are already configured reuses the
@@ -949,9 +960,14 @@ export function wrapFetch(
     try {
       hooks?.beforeRequest?.(startEvt);
       mirrorLog(startEvt);
-      if (bodyPreview && logger?.level?.() === 'silly') {
+      // `beforeRequest` may rotate credentials after the preview was redacted: a value that
+      // overlaps a new one could leave its suffix exposed, so omit the preview then (#1013).
+      if (bodyPreview && newSecretsSince(sent))
+        bodyPreview = '[body preview omitted: credentials changed]';
+      const preview = bodyPreview;
+      if (preview && logger?.level?.() === 'silly') {
         logger!.silly(() => [
-          `op=${method} ${redactedUrl} http.body requestId=${requestId} size=${bodyPreview.length} preview=${bodyPreview}`,
+          `op=${method} ${redactedUrl} http.body requestId=${requestId} size=${preview.length} preview=${preview}`,
         ]);
       }
     } catch {

@@ -589,7 +589,12 @@ describe('#1013: custom-header provider credentials survive window eviction in p
     const logs: unknown[] = [];
     const client = createCamundaClient({
       fetch: fetch as any,
-      config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080' } as any,
+      // Admit all N lookups at once (the default profile caps concurrency at 16), so the
+      // barrier really opens and the window rotates before telemetry snapshots credentials.
+      config: {
+        CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+        CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
+      } as any,
       log: { level: 'silly', transport: (e: unknown) => logs.push(e) },
       telemetry: { mirrorToLog: true } as any,
       authProvider: {
@@ -599,7 +604,7 @@ describe('#1013: custom-header provider credentials survive window eviction in p
           // Hold every lookup until all have started, so the window rotates past the
           // earliest values before their requests reach the transport.
           if (tokens.length === N) release();
-          await Promise.race([gate, new Promise((r) => setTimeout(r, 500))]);
+          await gate;
           return { 'X-Access-Token': t };
         },
       },
