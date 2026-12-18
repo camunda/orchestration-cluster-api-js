@@ -11,7 +11,12 @@
  * thundering herd). The backoff resets to zero the moment a poll succeeds.
  */
 
-import { DEFAULT_POLL_ERROR_BASE_MS, DEFAULT_POLL_ERROR_CAP_MS } from './contractKernel';
+import {
+  classifyActivateError,
+  DEFAULT_POLL_ERROR_BASE_MS,
+  DEFAULT_POLL_ERROR_CAP_MS,
+  backpressureHoldMs as kernelBackpressureHoldMs,
+} from './contractKernel';
 import { liveRandom } from './random';
 
 /** Default floor of the backoff window (first retry ≈ 1–2s). Ada `activate.error-backoff`. */
@@ -124,4 +129,36 @@ export function nextActivationRetryDelayMs(
   // this helper's documented contract and (for NaN/negative) be coerced by
   // setTimeout to a 0ms delay, spinning the very tight retry loop we avoid.
   return Number.isFinite(cfg.pollIntervalMs) ? Math.max(0, Math.round(cfg.pollIntervalMs)) : 0;
+}
+
+/**
+ * Whether a failed activation is broker backpressure (Ada `Classify_Activate_Error` →
+ * `Backpressure`: 429, or 503 with problem title `RESOURCE_EXHAUSTED`) rather than a failed
+ * poll. Backpressure holds the poll error streak and is paced by
+ * {@link backpressureHoldMs} (Ada decision `activate.backpressure-pacing`).
+ */
+export function isActivationBackpressure(e: unknown): boolean {
+  const err = e as any;
+  const status = err?.status ?? err?.response?.status ?? err?.statusCode;
+  if (typeof status !== 'number') return false;
+  const title = err?.title ?? err?.response?.data?.title;
+  return (
+    classifyActivateError(status, typeof title === 'string' ? title : undefined) === 'backpressure'
+  );
+}
+
+/** Largest delay `setTimeout` honours without overflowing to ~0 ms (2^31 - 1). */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * Worker backpressure hold: `max(pollIntervalMs, 100)` with no jitter (Ada
+ * `activate.backpressure-pacing`). Unlike the kernel's `backpressureHoldMs`, which bounds the
+ * interval at the kernel's 600,000 ms positive range, this keeps any larger interval the workers
+ * accept, clamped only to the timer-safe maximum, so a hold never polls sooner than configured.
+ */
+export function backpressureHoldMs(pollIntervalMs: number): number {
+  const interval = Number.isFinite(pollIntervalMs)
+    ? Math.min(Math.max(0, Math.round(pollIntervalMs)), MAX_TIMER_MS)
+    : 0;
+  return Math.max(interval, kernelBackpressureHoldMs(0));
 }
