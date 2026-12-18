@@ -6050,16 +6050,43 @@ export const zProcessInstanceCreationStartInstruction = /*#__PURE__*/ (() => z.o
  */
 export const zProcessInstanceCreationTerminateInstruction = /*#__PURE__*/ (() => z.object({
     type: z.string().register(z.globalRegistry, {
-        description: 'The type of the runtime instruction'
+        description: 'The type of the runtime instruction. Optional since 8.9: an instruction without `type`\nis treated as `TERMINATE_PROCESS_INSTANCE`. The discriminator cannot express this\ndefault.\n'
     }).optional(),
     afterElementId: zElementId
 }).register(z.globalRegistry, {
     description: 'Terminates the process instance after a specific BPMN element is completed or terminated.\n'
 }))();
 
-export const zProcessInstanceCreationRuntimeInstruction = /*#__PURE__*/ (() => z.object({
-        type: z.literal('TERMINATE_PROCESS_INSTANCE')
-    }).and(zProcessInstanceCreationTerminateInstruction))();
+/**
+ * Stub call activities instruction
+ *
+ * Stubs every call activity in the process instance tree that calls one of the listed
+ * processes. Instead of starting the called process, the engine creates a job of kind
+ * `CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.
+ * The job type is `io.camunda.zeebe:callActivityStub:<called process id>`, for example
+ * `io.camunda.zeebe:callActivityStub:child-a`.
+ *
+ * This instruction is an alpha feature and may be subject to change
+ * in future releases.
+ *
+ * Requests that combine this instruction with `awaitCompletion` set to `true` are rejected.
+ *
+ */
+export const zProcessInstanceCreationStubCallActivitiesInstruction = /*#__PURE__*/ (() => z.object({
+    type: z.string().register(z.globalRegistry, {
+        description: 'The type of the runtime instruction, `STUB_CALL_ACTIVITIES`.'
+    }),
+    processDefinitionIds: z.array(zProcessDefinitionId).min(1).register(z.globalRegistry, {
+        description: 'The ids of the called processes (BPMN process ids). Every call activity that calls one\nof them is stubbed.\n'
+    })
+}).register(z.globalRegistry, {
+    description: 'Stubs every call activity in the process instance tree that calls one of the listed\nprocesses. Instead of starting the called process, the engine creates a job of kind\n`CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.\nThe job type is `io.camunda.zeebe:callActivityStub:<called process id>`, for example\n`io.camunda.zeebe:callActivityStub:child-a`.\n\nThis instruction is an alpha feature and may be subject to change\nin future releases.\n\nRequests that combine this instruction with `awaitCompletion` set to `true` are rejected.\n'
+}))();
+
+export const zProcessInstanceCreationRuntimeInstruction = /*#__PURE__*/ (() => z.discriminatedUnion('type', [
+    zProcessInstanceCreationTerminateInstruction.extend({ type: z.literal('TERMINATE_PROCESS_INSTANCE') }),
+    zProcessInstanceCreationStubCallActivitiesInstruction.extend({ type: z.literal('STUB_CALL_ACTIVITIES') })
+]))();
 
 /**
  * Fields shared by all process instance creation instructions.
