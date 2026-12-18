@@ -11,12 +11,13 @@
  * thundering herd). The backoff resets to zero the moment a poll succeeds.
  */
 
+import { DEFAULT_POLL_ERROR_BASE_MS, DEFAULT_POLL_ERROR_CAP_MS } from './contractKernel';
 import { liveRandom } from './random';
 
-/** Default floor of the backoff window (first retry ≈ 0.5–1s). */
-export const DEFAULT_POLL_BACKOFF_MIN_MS = 1000;
-/** Default ceiling of the backoff window. */
-export const DEFAULT_POLL_BACKOFF_MAX_MS = 30_000;
+/** Default floor of the backoff window (first retry ≈ 1–2s). Ada `activate.error-backoff`. */
+export const DEFAULT_POLL_BACKOFF_MIN_MS = DEFAULT_POLL_ERROR_BASE_MS;
+/** Default ceiling of the backoff window. Ada `activate.error-backoff`. */
+export const DEFAULT_POLL_BACKOFF_MAX_MS = DEFAULT_POLL_ERROR_CAP_MS;
 
 /**
  * Largest delay a browser/Node `setTimeout` can hold without overflow: the

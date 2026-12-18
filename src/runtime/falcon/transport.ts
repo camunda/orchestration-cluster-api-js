@@ -992,7 +992,7 @@ function leaseField(jobLeaseToken: string | null | undefined): Json {
 }
 
 /** Bound on waiting for Nano's `commandResult` to a job command. */
-const ACK_TIMEOUT_MS = 30_000;
+export const ACK_TIMEOUT_MS = 30_000;
 
 /** Bounds applied to the server-supplied heartbeat interval. */
 export const HEARTBEAT_MIN_MS = 1_000;

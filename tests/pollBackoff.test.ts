@@ -54,7 +54,14 @@ describe('computePollBackoffMs', () => {
         DEFAULT_POLL_BACKOFF_MIN_MS * 2 ** (attempt - 1)
       );
       for (let i = 0; i < 100; i++) {
-        const d = computePollBackoffMs(attempt, opts({ rng: Math.random }));
+        const d = computePollBackoffMs(
+          attempt,
+          opts({
+            minMs: DEFAULT_POLL_BACKOFF_MIN_MS,
+            maxMs: DEFAULT_POLL_BACKOFF_MAX_MS,
+            rng: Math.random,
+          })
+        );
         expect(d).toBeGreaterThanOrEqual(Math.floor(cap / 2));
         expect(d).toBeLessThanOrEqual(cap);
       }
@@ -112,9 +119,9 @@ describe('computePollBackoffMs', () => {
     expect(d).toBeGreaterThan(0);
   });
 
-  it('exposes sensible defaults', () => {
-    expect(DEFAULT_POLL_BACKOFF_MIN_MS).toBe(1000);
-    expect(DEFAULT_POLL_BACKOFF_MAX_MS).toBe(30_000);
+  it('defaults to Ada activate.error-backoff (2 s base / 60 s cap)', () => {
+    expect(DEFAULT_POLL_BACKOFF_MIN_MS).toBe(2000);
+    expect(DEFAULT_POLL_BACKOFF_MAX_MS).toBe(60_000);
   });
 });
 
