@@ -465,6 +465,7 @@ export class CamundaCore {
         logger: this._log,
         supportLogger: this._supportLogSink,
         knownSecrets: () => this._outputSecrets(),
+        requestSecrets: (input) => this.#redaction.requestSecrets(input),
         mirrorToLog: opts.telemetry?.mirrorToLog ?? autoMirror,
       });
     }
@@ -639,6 +640,7 @@ export class CamundaCore {
         logger: this._log,
         supportLogger: this._supportLogSink,
         knownSecrets: () => this._outputSecrets(),
+        requestSecrets: (input) => this.#redaction.requestSecrets(input),
         mirrorToLog: next.telemetry.mirrorToLog ?? this._autoMirrorPolicy(),
       });
     } else if (this._autoMirrorPolicy()) {
@@ -648,6 +650,7 @@ export class CamundaCore {
         logger: this._log,
         supportLogger: this._supportLogSink,
         knownSecrets: () => this._outputSecrets(),
+        requestSecrets: (input) => this.#redaction.requestSecrets(input),
         mirrorToLog: true,
       });
     }

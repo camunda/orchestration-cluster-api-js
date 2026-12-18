@@ -570,3 +570,43 @@ describe('#1013: interceptor-bypassing requests carrying a replaced credential',
         expect(texts(logs).join('\n')).not.toContain(STALE);
       });
 });
+
+describe('#1013: custom-header provider credentials survive window eviction in previews', () => {
+  it('a successful response echoing an evicted X-Access-Token is redacted in silly logs', async () => {
+    const N = 100; // exceeds the 64-value provider history window
+    let n = 0;
+    const tokens: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(input instanceof Request ? input.headers : init?.headers);
+      const tok = h.get('x-access-token') ?? '';
+      return new Response(JSON.stringify({ echo: tok }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const logs: unknown[] = [];
+    const client = createCamundaClient({
+      fetch: fetch as any,
+      config: { CAMUNDA_REST_ADDRESS: 'http://localhost:8080' } as any,
+      log: { level: 'silly', transport: (e: unknown) => logs.push(e) },
+      telemetry: { mirrorToLog: true } as any,
+      authProvider: {
+        getAuthHeaders: async () => {
+          const t = `custom-hdr-T0ken-1013-${(n++).toString().padStart(4, '0')}`;
+          tokens.push(t);
+          // Hold every lookup until all have started, so the window rotates past the
+          // earliest values before their requests reach the transport.
+          if (tokens.length === N) release();
+          await Promise.race([gate, new Promise((r) => setTimeout(r, 500))]);
+          return { 'X-Access-Token': t };
+        },
+      },
+    } as any);
+    await Promise.all(Array.from({ length: N }, () => client.getTopology()));
+    const text = JSON.stringify(logs); // inspect() caps arrays at 100 entries
+    expect(tokens.length).toBe(N);
+    expect(tokens.filter((t) => text.includes(t))).toEqual([]);
+  });
+});

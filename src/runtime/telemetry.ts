@@ -27,6 +27,12 @@ export interface TelemetryOptionsInternal {
   supportLogger?: SupportLogger; // unconditional sink (even when main log level filters)
   /** Configured credentials (e.g. the OAuth client secret) redacted from error messages. */
   knownSecrets?: () => (string | undefined)[];
+  /**
+   * Credentials an inner auth layer recorded for this request (e.g. `authProvider` header
+   * values in custom headers {@link headerSecrets} does not recognize). The
+   * bounded known-secret window may already have evicted them under concurrency (#1013).
+   */
+  requestSecrets?: (input: unknown) => readonly string[];
 }
 
 interface BaseEvt {
@@ -788,6 +794,11 @@ export function wrapFetch(
         sent = headerSecrets(input, init);
       } catch {
         /* malformed headers: the transport refuses the request */
+      }
+      try {
+        sent.push(...(opts!.requestSecrets?.(input) ?? []));
+      } catch {
+        /* no recorded request secrets */
       }
       const known = [...(opts!.knownSecrets?.() ?? []), ...sent].filter(
         (k): k is string => typeof k === 'string' && k.length > 0

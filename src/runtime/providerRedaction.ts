@@ -43,6 +43,15 @@ export class ProviderRedaction {
   recordRequest(req: object, hdrs: Record<string, string> | undefined): void {
     this.#requestSecrets.set(req, ProviderRedaction.#providerValues(hdrs));
   }
+  /**
+   * Provider values (with their redaction variants) the auth interceptor recorded for this
+   * request, without consuming them. Outer layers (telemetry previews) snapshot them before
+   * the request reaches {@link wrapFetch}, where window eviction cannot drop them.
+   */
+  requestSecrets(input: unknown): readonly string[] {
+    if (!input || typeof input !== 'object') return [];
+    return this.#requestSecrets.get(input) ?? [];
+  }
   /** Records the headers of a provider lookup; `hold` pins them for a bounded time (direct callers). */
   recordLookup(hdrs: Record<string, string>, hold: boolean): void {
     const values = ProviderRedaction.#providerValues(hdrs);
