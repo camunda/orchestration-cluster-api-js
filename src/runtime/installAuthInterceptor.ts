@@ -77,7 +77,12 @@ export function installAuthInterceptor(
       if (auth && !request.headers.get('Authorization')) {
         const h = new Headers(request.headers);
         h.set('Authorization', auth);
-        return new Request(request, { headers: h });
+        const out = new Request(request, { headers: h });
+        // Record the credential this request actually carries (it may differ from the
+        // current one if a refresh landed while header hooks were pending), so the fetch
+        // boundary redacts exactly what was sent (#1013).
+        onCustomRequest?.(out, { Authorization: auth });
+        return out;
       }
     } catch {
       /* swallow to avoid breaking request flow */

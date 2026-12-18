@@ -441,6 +441,13 @@ export class CamundaCore {
       withHttpDispatcher(this._config, baseFetch as any, this._log) as any,
       () => this._config.userAgent
     );
+    // Single redaction boundary for credentials: every request through `_fetch` (SDK client
+    // and Falcon's topology probe alike) is redacted here. It sits INSIDE the telemetry wrapper,
+    // so hooks and log mirroring only ever see errors and bodies already redacted with one
+    // redactor over the sent and current credentials (#1013).
+    this._fetch = this.#redaction.wrapFetch(
+      this._fetch ?? ((i: any, n: any) => fetch(i, n))
+    ) as any;
     // Telemetry wrap (after logger & config known). Log mirroring is on when configured
     // (CAMUNDA_SDK_TELEMETRY_LOG) or, at trace/silly level, automatically unless that
     // variable was set to a disabling value. Explicit `telemetry` options only add hooks /
@@ -461,11 +468,6 @@ export class CamundaCore {
         mirrorToLog: opts.telemetry?.mirrorToLog ?? autoMirror,
       });
     }
-    // Single redaction boundary for provider credentials: every request through `_fetch`
-    // (SDK client and Falcon's topology probe alike) is redacted here.
-    this._fetch = this.#redaction.wrapFetch(
-      this._fetch ?? ((i: any, n: any) => fetch(i, n))
-    ) as any;
     this._client = createClient({
       baseUrl: this._config.restAddress,
       fetch: trackSend(this._fetch as any) as any,
@@ -617,6 +619,13 @@ export class CamundaCore {
       withHttpDispatcher(this._config, this._baseFetch as any, this._log) as any,
       () => this._config.userAgent
     );
+    // Single redaction boundary for credentials: every request through `_fetch` (SDK client
+    // and Falcon's topology probe alike) is redacted here. It sits INSIDE the telemetry wrapper,
+    // so hooks and log mirroring only ever see errors and bodies already redacted with one
+    // redactor over the sent and current credentials (#1013).
+    this._fetch = this.#redaction.wrapFetch(
+      this._fetch ?? ((i: any, n: any) => fetch(i, n))
+    ) as any;
     // Re-wrap fetch if telemetry present OR env auto telemetry toggled
     if (next.telemetry) {
       this._fetch = wrapFetch(this._fetch || (fetch as any), {
@@ -642,11 +651,6 @@ export class CamundaCore {
         mirrorToLog: true,
       });
     }
-    // Single redaction boundary for provider credentials: every request through `_fetch`
-    // (SDK client and Falcon's topology probe alike) is redacted here.
-    this._fetch = this.#redaction.wrapFetch(
-      this._fetch ?? ((i: any, n: any) => fetch(i, n))
-    ) as any;
     this._client = createClient({
       baseUrl: this._config.restAddress,
       fetch: trackSend(this._fetch as any) as any,

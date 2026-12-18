@@ -410,3 +410,118 @@ describe('#1013: overlapping credentials across a pending rotation', () => {
         if (v) expect(text).not.toContain(v);
     });
 });
+
+/**
+ * #1013 review: telemetry (hooks, log mirroring, response previews) only ever sees output
+ * already redacted by the fetch boundary's single sent-plus-current redactor, and the
+ * credential a request actually carries is redacted even when the OAuth token refreshes
+ * while an asynchronous `onAuthHeaders` hook is pending.
+ */
+describe('#1013: telemetry and header-hook rotation', () => {
+  const base = {
+    CAMUNDA_REST_ADDRESS: 'https://api.test',
+    CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+  };
+  const OLDC = 'abcd-1013-cred-xy';
+  const NOWC = '1013-cred-xyz-tail';
+  const ECHO = 'abcd-1013-cred-xyz-tail';
+  const bearer = (t: string) => ({
+    ...base,
+    CAMUNDA_AUTH_STRATEGY: 'BEARER',
+    ['CAMUNDA_BEARER_' + 'TOKEN']: t,
+  });
+  const leaks = (text: string) =>
+    [OLDC, NOWC, 'cred-xyz-tail', 'z-tail', 'abcd-1013'].filter((v) => text.includes(v));
+
+  for (const failure of ['network error', 'error response'] as const)
+    it(`overlapping rotation never leaks through telemetry hooks or logs (${failure})`, async () => {
+      let client: any;
+      const fetch = async () => {
+        client.configure({ config: bearer(NOWC) as any });
+        if (failure === 'network error') throw new TypeError(`fetch failed ${ECHO}`);
+        return new Response(JSON.stringify({ title: 'Unauthorized', status: 401, detail: ECHO }), {
+          status: 401,
+          headers: { 'content-type': 'application/problem+json' },
+        });
+      };
+      const events: unknown[] = [];
+      const logs: unknown[] = [];
+      const hooks = {
+        beforeRequest: (e: unknown) => events.push(e),
+        afterResponse: (e: unknown) => events.push(e),
+        requestError: (e: unknown) => events.push(e),
+      };
+      client = createCamundaClient({
+        fetch: fetch as any,
+        config: bearer(OLDC) as any,
+        log: { level: 'silly', transport: (e: unknown) => logs.push(e) },
+        telemetry: { hooks, mirrorToLog: true } as any,
+      });
+      const err = await client.getTopology().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(leaks(inspect(events, { depth: 8 }))).toEqual([]);
+      expect(leaks(inspect(logs, { depth: 8 }))).toEqual([]);
+    });
+
+  for (const failure of ['network error', 'error response'] as const)
+    it(`OAuth refresh during an onAuthHeaders hook redacts the sent token (${failure})`, async () => {
+      const A = 'eyJ-sent-T0ken-1013-hookA';
+      const B = 'eyJ-fresh-T0ken-1013-hookB';
+      let client: any;
+      let tokens = 0;
+      let sent = '';
+      const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        if (req.url.includes('/oauth/token')) {
+          const t = tokens++ === 0 ? A : B;
+          return new Response(
+            JSON.stringify({ access_token: t, token_type: 'Bearer', expires_in: 3600 }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        sent = req.headers.get('authorization') ?? '';
+        if (failure === 'network error') throw new TypeError(`fetch failed ${sent}`);
+        return new Response(JSON.stringify({ title: 'Unauthorized', status: 401, detail: sent }), {
+          status: 401,
+          headers: { 'content-type': 'application/problem+json' },
+        });
+      };
+      const logs: unknown[] = [];
+      const events: unknown[] = [];
+      client = createCamundaClient({
+        fetch: fetch as any,
+        config: {
+          ...base,
+          CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+          CAMUNDA_CLIENT_ID: 'id-hook',
+          ['CAMUNDA_CLIENT_' + 'SECRET']: 'hook-cl1ent-s3cret-1013',
+          CAMUNDA_OAUTH_URL: 'https://auth.test/oauth/token',
+          CAMUNDA_TOKEN_AUDIENCE: 'api.test',
+          CAMUNDA_OAUTH_CACHE_DIR: '',
+        } as any,
+        log: { level: 'silly', transport: (e: unknown) => logs.push(e) },
+        telemetry: {
+          hooks: {
+            requestError: (e: unknown) => events.push(e),
+            afterResponse: (e: unknown) => events.push(e),
+          },
+          mirrorToLog: true,
+        } as any,
+      });
+      // The header is selected (token A) before this hook runs; the refresh to B lands while
+      // it is pending, so the request still sends A.
+      client.onAuthHeaders(async (h: Record<string, string>) => {
+        if (tokens === 1) await client.forceAuthRefresh();
+        return h;
+      });
+      const err = await client.getTopology().catch((e: unknown) => e);
+      expect(sent).toContain(A);
+      expect(err).toBeInstanceOf(Error);
+      for (const [what, v] of [
+        ['error', err],
+        ['logs', logs],
+        ['events', events],
+      ] as const)
+        expect(`${what}: ${texts(v).join('\n')}`).not.toContain(A);
+    });
+});
