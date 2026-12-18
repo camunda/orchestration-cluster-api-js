@@ -183,7 +183,10 @@ const FN = {
   // opt-in (#1051), on top of the kernel sync above, took the core to ~202.5 KB (207,386 B).
   // 205 KB: adopting Ada's http_gate kernel (#1052: recovery windows, floor backoff, forwarded
   // client random source) on top of #1050 and #1051 took the core to ~204.3 KB (209,247 B).
-  coreBudget: 205 * 1024,
+  // 206 KB: classifying pre-connect fetch validation errors (invalid URL, including one raised by
+  // a followed redirect's Location) as not sent / outcome-unknown (#1075), merged with the Ada
+  // defaults contract (#1077), took the core to ~205.5 KB (210,469 B).
+  coreBudget: 206 * 1024,
   opBudget: 96 * 1024,
 };
 

@@ -6,7 +6,7 @@
 // reset while reading the response) may have been applied by the broker; see
 // isJobCommandOutcomeUnknown in ./retry.
 
-import { isRequestNotSentError } from './retry';
+import { isRequestNotSentError, markRedirectFailure } from './retry';
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -149,7 +149,9 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
         return Promise.reject(asError(err));
       }
       return p.catch((err: unknown) => {
-        throw asError(err);
+        const e = asError(err);
+        markRedirectFailure(e, input);
+        throw e;
       });
     };
     if (!signal) return call();

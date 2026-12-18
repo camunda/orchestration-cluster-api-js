@@ -304,20 +304,113 @@ const PRE_SEND_CODES = new Set([
   'ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE',
   'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION',
   'ERR_SSL_TLSV1_ALERT_UNKNOWN_CA',
+  // undici's own argument validation (bad header, method, ...), before any socket is opened.
+  // ERR_INVALID_URL is deliberately absent: undici also throws it when parsing a redirect's
+  // Location, after the request reached the server. An unparseable request URL is covered by
+  // the code-less `Failed to parse URL from ...` message below.
+  'UND_ERR_INVALID_ARG',
 ]);
 const PRE_SEND_SYSCALLS = new Set(['connect', 'getaddrinfo']);
+
+// Code-less errors that undici's fetch raises while validating a request, before it opens
+// a connection. Matched on the exact messages undici emits (fetch spec wording), so an
+// unrecognised code-less error still counts as "maybe sent" (outcome unknown).
+// These three are also raised when fetch follows a redirect (redirect: 'follow') to a blocked
+// port or a non-HTTP(S) scheme, i.e. AFTER the original request reached the server. They
+// count as "not sent" only when the original request URL itself explains them; the tracked
+// fetch (sendTracking.ts) checks that and marks the error via markRedirectFailure otherwise.
+const REDIRECT_REACHABLE_MESSAGES: ReadonlyArray<RegExp> = [
+  // fetch's blocked-port list (e.g. port 9): `TypeError: fetch failed` caused by this.
+  /^bad port$/,
+  // Unsupported URL scheme, e.g. ftp: (cause of `TypeError: fetch failed`).
+  /^unknown scheme$/,
+  /^URL scheme must be a HTTP\(S\) scheme$/,
+];
+
+// Fetch-spec "bad ports" (https://fetch.spec.whatwg.org/#port-blocking).
+const BLOCKED_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102,
+  103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465,
+  512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993,
+  995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668,
+  6669, 6679, 6697, 10080,
+]);
+
+const redirectFailures = new WeakSet<object>();
+
+/** True when the error chain carries a validation error that a followed redirect can raise. */
+function hasRedirectReachableMessage(err: any): boolean {
+  const seen = new Set<any>();
+  let e = err;
+  for (let d = 0; e && typeof e === 'object' && !seen.has(e) && d <= 8; d++) {
+    seen.add(e);
+    if (
+      e.code === undefined &&
+      typeof e.message === 'string' &&
+      REDIRECT_REACHABLE_MESSAGES.some((re) => re.test(e.message))
+    ) {
+      return true;
+    }
+    e = e.cause;
+  }
+  return false;
+}
+
+/**
+ * True when the original request URL would itself make fetch fail its port/scheme check,
+ * so such an error came from the initial dispatch, not from a followed redirect.
+ */
+function requestUrlFailsFetchChecks(input: unknown): boolean {
+  let raw: unknown = input;
+  if (input && typeof input === 'object' && typeof (input as any).url === 'string') {
+    raw = (input as any).url;
+  }
+  let url: URL;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    return true;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
+  return url.port !== '' && BLOCKED_PORTS.has(Number(url.port));
+}
+
+/**
+ * Called by the tracked fetch on a transport error. When the error is a port/scheme check
+ * failure that the original request URL does not explain, it was raised while following a
+ * redirect — after the request reached a server — so it must not count as "not sent".
+ * @internal
+ */
+export function markRedirectFailure(err: unknown, input: unknown): void {
+  if (err && typeof err === 'object' && hasRedirectReachableMessage(err)) {
+    if (!requestUrlFailsFetchChecks(input)) redirectFailures.add(err);
+  }
+}
+
+const PRE_SEND_MESSAGES: ReadonlyArray<RegExp> = [
+  ...REDIRECT_REACHABLE_MESSAGES,
+  // `new Request(...)`/fetch input validation.
+  /^Failed to parse URL from /,
+  /^Request cannot be constructed from a URL that includes credentials/,
+  // Headers validation: `Headers.append: "x\ny" is an invalid header value.` (or name).
+  /^Headers\.(append|set): .* is an invalid header (value|name)\.$/s,
+];
 
 /**
  * True when a transport error proves the request never left the client (connection was
  * never established). Walks the `cause` chain; an AggregateError qualifies only when all its members do. Unknown
  * transport errors (e.g. a browser's opaque `TypeError: Failed to fetch`) are NOT treated
- * as pre-send: we cannot prove the request was not sent.
+ * as pre-send: we cannot prove the request was not sent. Code-less errors undici raises
+ * while validating the request (bad port, unknown scheme, invalid URL or header) are
+ * recognised by their exact message.
  */
 export function isRequestNotSentError(err: any): boolean {
   const seen = new Set<any>();
   const visit = (e: any, depth: number): boolean => {
     if (!e || typeof e !== 'object' || seen.has(e) || depth > 8) return false;
     seen.add(e);
+    // A port/scheme failure raised while following a redirect: the request was sent.
+    if (redirectFailures.has(e)) return false;
     // An aggregate proves "not sent" only if EVERY member does: one post-send member means
     // a request may have been applied. Empty, unknown or cyclic members fail closed. This
     // runs BEFORE (and instead of) the code/syscall checks: Node's NodeAggregateError copies
@@ -331,6 +424,13 @@ export function isRequestNotSentError(err: any): boolean {
       if (PRE_SEND_CODES.has(e.code)) return true;
     }
     if (typeof e.syscall === 'string' && PRE_SEND_SYSCALLS.has(e.syscall)) return true;
+    if (
+      e.code === undefined &&
+      typeof e.message === 'string' &&
+      PRE_SEND_MESSAGES.some((re) => re.test(e.message))
+    ) {
+      return true;
+    }
     return visit(e.cause, depth + 1);
   };
   return visit(err, 0);
