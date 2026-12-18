@@ -95,3 +95,36 @@ describe('pre-send validation errors are classified as not sent (#1075)', () => 
     expect(isRequestNotSentError(Object.assign(new Error('bad port'), { code: 'X' }))).toBe(false);
   });
 });
+
+// A failure raised while following a redirect happens AFTER the request reached the server,
+// so a create must stay outcome-unknown (no duplicate-creating retry), for every
+// redirect-reachable validation failure (blocked port, non-HTTP(S) scheme).
+describe('validation failures after a followed redirect are not "not sent" (#1075)', () => {
+  const targets: Record<string, string> = {
+    'redirect to a blocked port': 'http://127.0.0.1:9/v2/deployments',
+    'redirect to an unknown scheme': 'ftp://127.0.0.1/v2/deployments',
+  };
+  for (const [name, location] of Object.entries(targets)) {
+    it(`${name}: POST reached the server, so createDeployment is OutcomeUnknownSdkError`, async () => {
+      const { createServer } = await import('node:http');
+      let posts = 0;
+      const server = createServer((req, res) => {
+        if (req.method === 'POST') posts++;
+        req.resume();
+        req.on('end', () => {
+          res.writeHead(307, { location });
+          res.end();
+        });
+      });
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+      try {
+        const port = (server.address() as any).port;
+        const err: any = await deploy(client(`http://127.0.0.1:${port}`));
+        expect(posts).toBe(1);
+        expect(isOutcomeUnknownSdkError(err)).toBe(true);
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+  }
+});
