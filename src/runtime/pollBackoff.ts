@@ -12,10 +12,10 @@
  */
 
 import {
-  backpressureHoldMs,
   classifyActivateError,
   DEFAULT_POLL_ERROR_BASE_MS,
   DEFAULT_POLL_ERROR_CAP_MS,
+  backpressureHoldMs as kernelBackpressureHoldMs,
 } from './contractKernel';
 import { liveRandom } from './random';
 
@@ -147,4 +147,18 @@ export function isActivationBackpressure(e: unknown): boolean {
   );
 }
 
-export { backpressureHoldMs };
+/** Largest delay `setTimeout` honours without overflowing to ~0 ms (2^31 - 1). */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * Worker backpressure hold: `max(pollIntervalMs, 100)` with no jitter (Ada
+ * `activate.backpressure-pacing`). Unlike the kernel's `backpressureHoldMs`, which bounds the
+ * interval at the kernel's 600,000 ms positive range, this keeps any larger interval the workers
+ * accept, clamped only to the timer-safe maximum, so a hold never polls sooner than configured.
+ */
+export function backpressureHoldMs(pollIntervalMs: number): number {
+  const interval = Number.isFinite(pollIntervalMs)
+    ? Math.min(Math.max(0, Math.round(pollIntervalMs)), MAX_TIMER_MS)
+    : 0;
+  return Math.max(interval, kernelBackpressureHoldMs(0));
+}

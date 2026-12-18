@@ -112,3 +112,14 @@ describe('job worker activation backpressure', () => {
     expect(errorSpy.mock.calls.filter((c) => c[0] === 'activation.error')).toHaveLength(3);
   });
 });
+
+describe('worker backpressureHoldMs adapter', () => {
+  it('preserves poll intervals above the kernel 600,000 ms bound', async () => {
+    const { backpressureHoldMs } = await import('../src/runtime/pollBackoff');
+    expect(backpressureHoldMs(900_000)).toBe(900_000);
+    expect(backpressureHoldMs(600_001)).toBe(600_001);
+    expect(backpressureHoldMs(5)).toBe(100);
+    expect(backpressureHoldMs(Number.NaN)).toBe(100);
+    expect(backpressureHoldMs(1e12)).toBe(2_147_483_647);
+  });
+});
