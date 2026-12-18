@@ -130,8 +130,11 @@ export class ProviderRedaction {
    */
   captureFetch(inner: (input: any, init?: any) => Promise<Response>) {
     return (input: any, init?: any) => {
-      const key = ProviderRedaction.#captureKey(input, init);
-      if (key) this.#sendTimeSecrets.set(key, this.#snapshotSecrets());
+      // A URL-only call (`fetch(url)`) has no object to key the snapshot on: give it a fresh,
+      // empty init (equivalent to none) so its send-time secrets survive a rotating hook too.
+      if (!ProviderRedaction.#captureKey(input, init)) init = {};
+      const key = ProviderRedaction.#captureKey(input, init) as object;
+      this.#sendTimeSecrets.set(key, this.#snapshotSecrets());
       return inner(input, init);
     };
   }
@@ -192,7 +195,43 @@ export class ProviderRedaction {
         } catch (e) {
           throw redactErrorChain(e, redact());
         }
-        if (res.ok || !res.body) return res;
+        if (!res.body) return res;
+        if (res.ok) {
+          // Successful bytes pass through unchanged, but a body stream that fails mid-read can
+          // still carry a credential (message or nested cause): redact its error chain.
+          let src: ReadableStreamDefaultReader<Uint8Array> | undefined = res.body.getReader();
+          const okBody = new ReadableStream<Uint8Array>(
+            {
+              async pull(c) {
+                const rd = src as ReadableStreamDefaultReader<Uint8Array>;
+                try {
+                  const { done, value } = await rd.read();
+                  if (done) {
+                    src = undefined;
+                    c.close();
+                  } else c.enqueue(value);
+                } catch (e) {
+                  src = undefined;
+                  c.error(ProviderRedaction.#redactErrorChain(e, redact()));
+                }
+              },
+              cancel(reason) {
+                const rd = src;
+                src = undefined;
+                return rd?.cancel(reason).catch(() => {});
+              },
+            },
+            { highWaterMark: 0 }
+          );
+          return ProviderRedaction.#withMeta(
+            new Response(okBody, {
+              status: ProviderRedaction.#responseStatus(res.status),
+              statusText: String(res.statusText ?? ''),
+              headers: res.headers,
+            }),
+            res
+          );
+        }
         const headers = new Headers(res.headers);
         headers.delete('content-length'); // body length changes with redaction
         headers.delete('content-encoding'); // text() already decoded it
@@ -256,11 +295,24 @@ export class ProviderRedaction {
           },
           { highWaterMark: 0 }
         ); // demand-driven: an unread body never reads the transport
-        return new Response(body, resInit);
+        return ProviderRedaction.#withMeta(new Response(body, resInit), res);
       } finally {
         if (pinned) this.#releasePins(pinned);
       }
     };
+  }
+  /** Keep the original response's `url` and `redirected` on the rewrapped one. */
+  static #withMeta(out: Response, res: Response): Response {
+    for (const k of ['url', 'redirected'] as const) {
+      try {
+        const v = (res as any)[k];
+        if (v !== undefined && (out as any)[k] !== v)
+          Object.defineProperty(out, k, { value: v, enumerable: true });
+      } catch {
+        /* metadata is best-effort */
+      }
+    }
+    return out;
   }
   static #responseStatus(s: unknown): number {
     const n = typeof s === 'number' ? s : Number.parseInt(String(s), 10);

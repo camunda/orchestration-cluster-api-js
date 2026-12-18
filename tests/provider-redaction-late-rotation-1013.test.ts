@@ -67,3 +67,41 @@ describe('#1013: credentials rotated while an error body is pending', () => {
     expect(text).not.toContain('1013-cred');
   });
 });
+
+describe('#1013: successful bodies and URL-only calls', () => {
+  it('redacts a credential-bearing error from a 200 body stream, keeping bytes', async () => {
+    const pr = make(() => ['s3cr3t-200-body']);
+    const enc = new TextEncoder();
+    let n = 0;
+    const inner = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(c) {
+            if (n++ === 0) c.enqueue(enc.encode('ok-bytes'));
+            else c.error(new TypeError('x', { cause: new Error('leak s3cr3t-200-body') }));
+          },
+        }),
+        { status: 200 }
+      );
+    const res = await pr.wrapFetch(inner)('https://example.com/x');
+    expect(res.status).toBe(200);
+    const rd = res.body!.getReader();
+    expect(new TextDecoder().decode((await rd.read()).value)).toBe('ok-bytes');
+    const e = await rd.read().catch((x) => x);
+    expect(JSON.stringify(e, Object.getOwnPropertyNames(e))).not.toContain('s3cr3t');
+    expect(String(e.cause?.message ?? '')).not.toContain('s3cr3t');
+  });
+  it('keeps send-time secrets for a URL-only call when a hook rotates them', async () => {
+    let cur = ['old-key-1013-url'];
+    const pr = make(() => cur);
+    const inner = pr.wrapFetch(async () => {
+      throw new Error('tls failed: old-key-1013-url');
+    });
+    const outer = pr.captureFetch((input: any, init?: any) => {
+      cur = ['new-key-1013-url'];
+      return inner(input, init);
+    });
+    const e = await outer('https://example.com/x').catch((x) => x);
+    expect(String(e.message)).not.toContain('old-key');
+  });
+});
