@@ -114,6 +114,9 @@ describe('job worker activation backpressure', () => {
         return origError(...args);
       };
 
+      // The threaded start gate waits for asynchronous thread-pool init, which fake-timer
+      // advancement does not drive; wait for it so polling has started before the clock moves.
+      await worker.ready;
       await vi.advanceTimersByTimeAsync(0);
       for (const [, delay] of script) await vi.advanceTimersByTimeAsync(delay);
       worker.stop();
