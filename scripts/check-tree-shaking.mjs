@@ -189,6 +189,8 @@ const FN = {
   // 205 KB: cross-layer redaction of transport errors and error bodies for every auth layer,
   // including the send-time secret snapshot taken before telemetry hooks run (#1013), took the
   // core to ~204.4 KB (209,282 B).
+  // 206 KB: keeping byte-stream (BYOB) support and the response `type`/`url`/`redirected`
+  // metadata on redacted responses (#1013) took the core to ~205.4 KB (210,291 B).
   coreBudget: 206 * 1024,
   opBudget: 96 * 1024,
 };
