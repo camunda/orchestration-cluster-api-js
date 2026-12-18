@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
 import * as K from '../src/runtime/contractKernel';
-import { ACK_TIMEOUT_MS } from '../src/runtime/falcon/transport';
+import { ACK_TIMEOUT_MS, FALCON_RECONNECT_MAX_MS } from '../src/runtime/falcon/transport';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 interface TraceStep {
@@ -449,7 +449,7 @@ function workerConfigDefaults(): Record<string, any> {
     autoStart: false,
     jobHandler: (j: any) => j.complete(),
   });
-  const cfg = { ...w._cfg, bp: { ...(client as any)._bp.cfg } };
+  const cfg = { ...w._cfg, authCfg: { ...w._authCfg }, bp: { ...(client as any)._bp.cfg } };
   client.stopAllWorkers();
   return cfg;
 }
@@ -464,6 +464,10 @@ const DEFAULT_READERS: Record<string, (env: Record<string, string>) => unknown> 
   'jobCommandRetry.leaseMarginMs': (env) =>
     hydrateConfig({ env }).config.jobCommandRetry.leaseMarginMs,
   'worker.commandAckTimeoutMs': () => ACK_TIMEOUT_MS,
+  'worker.maxJobsActive': () => workerConfigDefaults().maxParallelJobs,
+  'auth.backoffBaseMs': () => workerConfigDefaults().authCfg.minMs,
+  'auth.backoffCapMs': () => workerConfigDefaults().authCfg.maxMs,
+  'falcon.reconnectCapMs': () => FALCON_RECONNECT_MAX_MS,
   'call.maxAttempts': (env) => hydrateConfig({ env }).config.httpRetry.maxAttempts,
   'call.retryBaseMs': (env) => hydrateConfig({ env }).config.httpRetry.baseDelayMs,
   'call.retryMaxMs': (env) => hydrateConfig({ env }).config.httpRetry.maxDelayMs,
@@ -474,16 +478,10 @@ const DEFAULT_READERS: Record<string, (env: Record<string, string>) => unknown> 
     hydrateConfig({ env }).config.initiationRetryBackpressure,
 };
 
-// Reviewed exceptions: Ada keys this SDK deliberately does not support (yet). Their cases run
+// Reviewed exceptions: Ada keys this SDK has no equivalent for (yet), so no reader. Their cases run
 // as `it.fails`, so a key that starts matching fails the replay until it moves to
 // DEFAULT_READERS. Each links the issue that settles it.
 const DEFAULTS_UNSUPPORTED_KEYS: Record<string, string> = {
-  'worker.maxJobsActive':
-    'maxParallelJobs (default 10) is the nearest knob (https://github.com/camunda/orchestration-cluster-api-js/issues/1074)',
-  'auth.backoffBaseMs':
-    'authFailureBackoffMinMs defaults to 5000 (https://github.com/camunda/orchestration-cluster-api-js/issues/1073)',
-  'auth.backoffCapMs':
-    'authFailureBackoffMaxMs defaults to 300000 (https://github.com/camunda/orchestration-cluster-api-js/issues/1073)',
   'initiation.maxInFlight':
     'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
   'initiation.overflow':
@@ -492,14 +490,26 @@ const DEFAULTS_UNSUPPORTED_KEYS: Record<string, string> = {
     'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
   'falcon.reconnectBaseMs':
     'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
-  'falcon.reconnectCapMs':
-    'reconnect backoff caps at 2000 ms (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
   'falcon.maxFailures':
     'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
   'falcon.reprobeMs':
     'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
   'falcon.minUpMs':
     'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
+};
+
+// Reviewed exceptions: Ada keys this SDK reads (they have a DEFAULT_READERS entry) but whose
+// value knowingly diverges. Their cases run as `it.fails` against the real runtime value, so
+// aligning the value makes the replay fail until the entry is removed here.
+const DEFAULTS_VALUE_MISMATCHES: Record<string, string> = {
+  'worker.maxJobsActive':
+    'maxParallelJobs (default 10) is the nearest knob (https://github.com/camunda/orchestration-cluster-api-js/issues/1074)',
+  'auth.backoffBaseMs':
+    'authFailureBackoffMinMs defaults to 5000 (https://github.com/camunda/orchestration-cluster-api-js/issues/1073)',
+  'auth.backoffCapMs':
+    'authFailureBackoffMaxMs defaults to 300000 (https://github.com/camunda/orchestration-cluster-api-js/issues/1073)',
+  'falcon.reconnectCapMs':
+    'reconnect backoff caps at 2000 ms (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
 };
 
 // Reviewed exceptions for single cases of a supported key: deliberate, permanent divergence.
@@ -511,7 +521,11 @@ const DEFAULTS_CASE_EXCEPTIONS: Record<string, string> = {
 };
 
 function defaultsException(c: DefaultsCase): string | undefined {
-  return DEFAULTS_UNSUPPORTED_KEYS[c.key] ?? DEFAULTS_CASE_EXCEPTIONS[c.name];
+  return (
+    DEFAULTS_UNSUPPORTED_KEYS[c.key] ??
+    DEFAULTS_VALUE_MISMATCHES[c.key] ??
+    DEFAULTS_CASE_EXCEPTIONS[c.name]
+  );
 }
 
 function replayDefaultsCase(c: DefaultsCase): void {
@@ -623,6 +637,11 @@ describe('contract kernel — golden trace replay', () => {
         const supported = key in DEFAULT_READERS;
         const exempt = key in DEFAULTS_UNSUPPORTED_KEYS;
         expect(supported !== exempt, `${key}: exactly one of reader / exception`).toBe(true);
+      }
+      // A value mismatch must replay through a real reader, so fixing the value is detected.
+      for (const key of Object.keys(DEFAULTS_VALUE_MISMATCHES)) {
+        expect(key in DEFAULT_READERS, `${key}: value mismatch needs a reader`).toBe(true);
+        expect(contractKeys, `stale key ${key}`).toContain(key);
       }
       for (const key of [
         ...Object.keys(DEFAULT_READERS),
