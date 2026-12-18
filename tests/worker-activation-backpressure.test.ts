@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
 import { isActivationBackpressure } from '../src/runtime/pollBackoff';
@@ -46,71 +47,85 @@ describe('job worker activation backpressure', () => {
     vi.restoreAllMocks();
   });
 
-  it('holds the error streak on backpressure and still backs off on network / 5xx failures', async () => {
-    // Each answer is one poll; delays are the expected reschedule after it (rng 0 → cap/2).
-    const script: Array<[Answer, number]> = [
-      [RE503, 100], // backpressure: hold max(pollIntervalMs, 100), streak 0
-      [RE503, 100],
-      [TOO_MANY, 100],
-      [NETWORK, 500], // streak 1: cap 1000 → 500 (not 4000 — backpressure did not count)
-      [INTERNAL500, 1000], // streak 2
-      [RE503, 100], // streak held at 2
-      [UNAVAILABLE503, 2000], // streak 3: a non-backpressure 503 still counts
-    ];
-    let i = 0;
-    const fetchMock = vi.fn(async () => {
-      const step = script[i];
-      i += 1;
-      // After the script, the broker is healthy and has no jobs.
-      if (!step)
-        return new Response(JSON.stringify({ jobs: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      return step[0]();
-    });
-    const client = createCamundaClient({
-      config: {
-        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
-        CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
-      },
-      env: {},
-      fetch: fetchMock as any,
-      random: { next: () => 0 },
-    });
-    const errorSpy = vi.fn();
-    const worker = client.createJobWorker({
-      jobType: 'backpressure-test',
-      jobHandler: async () => 'JOB_ACTION_RECEIPT' as const,
-      maxParallelJobs: 1,
-      jobTimeoutMs: 1000,
-      pollIntervalMs: 1,
-      pollBackoffMinMs: 1000,
-      pollBackoffMaxMs: 30_000,
-    });
-    const scheduled: number[] = [];
-    const origSchedule = (worker as any)._scheduleNext.bind(worker);
-    (worker as any)._scheduleNext = (ms: number) => {
-      scheduled.push(ms);
-      return origSchedule(ms);
-    };
-    const log = (worker as any)._log;
-    const origError = log.error.bind(log);
-    log.error = (...args: unknown[]) => {
-      errorSpy(args[0]);
-      return origError(...args);
-    };
+  it.each(['JobWorker', 'ThreadedJobWorker'] as const)(
+    '%s holds the error streak on backpressure and still backs off on network / 5xx failures',
+    async (kind) => {
+      // Each answer is one poll; delays are the expected reschedule after it (rng 0 → cap/2).
+      const script: Array<[Answer, number]> = [
+        [RE503, 100], // backpressure: hold max(pollIntervalMs, 100), streak 0
+        [RE503, 100],
+        [TOO_MANY, 100],
+        [NETWORK, 500], // streak 1: cap 1000 → 500 (not 4000 — backpressure did not count)
+        [INTERNAL500, 1000], // streak 2
+        [RE503, 100], // streak held at 2
+        [UNAVAILABLE503, 2000], // streak 3: a non-backpressure 503 still counts
+      ];
+      let i = 0;
+      const fetchMock = vi.fn(async () => {
+        const step = script[i];
+        i += 1;
+        // After the script, the broker is healthy and has no jobs.
+        if (!step)
+          return new Response(JSON.stringify({ jobs: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        return step[0]();
+      });
+      const client = createCamundaClient({
+        config: {
+          CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1,
+          CAMUNDA_SDK_BACKPRESSURE_PROFILE: 'LEGACY',
+        },
+        env: {},
+        fetch: fetchMock as any,
+        random: { next: () => 0 },
+      });
+      const errorSpy = vi.fn();
+      const common = {
+        jobType: 'backpressure-test',
+        maxParallelJobs: 1,
+        jobTimeoutMs: 1000,
+        pollIntervalMs: 1,
+        pollBackoffMinMs: 1000,
+        pollBackoffMaxMs: 30_000,
+      };
+      const worker: any =
+        kind === 'JobWorker'
+          ? client.createJobWorker({
+              ...common,
+              jobHandler: async () => 'JOB_ACTION_RECEIPT' as const,
+            })
+          : client.createThreadedJobWorker({
+              ...common,
+              handlerModule: path.join(__dirname, 'fixtures/threaded-handler-complete.js'),
+              threadPoolSize: 1,
+            });
+      const scheduled: number[] = [];
+      const origSchedule = (worker as any)._scheduleNext.bind(worker);
+      (worker as any)._scheduleNext = (ms: number) => {
+        scheduled.push(ms);
+        return origSchedule(ms);
+      };
+      const log = (worker as any)._log;
+      const origError = log.error.bind(log);
+      log.error = (...args: unknown[]) => {
+        errorSpy(args[0]);
+        return origError(...args);
+      };
 
-    await vi.advanceTimersByTimeAsync(0);
-    for (const [, delay] of script) await vi.advanceTimersByTimeAsync(delay);
-    worker.stop();
+      await vi.advanceTimersByTimeAsync(0);
+      for (const [, delay] of script) await vi.advanceTimersByTimeAsync(delay);
+      worker.stop();
+      client.stopAllWorkers();
 
-    // The start gate schedules the first poll at 0 ms; drop it.
-    if (scheduled[0] === 0) scheduled.shift();
-    expect(scheduled.slice(0, script.length)).toEqual(script.map(([, d]) => d));
-    // Backpressure never logs as activation.error; the three real failures do.
-    expect(errorSpy.mock.calls.filter((c) => c[0] === 'activation.error')).toHaveLength(3);
-  });
+      // The start gate schedules the first poll at 0 ms; drop it.
+      if (scheduled[0] === 0) scheduled.shift();
+      expect(scheduled.slice(0, script.length)).toEqual(script.map(([, d]) => d));
+      // Backpressure never logs as activation.error; the three real failures do.
+      expect(errorSpy.mock.calls.filter((c) => c[0] === 'activation.error')).toHaveLength(3);
+    }
+  );
 });
 
 describe('worker backpressureHoldMs adapter', () => {
