@@ -11,7 +11,12 @@
  * thundering herd). The backoff resets to zero the moment a poll succeeds.
  */
 
-import { DEFAULT_POLL_ERROR_BASE_MS, DEFAULT_POLL_ERROR_CAP_MS } from './contractKernel';
+import {
+  backpressureHoldMs,
+  classifyActivateError,
+  DEFAULT_POLL_ERROR_BASE_MS,
+  DEFAULT_POLL_ERROR_CAP_MS,
+} from './contractKernel';
 import { liveRandom } from './random';
 
 /** Default floor of the backoff window (first retry ≈ 1–2s). Ada `activate.error-backoff`. */
@@ -125,3 +130,21 @@ export function nextActivationRetryDelayMs(
   // setTimeout to a 0ms delay, spinning the very tight retry loop we avoid.
   return Number.isFinite(cfg.pollIntervalMs) ? Math.max(0, Math.round(cfg.pollIntervalMs)) : 0;
 }
+
+/**
+ * Whether a failed activation is broker backpressure (Ada `Classify_Activate_Error` →
+ * `Backpressure`: 429, or 503 with problem title `RESOURCE_EXHAUSTED`) rather than a failed
+ * poll. Backpressure holds the poll error streak and is paced by
+ * {@link backpressureHoldMs} (Ada decision `activate.backpressure-pacing`).
+ */
+export function isActivationBackpressure(e: unknown): boolean {
+  const err = e as any;
+  const status = err?.status ?? err?.response?.status ?? err?.statusCode;
+  if (typeof status !== 'number') return false;
+  const title = err?.title ?? err?.response?.data?.title;
+  return (
+    classifyActivateError(status, typeof title === 'string' ? title : undefined) === 'backpressure'
+  );
+}
+
+export { backpressureHoldMs };
