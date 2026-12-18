@@ -150,7 +150,15 @@ export class ProviderRedaction {
         // One redactor over the union of both secret sets (never two passes in sequence: an
         // overlapping old/current pair would leave part of one exposed, and a marker could
         // reintroduce a secret masked by the other pass).
-        const sent = this.#snapshotSecrets();
+        // Plus the credential the request actually carries: a request that bypasses the auth
+        // interceptor (Falcon's topology probe) may send a token a refresh has since replaced,
+        // so the snapshot alone could miss it.
+        const sent = [
+          ...new Set([
+            ...this.#snapshotSecrets(),
+            ...ProviderRedaction.#authorizationIn(input, init),
+          ]),
+        ];
         const redact = () => {
           const now = this.#snapshotSecrets();
           if (now.every((x) => sent.includes(x)) && sent.every((x) => now.includes(x)))
@@ -216,6 +224,23 @@ export class ProviderRedaction {
         if (pinned) this.#releasePins(pinned);
       }
     };
+  }
+  /** Redaction variants of every Authorization value a request carries (Request input and init). */
+  static #authorizationIn(input: any, init?: any): string[] {
+    const out: string[] = [];
+    const scan = (h: unknown) => {
+      try {
+        if (!h) return;
+        const v = new Headers(h as any).get('authorization');
+        if (v)
+          for (const x of ProviderRedaction.#secretVariants(v)) if (!out.includes(x)) out.push(x);
+      } catch {
+        /* malformed headers: the transport refuses the request */
+      }
+    };
+    if (typeof Request !== 'undefined' && input instanceof Request) scan(input.headers);
+    scan(init?.headers);
+    return out;
   }
   #snapshotSecrets(): string[] {
     try {

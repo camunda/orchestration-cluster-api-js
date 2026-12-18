@@ -525,3 +525,48 @@ describe('#1013: telemetry and header-hook rotation', () => {
         expect(`${what}: ${texts(v).join('\n')}`).not.toContain(A);
     });
 });
+
+/**
+ * #1013 review: a request that bypasses the auth interceptor (Falcon's topology probe sends
+ * through `_fetch` with headers it looked up earlier) may carry a token a refresh has since
+ * replaced. The fetch boundary redacts the Authorization value the request actually carries.
+ */
+describe('#1013: interceptor-bypassing requests carrying a replaced credential', () => {
+  const STALE = 'eyJ-stale-probe-T0ken-1013-A';
+  const CURRENT = 'eyJ-current-probe-T0ken-1013-B';
+  for (const failure of ['network error', 'error response'] as const)
+    for (const shape of ['init headers', 'Request input'] as const)
+      it(`redacts the sent stale token (${failure}, ${shape})`, async () => {
+        const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          const sent = req.headers.get('authorization') ?? '';
+          if (failure === 'network error') throw new TypeError(`fetch failed ${sent}`);
+          return new Response(JSON.stringify({ detail: sent }), {
+            status: 401,
+            headers: { 'content-type': 'application/json' },
+          });
+        };
+        const logs: unknown[] = [];
+        const client: any = createCamundaClient({
+          fetch: fetch as any,
+          config: {
+            CAMUNDA_REST_ADDRESS: 'https://api.test',
+            CAMUNDA_AUTH_STRATEGY: 'BEARER',
+            ['CAMUNDA_BEARER_' + 'TOKEN']: CURRENT,
+          } as any,
+          log: { level: 'silly', transport: (e: unknown) => logs.push(e) },
+          telemetry: { mirrorToLog: true } as any,
+        });
+        const url = 'https://api.test/v2/topology';
+        const headers = { authorization: `Bearer ${STALE}` };
+        const out = await (shape === 'init headers'
+          ? client._fetch(url, { headers })
+          : client._fetch(new Request(url, { headers }))
+        ).then(
+          (r: Response) => r.text(),
+          (e: unknown) => e
+        );
+        expect(texts(out).join('\n')).not.toContain(STALE);
+        expect(texts(logs).join('\n')).not.toContain(STALE);
+      });
+});
