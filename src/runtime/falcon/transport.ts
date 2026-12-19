@@ -1374,6 +1374,17 @@ export function falconCommandClient<C extends object>(
   /** A `variables` map a frame can carry: absent/null → omitted; anything but an object → REST. */
   const varsOf = (v: unknown): Mapped<Record<string, unknown> | undefined> =>
     v == null ? undefined : isPlainObject(v) ? v : UNMAPPED;
+  /**
+   * Runs a transport send; a synchronous throw (e.g. the frame encoder rejecting a value) happens
+   * before anything reaches the wire, so it yields `undefined` and the caller falls back to REST.
+   */
+  const tryWire = <T>(send: () => T): T | undefined => {
+    try {
+      return send();
+    } catch {
+      return undefined;
+    }
+  };
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
     completeJob: (req, opts) => {
       const viaRest = (prior?: unknown) =>
@@ -1386,10 +1397,12 @@ export function falconCommandClient<C extends object>(
         !unsupported(extra) &&
         mapped !== UNMAPPED &&
         (businessId == null || typeof businessId === 'string') &&
-        transport.completeJob(String(jobKey), variables ?? undefined, undefined, leaseOf(extra), {
-          ...mapped,
-          businessId: businessId ?? undefined,
-        });
+        tryWire(() =>
+          transport.completeJob(String(jobKey), variables ?? undefined, undefined, leaseOf(extra), {
+            ...mapped,
+            businessId: businessId ?? undefined,
+          })
+        );
       return ack ? settle('completeJob', String(jobKey), ack, viaRest) : viaRest();
     },
     failJob: (req, opts) => {
@@ -1403,10 +1416,12 @@ export function falconCommandClient<C extends object>(
         !unsupported(extra) &&
         vars !== UNMAPPED &&
         (retryBackOff == null || Number.isSafeInteger(retryBackOff)) &&
-        transport.failJob(String(jobKey), retries, errorMessage, undefined, leaseOf(extra), {
-          retryBackOff: retryBackOff ?? undefined,
-          variables: vars,
-        });
+        tryWire(() =>
+          transport.failJob(String(jobKey), retries, errorMessage, undefined, leaseOf(extra), {
+            retryBackOff: retryBackOff ?? undefined,
+            variables: vars,
+          })
+        );
       return ack ? settle('failJob', String(jobKey), ack, viaRest) : viaRest();
     },
     throwJobError: (req, opts) => {
@@ -1419,9 +1434,11 @@ export function falconCommandClient<C extends object>(
       const ack =
         !unsupported(extra) &&
         vars !== UNMAPPED &&
-        transport.throwError(String(jobKey), errorCode, errorMessage, undefined, leaseOf(extra), {
-          variables: vars,
-        });
+        tryWire(() =>
+          transport.throwError(String(jobKey), errorCode, errorMessage, undefined, leaseOf(extra), {
+            variables: vars,
+          })
+        );
       return ack ? settle('throwJobError', String(jobKey), ack, viaRest) : viaRest();
     },
     // Other job actions on this socket's jobs (cancelWorkflow, modifyJobTimeout, modifyRetries)

@@ -257,6 +257,32 @@ describe('unmapped fields still go over REST intact', () => {
     expect(ws.sentOfType('failJob')).toHaveLength(0);
     t.close();
   });
+
+  // A value the frame encoder cannot encode (a circular reference; bigint is encoded as a
+  // string) throws before anything reaches the wire: the command must fall back to REST with
+  // its original payload instead of rejecting.
+  const circular = (): Record<string, unknown> => {
+    const o: Record<string, unknown> = { a: 1 };
+    o.self = o;
+    return o;
+  };
+  it.each([
+    ['completeJob', { jobKey: '5', variables: circular() }],
+    ['failJob', { jobKey: '5', retries: 1, variables: circular() }],
+    ['throwJobError', { jobKey: '5', errorCode: 'E', variables: circular() }],
+  ] as Array<[string, Record<string, unknown>]>)(
+    '%s with an unencodable variable goes over REST',
+    async (op, req) => {
+      const { t, ws } = await connected();
+      const rest = restSpy();
+      const c: any = falconCommandClient(rest, t);
+      await expect(c[op](req)).resolves.toBe('rest');
+      expect((rest as any)[op]).toHaveBeenCalledTimes(1);
+      expect((rest as any)[op].mock.calls[0][0]).toBe(req);
+      expect(ws.sent.map((s) => JSON.parse(s)).filter((f) => f.jobKey)).toHaveLength(0);
+      t.close();
+    }
+  );
 });
 
 describe('wire-shape helpers', () => {
