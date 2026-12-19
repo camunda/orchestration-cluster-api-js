@@ -1073,7 +1073,7 @@ const onlyKeys = (o: Record<string, unknown>, allowed: readonly string[]): boole
  * `{"Int":n}`, `{"Double":x}`, `{"Str":s}`, `{"List":[...]}`, `{"Map":{...}}`), which the
  * ad-hoc `activate_elements[].variables` of a `completeJob` frame carry.
  */
-export function toEngineValue(v: unknown): Mapped<Json | string> {
+export function toEngineValue(v: unknown, seen: Set<object> = new Set()): Mapped<Json | string> {
   if (v === null) return 'Null';
   if (typeof v === 'boolean') return { Bool: v };
   if (typeof v === 'string') return { Str: v };
@@ -1083,23 +1083,28 @@ export function toEngineValue(v: unknown): Mapped<Json | string> {
     return { Double: v };
   }
   if (Array.isArray(v)) {
-    if (!isPlainArray(v)) return UNMAPPED;
+    if (!isPlainArray(v) || seen.has(v)) return UNMAPPED;
+    seen.add(v);
     const list: unknown[] = [];
     for (const item of v) {
-      const m = toEngineValue(item);
+      const m = toEngineValue(item, seen);
       if (m === UNMAPPED) return UNMAPPED;
       list.push(m);
     }
+    seen.delete(v);
     return { List: list };
   }
   if (isPlainObject(v)) {
     // Prototype-free, so a variable named `__proto__` stays an own key.
+    if (seen.has(v)) return UNMAPPED;
+    seen.add(v);
     const map: Json = Object.create(null);
     for (const [k, item] of Object.entries(v)) {
-      const m = toEngineValue(item);
+      const m = toEngineValue(item, seen);
       if (m === UNMAPPED) return UNMAPPED;
       map[k] = m;
     }
+    seen.delete(v);
     return { Map: map };
   }
   return UNMAPPED;
@@ -1112,6 +1117,14 @@ export function toEngineValue(v: unknown): Mapped<Json | string> {
  * REST camelCase names, so every field is renamed here. A result with a field or value these
  * shapes cannot carry returns `UNMAPPED`, and the command goes over REST intact.
  */
+function safeMapJobResult(result: unknown): Mapped<CompleteJobFields> {
+  try {
+    return mapJobResult(result);
+  } catch {
+    return UNMAPPED;
+  }
+}
+
 export function mapJobResult(result: unknown): Mapped<CompleteJobFields> {
   if (result === undefined || result === null) return {};
   if (!isPlainObject(result)) return UNMAPPED;
@@ -1392,9 +1405,10 @@ export function falconCommandClient<C extends object>(
           rest.completeJob.call(pinned, req, withPriorAttempt(opts, prior))
         )();
       const { jobKey, variables, result, businessId, ...extra } = req ?? {};
-      const mapped = mapJobResult(result);
+      // Map only once the request is known to be wire-eligible, and treat a mapping throw
+      // (e.g. a circular `activateElements[].variables`) as unmappable so it goes over REST.
+      const mapped = unsupported(extra) ? UNMAPPED : safeMapJobResult(result);
       const ack =
-        !unsupported(extra) &&
         mapped !== UNMAPPED &&
         (businessId == null || typeof businessId === 'string') &&
         tryWire(() =>

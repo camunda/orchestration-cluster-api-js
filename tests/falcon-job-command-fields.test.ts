@@ -236,14 +236,61 @@ const unmapped: Array<[string, Record<string, unknown>]> = [
   ['throwJobError', { jobKey: '1', errorCode: 'E', variables: 'x' }],
 ];
 
+const circular: Record<string, unknown> = { a: 1 };
+circular.self = circular;
+const circularList: unknown[] = [1];
+circularList.push(circularList);
+unmapped.push(
+  [
+    'completeJob',
+    {
+      jobKey: '1',
+      result: {
+        type: 'adHocSubProcess',
+        activateElements: [{ elementId: 'a', variables: circular }],
+      },
+    },
+  ],
+  [
+    'completeJob',
+    {
+      jobKey: '1',
+      result: {
+        type: 'adHocSubProcess',
+        activateElements: [{ elementId: 'a', variables: { l: circularList } }],
+      },
+    },
+  ]
+);
+
 describe('unmapped fields still go over REST intact', () => {
-  it.each(unmapped)('%s %o', async (op, req) => {
+  it.each(unmapped)('%s case %#', async (op, req) => {
     const { t, ws } = await connected();
     const rest = restSpy();
     const c: any = falconCommandClient(rest, t);
     await c[op](req);
-    expect((rest as any)[op]).toHaveBeenCalledWith(req, undefined);
+    // Identity, not deep equality: some cases are circular, and the request must reach REST intact.
+    expect((rest as any)[op].mock.calls).toHaveLength(1);
+    expect((rest as any)[op].mock.calls[0][0]).toBe(req);
+    expect((rest as any)[op].mock.calls[0][1]).toBeUndefined();
     expect(ws.sent.map((s) => JSON.parse(s)).filter((f) => f.jobKey)).toHaveLength(0);
+    t.close();
+  });
+
+  it('request validation forces REST for a circular result without mapping it', async () => {
+    const { t, ws } = await connected();
+    const rest: any = { ...restSpy(), _validation: { settings: { req: 'strict' } } };
+    const c: any = falconCommandClient(rest, t);
+    const req = {
+      jobKey: '5',
+      result: {
+        type: 'adHocSubProcess',
+        activateElements: [{ elementId: 'a', variables: circular }],
+      },
+    };
+    await c.completeJob(req);
+    expect(rest.completeJob.mock.calls[0][0]).toBe(req);
+    expect(ws.sentOfType('completeJob')).toHaveLength(0);
     t.close();
   });
 
