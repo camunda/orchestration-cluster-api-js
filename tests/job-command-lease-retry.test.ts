@@ -257,7 +257,7 @@ describe('job-command retry: lease-token fencing (#744)', () => {
           return { signal: ac.signal, dispose: () => clearTimeout(h) };
         },
       };
-      const server = makeServer(command, [504], baseJob(), () => t);
+      const server = makeServer(command, [504], baseJob({ deadline: 10_000 }), () => t);
       const c = createCamundaClient({
         config: {
           ...RETRY_CONFIG,
@@ -272,9 +272,19 @@ describe('job-command retry: lease-token fencing (#744)', () => {
         jobCommandRetry: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
         log: { level: 'silent' },
       } as any);
-      const err: any = await send(c, command, {}, { jobCommandRetry: { deadline: 10_000 } }).catch(
-        (e: any) => e
-      );
+      // Unknown-outcome retries need the activation-bound handle the client registered at
+      // receipt (docs/design/job-lease-tracking.md 3.4): use the activated job object.
+      const { jobs } = await (c as any).activateJobs({
+        type: 'test-task',
+        maxJobsToActivate: 1,
+        timeout: 10_000,
+        worker: 'w',
+      });
+      const job = jobs[0];
+      const err: any = await (command === 'fail'
+        ? job.fail({ errorMessage: 'x' })
+        : job.error({ errorCode: 'E' })
+      ).catch((e: any) => e);
       expect(err.status).toBe(504);
       expect(err.outcomeUnknown).toBe(true);
       expect(server.sent.length).toBeGreaterThan(1);

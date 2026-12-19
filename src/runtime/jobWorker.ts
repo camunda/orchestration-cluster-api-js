@@ -35,6 +35,7 @@ import {
   trackCommandSettle,
 } from './jobActions';
 import { autoFailBody, jobFailureOptionsOf } from './jobFailure';
+import type { JobLeaseRegistry } from './jobLeaseRegistry';
 import {
   backpressureHoldMs,
   DEFAULT_POLL_BACKOFF_MAX_MS,
@@ -263,6 +264,8 @@ export class JobWorker {
   private _transportKind: WorkerTransportKind = 'pending';
   private _falcon: FalconTransport | null = null;
   private _falconSub: Subscription | null = null;
+  /** The open push stream's guard on the client's job-lease registry. */
+  private _falconStream: ReturnType<JobLeaseRegistry['openStream']> | undefined;
   /** Client used for job commands: the REST client, or the Falcon command adapter. */
   private _commands: CamundaClient;
   /**
@@ -641,6 +644,17 @@ export class JobWorker {
       onJob: (raw) => this._onFalconJob(raw),
     };
     this._falconSub = sub;
+    // Rule 9 send gate: do not subscribe while an unfenced retry for this type is in flight.
+    for (let w = this._client._leaseRegistry?.sendGateWait(this._cfg.jobType); w; ) {
+      await w;
+      if (this._falconSub !== sub || this._falcon !== transport) return; // superseded meanwhile
+      w = this._client._leaseRegistry?.sendGateWait(this._cfg.jobType);
+    }
+    // A push stream is a permanently outstanding activation for its job type on the client's
+    // job-lease registry, from before subscribe until it is closed (design rule 10).
+    this._closeFalconStream();
+    const stream = this._client._leaseRegistry?.openStream(this._cfg.jobType);
+    this._falconStream = stream;
     try {
       await transport.subscribe(sub);
       if (this._falconSub !== sub || this._falcon !== transport) {
@@ -651,6 +665,7 @@ export class JobWorker {
       this._consecutiveActivationErrors = 0;
     } catch (e) {
       if (this._falconSub === sub) this._falconSub = null;
+      if (this._falconStream === stream) this._closeFalconStream();
       if (this._stopped || this._falcon !== transport) return;
       if (workerTransportMode(this._client) === 'falcon') {
         // Explicit Falcon never falls back to REST. Retry the subscribe with the
@@ -678,6 +693,10 @@ export class JobWorker {
   }
 
   private _onFalconJob(raw: JobFrame) {
+    // Register at frame receipt, before any filtering: a dropped frame is still an activation
+    // the broker made for this client.
+    const reg = this._client._leaseRegistry;
+    if (reg && raw && typeof raw === 'object') reg.register(raw, this._falconStream?.attempt);
     // A job pushed after stop() is left to time out and be re-activated.
     if (this._stopped) return;
     // configure() may have enabled response validation since this worker subscribed. Recheck
@@ -856,6 +875,14 @@ export class JobWorker {
       this._falcon.unsubscribe(this._cfg.jobType, this._falconSub);
     }
     this._falconSub = null;
+    this._closeFalconStream();
+  }
+
+  /** Close the lease-registry stream guard (raises `lost` for the type: undrained frames). */
+  private _closeFalconStream() {
+    const s = this._falconStream;
+    this._falconStream = undefined;
+    s?.close();
   }
 
   stop() {

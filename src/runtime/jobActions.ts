@@ -11,10 +11,10 @@ import {
   settleStep,
 } from './contractKernel';
 import type { JobCompletionOptions } from './jobFailure';
+import { JOB_LEASE_HANDLE, leaseHandleOf } from './jobLeaseRegistry';
 import { JobActionReceipt } from './jobWorker';
 import {
   JOB_COMMAND_NO_ACK_PROBE,
-  JOB_DEADLINE_STALE_PROBE,
   type JobCommandRetryConfig,
   type OperationOptions,
 } from './retry';
@@ -30,27 +30,6 @@ export const JOB_COMMAND_RETRY_OVERRIDE: unique symbol = Symbol.for(
 );
 
 /**
- * Marker set on an activated job once its timeout was changed (`modifyJobTimeout`): the
- * `deadline` from activation is then stale, so it is no longer passed to job commands and
- * an unfenced fail/error is not retried after an unknown outcome.
- * @internal
- */
-export const JOB_DEADLINE_STALE: unique symbol = Symbol.for(
-  '@camunda8/orchestration-cluster-api/jobDeadlineStale'
-);
-
-/** Mark a job's activation deadline as stale (its timeout was changed). @internal */
-export function markJobDeadlineStale(job: unknown): void {
-  if (job && typeof job === 'object') {
-    try {
-      (job as any)[JOB_DEADLINE_STALE] = true;
-    } catch {
-      /* frozen job object */
-    }
-  }
-}
-
-/**
  * Per-call options for a job command on an activated job: the job's lease `deadline`
  * (for `within-lease` retries) and the worker's `jobCommandRetry` override, if any.
  * @internal
@@ -59,23 +38,18 @@ export function jobCommandCallOptions(
   job: {
     deadline?: unknown;
     [JOB_COMMAND_RETRY_OVERRIDE]?: Partial<JobCommandRetryConfig>;
-    [JOB_DEADLINE_STALE]?: boolean;
   },
-  override?: Partial<JobCommandRetryConfig>,
-  superseded?: () => boolean
+  override?: Partial<JobCommandRetryConfig>
 ): OperationOptions {
-  // Stale when the timeout was changed through the job's own helper, or when the worker
-  // has since received a newer activation of the same job key (`superseded`).
-  const stale = () => !!job?.[JOB_DEADLINE_STALE] || (superseded?.() ?? false);
-  const d = stale() ? undefined : job?.deadline;
+  // The activation handle (registered at receipt on the client's job-lease registry) carries
+  // the deadline and decides, live, whether an unfenced fail/error may still be retried: a
+  // timeout change or a newer activation anywhere on the client closes it.
+  const handle = leaseHandleOf(job);
   return {
     jobCommandRetry: {
       ...(job?.[JOB_COMMAND_RETRY_OVERRIDE] ?? {}),
       ...(override ?? {}),
-      ...(typeof d === 'number' || typeof d === 'string' ? { deadline: d } : {}),
-      // Live: a timeout change or a newer activation while this command backs off stops
-      // its within-lease retries.
-      [JOB_DEADLINE_STALE_PROBE]: stale,
+      ...(handle ? { [JOB_LEASE_HANDLE]: handle } : {}),
       // A resolved send that got no successful ack (retry answered 404/409) is not confirmed.
       [JOB_COMMAND_NO_ACK_PROBE]: () => {
         if (job && typeof job === 'object') noAckJobs.add(job);
@@ -524,10 +498,8 @@ export function enrichActivatedJob(
     return JobActionReceipt;
   };
   job.modifyJobTimeout = ({ newTimeoutMs }: { newTimeoutMs: number }) => {
-    // The activation deadline no longer bounds the lease (even if this call's outcome is
-    // unknown), so within-lease retries stop using it.
-    markJobDeadlineStale(job);
-    markJobDeadlineStale(raw);
+    // The client's updateJob wrapper invalidates every activation of this key on the
+    // client's job-lease registry before the request is sent.
     return client.updateJob({
       changeset: { timeout: newTimeoutMs },
       jobKey: id.jobKey,
