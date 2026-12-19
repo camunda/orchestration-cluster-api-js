@@ -1529,7 +1529,7 @@ export function activateJobs(core: CamundaCore, arg: any, options?: OperationOpt
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'activateJobs', exempt: false, retryOverride: options?.retry });
+    return rt._invokeWithRetry(() => call(), { opId: 'activateJobs', exempt: false, retryOverride: options?.retry, lease: { input: arg } });
   });
 }
 
@@ -18669,7 +18669,7 @@ export function updateJob(core: CamundaCore, arg: any, options?: OperationOption
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'updateJob', exempt: false, retryOverride: options?.retry });
+    return rt._invokeWithRetry(() => call(), { opId: 'updateJob', exempt: false, retryOverride: options?.retry, lease: { input: arg } });
   });
 }
 
@@ -18734,7 +18734,7 @@ export function updateJobsBatchOperation(core: CamundaCore, arg: any, options?: 
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'updateJobsBatchOperation', exempt: false, retryOverride: options?.retry });
+    return rt._invokeWithRetry(() => call(), { opId: 'updateJobsBatchOperation', exempt: false, retryOverride: options?.retry, lease: { input: arg } });
   });
 }
 
