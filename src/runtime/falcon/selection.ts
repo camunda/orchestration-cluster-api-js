@@ -325,7 +325,9 @@ export async function probeTopology(
       await discardResponseBody(res);
       return { kind: 'failed', reason: `HTTP ${res.status}` };
     }
-    const body: any = await res.json().catch(() => ({}));
+    // A body-read / parse failure (connection dropped after the headers, truncated JSON)
+    // propagates to the outer catch as a `failed` probe: only a parsed body proves absence.
+    const body: any = await res.json();
     const nano = body?.nano;
     if (nano && typeof nano.falconPath === 'string' && nano.falconPath) {
       return {
@@ -627,7 +629,22 @@ async function select(
   };
   const clock = client.clock ?? liveClock;
   const random = client.random ?? liveRandom;
-  const abandoned = () => !!entry.closed || !!entry.retired;
+  /** Closed, retired, or stale: the client was reconfigured since this selection began. */
+  const abandoned = () => {
+    if (entry.closed || entry.retired) return true;
+    let current: string | undefined;
+    try {
+      current = falconSelectionKey(client);
+    } catch {
+      current = undefined;
+    }
+    if (current === entry.key) return false;
+    // Reconfigured while workers sat on REST (nothing re-selected): retire this selection so
+    // the background loop stops and any socket it opened closes.
+    if (entries.get(client) === entry) entries.delete(client);
+    retireEntry(entry);
+    return true;
+  };
   /** Retry `attempt` with jittered, capped backoff; null once the selection is abandoned. */
   const retryLoop = async (
     first: number,

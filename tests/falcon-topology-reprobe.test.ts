@@ -87,6 +87,26 @@ describe('probeTopology distinguishes transient failures from a definitive answe
     const nano = vi.fn(async () => json(nanoTopology));
     expect((await probeTopology('http://h/v2', nano as any)).kind).toBe('nano');
   });
+
+  it('a 2xx whose body cannot be read or parsed is a failure, not absence', async () => {
+    const truncated = vi.fn(
+      async () =>
+        new Response('{"brokers": [', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+    );
+    expect((await probeTopology('http://h/v2', truncated as any)).kind).toBe('failed');
+    const dropped = vi.fn(async () => {
+      const body = new ReadableStream({
+        start(ctl) {
+          ctl.error(new TypeError('terminated'));
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
+    expect((await probeTopology('http://h/v2', dropped as any)).kind).toBe('failed');
+  });
 });
 
 describe('auto: background topology re-probe (#1094)', () => {
@@ -116,6 +136,33 @@ describe('auto: background topology re-probe (#1094)', () => {
     expect(FakeWebSocket.instances).toHaveLength(0);
     c.stopAllWorkers();
   });
+
+  for (const [name, change] of [
+    [
+      'credentials',
+      {
+        CAMUNDA_AUTH_STRATEGY: 'BASIC',
+        CAMUNDA_BASIC_AUTH_USERNAME: 'u',
+        CAMUNDA_BASIC_AUTH_PASSWORD: 'p',
+      },
+    ],
+    ['mode auto -> falcon', { CAMUNDA_WORKER_TRANSPORT: 'falcon' }],
+  ] as const) {
+    it(`reconfiguration (${name}) while workers sit on REST stops the stale re-probe loop`, async () => {
+      const { c, topologyCalls } = client(['throw', 'throw', 'nano']);
+      const w = c.createJobWorker({ jobType: 'a', jobHandler: (j) => j.complete() });
+      await vi.waitFor(() => expect(w.transport).toBe('rest'));
+      expect(topologyCalls()).toBe(1);
+      (c as any).configure({ config: change });
+      const before = FakeWebSocket.instances.length;
+      const calls = topologyCalls();
+      await vi.advanceTimersByTimeAsync(120_000);
+      // The stale loop abandons at its next check: no extra probe and no socket from it.
+      expect(topologyCalls()).toBe(calls);
+      expect(FakeWebSocket.instances).toHaveLength(before);
+      c.stopAllWorkers();
+    });
+  }
 
   it('shutdown during the re-probe backoff abandons it cleanly', async () => {
     vi.useRealTimers();
