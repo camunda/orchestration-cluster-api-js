@@ -355,9 +355,26 @@ export class JobLeaseRegistry {
   register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined {
     const existing = this.handleOf(job);
     if (existing) return existing;
-    if (this._disposed) return undefined;
     const key = normalizeJobKey((job as any).jobKey);
     if (key === undefined) return undefined;
+    if (this._disposed) {
+      // A late delivery for an attempt this (replaced) registry issued: attach a permanently
+      // fenced handle bound here, so its commands never fall back to another endpoint's
+      // registry by bare key (isRetryFenced is always true for a disposed registry).
+      const jobType = typeof (job as any).type === 'string' ? (job as any).type : via?.jobType;
+      const fencedHandle: ActivationHandle = {
+        registry: this,
+        jobKey: key,
+        jobType,
+        generation: 0,
+        deadlineMs: parseDeadline((job as any).deadline),
+        requestSeq: via?.seq ?? -1,
+        receivedSeq: -1,
+        closed: true,
+      };
+      this._attach(job, fencedHandle);
+      return fencedHandle;
+    }
     this._sweep();
     const requestSeq = via?.seq ?? -1;
     const receivedSeq = this._nextSeq();
@@ -432,6 +449,11 @@ export class JobLeaseRegistry {
         this._recordCount--;
       }
     }
+    this._attach(job, handle);
+    return handle;
+  }
+
+  private _attach(job: object, handle: ActivationHandle): void {
     this._byObject.set(job, handle);
     try {
       Object.defineProperty(job, JOB_LEASE_HANDLE, {
@@ -443,7 +465,6 @@ export class JobLeaseRegistry {
     } catch {
       /* frozen job object: the WeakMap still resolves it */
     }
-    return handle;
   }
 
   private _removeRecord(handle: ActivationHandle, header: KeyHeader): boolean {

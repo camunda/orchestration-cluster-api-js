@@ -142,11 +142,17 @@ const MARK_METHODS_END = '// === AUTO-GENERATED CAMUNDA METHODS END ===';
 // Mirrors JOB_COMMAND_OPERATIONS in src/runtime/retry.ts.
 const JOB_COMMAND_OPS = new Set(['completeJob', 'failJob', 'throwJobError']);
 
+// Lease bookkeeping reads a snapshot of the request the operation actually sends (the
+// validated envelope, path last so the path's jobKey wins), taken when the call is invoked:
+// a caller mutating its input while validation or the request is pending must not redirect
+// the bookkeeping to a different job than the one targeted.
+const LEASE_SNAPSHOT = '{ ...envelope.body, ...envelope.path }';
+
 // Job commands hand their body (jobKey, jobLeaseToken), the caller signal and the per-call
 // job-command retry options to the lease-fencing retry rule (issue #744).
 function jobCommandOpt(opId: string): string {
   return JOB_COMMAND_OPS.has(opId)
-    ? ', jobCommand: { body: arg, signal, retry: options?.jobCommandRetry }'
+    ? `, jobCommand: { body: ${LEASE_SNAPSHOT}, signal, retry: options?.jobCommandRetry }`
     : '';
 }
 
@@ -156,7 +162,7 @@ function jobCommandOpt(opId: string): string {
 const LEASE_TRACKED_OPS = new Set(['activateJobs', 'updateJob', 'updateJobsBatchOperation']);
 
 function leaseOpt(opId: string): string {
-  return LEASE_TRACKED_OPS.has(opId) ? ', lease: { input: arg }' : '';
+  return LEASE_TRACKED_OPS.has(opId) ? `, lease: { input: ${LEASE_SNAPSHOT} }` : '';
 }
 
 function isExempt(opId: string): boolean {

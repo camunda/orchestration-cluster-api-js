@@ -367,7 +367,10 @@ async function openJobStreamInner(
     () => streamIneligibleReason(client),
     log,
     () => openStreams.get(client)?.delete(stream),
-    () => (client as any)._leaseRegistry as LeaseRegistryLike | undefined
+    () => (client as any)._leaseRegistry as LeaseRegistryLike | undefined,
+    // The registry of the endpoint this socket was opened against (configChanged() was just
+    // checked, synchronously): every frame of this stream is bookkept there and nowhere else.
+    (client as any)._leaseRegistry as LeaseRegistryLike | undefined
   );
   let set = openStreams.get(client);
   if (!set) {
@@ -391,7 +394,8 @@ class FalconJobStream implements JobStream {
     private readonly ineligible: () => string | undefined,
     private readonly log: Log,
     private readonly onClose: () => void,
-    private readonly leases: () => LeaseRegistryLike | undefined = () => undefined
+    private readonly leases: () => LeaseRegistryLike | undefined = () => undefined,
+    private readonly issuingLeases: LeaseRegistryLike | undefined = leases()
   ) {}
   get isOpen(): boolean {
     return !this.closedFlag && this.falcon.isOpen;
@@ -408,6 +412,12 @@ class FalconJobStream implements JobStream {
       );
     const reason = this.ineligible();
     if (reason) throw new FalconUnavailableError(`job stream unavailable: ${reason}`);
+    // configure() switched the endpoint since this stream opened: its socket still talks to the
+    // old endpoint, so a subscription's deliveries could never be bookkept correctly.
+    if (this.leases() !== this.issuingLeases)
+      throw new FalconUnavailableError(
+        'job stream unavailable: the client configuration (endpoint or TLS) changed since the stream opened'
+      );
     const initial = checkCredits(options.credits ?? 0, 'credits');
     const sub = new FalconJobSubscription(
       this.falcon,
@@ -419,7 +429,8 @@ class FalconJobStream implements JobStream {
       () => {
         if (this.subs.get(options.type) === sub) this.subs.delete(options.type);
       },
-      this.leases
+      this.leases,
+      this.issuingLeases
     );
     this.subs.set(options.type, sub);
     try {
@@ -470,7 +481,8 @@ class FalconJobSubscription implements JobSubscription {
     private readonly ineligible: () => string | undefined,
     private readonly log: Log,
     private readonly detach: () => void,
-    private readonly leases: () => LeaseRegistryLike | undefined = () => undefined
+    private readonly leases: () => LeaseRegistryLike | undefined = () => undefined,
+    private readonly issuingLeases: LeaseRegistryLike | undefined = leases()
   ) {
     this.type = opts.type;
     this.outstanding = initialCredits;
@@ -502,7 +514,7 @@ class FalconJobSubscription implements JobSubscription {
     // A push stream is a permanently outstanding activation for its type on the client's
     // job-lease registry, from before subscribe until it ends (design rules 8-10), exactly as
     // for a JobWorker's Falcon stream.
-    const reg = this.leases();
+    const reg = this.issuingLeases;
     if (reg && typeof reg.openStream === 'function') {
       this.leaseReg = reg;
       this.leaseStream = reg.openStream(this.type);
@@ -560,11 +572,11 @@ class FalconJobSubscription implements JobSubscription {
     // Register at frame receipt, before any filtering: a dropped (or late) frame is still an
     // activation the broker made for this client, and it must invalidate older handles.
     try {
-      const reg = this.leases();
+      // Only the issuing endpoint's registry: a frame must never supersede (and disable retries
+      // of) a live activation of the same key on another endpoint's registry.
+      const reg = this.leaseReg;
       if (reg && typeof reg.register === 'function' && raw && typeof raw === 'object') {
-        // A registry replaced since subscribe (endpoint change) did not issue this stream's
-        // attempt: register without one (closed: fail closed).
-        reg.register(raw, reg === this.leaseReg ? this.leaseStream?.attempt : undefined);
+        reg.register(raw, this.leaseStream?.attempt);
       }
     } catch (e) {
       this.log.warn('falcon.stream.leaseRegister.error', e);
