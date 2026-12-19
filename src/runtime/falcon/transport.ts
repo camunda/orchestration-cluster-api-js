@@ -1166,7 +1166,7 @@ export function mapJobResult(result: unknown): Mapped<CompleteJobFields> {
       return UNMAPPED;
     const out: Json = {};
     if (result.activateElements != null) {
-      if (!Array.isArray(result.activateElements)) return UNMAPPED;
+      if (!isPlainArray(result.activateElements)) return UNMAPPED;
       const elements: Json[] = [];
       for (const el of result.activateElements) {
         if (!isPlainObject(el) || !onlyKeys(el, ['elementId', 'variables'])) return UNMAPPED;

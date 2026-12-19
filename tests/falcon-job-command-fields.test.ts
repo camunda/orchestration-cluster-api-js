@@ -297,6 +297,10 @@ describe('wire-shape helpers', () => {
     expect(typeof mapJobResult({ type: 'userTask', corrections: { candidateUsers: own } })).toBe(
       'symbol'
     );
+    const els = Object.assign([{ elementId: 'original' }], {
+      toJSON: () => [{ elementId: 'serialized' }],
+    });
+    expect(typeof mapJobResult({ type: 'adHocSubProcess', activateElements: els })).toBe('symbol');
     expect(toEngineValue([1])).toEqual({ List: [{ Int: 1 }] });
   });
 
