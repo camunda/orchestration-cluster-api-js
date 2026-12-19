@@ -1529,7 +1529,7 @@ export function activateJobs(core: CamundaCore, arg: any, options?: OperationOpt
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'activateJobs', exempt: false, retryOverride: options?.retry, lease: { input: arg } });
+    return rt._invokeWithRetry(() => call(), { opId: 'activateJobs', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path } } });
   });
 }
 
@@ -3226,7 +3226,7 @@ export function completeJob(core: CamundaCore, arg: any, options?: OperationOpti
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'completeJob', exempt: true, retryOverride: options?.retry, jobCommand: { body: arg, signal, retry: options?.jobCommandRetry } });
+    return rt._invokeWithRetry(() => call(), { opId: 'completeJob', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: options?.jobCommandRetry } });
   }, { jobCommand: 'completeJob', jobKey: arg?.jobKey });
 }
 
@@ -6363,7 +6363,7 @@ export function failJob(core: CamundaCore, arg: any, options?: OperationOptions)
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'failJob', exempt: true, retryOverride: options?.retry, jobCommand: { body: arg, signal, retry: options?.jobCommandRetry } });
+    return rt._invokeWithRetry(() => call(), { opId: 'failJob', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: options?.jobCommandRetry } });
   }, { jobCommand: 'failJob', jobKey: arg?.jobKey });
 }
 
@@ -17324,7 +17324,7 @@ export function throwJobError(core: CamundaCore, arg: any, options?: OperationOp
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'throwJobError', exempt: true, retryOverride: options?.retry, jobCommand: { body: arg, signal, retry: options?.jobCommandRetry } });
+    return rt._invokeWithRetry(() => call(), { opId: 'throwJobError', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: options?.jobCommandRetry } });
   }, { jobCommand: 'throwJobError', jobKey: arg?.jobKey });
 }
 
@@ -18669,7 +18669,7 @@ export function updateJob(core: CamundaCore, arg: any, options?: OperationOption
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'updateJob', exempt: false, retryOverride: options?.retry, lease: { input: arg } });
+    return rt._invokeWithRetry(() => call(), { opId: 'updateJob', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path } } });
   });
 }
 
@@ -18734,7 +18734,7 @@ export function updateJobsBatchOperation(core: CamundaCore, arg: any, options?: 
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'updateJobsBatchOperation', exempt: false, retryOverride: options?.retry, lease: { input: arg } });
+    return rt._invokeWithRetry(() => call(), { opId: 'updateJobsBatchOperation', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path } } });
   });
 }
 
