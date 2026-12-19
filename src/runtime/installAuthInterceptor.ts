@@ -21,7 +21,12 @@ export function installAuthInterceptor(
   onCustomRequest?: (request: Request, headers: Record<string, string>) => void
 ) {
   const check = () => {
-    if (!isCurrent()) throw new Error('client configuration changed; request refused');
+    // Refused before fetch: tagged pre-send so callers never treat it as an unknown outcome.
+    if (!isCurrent()) {
+      const err = new Error('client configuration changed; request refused');
+      markPreSend(err);
+      throw err;
+    }
   };
   client.interceptors.request.use(async (request) => {
     check();

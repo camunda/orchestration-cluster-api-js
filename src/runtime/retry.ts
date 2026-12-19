@@ -764,7 +764,9 @@ export async function executeJobCommandWithRetry<T>(
           !gateSettle &&
           !fenced &&
           exec.opId !== 'completeJob' &&
-          exec.lease?.tracked
+          // Untracked (never-seen) keys too: an activation could acquire the key while this
+          // retry is pending. Their type is unknown, so the gate defers every type.
+          exec.lease
         ) {
           gateSettle = exec.lease.armSendGate?.(
             deadline === undefined ? undefined : deadline - (marginValid ? margin : 0)

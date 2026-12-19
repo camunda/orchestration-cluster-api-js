@@ -902,10 +902,14 @@ export class CamundaCore {
           // establish which jobs were activated: leave the outcome unknown so `lost` is raised.
           if (!Array.isArray(data?.jobs)) return data;
           // Register every job in receipt order before the result reaches any caller.
+          // Every item is registered; one that yields no handle (malformed, missing jobKey)
+          // leaves an activated job unidentified, so the outcome stays unknown.
+          let allRegistered = true;
           for (const job of data.jobs) {
-            if (job && typeof job === 'object') reg.register(job, attempt);
+            const h = job && typeof job === 'object' ? reg.register(job, attempt) : undefined;
+            if (!h) allRegistered = false;
           }
-          outcome = 'ok';
+          if (allRegistered) outcome = 'ok';
           return data;
         } catch (e) {
           outcome = outcomeOf(e);
