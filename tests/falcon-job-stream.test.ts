@@ -276,3 +276,24 @@ describe('openJobStream', () => {
     c.stopAllWorkers();
   });
 });
+
+describe('openJobStream tenant scope (issue #1090)', () => {
+  const tenants = (f: any) => ({ tenantIds: f.tenantIds, tenantFilter: f.tenantFilter });
+  it('sends tenantIds / tenantFilter on subscribe and replays them on reconnect', async () => {
+    const { ws, stream, c } = await open();
+    stream.subscribe({ type: 'a', tenantIds: ['t1', 't2'] });
+    stream.subscribe({ type: 'b', tenantFilter: 'ASSIGNED' });
+    stream.subscribe({ type: 'c' });
+    const expected = [
+      { tenantIds: ['t1', 't2'], tenantFilter: undefined },
+      { tenantIds: undefined, tenantFilter: 'ASSIGNED' },
+      { tenantIds: ['<default>'], tenantFilter: undefined },
+    ];
+    expect(ws.sentOfType('subscribe').map(tenants)).toEqual(expected);
+    ws.close();
+    const ws2 = await FakeWebSocket.next();
+    ws2.serverSend({ type: 'welcome', submissionCredits: 0 });
+    expect(ws2.sentOfType('subscribe').map(tenants)).toEqual(expected);
+    c.stopAllWorkers();
+  });
+});

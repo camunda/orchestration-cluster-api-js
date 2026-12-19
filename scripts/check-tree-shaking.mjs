@@ -294,9 +294,10 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
  * when a job worker selects it. Bundle a consumer of the client with code
  * splitting and check that the transport stays out of the eager entry chunk and
  * that its lazy chunk stays within FALCON_BUDGET (measured ~9 KB min on
- * introduction). `jobCredits` is a Falcon frame type that only the transport sends.
+ * introduction; ~18 KB once the job-command frames carried the full JobResult /
+ * retryBackOff / variables mapping, issue #1090). `jobCredits` is a Falcon frame type that only the transport sends.
  */
-const FALCON_BUDGET = 16 * 1024;
+const FALCON_BUDGET = 20 * 1024;
 const FALCON_MARKER = 'jobCredits';
 {
   const indexFile = join(root, pkg.exports['.'].import);

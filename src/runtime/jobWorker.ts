@@ -56,9 +56,6 @@ type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 export const JobActionReceipt = 'JOB_ACTION_RECEIPT' as const;
 export type JobActionReceipt = typeof JobActionReceipt;
 
-/** The only tenant a Falcon subscription serves (it carries no tenant filter). */
-const FALCON_TENANT_ID = '<default>';
-
 export interface JobWorkerConfig<
   In extends z.ZodTypeAny = any,
   Out extends z.ZodTypeAny = any,
@@ -536,23 +533,6 @@ export class JobWorker {
    * throws for forced `falcon`, or returns undefined when Falcon is allowed.
    */
   private _restOnlyReason(): string | undefined {
-    // Falcon subscriptions carry no tenant filter: they receive the server's default-tenant
-    // jobs only. REST activation scopes to the resolved tenant set (tenantIds →
-    // CAMUNDA_TENANT_IDS → CAMUNDA_DEFAULT_TENANT_ID), so a worker configured for any other
-    // tenant scope stays on REST (auto) or fails to start (forced falcon) rather than losing it.
-    const scope = this._tenantScope();
-    const tenants = scope.tenantIds ?? [];
-    if (scope.tenantFilter === 'ASSIGNED' || tenants.some((t) => t !== FALCON_TENANT_ID)) {
-      const tenant =
-        scope.tenantFilter === 'ASSIGNED' ? 'tenantFilter=ASSIGNED' : tenants.join(',');
-      if (workerTransportMode(this._client) === 'falcon') {
-        throw new Error(
-          `tenant scope ${tenant} is not supported over Falcon (CAMUNDA_WORKER_TRANSPORT=falcon), which only serves the '${FALCON_TENANT_ID}' tenant; use auto or rest`
-        );
-      }
-      this._log.info(() => ['worker.transport', { transport: 'rest', reason: 'tenant' }]);
-      return 'tenant';
-    }
     // Pushed Falcon jobs never pass through the generated activateJobs response validation.
     // With response validation enabled, stay on REST (auto) or fail to start (forced falcon)
     // rather than silently skipping it. Fail closed on an unknown mode.
@@ -651,6 +631,9 @@ export class JobWorker {
           ? [...this._cfg.fetchVariables]
           : null,
       ...(this._cfg.withLease ? { withLease: true } : {}),
+      // Tenant scope, as REST activation resolves it; a configure() that changes it
+      // re-subscribes (see _falconStillEligible), and a reconnect replays the current set.
+      ...this._tenantScope(),
       onJob: (raw) => this._onFalconJob(raw),
     };
     this._falconSub = sub;
@@ -693,9 +676,9 @@ export class JobWorker {
   private _onFalconJob(raw: JobFrame) {
     // A job pushed after stop() is left to time out and be re-activated.
     if (this._stopped) return;
-    // configure() may have changed the tenant or enabled response validation since this
-    // worker subscribed. Recheck before handing over a pushed job: it would bypass the new
-    // tenant scope or validation, so leave it to time out and be re-activated instead.
+    // configure() may have enabled response validation since this worker subscribed. Recheck
+    // before handing over a pushed job: it would bypass the validation, so leave it to time
+    // out and be re-activated instead. (A tenant change re-subscribes with the new set.)
     if (!this._falconStillEligible()) return;
     // The deprecated `leaseToken` alias (pre-8.10 name) is accepted as the token.
     const jobLeaseToken =
@@ -750,7 +733,10 @@ export class JobWorker {
       return false;
     }
     if (reason === undefined) {
-      if (falconSelectionKey(this._client as any) === this._falconKey) return true;
+      if (falconSelectionKey(this._client as any) === this._falconKey) {
+        this._resubscribeOnTenantChange();
+        return true;
+      }
       // Endpoint, exact-address mode or credentials changed: the socket still talks to the old
       // server / identity. Reselect; jobs already running keep their bound command client.
       this._stopFalcon();
@@ -776,6 +762,32 @@ export class JobWorker {
     this._transportKind = 'rest';
     this._scheduleNext(0);
     return false;
+  }
+
+  /**
+   * configure() changed the resolved tenant scope (e.g. the default tenant) of a live Falcon
+   * subscription: send the subscribe frame again with the new tenant set, on the same socket,
+   * instead of stopping the worker. A reconnect replays the updated subscription.
+   */
+  private _resubscribeOnTenantChange(): void {
+    const sub = this._falconSub;
+    const transport = this._falcon;
+    if (!sub || !transport) return;
+    const scope = this._tenantScope();
+    const same = (a?: readonly string[], b?: readonly string[]) =>
+      (a ?? []).length === (b ?? []).length && (a ?? []).every((t, i) => t === b?.[i]);
+    if (same(sub.tenantIds, scope.tenantIds) && sub.tenantFilter === scope.tenantFilter) return;
+    sub.tenantIds = scope.tenantIds;
+    sub.tenantFilter = scope.tenantFilter;
+    this._log.info(() => [
+      'worker.falcon.resubscribe',
+      { reason: 'tenant', tenantIds: scope.tenantIds, tenantFilter: scope.tenantFilter },
+    ]);
+    try {
+      transport.subscribeNow(sub);
+    } catch (e) {
+      this._log.warn('worker.falcon.resubscribeError', e);
+    }
   }
 
   /**

@@ -6,9 +6,10 @@
 //
 // This module stays small and eager; the Falcon transport is reached through a dynamic import.
 
+import type { TenantFilterEnum } from '../../gen/types.gen';
 import { getMtlsMaterial, type MtlsMaterial } from '../auth';
 import type { CamundaConfig } from '../unifiedConfiguration';
-import { resolveWorkerTenantScope } from '../workerTenants';
+import { resolveWorkerTenantScope, type WorkerTenantClientConfig } from '../workerTenants';
 import { FalconUnavailableError } from './errors';
 import {
   DEFAULT_FALCON_CONNECT_TIMEOUT_MS,
@@ -49,6 +50,17 @@ export interface JobStreamSubscribeOptions<Job = any> {
    * it ({@link JobStream.leaseSupported}); subscribe throws otherwise.
    */
   withLease?: boolean;
+  /**
+   * Tenants whose jobs this subscription receives (REST `activateJobs` `tenantIds`). Empty or
+   * omitted falls back to the client configuration (`CAMUNDA_TENANT_IDS`, then
+   * `CAMUNDA_DEFAULT_TENANT_ID`), as for a job worker.
+   */
+  tenantIds?: string[];
+  /**
+   * Tenant filtering strategy (`PROVIDED` | `ASSIGNED`). With `ASSIGNED` the server uses the
+   * tenants assigned to the authenticated principal, and no `tenantIds` are sent.
+   */
+  tenantFilter?: TenantFilterEnum;
   /** Credits to grant at subscribe time (default 0: nothing is pushed until {@link JobSubscription.grant}). */
   credits?: number;
   /**
@@ -165,20 +177,12 @@ export function _setJobStreamTransportLoader(
   loadTransport = loader ?? (() => import('./transport'));
 }
 
-/** The only tenant a Falcon subscription serves (subscriptions carry no tenant filter). */
-const FALCON_TENANT_ID = '<default>';
-
 /**
  * Client settings a Falcon stream cannot honour, as a reason; undefined when it can. Mirrors the
- * job worker's REST-only rules: a tenant scope other than the default tenant (Falcon serves only
- * `<default>`), and response validation (pushed jobs bypass the generated validators). Read from
+ * job worker's REST-only rule: response validation (pushed jobs bypass the generated validators). Read from
  * the current configuration, so a configure() after opening is enforced on existing streams.
  */
 export function streamIneligibleReason(client: JobStreamClient): string | undefined {
-  const scope = resolveWorkerTenantScope({}, (client as any).getConfig?.());
-  const tenants = scope.tenantIds ?? [];
-  if (scope.tenantFilter === 'ASSIGNED' || tenants.some((t) => t !== FALCON_TENANT_ID))
-    return `tenant scope ${tenants.join(',')} is not supported over Falcon, which only serves the '${FALCON_TENANT_ID}' tenant`;
   // Fail closed on an unknown mode.
   const resMode = (client as any)._validation?.settings?.res;
   if (resMode !== undefined && resMode !== 'none')
@@ -375,6 +379,7 @@ async function openJobStreamInner(
     nano !== null,
     (raw) => enrich(raw, commands),
     () => streamIneligibleReason(client),
+    () => (client as any).getConfig?.(),
     log,
     () => openStreams.get(client)?.delete(stream)
   );
@@ -398,6 +403,7 @@ class FalconJobStream implements JobStream {
     readonly leaseSupported: boolean,
     private readonly enrich: (raw: Record<string, unknown>) => unknown,
     private readonly ineligible: () => string | undefined,
+    private readonly tenantConfig: () => WorkerTenantClientConfig | undefined,
     private readonly log: Log,
     private readonly onClose: () => void
   ) {}
@@ -423,6 +429,7 @@ class FalconJobStream implements JobStream {
       initial,
       this.enrich,
       this.ineligible,
+      this.tenantConfig,
       this.log,
       () => {
         if (this.subs.get(options.type) === sub) this.subs.delete(options.type);
@@ -468,6 +475,7 @@ class FalconJobSubscription implements JobSubscription {
     initialCredits: number,
     private readonly enrich: (raw: Record<string, unknown>) => unknown,
     private readonly ineligible: () => string | undefined,
+    tenantConfig: () => WorkerTenantClientConfig | undefined,
     private readonly log: Log,
     private readonly detach: () => void
   ) {
@@ -485,6 +493,13 @@ class FalconJobSubscription implements JobSubscription {
       fetchVariables:
         opts.fetchVariable && opts.fetchVariable.length > 0 ? [...opts.fetchVariable] : null,
       ...(opts.withLease ? { withLease: true } : {}),
+      // Tenant scope, read on every (re)subscribe: a reconnect replays the current set.
+      get tenantIds() {
+        return resolveWorkerTenantScope(opts, tenantConfig()).tenantIds;
+      },
+      get tenantFilter() {
+        return resolveWorkerTenantScope(opts, tenantConfig()).tenantFilter;
+      },
       onJob: (raw) => this.onPush(raw),
     };
   }
@@ -572,7 +587,7 @@ class FalconJobSubscription implements JobSubscription {
     }
     const reason = this.ineligible();
     if (reason) {
-      // configure() changed the client after opening (tenant scope / validation): never hand
+      // configure() changed the client after opening (response validation): never hand
       // out a job the current settings would not accept. Left to time out and be re-activated.
       this.log.warn(`falcon.stream.ineligible: job ${raw.jobKey} left to time out (${reason})`);
       return;

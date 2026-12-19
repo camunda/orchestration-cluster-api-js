@@ -46,7 +46,6 @@ afterEach(() => {
 });
 
 const changes: Array<[string, Record<string, string>]> = [
-  ['default tenant', { CAMUNDA_DEFAULT_TENANT_ID: 'other' }],
   ['response validation', { CAMUNDA_SDK_VALIDATION: 'req:none,res:strict' }],
 ];
 

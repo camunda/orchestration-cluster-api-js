@@ -12931,6 +12931,8 @@ interface JobStreamSubscribeOptions<Job = any> {
     credits?: number;
     fetchVariable?: string[];
     onJob?: (job: Job) => void;
+    tenantFilter?: TenantFilterEnum;
+    tenantIds?: string[];
     timeout?: number;
     type: string;
     // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@camunda8/orchestration-cluster-api" does not have an export "JobStream"
