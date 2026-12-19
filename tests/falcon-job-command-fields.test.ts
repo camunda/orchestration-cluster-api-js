@@ -323,6 +323,14 @@ describe('wire-shape helpers', () => {
     expect(typeof mapJobResult({ type: 'userTask', corrections: { candidateUsers: own } })).toBe(
       'symbol'
     );
+    // Sparse arrays: holes serialize as null, which Nano cannot deserialize as a string.
+    for (const k of ['candidateUsers', 'candidateGroups']) {
+      // biome-ignore lint/suspicious/noSparseArray: the hole is the case under test
+      const sparse = ['a', , 'b'];
+      expect(typeof mapJobResult({ type: 'userTask', corrections: { [k]: sparse } })).toBe(
+        'symbol'
+      );
+    }
     const els = Object.assign([{ elementId: 'original' }], {
       toJSON: () => [{ elementId: 'serialized' }],
     });

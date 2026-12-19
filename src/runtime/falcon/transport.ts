@@ -1145,7 +1145,7 @@ export function mapJobResult(result: unknown): Mapped<CompleteJobFields> {
           k === 'priority'
             ? isInt32(v)
             : k === 'candidateUsers' || k === 'candidateGroups'
-              ? isPlainArray(v) && v.every((x) => typeof x === 'string')
+              ? isPlainArray(v) && Array.from(v, (x) => typeof x === 'string').every(Boolean) // Array.from visits holes
               : typeof v === 'string';
         if (!ok) return UNMAPPED;
         corrections[names[k]] = v;
