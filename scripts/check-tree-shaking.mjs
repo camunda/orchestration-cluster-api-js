@@ -47,7 +47,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // from the live upstream spec, and ./effect layerFromConfig measured 655,509 B (640 KB + 149 B).
 // The extra headroom covers a few more upstream operations until the spec is synced by PR (#988).
 // The client-shared 401/403 activation backoff (#964) adds ~2 KB and fits in this headroom.
-const CLIENT_BUDGET = 672 * 1024;
+// Raised to 676 KB when the #1013 cross-layer auth redaction merged with #1052/#1075/#1077:
+// ./effect layerFromConfig measured 690,742 B (~674.6 KB).
+const CLIENT_BUDGET = 676 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).
@@ -186,7 +188,14 @@ const FN = {
   // 206 KB: classifying pre-connect fetch validation errors (invalid URL, including one raised by
   // a followed redirect's Location) as not sent / outcome-unknown (#1075), merged with the Ada
   // defaults contract (#1077), took the core to ~205.5 KB (210,469 B).
-  coreBudget: 206 * 1024,
+  // 205 KB: cross-layer redaction of transport errors and error bodies for every auth layer,
+  // including the send-time secret snapshot taken before telemetry hooks run (#1013), took the
+  // core to ~204.4 KB (209,282 B).
+  // 206 KB: keeping byte-stream (BYOB) support and the response `type`/`url`/`redirected`
+  // metadata on redacted responses (#1013) took the core to ~205.4 KB (210,291 B).
+  // 209 KB: #1013 (cross-layer redaction) merged with #1052/#1075/#1077 took the core to
+  // ~208.8 KB (213,794 B).
+  coreBudget: 209 * 1024,
   opBudget: 96 * 1024,
 };
 
