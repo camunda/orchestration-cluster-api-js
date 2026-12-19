@@ -193,7 +193,9 @@ const FN = {
   // ~215.7 KB (220,906 B).
   // 219 KB: the registry's per-type activation send gate for unfenced retries (rule 9),
   // overlap tombstones and Falcon acknowledgement bookkeeping took it to ~218.4 KB (223,655 B).
-  coreBudget: 219 * 1024,
+  // 220 KB: cancellable activation gate waits and the unknown-settlement warning (#1025 review)
+  // took it to ~219.1 KB (224,389 B).
+  coreBudget: 220 * 1024,
   opBudget: 96 * 1024,
 };
 

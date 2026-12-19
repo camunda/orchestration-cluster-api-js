@@ -206,7 +206,11 @@ export class JobLeaseRegistry {
   private _gateWaiters: Array<() => void> = [];
   private readonly _schedule: GateScheduler;
   private readonly _gateWatchdogMs: number;
-  private readonly _onGateExpired?: (jobKey: string, jobType: string | undefined) => void;
+  private readonly _onGateExpired?: (
+    jobKey: string,
+    jobType: string | undefined,
+    reason: 'expired' | 'unknown'
+  ) => void;
   /** Headers whose last record went away (candidates for reclaim). */
   private readonly _emptyHeaders = new Set<string>();
   private _lastSweepAt = Number.NEGATIVE_INFINITY;
@@ -233,7 +237,11 @@ export class JobLeaseRegistry {
     schedule?: GateScheduler;
     gateWatchdogMs?: number;
     /** Called once per gate that expired with an unknown outcome (warn-level log). */
-    onGateExpired?: (jobKey: string, jobType: string | undefined) => void;
+    onGateExpired?: (
+      jobKey: string,
+      jobType: string | undefined,
+      reason: 'expired' | 'unknown'
+    ) => void;
   }) {
     this._now = opts.now;
     this._limits = { ...DEFAULT_JOB_LEASE_LIMITS, ...(opts.limits ?? {}) };
@@ -659,9 +667,11 @@ export class JobLeaseRegistry {
       // Fence before release: no instant where a poll could slip past both.
       if (outcome !== 'known') this._raiseLost(jobType);
       this._gates.delete(g);
-      if (outcome === 'expired') {
+      // Warn whenever the retry may still affect a later activation: on watchdog expiry and on
+      // an unknown settlement (reset, 504, cancellation after send) alike.
+      if (outcome !== 'known') {
         try {
-          this._onGateExpired?.(key, jobType);
+          this._onGateExpired?.(key, jobType, outcome);
         } catch {
           /* a throwing logger must not keep the gate up */
         }

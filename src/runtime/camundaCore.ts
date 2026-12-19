@@ -76,6 +76,29 @@ import { hydrateConfig, wrapSecretOverrides } from './unifiedConfiguration';
 import { withUserAgent } from './userAgent';
 import { ValidationManager } from './validationManager';
 
+/** Rejects with a pre-send AbortError when the call was cancelled before its request was sent. */
+function throwIfAbortedPreSend(signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) return;
+  const err: any = new Error('The operation was aborted');
+  err.name = 'AbortError';
+  if (signal.reason !== undefined) err.cause = signal.reason;
+  markPreSend(err);
+  throw err;
+}
+
+/** Waits for `w`, or resolves early when `signal` aborts (the caller re-checks the signal). */
+function abortableWait(w: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (!signal) return w;
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    signal.addEventListener('abort', done, { once: true });
+    w.then(done, done);
+  });
+}
+
 // Internal deep-freeze to make exposed config immutable for consumers.
 function deepFreeze<T>(obj: T): T {
   if (obj && typeof obj === 'object' && !Object.isFrozen(obj)) {
@@ -299,7 +322,7 @@ export interface OperationRuntime {
       /** Job commands: request body, caller signal and per-call retry options. */
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
       /** Lease-tracked operations: the operation input. */
-      lease?: { input?: any };
+      lease?: { input?: any; signal?: AbortSignal };
     }
   ): Promise<T>;
 }
@@ -851,10 +874,11 @@ export class CamundaCore {
       now: () => this._clock.now(),
       // The send-gate watchdog runs on the client's (injectable) clock.
       schedule: (ms, fn) => deadlineScheduler(this._clock)(ms, fn),
-      onGateExpired: (jobKey, jobType) =>
+      onGateExpired: (jobKey, jobType, reason) =>
         this._log.warn('job.command.retry.gateExpired', {
           jobKey,
           jobType,
+          reason,
           detail:
             'an unfenced retry with an unknown outcome may still apply to a later activation of this job; use lease-token (fenced) commands for that guarantee',
         }),
@@ -869,7 +893,8 @@ export class CamundaCore {
   private _leaseTrackedAttempt<T>(
     opId: string,
     input: any,
-    op: () => Promise<T>
+    op: () => Promise<T>,
+    signal?: AbortSignal
   ): () => Promise<T> {
     if (!LEASE_TRACKED_OPERATIONS.has(opId)) return op;
     // Bound to the registry of the endpoint the generated operation captured: a later
@@ -890,9 +915,12 @@ export class CamundaCore {
       return async () => {
         // Rule 9 send gate: never send a poll for a type while an unfenced retry for it is in
         // flight. Re-checked after every wake; the activation begins synchronously after.
-        for (let w = reg.sendGateWait(jobType); w; ) {
-          await w;
-          w = reg.sendGateWait(jobType);
+        // The wait is cancellable: a call cancelled before send rejects pre-send here, so it
+        // never begins an activation (which would read the abort as an unknown outcome).
+        for (let w = reg.sendGateWait(jobType); ; w = reg.sendGateWait(jobType)) {
+          throwIfAbortedPreSend(signal);
+          if (!w) break;
+          await abortableWait(w, signal);
         }
         const attempt = reg.beginActivation(jobType);
         let outcome: 'ok' | 'not-applied' | 'unknown' = 'unknown';
@@ -960,11 +988,13 @@ export class CamundaCore {
       /** Job commands: request body, caller signal and per-call retry options. */
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
       /** Lease-tracked operations: the operation input (see jobLeaseRegistry.ts). */
-      lease?: { input?: any };
+      lease?: { input?: any; signal?: AbortSignal };
     }
   ): Promise<T> {
     const { opId, exempt, classify, retryOverride } = opts;
-    const op = opts.lease ? this._leaseTrackedAttempt(opId, opts.lease.input, rawOp) : rawOp;
+    const op = opts.lease
+      ? this._leaseTrackedAttempt(opId, opts.lease.input, rawOp, opts.lease.signal)
+      : rawOp;
     if (isJobCommandOperation(opId) && !classify) {
       return this._invokeJobCommand(op, opts) as Promise<T>;
     }

@@ -3833,6 +3833,7 @@ class CamundaCore {
         };
         lease?: {
             input?: any;
+            signal?: AbortSignal;
         };
     }): Promise<T>;
     // @internal
@@ -12756,7 +12757,7 @@ class JobLeaseRegistry {
         limits?: Partial<JobLeaseRegistryLimits>;
         schedule?: GateScheduler;
         gateWatchdogMs?: number;
-        onGateExpired?: (jobKey: string, jobType: string | undefined) => void;
+        onGateExpired?: (jobKey: string, jobType: string | undefined, reason: 'expired' | 'unknown') => void;
     });
     armSendGate(jobKey: unknown, jobType: string | undefined, cutoffMs: number | undefined): (outcome: 'known' | 'unknown') => void;
     // Warning: (ae-forgotten-export) The symbol "ActivationAttempt" needs to be exported by the entry point index.d.ts

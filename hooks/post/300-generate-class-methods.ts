@@ -162,7 +162,7 @@ function jobCommandOpt(opId: string): string {
 const LEASE_TRACKED_OPS = new Set(['activateJobs', 'updateJob', 'updateJobsBatchOperation']);
 
 function leaseOpt(opId: string): string {
-  return LEASE_TRACKED_OPS.has(opId) ? `, lease: { input: ${LEASE_SNAPSHOT} }` : '';
+  return LEASE_TRACKED_OPS.has(opId) ? `, lease: { input: ${LEASE_SNAPSHOT}, signal }` : '';
 }
 
 function isExempt(opId: string): boolean {
