@@ -69,20 +69,16 @@ These are settled decisions, mostly from the Falcon review rounds (`tests/falcon
   - A leased job pushed without a token is never handled; it is re-activated after its timeout.
 - **Credits.** Workers grant one credit per free slot and never exceed `maxParallelJobs`. After `stop()` no new credits are granted. Jobs the server pushes anyway are not handled; they become available again after their job timeout. Stopping one worker removes its subscription but leaves the shared socket open; `stopAllWorkers()` closes it.
 - **Credentials are bound to the endpoint.** The upgrade request carries the same auth headers as REST calls (Node only; browsers can't set WebSocket headers). If `configure()` changes the endpoint while a connect is pending, credentials are not sent to the new endpoint over the stale socket.
-- **Reconfiguration.** `configure()` re-checks eligibility (`_falconStillEligible`). Under `falcon`, a worker that is no longer eligible is stopped instead of running pushed jobs with stale settings.
+- **Reconfiguration.** `configure()` re-checks eligibility (`_falconStillEligible`). Under `falcon`, a worker that is no longer eligible is stopped instead of running pushed jobs with stale settings. A change of the resolved tenant scope is not an eligibility change: the worker re-sends `subscribe` with the new tenants on the same socket.
+- **Tenants.** Workers and `openJobStream()` subscriptions send `tenantIds` / `tenantFilter` (options → `CAMUNDA_TENANT_IDS` → default tenant) on every subscribe, so reconnects replay them.
 - **Reconnects.** A dropped socket reconnects with backoff and re-subscribes every type with exactly its outstanding credits.
 - **Lazy loading.** The Falcon code is loaded with a lazy `import()` only when a worker selects it, and `ws` is an optional peer dependency, so REST-only applications don't ship or load it.
 
 ## What stays on REST
 
-The current state. https://github.com/camunda/orchestration-cluster-api-js/issues/1090 removes the first two groups; update this section when it lands.
+Job-command fields (`completeJob` `result` / `businessId`, `failJob` `retryBackOff` / `variables`, `throwError` `variables`) and tenant scopes travel over Falcon since https://github.com/camunda/orchestration-cluster-api-js/issues/1090.
 
-- **Command fields the SDK's Falcon frames don't send yet** (`unsupported(extra)` in `transport.ts` routes the whole command to REST):
-  - `completeJob` with `result` (user-task-listener denial/corrections, ad-hoc subprocess) or `businessId`;
-  - `failJob` with `retryBackOff` or `variables`;
-  - `throwError` with `variables`.
-  Nano's frames already accept all of these.
-- **Tenants.** A worker whose resolved tenant set isn't `<default>`, or that uses `tenantFilter: 'ASSIGNED'`, uses REST under `auto` and fails to start under `falcon`. Nano's `Subscribe` frame has accepted `tenantIds` / `tenantFilter` since https://github.com/nanobpm/nano-bpm/pull/3005; the SDK doesn't send them yet.
+- **Values a Falcon frame can't encode** (`unsupported(extra)` in `transport.ts` routes the whole command to REST, payload intact): an unknown `result.type` or result sub-field, an ad-hoc `activateElements` entry without `elementId`, element `variables` that aren't a plain object or contain values the engine `Value` encoding can't carry (unsafe integers, `toJSON` hooks, class instances, …), a fractional `retryBackOff`, or a non-string `businessId`. Keep these on REST rather than guessing a mapping: Falcon and REST must activate the same values.
 - **Validation.** With request validation on, every job command uses REST. With response validation on (`res:` other than `none`), workers use REST, because pushed jobs would skip validation.
 - **Job updates.** `job.modifyJobTimeout()` and `job.modifyRetries()` always use REST; Falcon has no frame for them.
 - **Threaded job workers** always use REST.
