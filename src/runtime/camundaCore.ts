@@ -26,6 +26,13 @@ import type { EnvOverrides } from './configSchema';
 import { normalizeError, toBackpressureSdkError, toOutcomeUnknownSdkError } from './errors';
 import { setFalconAuthIdentity } from './falcon/selection';
 import { installAuthInterceptor } from './installAuthInterceptor';
+import {
+  type ActivationHandle,
+  activationOutcome,
+  JOB_LEASE_HANDLE,
+  JobLeaseRegistry,
+  LEASE_TRACKED_OPERATIONS,
+} from './jobLeaseRegistry';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
 import { ProviderRedaction } from './providerRedaction';
 import { liveRandom, type RandomSource } from './random';
@@ -44,14 +51,19 @@ import {
   isJobCommandOutcomeUnknown,
   JOB_COMMAND_NO_ACK_PROBE,
   JOB_COMMAND_PRIOR_ATTEMPT,
-  JOB_DEADLINE_STALE_PROBE,
+  type JobCommandLease,
   type JobCommandRetryConfig,
   type JobCommandRetryOptions,
   jobCommandHttpClassifier,
   unknownOutcomeClassifier,
 } from './retry';
 import { createRedactor, REDACTED, redactDeep } from './secretRedaction';
-import { attemptMayHaveApplied, installSendTracking, trackSend } from './sendTracking';
+import {
+  attemptMayHaveApplied,
+  installSendTracking,
+  isProvablyUnsent,
+  trackSend,
+} from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
@@ -89,9 +101,11 @@ export interface CamundaOptions {
    * - `leaseMarginMs`: stop `within-lease` retries this long before the job deadline
    *   (default 2000; `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`).
    *
-   * `within-lease` is bounded by the activation's original deadline only. A timeout
-   * shortened through `updateJob` / `updateJobsBatchOperation` is not tracked (see
-   * https://github.com/camunda/orchestration-cluster-api-js/issues/940).
+   * Every activation this client receives is tracked in a client-wide job-lease registry:
+   * once its timeout is changed through `updateJob` / `updateJobsBatchOperation` (by any
+   * caller on this client), a newer activation of the same job arrives, or the client may
+   * have missed an activation of its type, its unfenced fail/error commands are no longer
+   * retried (see docs/design/job-lease-tracking.md).
    */
   jobCommandRetry?: Partial<JobCommandRetryConfig>;
   /**
@@ -235,6 +249,8 @@ export interface OperationRuntime {
       retryOverride?: Partial<HttpRetryPolicy> | false;
       /** Job commands: request body, caller signal and per-call retry options. */
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
+      /** Lease-tracked operations: the operation input. */
+      lease?: { input?: any };
     }
   ): Promise<T>;
 }
@@ -306,6 +322,13 @@ export class CamundaCore {
   protected _telemetryHooks?: import('./telemetry').TelemetryHooks;
   protected _clock: Clock;
   protected _random: RandomSource;
+  /**
+   * Cluster-scoped job-lease registry (docs/design/job-lease-tracking.md). Replaced only when
+   * `configure()` changes the normalized REST address (reset rule).
+   * @internal
+   */
+  _leaseRegistry!: JobLeaseRegistry;
+  private _leaseAddress?: string;
   /** Support logger (Node-only; no-op in browser). */
   protected _supportLogger: SupportLogger = new (class implements SupportLogger {
     log() {}
@@ -412,6 +435,7 @@ export class CamundaCore {
       env: opts.env,
     });
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
+    this._resetLeaseRegistryIfAddressChanged();
     // Initialize per-client logger
     this._log = createLogger({
       level: opts.log?.level || this._config.logLevel,
@@ -601,6 +625,7 @@ export class CamundaCore {
     // Keep the client's one Agent when pool / TLS settings are unchanged (issue #1037). Runs after
     // the logger update so a TLS reread's failure or weak-key warning reaches the new settings.
     carryHttpDispatcher(prevConfig, this._config, this._log);
+    this._resetLeaseRegistryIfAddressChanged();
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
     this._fetch = withUserAgent(
       withHttpDispatcher(this._config, this._baseFetch as any, this._log) as any,
@@ -767,9 +792,88 @@ export class CamundaCore {
     return _withCorrelation(id, fn);
   }
 
+  /** Reset rule: a new registry only when the normalized cluster address changes. */
+  private _resetLeaseRegistryIfAddressChanged(): void {
+    const addr = String(this._config.restAddress ?? '')
+      .trim()
+      .replace(/\/+$/, '')
+      .toLowerCase();
+    if (this._leaseRegistry && this._leaseAddress === addr) return;
+    this._leaseRegistry?.dispose();
+    this._leaseAddress = addr;
+    this._leaseRegistry = new JobLeaseRegistry({ now: () => this._clock.now() });
+  }
+
+  /**
+   * Wrap one HTTP attempt of a lease-tracked operation (see jobLeaseRegistry.ts): activation
+   * attempts are tracked and their jobs registered at receipt; timeout updates invalidate
+   * before send; batch timeout updates raise the client-wide barrier before send.
+   */
+  private _leaseTrackedAttempt<T>(
+    opId: string,
+    input: any,
+    op: () => Promise<T>
+  ): () => Promise<T> {
+    if (!LEASE_TRACKED_OPERATIONS.has(opId)) return op;
+    const outcomeOf = (e: unknown) => activationOutcome(e, isProvablyUnsent(e));
+    if (opId === 'activateJobs') {
+      return async () => {
+        const reg = this._leaseRegistry;
+        const attempt = reg.beginActivation(
+          typeof input?.type === 'string' ? input.type : undefined
+        );
+        let outcome: 'ok' | 'not-applied' | 'unknown' = 'unknown';
+        try {
+          const data: any = await op();
+          // Register every job in receipt order before the result reaches any caller.
+          for (const job of Array.isArray(data?.jobs) ? data.jobs : []) {
+            if (job && typeof job === 'object') reg.register(job, attempt);
+          }
+          outcome = 'ok';
+          return data;
+        } catch (e) {
+          outcome = outcomeOf(e);
+          throw e;
+        } finally {
+          // A response whose processing threw is an unknown outcome: `lost` is raised before
+          // the attempt leaves the outstanding table.
+          reg.endActivation(attempt, outcome);
+        }
+      };
+    }
+    if (input?.changeset?.timeout == null) return op;
+    if (opId === 'updateJob') {
+      return async () => {
+        const reg = this._leaseRegistry;
+        const u = reg.beginUpdate(input?.jobKey);
+        try {
+          const r = await op();
+          reg.endUpdate(u, 'ok');
+          return r;
+        } catch (e) {
+          reg.endUpdate(u, outcomeOf(e));
+          throw e;
+        }
+      };
+    }
+    return async () => {
+      const reg = this._leaseRegistry;
+      const u = reg.beginBatch();
+      try {
+        const r: any = await op();
+        const key = r?.batchOperationKey;
+        reg.endUpdate(u, 'ok', key == null ? undefined : String(key));
+        return r;
+      } catch (e) {
+        reg.endUpdate(u, outcomeOf(e));
+        throw e;
+      }
+    };
+  }
+
   /** Internal invocation helper to apply global backpressure gating + retry + normalization */
   public async _invokeWithRetry<T>(
-    op: () => Promise<T>,
+    rawOp: () => Promise<T>,
     opts: {
       opId: string;
       exempt?: boolean;
@@ -777,9 +881,12 @@ export class CamundaCore {
       retryOverride?: Partial<HttpRetryPolicy> | false;
       /** Job commands: request body, caller signal and per-call retry options. */
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
+      /** Lease-tracked operations: the operation input (see jobLeaseRegistry.ts). */
+      lease?: { input?: any };
     }
   ): Promise<T> {
     const { opId, exempt, classify, retryOverride } = opts;
+    const op = opts.lease ? this._leaseTrackedAttempt(opId, opts.lease.input, rawOp) : rawOp;
     if (isJobCommandOperation(opId) && !classify) {
       return this._invokeJobCommand(op, opts) as Promise<T>;
     }
@@ -902,6 +1009,37 @@ export class CamundaCore {
       if (!exempt) this._bp.release(permit);
     }
   }
+  /**
+   * The job-lease view of one job command: the activation handle it carries (from the job
+   * object) or, for a bare `jobKey`, the conservative key-only resolution (design 3.4).
+   */
+  private _jobCommandLease(
+    body: any,
+    handle: ActivationHandle | undefined
+  ): JobCommandLease & {
+    release: () => void;
+  } {
+    const reg = this._leaseRegistry;
+    if (handle && typeof handle === 'object' && handle.registry instanceof JobLeaseRegistry) {
+      return {
+        tracked: true,
+        deadline: handle.deadlineMs,
+        fenced: () => handle.registry.isRetryFenced(handle),
+        mayRetryUnfenced: (now, margin) => handle.registry.mayRetryUnfenced(handle, now, margin),
+        release: () => handle.registry.release(handle),
+      };
+    }
+    const jobKey = body?.jobKey;
+    return {
+      // A never-seen key keeps today's proven-not-applied retries (compatibility path).
+      tracked: reg.keyOnlyStatus(jobKey) !== 'untracked',
+      fenced: () => reg.keyOnlyStatus(jobKey) === 'fenced',
+      // Unknown-outcome retries need an activation-bound handle.
+      mayRetryUnfenced: () => false,
+      release: () => {},
+    };
+  }
+
   /** Job commands: lease-fencing retry rule (see executeJobCommandWithRetry). */
   private async _invokeJobCommand<T>(
     op: () => Promise<T>,
@@ -925,6 +1063,8 @@ export class CamundaCore {
         perCall.unfencedFailAndError ?? this._config.jobCommandRetry.unfencedFailAndError,
       leaseMarginMs: perCall.leaseMarginMs ?? this._config.jobCommandRetry.leaseMarginMs,
     };
+    const lease = this._jobCommandLease(jobCommand?.body, (perCall as any)[JOB_LEASE_HANDLE]);
+    let settled = false;
     const permit = exempt ? undefined : await this._bp.acquire(undefined);
     try {
       const result = await executeJobCommandWithRetry(
@@ -935,9 +1075,12 @@ export class CamundaCore {
           signal: jobCommand?.signal,
           settings,
           deadline: perCall.deadline,
-          deadlineStale: (perCall as any)[JOB_DEADLINE_STALE_PROBE],
+          lease,
           priorAttempt: (perCall as any)[JOB_COMMAND_PRIOR_ATTEMPT],
-          onNoAck: (perCall as any)[JOB_COMMAND_NO_ACK_PROBE],
+          onNoAck: () => {
+            settled = true;
+            (perCall as any)[JOB_COMMAND_NO_ACK_PROBE]?.();
+          },
         },
         policy,
         {
@@ -951,6 +1094,10 @@ export class CamundaCore {
         }
       );
       this._bp.recordHealthyHint();
+      // The activation settled: a successful completeJob permanently removes the job.
+      if (!settled && opId === 'completeJob')
+        this._leaseRegistry.confirmRemoved(jobCommand?.body?.jobKey);
+      lease.release();
       return result;
     } catch (e: any) {
       if (e && (e as any).status === 429) this._bp.recordBackpressure();

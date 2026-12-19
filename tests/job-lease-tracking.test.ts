@@ -5,7 +5,7 @@ import { createCamundaClient } from '../src';
 import { CamundaEffect, type CamundaEffectClient } from '../src/effect';
 import { type Job, runWorkerLoop } from '../src/effect-worker';
 import { jobCommandCallOptions } from '../src/runtime/jobActions';
-import { JOB_DEADLINE_STALE_PROBE } from '../src/runtime/retry';
+import { JOB_LEASE_HANDLE, JobLeaseRegistry, leaseHandleOf } from '../src/runtime/jobLeaseRegistry';
 import { FakeWebSocket } from './falcon-fake-ws';
 
 /**
@@ -224,6 +224,8 @@ const DEADLINE = 1_900_000_000_000;
  */
 async function effectRun(batches: string[][], delays: number[]) {
   const opts = new Map<number, any>();
+  // Stands in for the client's job-lease registry (jobs registered at receipt).
+  const reg = new JobLeaseRegistry({ now: () => 0 });
   let polls = 0;
   let runs = 0;
   const job = (jobKey: string): Job =>
@@ -241,15 +243,20 @@ async function effectRun(batches: string[][], delays: number[]) {
     activateJobs: () =>
       Effect.sync(() => {
         const batch = batches[polls++] ?? [];
-        return { jobs: batch.map(job) };
+        const jobs = batch.map(job);
+        const attempt = reg.beginActivation('test-job');
+        for (const j of jobs) reg.register(j, attempt);
+        reg.endActivation(attempt, 'ok');
+        return { jobs };
       }),
-    // The probe is read at send time: once an activation settles, its generation is retired.
+    // The fence is read at send time; the handle stays live afterwards.
     completeJob: (body: any, o: any) =>
       Effect.sync(
         () =>
           void opts.set(body.variables.run, {
             ...o,
-            staleAtSend: o.jobCommandRetry[JOB_DEADLINE_STALE_PROBE](),
+            reg,
+            staleAtSend: reg.isRetryFenced(o.jobCommandRetry[JOB_LEASE_HANDLE]),
           })
       ),
   };
@@ -275,12 +282,11 @@ async function effectRun(batches: string[][], delays: number[]) {
 }
 
 const fresh = (o: any) => {
-  expect(o?.jobCommandRetry?.deadline).toBe(DEADLINE);
+  expect(o?.jobCommandRetry?.[JOB_LEASE_HANDLE]?.deadlineMs).toBe(DEADLINE);
   expect(o.staleAtSend).toBe(false);
 };
 const stale = (o: any) => {
-  expect(o?.jobCommandRetry).toBeDefined();
-  expect(o.jobCommandRetry).not.toHaveProperty('deadline');
+  expect(o?.jobCommandRetry?.[JOB_LEASE_HANDLE]).toBeDefined();
   expect(o.staleAtSend).toBe(true);
 };
 
@@ -295,7 +301,7 @@ describe('lease tracking: activation ordering (Effect worker)', () => {
     // Run 1 completes at t=0 (before poll 2); its live probe flips when run 2 arrives.
     const o = await effectRun([['1'], ['1']], [0, 0]);
     fresh(o.get(1));
-    expect(o.get(1).jobCommandRetry[JOB_DEADLINE_STALE_PROBE]()).toBe(true);
+    expect(o.get(1).reg.isRetryFenced(o.get(1).jobCommandRetry[JOB_LEASE_HANDLE])).toBe(true);
     fresh(o.get(2));
   });
 
@@ -335,7 +341,7 @@ describe('lease tracking: each transport (Promise worker)', () => {
 
   for (const transport of ['rest', 'falcon'] as const) {
     it(`${transport}: a timeout change makes the activation's deadline stale for its commands`, async () => {
-      const seen: Array<{ before: any; after: any }> = [];
+      const seen: Array<{ before: any; after: any; handle: any; fencedBefore: any }> = [];
       const fetchImpl = (async (input: RequestInfo | URL) => {
         const url =
           typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -371,9 +377,11 @@ describe('lease tracking: each transport (Promise worker)', () => {
         pollIntervalMs: 5,
         jobHandler: async (j: any) => {
           const before = jobCommandCallOptions(j).jobCommandRetry as any;
+          const handle = leaseHandleOf(j);
+          const fencedBefore = handle?.registry.isRetryFenced(handle);
           await j.modifyJobTimeout({ newTimeoutMs: 1 });
           const after = jobCommandCallOptions(j).jobCommandRetry as any;
-          seen.push({ before, after });
+          seen.push({ before, after, handle, fencedBefore });
           return j.ignore();
         },
       } as any);
@@ -385,12 +393,14 @@ describe('lease tracking: each transport (Promise worker)', () => {
         ws.serverSend({ type: 'job', job: baseJob() });
       }
       await vi.waitFor(() => expect(seen).toHaveLength(1));
-      const [{ before, after }] = seen;
-      expect(typeof before.deadline).toBe('number');
-      // The probe is live: the options built before the change see it too.
-      expect(before[JOB_DEADLINE_STALE_PROBE]()).toBe(true);
-      expect(after).not.toHaveProperty('deadline');
-      expect(after[JOB_DEADLINE_STALE_PROBE]()).toBe(true);
+      const [{ before, after, handle }] = seen;
+      // Registered at receipt on the client's registry; both option sets carry the handle.
+      expect(handle).toBeDefined();
+      expect(typeof handle.deadlineMs).toBe('number');
+      expect(before[JOB_LEASE_HANDLE]).toBe(handle);
+      expect(after[JOB_LEASE_HANDLE]).toBe(handle);
+      // The timeout change closed the activation for unfenced retries, live.
+      expect(handle.registry.isRetryFenced(handle)).toBe(true);
       c.stopAllWorkers();
     });
   }

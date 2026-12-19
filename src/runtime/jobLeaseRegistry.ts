@@ -1,0 +1,675 @@
+/**
+ * Cluster-scoped job-lease registry (design: docs/design/job-lease-tracking.md, issue #1025).
+ *
+ * One registry per `CamundaClient` (per normalized REST address). It is the single source of
+ * truth for "may this activation's UNFENCED fail/error command still be retried?". It fails
+ * closed: whenever it cannot prove the activation still holds the job, the retry stops. A
+ * wrong "stop" costs one non-retried command (the job times out and is re-activated); a wrong
+ * "go" can fail the wrong activation. Commands carrying a lease token are fenced by the broker
+ * and never consult it.
+ *
+ * Ordering uses a monotonic sequence (`seq`), never wall-clock: the SDK clock can return equal
+ * readings. Wall-clock is used only for activation deadlines (sweep).
+ * @internal
+ */
+
+/**
+ * Key of the activation handle: set on every activated job object received through the client
+ * (and copied by object spread, so enrichment keeps it), and passed as a per-call
+ * `jobCommandRetry` option to job commands.
+ * @internal
+ */
+export const JOB_LEASE_HANDLE: unique symbol = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobLeaseHandle'
+);
+
+/** Operations the client hooks per HTTP attempt (mirrored by hooks/post/300). @internal */
+export const LEASE_TRACKED_OPERATIONS: ReadonlySet<string> = new Set([
+  'activateJobs',
+  'updateJob',
+  'updateJobsBatchOperation',
+]);
+
+export interface JobLeaseRegistryLimits {
+  /** Total activation records kept (oldest evicted first). */
+  maxRecords: number;
+  /** Activation records kept per job key (oldest generations evicted first). */
+  maxRecordsPerKey: number;
+  /** Per-key headers kept (oldest empty headers dropped first; next registration closed). */
+  maxHeaders: number;
+  /** Pending invalidations kept before bounded overflow mode. */
+  maxPending: number;
+  /** Tombstones of swept keys kept before the sticky `historyOverflow` state. */
+  maxTombstones: number;
+  /** Job types with a sticky `lost` reason before `lost:overflow` fences every type. */
+  maxLostTypes: number;
+  /** Known batch keys tracked before further batches join `batch:overflow`. */
+  maxBatches: number;
+}
+
+export const DEFAULT_JOB_LEASE_LIMITS: JobLeaseRegistryLimits = {
+  maxRecords: 100_000,
+  maxRecordsPerKey: 16,
+  maxHeaders: 100_000,
+  maxPending: 10_000,
+  maxTombstones: 100_000,
+  maxLostTypes: 1_000,
+  maxBatches: 1_000,
+};
+
+/** One activation of a job, as received by this client. @internal */
+export interface ActivationHandle {
+  readonly registry: JobLeaseRegistry;
+  readonly jobKey: string;
+  readonly jobType: string | undefined;
+  readonly generation: number;
+  readonly deadlineMs: number | undefined;
+  /** `seq` of the activation request that delivered it. */
+  readonly requestSeq: number;
+  /** `seq` at receipt. */
+  readonly receivedSeq: number;
+  /** Closed at registration (pending invalidation, barrier, overlap) or later (overlap). */
+  closed: boolean;
+}
+
+interface KeyHeader {
+  generation: number;
+  invalidatedBefore: number;
+  activationCount: number;
+  evicted: boolean;
+  /** Live activation records, oldest first. */
+  records: ActivationHandle[];
+  /** Most recent registration (kept even after its record is released), for overlap checks. */
+  last?: { requestSeq: number; receivedSeq: number; handle: ActivationHandle };
+}
+
+interface PendingInvalidation {
+  updatesInFlight: number;
+  uncertain: boolean;
+  lastSettledSeq: number;
+}
+
+/** An activation HTTP attempt (REST poll) or an open push stream. @internal */
+export interface ActivationAttempt {
+  readonly seq: number;
+  readonly jobType: string | undefined;
+  /** A push stream: outstanding for its whole life. */
+  readonly stream: boolean;
+}
+
+/** An `updateJob` / batch-update HTTP attempt. @internal */
+export interface UpdateAttempt {
+  readonly kind: 'job' | 'batch' | 'unrecorded';
+  readonly jobKey?: string;
+  readonly reason?: string;
+}
+
+const SWEEP_INTERVAL_MS = 1000;
+
+export type AttemptOutcome = 'ok' | 'not-applied' | 'unknown';
+
+function parseDeadline(d: unknown): number | undefined {
+  if (typeof d === 'number' && Number.isFinite(d)) return d;
+  if (typeof d === 'bigint') return Number(d);
+  if (typeof d === 'string' && d.trim() !== '') {
+    const n = /^\d+$/.test(d.trim()) ? Number(d) : Date.parse(d);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+}
+
+/** One normalization point for job keys (`bigint`, string, branded). @internal */
+export function normalizeJobKey(k: unknown): string | undefined {
+  if (k === undefined || k === null || k === '') return undefined;
+  return String(k);
+}
+
+/**
+ * True when an activation HTTP attempt could have activated jobs this client never received:
+ * anything except a definite broker answer that activates nothing (4xx, 429, 503) or a request
+ * provably never sent. A response that arrived but failed processing is unknown too.
+ * @internal
+ */
+export function activationOutcome(err: any, provablyUnsent: boolean): AttemptOutcome {
+  if (provablyUnsent) return 'not-applied';
+  const status = err?.status ?? err?.response?.status;
+  if (typeof status === 'number') {
+    if (status >= 500 && status !== 503) return 'unknown';
+    return 'not-applied';
+  }
+  return 'unknown';
+}
+
+/**
+ * Client-wide registry of job activations (docs/design/job-lease-tracking.md). Decides
+ * whether an unfenced failJob/throwJobError may be retried after an unknown outcome.
+ * @internal
+ */
+export class JobLeaseRegistry {
+  private _seq = 0;
+  private _generation = 0;
+  private _disposed = false;
+  private readonly _limits: JobLeaseRegistryLimits;
+  private readonly _now: () => number;
+
+  private readonly _headers = new Map<string, KeyHeader>();
+  private _recordCount = 0;
+  /** Insertion-ordered live records, for global-cap eviction. */
+  private readonly _recordOrder = new Set<ActivationHandle>();
+  private readonly _byObject = new WeakMap<object, ActivationHandle>();
+  private readonly _tombstones = new Set<string>();
+  private _historyOverflow = false;
+  /** Headers whose last record went away (candidates for reclaim). */
+  private readonly _emptyHeaders = new Set<string>();
+  private _lastSweepAt = Number.NEGATIVE_INFINITY;
+
+  private readonly _pending = new Map<string, PendingInvalidation>();
+  private _unrecordedInFlight = 0;
+  private _unrecordedUnknown = false;
+  private _lastUnrecordedSettledSeq = -1;
+
+  /** Barrier reasons (client-wide). */
+  private readonly _barrier = new Set<string>();
+  private _pendingBatches = 0;
+  private _batchCount = 0;
+
+  /** Outstanding activation attempts (REST polls and open streams). */
+  private readonly _outstanding = new Set<ActivationAttempt>();
+  private readonly _lostTypes = new Set<string>();
+  private _lostOverflow = false;
+
+  constructor(opts: { now: () => number; limits?: Partial<JobLeaseRegistryLimits> }) {
+    this._now = opts.now;
+    this._limits = { ...DEFAULT_JOB_LEASE_LIMITS, ...(opts.limits ?? {}) };
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+
+  /** Drop all state; every handle of this registry is fenced from now on. */
+  dispose(): void {
+    this._disposed = true;
+    this._headers.clear();
+    this._recordOrder.clear();
+    this._recordCount = 0;
+    this._pending.clear();
+    this._barrier.clear();
+    this._outstanding.clear();
+    this._lostTypes.clear();
+    this._tombstones.clear();
+  }
+
+  get disposed(): boolean {
+    return this._disposed;
+  }
+
+  private _nextSeq(): number {
+    return ++this._seq;
+  }
+
+  // ------------------------------------------------------------------ activation attempts
+
+  /** Enter an activation HTTP attempt before it is sent. */
+  beginActivation(jobType: string | undefined): ActivationAttempt {
+    const a: ActivationAttempt = { seq: this._nextSeq(), jobType, stream: false };
+    this._outstanding.add(a);
+    return a;
+  }
+
+  /**
+   * Leave an activation attempt once its results are registered or it can no longer register
+   * anything. An unknown outcome raises the sticky per-type `lost` reason BEFORE the attempt
+   * leaves the outstanding table, so there is no instant where neither guards it.
+   */
+  endActivation(a: ActivationAttempt, outcome: AttemptOutcome): void {
+    if (outcome === 'unknown') this._raiseLost(a.jobType);
+    this._outstanding.delete(a);
+    this._sweep();
+  }
+
+  /** A push stream for `jobType` opened: outstanding for its whole life. Returns its closer. */
+  openStream(jobType: string | undefined): { attempt: ActivationAttempt; close: () => void } {
+    const a: ActivationAttempt = { seq: this._nextSeq(), jobType, stream: true };
+    this._outstanding.add(a);
+    let closed = false;
+    return {
+      attempt: a,
+      close: () => {
+        if (closed) return;
+        closed = true;
+        // Stopping a stream does not prove it drained: frames the broker activated may be
+        // discarded after unsubscribe. Raise `lost` first, then drop the lifetime guard.
+        this.endActivation(a, 'unknown');
+      },
+    };
+  }
+
+  private _raiseLost(jobType: string | undefined): void {
+    if (this._disposed) return;
+    if (jobType === undefined) {
+      this._lostOverflow = true;
+      return;
+    }
+    if (this._lostTypes.has(jobType)) return;
+    if (this._lostTypes.size >= this._limits.maxLostTypes) {
+      this._lostOverflow = true;
+      return;
+    }
+    this._lostTypes.add(jobType);
+  }
+
+  // ------------------------------------------------------------------ registration
+
+  /** The handle registered for this job object, if any. */
+  handleOf(job: unknown): ActivationHandle | undefined {
+    if (!job || typeof job !== 'object') return undefined;
+    const own = (job as any)[JOB_LEASE_HANDLE] as ActivationHandle | undefined;
+    if (own && own.registry === this) return own;
+    return this._byObject.get(job as object);
+  }
+
+  /**
+   * Register an activated job at receipt. Idempotent per job object: a second call returns the
+   * existing handle and assigns no new generation, so delayed processing never reorders.
+   */
+  register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined {
+    const existing = this.handleOf(job);
+    if (existing) return existing;
+    if (this._disposed) return undefined;
+    const key = normalizeJobKey((job as any).jobKey);
+    if (key === undefined) return undefined;
+    this._sweep();
+    const requestSeq = via?.seq ?? -1;
+    const receivedSeq = this._nextSeq();
+    let header = this._headers.get(key);
+    let closed = false;
+    if (!header) {
+      if (this._headers.size >= this._limits.maxHeaders) {
+        this._dropOldestEmptyHeaders();
+        // Past the header cap the registration is closed (fail closed).
+        if (this._headers.size >= this._limits.maxHeaders) closed = true;
+      }
+      header = {
+        generation: 0,
+        invalidatedBefore: 0,
+        activationCount: 0,
+        evicted: this._tombstones.delete(key),
+        records: [],
+      };
+      this._headers.set(key, header);
+    }
+    const generation = ++this._generation;
+    const jobType = typeof (job as any).type === 'string' ? (job as any).type : via?.jobType;
+    const handle: ActivationHandle = {
+      registry: this,
+      jobKey: key,
+      jobType,
+      generation,
+      deadlineMs: parseDeadline((job as any).deadline),
+      requestSeq,
+      receivedSeq,
+      closed,
+    };
+    if (this._barrier.size > 0) handle.closed = true;
+    if (requestSeq <= this._lastUnrecordedSettledSeq) handle.closed = true;
+    if (this._unrecordedInFlight > 0 || this._unrecordedUnknown) handle.closed = true;
+    this._tryRetire(key);
+    const pending = this._pending.get(key);
+    if (pending) {
+      if (pending.updatesInFlight > 0 || pending.uncertain) handle.closed = true;
+      if (requestSeq <= pending.lastSettledSeq) handle.closed = true;
+    }
+    // Rule 7: overlapping activation requests delivering the same key are ambiguous in order.
+    const last = header.last;
+    if (last && requestSeq < last.receivedSeq) {
+      handle.closed = true;
+      last.handle.closed = true;
+    }
+    if (via === undefined) handle.closed = true;
+    header.generation = generation;
+    header.activationCount++;
+    header.last = { requestSeq, receivedSeq, handle };
+    header.records.push(handle);
+    this._recordOrder.add(handle);
+    this._recordCount++;
+    while (header.records.length > this._limits.maxRecordsPerKey) {
+      this._evictRecord(header.records[0], header);
+    }
+    while (this._recordCount > this._limits.maxRecords) {
+      const oldest = this._recordOrder.values().next().value as ActivationHandle | undefined;
+      if (!oldest) break;
+      const h = this._headers.get(oldest.jobKey);
+      if (h) this._evictRecord(oldest, h);
+      else {
+        this._recordOrder.delete(oldest);
+        this._recordCount--;
+      }
+    }
+    this._byObject.set(job, handle);
+    try {
+      Object.defineProperty(job, JOB_LEASE_HANDLE, {
+        value: handle,
+        enumerable: true, // copied by `{ ...job }` (enrichment)
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      /* frozen job object: the WeakMap still resolves it */
+    }
+    return handle;
+  }
+
+  private _removeRecord(handle: ActivationHandle, header: KeyHeader): boolean {
+    const i = header.records.indexOf(handle);
+    if (i < 0) return false;
+    header.records.splice(i, 1);
+    this._recordOrder.delete(handle);
+    this._recordCount--;
+    if (header.records.length === 0) this._emptyHeaders.add(handle.jobKey);
+    return true;
+  }
+
+  private _evictRecord(handle: ActivationHandle, header: KeyHeader): void {
+    if (this._removeRecord(handle, header)) header.evicted = true;
+  }
+
+  /** The activation settled (terminal command confirmed) or was dropped. */
+  release(handle: ActivationHandle | undefined): void {
+    if (!handle || handle.registry !== this || this._disposed) return;
+    const header = this._headers.get(handle.jobKey);
+    if (header) this._removeRecord(handle, header);
+    this._sweep();
+  }
+
+  /**
+   * A successful `completeJob`: the job is permanently removed, so an unknown-outcome timeout
+   * update can no longer apply to a later activation. Clears `uncertain` for the key only.
+   */
+  confirmRemoved(jobKey: unknown): void {
+    const key = normalizeJobKey(jobKey);
+    if (key === undefined) return;
+    const p = this._pending.get(key);
+    if (p) p.uncertain = false;
+    this._tryRetire(key);
+  }
+
+  // ------------------------------------------------------------------ timeout updates
+
+  /**
+   * Before an `updateJob` attempt that changes the timeout is sent: close every activation of
+   * the key known so far (sticky watermark) and count the attempt as in flight.
+   */
+  beginUpdate(jobKey: unknown): UpdateAttempt {
+    const key = normalizeJobKey(jobKey);
+    this._nextSeq();
+    if (this._disposed || key === undefined) {
+      // No key: affected set unknown → treat like an unrecorded update.
+      this._unrecordedInFlight++;
+      return { kind: 'unrecorded' };
+    }
+    const header = this._headers.get(key);
+    if (header) header.invalidatedBefore = header.generation;
+    let p = this._pending.get(key);
+    if (!p) {
+      if (this._pending.size >= this._limits.maxPending) {
+        // Bounded overflow mode: no new per-key records; barrier up; counted instead.
+        this._barrier.add('overflow');
+        this._unrecordedInFlight++;
+        return { kind: 'unrecorded', jobKey: key };
+      }
+      p = { updatesInFlight: 0, uncertain: false, lastSettledSeq: -1 };
+      this._pending.set(key, p);
+    }
+    p.updatesInFlight++;
+    return { kind: 'job', jobKey: key };
+  }
+
+  /** Before a batch update attempt that changes timeouts is sent: raise the barrier. */
+  beginBatch(): UpdateAttempt {
+    this._nextSeq();
+    this._pendingBatches++;
+    this._barrier.add('batch:pending');
+    return { kind: 'batch' };
+  }
+
+  /** An update attempt settled. `batchKey` is the created batch (batch attempts only). */
+  endUpdate(u: UpdateAttempt, outcome: AttemptOutcome, batchKey?: string): void {
+    const seq = this._nextSeq();
+    if (this._disposed) return;
+    if (u.kind === 'batch') {
+      this._pendingBatches--;
+      if (outcome === 'unknown') {
+        this._barrier.add('batch:unknown');
+      } else if (outcome === 'ok') {
+        if (batchKey !== undefined && this._batchCount < this._limits.maxBatches) {
+          this._batchCount++;
+          // Lowered only by the reset rule: completion polling is not implemented, so a
+          // created batch keeps unfenced retries closed for the registry's lifetime.
+          this._barrier.add(`batch:${batchKey}`);
+        } else {
+          this._barrier.add(batchKey === undefined ? 'batch:unknown' : 'batch:overflow');
+        }
+      }
+      // A definite rejection created no batch: nothing to keep up for it.
+      if (this._pendingBatches === 0) this._barrier.delete('batch:pending');
+      return;
+    }
+    if (u.kind === 'unrecorded') {
+      this._unrecordedInFlight--;
+      if (outcome === 'unknown') this._unrecordedUnknown = true;
+      else this._lastUnrecordedSettledSeq = seq;
+      this._maybeClearOverflow();
+      return;
+    }
+    const p = u.jobKey !== undefined ? this._pending.get(u.jobKey) : undefined;
+    if (!p) return;
+    p.updatesInFlight--;
+    if (outcome === 'unknown') p.uncertain = true;
+    else p.lastSettledSeq = seq;
+    this._tryRetire(u.jobKey!);
+  }
+
+  private _maybeClearOverflow(): void {
+    if (!this._barrier.has('overflow')) return;
+    if (this._unrecordedInFlight > 0 || this._unrecordedUnknown) return;
+    if (this._pending.size >= Math.floor(this._limits.maxPending * 0.9)) return;
+    this._barrier.delete('overflow');
+  }
+
+  /** Retire a pending invalidation once nothing it guards can still be affected. */
+  private _tryRetire(key: string): void {
+    const p = this._pending.get(key);
+    if (!p) return;
+    if (p.updatesInFlight > 0 || p.uncertain) return;
+    const header = this._headers.get(key);
+    const now = this._now();
+    if (header) {
+      for (const r of header.records) {
+        if (r.requestSeq <= p.lastSettledSeq) {
+          if (r.deadlineMs === undefined || r.deadlineMs > now) return;
+        }
+      }
+    }
+    for (const a of this._outstanding) {
+      if (a.seq <= p.lastSettledSeq) return;
+    }
+    this._pending.delete(key);
+    this._maybeClearOverflow();
+  }
+
+  // ------------------------------------------------------------------ queries
+
+  /** Any client-wide or per-type reason that fences every unfenced retry for `jobType`. */
+  private _typeFenced(jobType: string | undefined): boolean {
+    if (this._barrier.size > 0) return true;
+    if (this._lostOverflow) return true;
+    if (jobType === undefined) {
+      // Unknown type: any outstanding attempt or lost reason could concern it.
+      return this._outstanding.size > 0 || this._lostTypes.size > 0;
+    }
+    if (this._lostTypes.has(jobType)) return true;
+    for (const a of this._outstanding) {
+      if (a.jobType === undefined || a.jobType === jobType) return true;
+    }
+    return false;
+  }
+
+  /**
+   * True when an unfenced fail/error retry of this activation must stop: registry dropped,
+   * handle closed, record gone (released/evicted), superseded, invalidated, barrier up, or an
+   * outstanding activation attempt / `lost` reason for its job type. Never looks at deadlines.
+   */
+  isRetryFenced(handle: ActivationHandle | undefined): boolean {
+    if (!handle) return true;
+    const reg = handle.registry;
+    if (reg._disposed) return true;
+    reg._sweep();
+    if (handle.closed) return true;
+    const header = reg._headers.get(handle.jobKey);
+    if (!header?.records.includes(handle)) return true;
+    if (!header || header.generation !== handle.generation) return true;
+    if (handle.generation <= header.invalidatedBefore) return true;
+    const p = reg._pending.get(handle.jobKey);
+    if (p && (p.updatesInFlight > 0 || p.uncertain || handle.requestSeq <= p.lastSettledSeq)) {
+      return true;
+    }
+    return reg._typeFenced(handle.jobType);
+  }
+
+  /** Unknown-outcome path only: fence check plus a known deadline outside the margin. */
+  mayRetryUnfenced(handle: ActivationHandle | undefined, now: number, margin: number): boolean {
+    if (!handle || this.isRetryFenced(handle)) return false;
+    if (!(typeof margin === 'number' && Number.isFinite(margin) && margin >= 0)) return false;
+    if (handle.deadlineMs === undefined) return false;
+    return now < handle.deadlineMs - margin;
+  }
+
+  /**
+   * Fence decision for a call that carries only a bare `jobKey` (no activation handle):
+   * - `'untracked'`: never seen by this registry — the caller keeps today's behaviour for
+   *   proven-not-applied retries (compatibility path); unknown-outcome retries are refused.
+   * - `'fenced'`: tracked and not provably the single open activation, or history overflowed.
+   * - `'open'`: exactly one activation ever, still open and unfenced.
+   */
+  keyOnlyStatus(jobKey: unknown): 'untracked' | 'fenced' | 'open' {
+    if (this._disposed) return 'untracked';
+    this._sweep();
+    if (this._historyOverflow) return 'fenced';
+    const key = normalizeJobKey(jobKey);
+    if (key === undefined) return 'untracked';
+    const header = this._headers.get(key);
+    if (!header) {
+      if (this._tombstones.has(key) || this._pending.has(key)) return 'fenced';
+      return 'untracked';
+    }
+    if (header.activationCount !== 1 || header.evicted || header.records.length !== 1) {
+      return 'fenced';
+    }
+    return this.isRetryFenced(header.records[0]) ? 'fenced' : 'open';
+  }
+
+  // ------------------------------------------------------------------ memory bounds
+
+  /** Lazy sweep: expired records, then empty headers (tombstoned). */
+  private _sweep(force = false): void {
+    if (this._disposed) return;
+    const now = this._now();
+    // Throttled: a full pass is O(records). Deadlines are compared at check time anyway
+    // (cutoff), so a sweep up to SWEEP_INTERVAL_MS late only delays reclaiming memory.
+    if (!force && now - this._lastSweepAt < SWEEP_INTERVAL_MS && now >= this._lastSweepAt) {
+      this._sweepHeaders();
+      return;
+    }
+    this._lastSweepAt = now;
+    for (const r of [...this._recordOrder]) {
+      if (r.deadlineMs !== undefined && r.deadlineMs <= now) {
+        const h = this._headers.get(r.jobKey);
+        if (h) this._evictRecord(r, h);
+        else {
+          this._recordOrder.delete(r);
+          this._recordCount--;
+        }
+      }
+    }
+    this._sweepHeaders();
+  }
+
+  /** Reclaim headers with no records and no pending invalidation (tombstoned). */
+  private _sweepHeaders(): void {
+    if (this._emptyHeaders.size === 0) return;
+    for (const key of [...this._emptyHeaders]) {
+      const h = this._headers.get(key);
+      this._emptyHeaders.delete(key);
+      if (!h || h.records.length > 0) continue;
+      if (this._pending.has(key)) {
+        this._tryRetire(key);
+        if (this._pending.has(key)) {
+          this._emptyHeaders.add(key);
+          continue;
+        }
+      }
+      this._headers.delete(key);
+      this._tombstone(key);
+    }
+  }
+
+  private _dropOldestEmptyHeaders(): void {
+    for (const [key, h] of this._headers) {
+      if (this._headers.size < this._limits.maxHeaders) return;
+      if (h.records.length === 0 && !this._pending.has(key)) {
+        this._headers.delete(key);
+        this._tombstone(key);
+      }
+    }
+  }
+
+  private _tombstone(key: string): void {
+    if (this._tombstones.size >= this._limits.maxTombstones) {
+      // History lost: a swept key would look never-seen. Sticky until reset.
+      this._historyOverflow = true;
+      return;
+    }
+    this._tombstones.add(key);
+  }
+
+  /** Introspection for tests and diagnostics. @internal */
+  stats(): {
+    records: number;
+    headers: number;
+    pending: number;
+    tombstones: number;
+    barrier: string[];
+    lostTypes: string[];
+    lostOverflow: boolean;
+    historyOverflow: boolean;
+    outstanding: number;
+  } {
+    return {
+      records: this._recordCount,
+      headers: this._headers.size,
+      pending: this._pending.size,
+      tombstones: this._tombstones.size,
+      barrier: [...this._barrier],
+      lostTypes: [...this._lostTypes],
+      lostOverflow: this._lostOverflow,
+      historyOverflow: this._historyOverflow,
+      outstanding: this._outstanding.size,
+    };
+  }
+
+  /** Run a sweep now (tests). @internal */
+  sweepNow(): void {
+    this._sweep(true);
+  }
+}
+
+/** Resolve the activation handle a job object carries, whatever registry issued it. @internal */
+export function leaseHandleOf(job: unknown): ActivationHandle | undefined {
+  if (!job || typeof job !== 'object') return undefined;
+  const h = (job as any)[JOB_LEASE_HANDLE];
+  // Structural check (not `instanceof`) so importing this helper does not pull the
+  // registry class into bundles that only forward the handle (the Effect worker).
+  // The client re-checks `instanceof` before it trusts a handle.
+  return h && typeof h === 'object' && typeof h.registry?.isRetryFenced === 'function'
+    ? h
+    : undefined;
+}

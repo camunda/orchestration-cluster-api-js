@@ -519,13 +519,23 @@ export interface JobCommandRetryOptions extends Partial<JobCommandRetryConfig> {
 }
 
 /**
- * Internal key on per-call `jobCommandRetry` options: a live probe reporting that the job's
- * activation deadline went stale (its timeout was changed) while the command is outstanding.
+ * The job-lease registry's view of one job command (see jobLeaseRegistry.ts and
+ * docs/design/job-lease-tracking.md section 3.4).
  * @internal
  */
-export const JOB_DEADLINE_STALE_PROBE: unique symbol = Symbol.for(
-  '@camunda8/orchestration-cluster-api/jobDeadlineStaleProbe'
-);
+export interface JobCommandLease {
+  /** The key is known to the registry (an activation handle, or a tracked bare key). */
+  tracked: boolean;
+  /** The activation's deadline (epoch ms), when the call carries an activation handle. */
+  deadline?: number;
+  /**
+   * Fence check before EVERY unfenced fail/error retry (any policy, any error class):
+   * invalidated, superseded, closed, barrier, outstanding activation or `lost` for the type.
+   */
+  fenced(): boolean;
+  /** Unknown-outcome path only: fence check plus a known deadline outside the margin. */
+  mayRetryUnfenced(now: number, margin: number): boolean;
+}
 
 /**
  * Internal key on per-call `jobCommandRetry` options: the command was already sent once over
@@ -602,8 +612,12 @@ export interface JobCommandExecution {
   settings: JobCommandRetryConfig;
   /** The job's lease deadline (epoch ms or ISO string). */
   deadline?: number | string | null;
-  /** Live check: true once the job's timeout was changed, so `deadline` no longer applies. */
-  deadlineStale?: () => boolean;
+  /**
+   * The job-lease registry's view of this command. When present it decides unfenced
+   * fail/error retries (fence before every retry; activation-bound eligibility after an
+   * unknown outcome). Absent: only the explicit `deadline` bounds them (low-level callers).
+   */
+  lease?: JobCommandLease;
   /** Called when the command resolves without a successful ack (retry answered 404/409). */
   onNoAck?: () => void;
   /**
@@ -639,7 +653,16 @@ export async function executeJobCommandWithRetry<T>(
   const rand = () => (opts.random ?? liveRandom).next();
   const fenced = exec.body?.jobLeaseToken != null && exec.body.jobLeaseToken !== '';
   const jobKey = exec.body?.jobKey;
-  const deadline = deadlineMs(exec.deadline);
+  // The cutoff deadline is a property of the call: the earliest of the explicit per-call
+  // deadline and the activation's own deadline, when either is known.
+  const explicitDeadline = deadlineMs(exec.deadline);
+  const leaseDeadline = exec.lease?.deadline;
+  const deadline =
+    explicitDeadline === undefined
+      ? leaseDeadline
+      : leaseDeadline === undefined
+        ? explicitDeadline
+        : Math.min(explicitDeadline, leaseDeadline);
   const margin = exec.settings.leaseMarginMs;
   // A negative or non-finite margin would move the cutoff past the deadline: fail closed.
   const marginValid = typeof margin === 'number' && Number.isFinite(margin) && margin >= 0;
@@ -658,10 +681,11 @@ export async function executeJobCommandWithRetry<T>(
     ) {
       return false;
     }
-    if (exec.deadlineStale?.()) {
-      return false;
-    }
-    return clock.now() < deadline - margin;
+    const now = clock.now();
+    if (now >= deadline - margin) return false;
+    // The registry requires an activation-bound handle that is still latest and unfenced.
+    if (exec.lease && !exec.lease.mayRetryUnfenced(now, margin)) return false;
+    return true;
   };
   // Fence every retry to THIS activation. A fenced command re-sends the request body built
   // once per call, so every retry carries this activation's lease token and the broker
@@ -672,11 +696,10 @@ export async function executeJobCommandWithRetry<T>(
     // completeJob is exempt: issue #744 allows completion retries after activation expiry
     // (at-least-once; a late complete only finishes the job early).
     if (fenced || exec.opId === 'completeJob') return false;
-    // A changed timeout makes this activation's deadline unknown: the job may already have
-    // been re-activated, so fail closed and drop the unfenced retry. Checked before the
-    // missing-deadline return: a timeout changed before the command started leaves no
-    // deadline but still a stale probe.
-    if (exec.deadlineStale?.()) return true;
+    // The registry fences retries of a tracked activation once it may no longer hold the job
+    // (timeout changed, newer activation, barrier, outstanding/lost activation for the type).
+    // A never-seen bare key is not tracked: it keeps today's behaviour (compatibility path).
+    if (exec.lease?.tracked && exec.lease.fenced()) return true;
     if (deadline === undefined) return false;
     return clock.now() >= deadline - (marginValid ? margin : 0);
   };

@@ -150,6 +150,15 @@ function jobCommandOpt(opId: string): string {
     : '';
 }
 
+// Operations the job-lease registry hooks per HTTP attempt (activation registration,
+// timeout-change invalidation, batch barrier): see src/runtime/jobLeaseRegistry.ts.
+// Mirrors LEASE_TRACKED_OPERATIONS in src/runtime/jobLeaseRegistry.ts.
+const LEASE_TRACKED_OPS = new Set(['activateJobs', 'updateJob', 'updateJobsBatchOperation']);
+
+function leaseOpt(opId: string): string {
+  return LEASE_TRACKED_OPS.has(opId) ? ', lease: { input: arg }' : '';
+}
+
 function isExempt(opId: string): boolean {
   // Exempt operations: job completion / failure / throwing BPMN error (names sanitized already),
   // and the probe operations that deliver a probe's answer. createProbe holds its permit until a
@@ -652,7 +661,7 @@ export type ${o.opId}Consistency = {
       } else {
         // Inject HTTP retry wrapper
         methods.push(
-          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)} });`
+          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)}${leaseOpt(o.originalOpId)} });`
         );
       }
     } else {
@@ -721,7 +730,7 @@ export type ${o.opId}Consistency = {
         methods.push('      return invoke();');
       } else {
         methods.push(
-          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)} });`
+          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)}${leaseOpt(o.originalOpId)} });`
         );
       }
     }

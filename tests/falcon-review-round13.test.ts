@@ -117,7 +117,7 @@ describe('a 429/503 Falcon ack makes the REST resend a retry', () => {
   );
 
   it.each(['failJob', 'throwJobError'])(
-    '%s: an unfenced resend with a stale deadline is not sent',
+    '%s: an unfenced resend of a fenced activation is not sent',
     async (opId) => {
       const op = vi.fn(async () => 'sent');
       await expect(
@@ -127,7 +127,12 @@ describe('a 429/503 Falcon ack makes the REST resend a retry', () => {
             opId,
             body: { jobKey: '1' },
             settings,
-            deadlineStale: () => true,
+            lease: {
+              tracked: true,
+              deadline: Date.now() + 60_000,
+              fenced: () => true,
+              mayRetryUnfenced: () => false,
+            },
             priorAttempt: prior(),
           },
           policy
