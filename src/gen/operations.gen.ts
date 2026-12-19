@@ -1530,7 +1530,7 @@ export function activateJobs(core: CamundaCore, arg: any, options?: OperationOpt
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'activateJobs', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path } } });
+    return rt._invokeWithRetry(() => call(), { opId: 'activateJobs', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path }, signal } });
   });
 }
 
@@ -18674,7 +18674,7 @@ export function updateJob(core: CamundaCore, arg: any, options?: OperationOption
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'updateJob', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path } } });
+    return rt._invokeWithRetry(() => call(), { opId: 'updateJob', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path }, signal } });
   });
 }
 
@@ -18740,7 +18740,7 @@ export function updateJobsBatchOperation(core: CamundaCore, arg: any, options?: 
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'updateJobsBatchOperation', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path } } });
+    return rt._invokeWithRetry(() => call(), { opId: 'updateJobsBatchOperation', exempt: false, retryOverride: options?.retry, lease: { input: { ...envelope.body, ...envelope.path }, signal } });
   });
 }
 
