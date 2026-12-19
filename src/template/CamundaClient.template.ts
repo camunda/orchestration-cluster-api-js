@@ -129,6 +129,8 @@ export class CamundaClientBase extends CamundaCore {
    * Independent of `CAMUNDA_WORKER_TRANSPORT` (which governs job workers). Never rejects for a
    * server without Falcon: check `stream.transport` and fall back to your own `activateJobs`
    * loop when it is `'unavailable'`. Closed by {@link stopAllWorkers} or `stream.close()`.
+   *
+   * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
    */
   openJobStream(
     options?: OpenJobStreamOptions

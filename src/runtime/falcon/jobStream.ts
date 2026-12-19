@@ -24,10 +24,16 @@ import type { FalconTransport, JobFrame, Subscription } from './transport';
  * What a {@link JobStream} runs on: `'falcon'` (one Nano Falcon WebSocket) or `'unavailable'`
  * (the server offers no Falcon endpoint, or the connection could not be made). On
  * `'unavailable'` a host keeps its own REST activation loop (`activateJobs`).
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
  */
 export type JobStreamTransport = 'falcon' | 'unavailable';
 
-/** Options for {@link JobStream.subscribe}. */
+/**
+ * Options for {@link JobStream.subscribe}.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export interface JobStreamSubscribeOptions<Job = any> {
   /** The job type to receive. One subscription per job type per stream. */
   type: string;
@@ -52,7 +58,11 @@ export interface JobStreamSubscribeOptions<Job = any> {
   onJob?: (job: Job) => void;
 }
 
-/** One job-type subscription on a {@link JobStream}. */
+/**
+ * One job-type subscription on a {@link JobStream}.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export interface JobSubscription<Job = any> extends AsyncIterable<Job> {
   /** The subscribed job type. */
   readonly type: string;
@@ -86,6 +96,8 @@ export interface JobSubscription<Job = any> extends AsyncIterable<Job> {
  * `client.openJobStream()`. Job commands (complete / fail / error) go over the same socket where
  * the frame can carry them, with the same 429/503 → REST and outcome-unknown rules as
  * `createJobWorker`.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
  */
 export interface JobStream<Job = any> {
   /** `'falcon'` when connected; `'unavailable'` when the host should use its own REST loop. */
@@ -102,7 +114,11 @@ export interface JobStream<Job = any> {
   close(): void;
 }
 
-/** Options for `client.openJobStream()`. */
+/**
+ * Options for `client.openJobStream()`.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export interface OpenJobStreamOptions {
   /** Bound (ms) on the connect + handshake (default: `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS`). */
   connectTimeoutMs?: number;

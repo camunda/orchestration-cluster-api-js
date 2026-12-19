@@ -364,6 +364,8 @@ export class JobWorker {
    * The transport this worker uses to receive jobs: `'rest'` (activateJobs long
    * polling) or `'falcon'` (jobs pushed over Nano's Falcon WebSocket protocol).
    * `'pending'` while `CAMUNDA_WORKER_TRANSPORT=auto|falcon` selection is in flight.
+   *
+   * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
    */
   get transport(): WorkerTransportKind {
     return this._transportKind;
