@@ -211,7 +211,9 @@ const FN = {
   // 220 KB: cancellable activation gate waits and the unknown-settlement warning (#1025 review)
   // took it to ~219.1 KB (224,389 B).
   // 223 KB: #1025 merged with #1013/#1085/#1095 took it to ~222.6 KB (227,926 B).
-  coreBudget: 223 * 1024,
+  // 224 KB: the review round 14 lease-registry fixes (#1025: header cap, parked pinned
+  // headers, stream retirement) took it to ~223.0 KB (228,381 B).
+  coreBudget: 224 * 1024,
   opBudget: 96 * 1024,
 };
 
