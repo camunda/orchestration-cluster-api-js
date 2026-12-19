@@ -1135,7 +1135,9 @@ export function falconCommandClient<C extends object>(
   ): Promise<unknown> => {
     // The registry the command was issued under, read before awaiting the acknowledgement:
     // a reconfigure while it is pending must not settle bookkeeping in the new registry.
-    const issuingRegistry = rest._leaseRegistry;
+    // A handle-less command on an adapter whose endpoint moved went to the OLD cluster: the
+    // current registry belongs to another cluster, so no handle-less bookkeeping applies.
+    const issuingRegistry = endpointMoved() ? undefined : rest._leaseRegistry;
     let res: { status: number; body: unknown };
     try {
       res = await ack;

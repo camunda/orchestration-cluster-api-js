@@ -157,8 +157,11 @@ function parseDeadline(d: unknown): number | undefined {
 
 /** One normalization point for job keys (`bigint`, string, branded). @internal */
 export function normalizeJobKey(k: unknown): string | undefined {
-  if (k === undefined || k === null || k === '') return undefined;
-  return String(k);
+  // Only scalar key shapes identify a job: an object/array (unvalidated response) does not.
+  if (typeof k === 'bigint') return String(k);
+  if (typeof k === 'number') return Number.isFinite(k) ? String(k) : undefined;
+  if (typeof k !== 'string' || k.trim() === '') return undefined;
+  return k;
 }
 
 /**
