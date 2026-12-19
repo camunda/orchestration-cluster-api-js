@@ -325,16 +325,17 @@ describe('CAMUNDA_WORKER_TRANSPORT', () => {
 });
 
 describe('Falcon worker contracts (review round 2)', () => {
-  it('auto: a withLease worker stays on REST against a Nano that does not advertise leases', async () => {
-    // nanoTopology carries no version: lease support cannot be shown, so withLease is never sent.
+  it('auto: a withLease worker uses Falcon against a Nano that advertises falconPath (issue #1084)', async () => {
+    // nanoTopology carries falconPath but no capabilities: falconPath alone implies leases.
     const { c, calls, releaseProbe } = client('auto', nanoTopology);
     releaseProbe();
     const w = c.createJobWorker({ jobType: 'a', withLease: true, jobHandler: (j) => j.complete() });
     const ws = await FakeWebSocket.next();
     ws.serverSend({ type: 'welcome' });
-    await vi.waitFor(() => expect(w.transport).toBe('rest'));
-    await vi.waitFor(() => expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(true));
-    expect(ws.sentOfType('subscribe')).toHaveLength(0);
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
+    expect(ws.sentOfType('subscribe')[0]).toMatchObject({ withLease: true });
+    expect(w.transport).toBe('falcon');
+    expect(calls.some((u) => u.endsWith('/jobs/activation'))).toBe(false);
     c.stopAllWorkers();
   });
 

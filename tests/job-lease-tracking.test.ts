@@ -330,7 +330,7 @@ describe('lease tracking: each transport (Promise worker)', () => {
 
   const topology = {
     brokers: [],
-    nano: { engine: 'nanobpmn', version: '0.23.0', falconPath: '/falcon', capabilities: [] },
+    nano: { engine: 'nanobpmn', version: '0.23.0', falconPath: '/falcon' },
   };
 
   for (const transport of ['rest', 'falcon'] as const) {
