@@ -9,9 +9,10 @@
 // shares one redaction path (#1013).
 // `CamundaCore` only wires it up: `wrapFetch` (outermost fetch layer), `redactError`,
 // `knownSecrets` (fed to the output redactor), and `recordRequest` / `recordLookup`.
-import { redactErrorChain } from './errorChainRedaction';
+
 import { basicCredentialVariants } from './basicCredentials';
-import { createRedactor, MIN_REDACT_INPUT, REDACTED, redactDeep } from './secretRedaction';
+import { redactErrorChain } from './errorChainRedaction';
+import { createRedactor, MIN_REDACT_INPUT, REDACTED } from './secretRedaction';
 
 export class ProviderRedaction {
   readonly #redactor: () => (t: string) => string;
@@ -284,8 +285,7 @@ export class ProviderRedaction {
               ProviderRedaction.#closeByteStream(c);
             } catch (e) {
               // Keep the status (retry / not-found classification): the body read rejects instead.
-              if (reader !== undefined)
-                c.error(redactErrorChain(e, red ?? settle(h)));
+              if (reader !== undefined) c.error(redactErrorChain(e, red ?? settle(h)));
             } finally {
               reader = undefined;
               held = undefined;
