@@ -1051,6 +1051,15 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => {
   return typeof (v as { toJSON?: unknown }).toJSON !== 'function';
 };
 
+/**
+ * A plain JSON array: prototype `Array.prototype` and no `toJSON()` (own or inherited), so it
+ * serializes over REST exactly as its elements; anything else is left UNMAPPED for REST.
+ */
+const isPlainArray = (v: unknown): v is unknown[] =>
+  Array.isArray(v) &&
+  Object.getPrototypeOf(v) === Array.prototype &&
+  typeof (v as { toJSON?: unknown }).toJSON !== 'function';
+
 /** Signed 32-bit integer (the engine's `i32`). */
 const isInt32 = (v: unknown): boolean =>
   Number.isInteger(v) && (v as number) >= -2147483648 && (v as number) <= 2147483647;
@@ -1074,6 +1083,7 @@ export function toEngineValue(v: unknown): Mapped<Json | string> {
     return { Double: v };
   }
   if (Array.isArray(v)) {
+    if (!isPlainArray(v)) return UNMAPPED;
     const list: unknown[] = [];
     for (const item of v) {
       const m = toEngineValue(item);
@@ -1135,7 +1145,7 @@ export function mapJobResult(result: unknown): Mapped<CompleteJobFields> {
           k === 'priority'
             ? isInt32(v)
             : k === 'candidateUsers' || k === 'candidateGroups'
-              ? Array.isArray(v) && v.every((x) => typeof x === 'string')
+              ? isPlainArray(v) && v.every((x) => typeof x === 'string')
               : typeof v === 'string';
         if (!ok) return UNMAPPED;
         corrections[names[k]] = v;

@@ -284,6 +284,22 @@ describe('wire-shape helpers', () => {
     });
   });
 
+  it('arrays with serialization hooks or a foreign prototype go over REST', () => {
+    const own = Object.assign([1], { toJSON: () => ['serialized'] });
+    expect(typeof toEngineValue(own)).toBe('symbol');
+    expect(typeof toEngineValue({ a: own })).toBe('symbol');
+    class MyArr extends Array<number> {
+      toJSON() {
+        return ['serialized'];
+      }
+    }
+    expect(typeof toEngineValue(MyArr.from([1]))).toBe('symbol');
+    expect(typeof mapJobResult({ type: 'userTask', corrections: { candidateUsers: own } })).toBe(
+      'symbol'
+    );
+    expect(toEngineValue([1])).toEqual({ List: [{ Int: 1 }] });
+  });
+
   it('toEngineValue keeps a variable named __proto__ as an own key', () => {
     const v = toEngineValue(JSON.parse('{"__proto__":{"kept":"value"}}')) as any;
     expect(Object.keys(v.Map)).toEqual(['__proto__']);
