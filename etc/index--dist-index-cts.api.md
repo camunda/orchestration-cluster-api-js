@@ -14880,11 +14880,19 @@ export type ProcessInstanceCreationInstructionByVersionTag = ProcessInstanceCrea
 // @public (undocumented)
 export type ProcessInstanceCreationRuntimeInstruction = ({
     type: 'TERMINATE_PROCESS_INSTANCE';
-} & ProcessInstanceCreationTerminateInstruction);
+} & ProcessInstanceCreationTerminateInstruction) | ({
+    type: 'STUB_CALL_ACTIVITIES';
+} & ProcessInstanceCreationStubCallActivitiesInstruction);
 
 // @public (undocumented)
 export type ProcessInstanceCreationStartInstruction = {
     elementId: ElementId;
+};
+
+// @public
+export type ProcessInstanceCreationStubCallActivitiesInstruction = {
+    type: string;
+    processDefinitionIds: Array<ProcessDefinitionId>;
 };
 
 // @public
@@ -19563,7 +19571,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:2ba4b2e67922b7989d24c165338dac444efc57bff910ff3dc4effae832b64b94";
+export const SPEC_HASH: "sha256:cfb7ef9b5a5556b9776784cd6c2812de08181618e5f51d42dd9826e80fac8599";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.cts
 //

@@ -14777,15 +14777,24 @@ type ProcessInstanceCreationInstructionByVersionTag = ProcessInstanceCreationIns
 };
 
 // Warning: (ae-forgotten-export) The symbol "ProcessInstanceCreationTerminateInstruction" needs to be exported by the entry point index.d.cts
+// Warning: (ae-forgotten-export) The symbol "ProcessInstanceCreationStubCallActivitiesInstruction" needs to be exported by the entry point index.d.cts
 //
 // @public (undocumented)
 type ProcessInstanceCreationRuntimeInstruction = ({
     type: 'TERMINATE_PROCESS_INSTANCE';
-} & ProcessInstanceCreationTerminateInstruction);
+} & ProcessInstanceCreationTerminateInstruction) | ({
+    type: 'STUB_CALL_ACTIVITIES';
+} & ProcessInstanceCreationStubCallActivitiesInstruction);
 
 // @public (undocumented)
 type ProcessInstanceCreationStartInstruction = {
     elementId: ElementId;
+};
+
+// @public
+type ProcessInstanceCreationStubCallActivitiesInstruction = {
+    type: string;
+    processDefinitionIds: Array<ProcessDefinitionId>;
 };
 
 // @public
