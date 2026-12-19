@@ -110,7 +110,7 @@ describe('per-activation binding', () => {
     const ws = await subscribed(w);
     ws.serverSend({ type: 'job', job: { jobKey: '7', type: 'a', processInstanceKey: '1' } });
     await vi.waitFor(() => expect((w as any)._activation.inFlight).toBe(1));
-    c.configure({ config: { ...config, CAMUNDA_DEFAULT_TENANT_ID: '<default>x' } } as any);
+    c.configure({ config: { ...config, CAMUNDA_SDK_VALIDATION: 'req:none,res:strict' } } as any);
     ws.serverSend({ type: 'job', job: { jobKey: '8', type: 'a', processInstanceKey: '1' } });
     await vi.waitFor(() => expect(w.transport).toBe('rest'));
     release();
@@ -131,7 +131,7 @@ describe('per-activation binding', () => {
     const ws = await subscribed(w);
     ws.serverSend({ type: 'job', job: { jobKey: '7', type: 'a', processInstanceKey: '1' } });
     await vi.waitFor(() => expect(ws.sentOfType('completeJob')).toHaveLength(1));
-    c.configure({ config: { ...config, CAMUNDA_DEFAULT_TENANT_ID: 'other' } } as any);
+    c.configure({ config: { ...config, CAMUNDA_SDK_VALIDATION: 'req:none,res:strict' } } as any);
     ws.serverSend({ type: 'job', job: { jobKey: '8', type: 'a', processInstanceKey: '1' } });
     await vi.waitFor(() => expect(w.transport).toBe('rest'));
     release();

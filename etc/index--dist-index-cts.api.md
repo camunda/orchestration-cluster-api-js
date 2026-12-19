@@ -12890,6 +12890,8 @@ export interface JobStreamSubscribeOptions<Job = any> {
     credits?: number;
     fetchVariable?: string[];
     onJob?: (job: Job) => void;
+    tenantFilter?: TenantFilterEnum;
+    tenantIds?: string[];
     timeout?: number;
     type: string;
     withLease?: boolean;
