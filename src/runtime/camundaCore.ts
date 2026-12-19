@@ -197,6 +197,21 @@ export interface CamundaOptions {
 }
 
 /**
+ * Deep copy of an outgoing request payload, so the SDK owns what it sends and tracks.
+ * Falls back to a JSON round trip (what the wire carries anyway) for values
+ * `structuredClone` rejects, e.g. functions. Issue #1025.
+ * @internal
+ */
+export function _snapshotPayload<T>(body: T): T {
+  if (body === null || typeof body !== 'object') return body;
+  try {
+    return structuredClone(body);
+  } catch {
+    return JSON.parse(JSON.stringify(body)) as T;
+  }
+}
+
+/**
  * Decide, per union variant, whether the body being sent accepts an optional
  * `tenantId` that the default tenant should be injected into. The generator
  * emits, per operation, the sorted list of required-property names for each
