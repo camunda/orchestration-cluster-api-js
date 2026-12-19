@@ -570,6 +570,16 @@ class FalconJobSubscription implements JobSubscription {
       this.log.warn('falcon.stream.leaseRegister.error', e);
     }
     if (this.ended) return;
+    if (this.leaseReg && this.leases() !== this.leaseReg) {
+      // configure() switched the endpoint since subscribe: this frame came from the old
+      // endpoint, but its handle would be bookkept on the new endpoint's registry, so an
+      // acknowledgement could clear uncertainty for an unrelated job there. Never deliver it;
+      // it is left to time out and be re-activated.
+      this.log.warn(
+        `falcon.stream.endpointChanged: job ${raw.jobKey} of type '${this.type}' left to time out`
+      );
+      return;
+    }
     const jobLeaseToken =
       raw.jobLeaseToken ?? (typeof raw.leaseToken === 'string' ? raw.leaseToken : undefined);
     if (this.opts.withLease && (typeof jobLeaseToken !== 'string' || jobLeaseToken === '')) {

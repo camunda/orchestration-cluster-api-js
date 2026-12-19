@@ -830,6 +830,12 @@ export class CamundaCore {
     // Bound to the registry of the endpoint the generated operation captured: a later
     // configure() must not redirect this call's gate waits or bookkeeping to another registry.
     const reg = this._leaseRegistry;
+    // Lease metadata is snapshotted from the input once, like the request the generated
+    // operation builds: a caller mutating `input` during a retry backoff must not redirect
+    // the bookkeeping to another key or type than the one every attempt actually targets.
+    const jobType = typeof input?.type === 'string' ? input.type : undefined;
+    const jobKey = input?.jobKey;
+    const changesTimeout = input?.changeset?.timeout != null;
     // "Not sent" needs positive evidence (a pre-send failure or a pre-send transport code): an
     // error raised after a response arrived (validation, enrichment) carries no send tag and
     // would otherwise look unsent.
@@ -837,7 +843,6 @@ export class CamundaCore {
       activationOutcome(e, wasPreSendError(e) || (isProvablyUnsent(e) && isRequestNotSentError(e)));
     if (opId === 'activateJobs') {
       return async () => {
-        const jobType = typeof input?.type === 'string' ? input.type : undefined;
         // Rule 9 send gate: never send a poll for a type while an unfenced retry for it is in
         // flight. Re-checked after every wake; the activation begins synchronously after.
         for (let w = reg.sendGateWait(jobType); w; ) {
@@ -864,10 +869,10 @@ export class CamundaCore {
         }
       };
     }
-    if (input?.changeset?.timeout == null) return op;
+    if (!changesTimeout) return op;
     if (opId === 'updateJob') {
       return async () => {
-        const u = reg.beginUpdate(input?.jobKey);
+        const u = reg.beginUpdate(jobKey);
         try {
           const r = await op();
           reg.endUpdate(u, 'ok');
@@ -1051,9 +1056,12 @@ export class CamundaCore {
       };
     }
     const jobKey = body?.jobKey;
-    // Resolved against the CURRENT registry at every fence check, never snapshotted: a key
-    // unseen when the command started can be activated and invalidated during a backoff.
-    const live = () => this._leaseRegistry.keyOnlyStatus(jobKey);
+    // Bound to the registry of the endpoint the command targets (captured with the request),
+    // but resolved LIVE within it at every fence check: a key unseen when the command started
+    // can be activated and invalidated during a backoff. A configure() that disposes the
+    // issuing registry fails closed (fenced): its invalidations can no longer be observed.
+    const reg = this._leaseRegistry;
+    const live = () => (reg.disposed ? 'fenced' : reg.keyOnlyStatus(jobKey));
     return {
       // A never-seen key keeps today's proven-not-applied retries (compatibility path).
       get tracked() {
@@ -1061,10 +1069,7 @@ export class CamundaCore {
       },
       fenced: () => live() === 'fenced',
       // A tracked bare key gates its latest registration's type (unknown type: every type).
-      armSendGate: (cutoff) => {
-        const r = this._leaseRegistry;
-        return r.armSendGate(jobKey, r.keyJobType(jobKey).jobType, cutoff);
-      },
+      armSendGate: (cutoff) => reg.armSendGate(jobKey, reg.keyJobType(jobKey).jobType, cutoff),
       // Unknown-outcome retries need an activation-bound handle.
       mayRetryUnfenced: () => false,
       release: () => {},
