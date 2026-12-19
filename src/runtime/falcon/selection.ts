@@ -49,24 +49,6 @@ export interface NanoInfo {
   engine: string;
   version?: string;
   falconPath: string;
-  /** Explicit protocol capabilities the gateway advertises (`nano.capabilities`). */
-  capabilities?: string[];
-}
-
-/**
- * The capability a Nano gateway lists in `nano.capabilities` on `/v2/topology` when its Falcon
- * protocol carries leases: `subscribe.withLease`, and `jobLeaseToken` on pushed jobs and on
- * completeJob/failJob/throwError.
- */
-export const FALCON_LEASE_CAPABILITY = 'falconLease';
-
-/**
- * Whether a Nano gateway supports leased activation over Falcon. Decided only from the explicit
- * capability it advertises, never inferred from its version string (dev, snapshot and prerelease
- * builds do not order reliably). Unknown means unsupported, so `withLease` is never sent blind.
- */
-export function nanoSupportsFalconLease(nano: NanoInfo | null | undefined): boolean {
-  return nano?.capabilities?.includes(FALCON_LEASE_CAPABILITY) === true;
 }
 
 /** The client surface selection needs (kept structural to avoid a dependency on the generated client). */
@@ -314,9 +296,6 @@ export async function detectNano(
         engine: String(nano.engine ?? 'nanobpmn'),
         version: nano.version ? String(nano.version) : undefined,
         falconPath: nano.falconPath,
-        capabilities: Array.isArray(nano.capabilities)
-          ? nano.capabilities.filter((c: unknown): c is string => typeof c === 'string')
-          : undefined,
       };
     }
     return null;
@@ -494,7 +473,9 @@ async function select(
   let leaseSupport: Promise<boolean> | undefined;
   const leaseSupportOf = (): Promise<boolean> => {
     leaseSupport ??= (async () => {
-      if (probed !== undefined) return nanoSupportsFalconLease(probed);
+      // A gateway advertising `nano.falconPath` supports leased activation over Falcon (no separate
+      // capability flag); `probed` is set only when it did.
+      if (probed !== undefined) return true;
       // After shutdown (or supersession) no topology request may be issued.
       if (entry.closed || entry.retired || endpointChanged()) return false;
       const probeHeaders = await within(
@@ -511,7 +492,7 @@ async function select(
         PROBE_TIMEOUT_MS,
         entry.abort.signal
       );
-      return !entry.closed && !entry.retired && !endpointChanged() && nanoSupportsFalconLease(nano);
+      return !entry.closed && !entry.retired && !endpointChanged() && nano !== null;
     })().catch(() => false);
     return leaseSupport;
   };

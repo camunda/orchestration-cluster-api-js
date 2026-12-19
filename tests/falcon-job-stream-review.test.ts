@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
-import { FALCON_LEASE_CAPABILITY } from '../src/runtime/falcon/selection';
 import { bounded, FakeWebSocket } from './falcon-fake-ws';
 
 /**
@@ -16,7 +15,7 @@ const urlOf = (input: unknown): string =>
   typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
 const topology = {
   brokers: [],
-  nano: { engine: 'nanobpmn', falconPath: '/falcon', capabilities: [FALCON_LEASE_CAPABILITY] },
+  nano: { engine: 'nanobpmn', falconPath: '/falcon' },
 };
 
 function client() {

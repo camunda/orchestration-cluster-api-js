@@ -15,7 +15,6 @@ import {
 } from './authBackoff';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
-  FALCON_LEASE_CAPABILITY,
   type FalconWorkerTransportSelection,
   falconSelectionKey,
   selectWorkerTransport,
@@ -433,7 +432,7 @@ export class JobWorker {
       if (!leases) {
         if (workerTransportMode(this._client) === 'falcon') {
           throw new Error(
-            `withLease: true needs a Nano server that supports leased activation over Falcon (the "${FALCON_LEASE_CAPABILITY}" capability on /v2/topology), and this server does not advertise it (CAMUNDA_WORKER_TRANSPORT=falcon); upgrade the server, or use auto or rest`
+            `withLease: true needs a Nano server that supports leased activation over Falcon (advertised by \`nano.falconPath\` on /v2/topology), and this server does not advertise it (CAMUNDA_WORKER_TRANSPORT=falcon); upgrade the server, or use auto or rest`
           );
         }
         this._falconKey = undefined;
