@@ -282,12 +282,16 @@ export const SCHEMA = {
     type: 'enum',
     choices: ['rest', 'auto', 'falcon'] as const,
     default: 'rest',
-    doc: 'Job worker transport: rest, falcon, or auto (falcon if offered).',
+    doc: 'Experimental, for internal testing only. Job worker transport: rest, falcon, or auto (falcon if offered).',
+    // Experimental, internal testing only: left out of the generated CONFIG_REFERENCE.
+    internal: true,
   },
   CAMUNDA_FALCON_CONNECT_TIMEOUT_MS: {
     type: 'int',
     default: 30000,
-    doc: 'Timeout in ms for one Falcon connect/handshake attempt; failures retry with backoff.',
+    doc: 'Experimental, for internal testing only. Timeout in ms for one Falcon connect/handshake attempt; failures retry with backoff.',
+    // Experimental, internal testing only: left out of the generated CONFIG_REFERENCE.
+    internal: true,
   },
   CAMUNDA_WORKER_STARTUP_JITTER_MAX_SECONDS: {
     type: 'int',

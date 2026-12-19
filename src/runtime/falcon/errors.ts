@@ -7,6 +7,8 @@
  * requires (a `commandResult` with no `status`, an `instanceCompleted` with no
  * `processInstanceKey`). Such a frame signals an engine or protocol fault, so it
  * is surfaced instead of being defaulted to a benign-looking value.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
  */
 export class MalformedFrameError extends Error {
   constructor(
@@ -25,6 +27,8 @@ export class MalformedFrameError extends Error {
  * server withholding submission credits, so treat this as "the server is
  * backpressured": back off, do not retry in a tight loop. The create was never
  * sent, so its outcome is not uncertain: retrying cannot create a duplicate.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
  */
 export class SubmissionTimeoutError extends Error {
   constructor(readonly timeoutMs: number) {
@@ -41,6 +45,8 @@ export class SubmissionTimeoutError extends Error {
  * because a proxy blackholes the upgrade or the gateway is busy. With
  * `CAMUNDA_WORKER_TRANSPORT=falcon` the connect is retried with backoff; with `auto`
  * the worker falls back to REST while Falcon is re-probed in the background.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
  */
 export class ConnectTimeoutError extends Error {
   constructor(readonly timeoutMs: number) {
@@ -55,6 +61,8 @@ export class ConnectTimeoutError extends Error {
  * Thrown when the Falcon transport is selected but no WebSocket implementation
  * is available: the runtime has no global `WebSocket` (Node.js < 22) and the
  * optional peer dependency `ws` is not installed.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
  */
 export class FalconUnavailableError extends Error {
   constructor(readonly reason: string) {

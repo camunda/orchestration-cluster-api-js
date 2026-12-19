@@ -10,10 +10,18 @@ import { isSecretLike, secretDigest } from '../secret';
 import type { CamundaConfig } from '../unifiedConfiguration';
 import type { FalconTransport } from './transport';
 
-/** Job-worker transport mode (`CAMUNDA_WORKER_TRANSPORT`). */
+/**
+ * Job-worker transport mode (`CAMUNDA_WORKER_TRANSPORT`).
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 
-/** The transport a job worker actually uses; `'pending'` until selection has completed. */
+/**
+ * The transport a job worker actually uses; `'pending'` until selection has completed.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 
 export interface FalconWorkerTransportSelection {
