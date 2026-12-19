@@ -216,6 +216,11 @@ export class JobLeaseRegistry {
   ) => void;
   /** Headers whose last record went away (candidates for reclaim). */
   private readonly _emptyHeaders = new Set<string>();
+  /**
+   * Empty headers kept only by a pending invalidation. Parked here instead of in
+   * `_emptyHeaders` so sweeps never rescan them; moved back when the pending entry retires.
+   */
+  private readonly _pinnedEmpty = new Set<string>();
   private _lastSweepAt = Number.NEGATIVE_INFINITY;
 
   private readonly _pending = new Map<string, PendingInvalidation>();
@@ -269,6 +274,8 @@ export class JobLeaseRegistry {
     this._lostTypes.clear();
     this._tombstones.clear();
     this._retireOnSettle.clear();
+    this._emptyHeaders.clear();
+    this._pinnedEmpty.clear();
     for (const g of this._gates) {
       g.done = true;
       g.cancelTimer?.();
@@ -394,8 +401,26 @@ export class JobLeaseRegistry {
     if (!header) {
       if (this._headers.size >= this._limits.maxHeaders) {
         this._dropOldestEmptyHeaders();
-        // Past the header cap the registration is closed (fail closed).
-        if (this._headers.size >= this._limits.maxHeaders) closed = true;
+        if (this._headers.size >= this._limits.maxHeaders) {
+          // No header slot: register closed (fail closed) WITHOUT allocating a header, so the
+          // cap holds. The key's history is not kept, so record it as dropped history: bare-key
+          // checks fence (historyOverflow) and older overlapping requests register closed.
+          this._historyOverflow = true;
+          if (receivedSeq > this._droppedHistorySeq) this._droppedHistorySeq = receivedSeq;
+          const jobType = typeof (job as any).type === 'string' ? (job as any).type : via?.jobType;
+          const capped: ActivationHandle = {
+            registry: this,
+            jobKey: key,
+            jobType,
+            generation: ++this._generation,
+            deadlineMs: parseDeadline((job as any).deadline),
+            requestSeq,
+            receivedSeq,
+            closed: true,
+          };
+          this._attach(job, capped);
+          return capped;
+        }
       }
       const tomb = this._tombstones.get(key);
       if (tomb !== undefined) this._tombstones.delete(key);
@@ -613,13 +638,16 @@ export class JobLeaseRegistry {
       }
     }
     for (const a of this._outstanding) {
-      if (a.seq <= p.lastSettledSeq) {
+      // Open streams are excluded: their deliveries are fenced while outstanding and by the
+      // sticky `lost` reason after closure, so they need not hold pending invalidations.
+      if (!a.stream && a.seq <= p.lastSettledSeq) {
         this._retireOnSettle.add(key);
         return;
       }
     }
     this._pending.delete(key);
     this._retireOnSettle.delete(key);
+    if (this._pinnedEmpty.delete(key)) this._emptyHeaders.add(key);
     this._maybeClearOverflow();
   }
 
@@ -805,7 +833,8 @@ export class JobLeaseRegistry {
       if (this._pending.has(key)) {
         this._tryRetire(key);
         if (this._pending.has(key)) {
-          this._emptyHeaders.add(key);
+          // Revisited only when its pending state changes (_tryRetire), not on every sweep.
+          this._pinnedEmpty.add(key);
           continue;
         }
       }
@@ -824,8 +853,11 @@ export class JobLeaseRegistry {
         this._emptyHeaders.delete(key);
         continue;
       }
-      if (this._pending.has(key)) continue;
       this._emptyHeaders.delete(key);
+      if (this._pending.has(key)) {
+        this._pinnedEmpty.add(key);
+        continue;
+      }
       this._headers.delete(key);
       this._tombstone(key, h);
     }
