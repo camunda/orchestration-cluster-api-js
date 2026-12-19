@@ -794,10 +794,11 @@ export class CamundaCore {
 
   /** Reset rule: a new registry only when the normalized cluster address changes. */
   private _resetLeaseRegistryIfAddressChanged(): void {
-    const addr = String(this._config.restAddress ?? '')
-      .trim()
-      .replace(/\/+$/, '')
-      .toLowerCase();
+    const raw = String(this._config.restAddress ?? '').trim();
+    // Linear-time trailing-slash trim (a /\/+$/ regex is polynomial on long '/' runs).
+    let end = raw.length;
+    while (end > 0 && raw.charCodeAt(end - 1) === 47 /* '/' */) end--;
+    const addr = raw.slice(0, end).toLowerCase();
     if (this._leaseRegistry && this._leaseAddress === addr) return;
     this._leaseRegistry?.dispose();
     this._leaseAddress = addr;
