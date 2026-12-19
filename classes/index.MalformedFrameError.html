@@ -10,12 +10,13 @@
 <ul class="tsd-breadcrumb" aria-label="Breadcrumb">
 <li><a href="../modules/index.html">index</a></li>
 <li><a href="" aria-current="page">MalformedFrameError</a></li></ul>
-<h1>Class MalformedFrameError</h1></div>
+<h1>Class MalformedFrameError<code class="tsd-tag">Experimental</code></h1></div>
 <section class="tsd-panel tsd-comment">
 <div class="tsd-comment tsd-typography"><p>Thrown when the gateway sends a Falcon frame that omits a field the protocol
 requires (a <code>commandResult</code> with no <code>status</code>, an <code>instanceCompleted</code> with no
 <code>processInstanceKey</code>). Such a frame signals an engine or protocol fault, so it
 is surfaced instead of being defaulted to a benign-looking value.</p>
+<p>Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.</p>
 </div></section>
 <section class="tsd-panel tsd-hierarchy" data-refl="11290">
 <h4>Hierarchy</h4>
@@ -24,7 +25,7 @@ is surfaced instead of being defaulted to a benign-looking value.</p>
 <ul class="tsd-hierarchy">
 <li class="tsd-hierarchy-item"><span class="tsd-hierarchy-target">MalformedFrameError</span></li></ul></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/errors.ts#L11">src/runtime/falcon/errors.ts:11</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/errors.ts#L13">src/runtime/falcon/errors.ts:13</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -48,7 +49,7 @@ is surfaced instead of being defaulted to a benign-looking value.</p>
 <ul class="tsd-signatures">
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="constructormalformedframeerror"><span class="tsd-signature-keyword">new</span> <span class="tsd-kind-constructor-signature">MalformedFrameError</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">frameType</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">detail</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">frame</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="" class="tsd-signature-type tsd-kind-class">MalformedFrameError</a><a href="#constructormalformedframeerror" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
-<div class="tsd-description">
+<div class="tsd-description"><code class="tsd-tag">Experimental</code>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
@@ -58,25 +59,25 @@ is surfaced instead of being defaulted to a benign-looking value.</p>
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">MalformedFrameError</a></h4><aside class="tsd-sources">
 <p>Overrides Error.constructor</p>
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/errors.ts#L12">src/runtime/falcon/errors.ts:12</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/errors.ts#L14">src/runtime/falcon/errors.ts:14</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="detail"><code class="tsd-tag">Readonly</code><span>detail</span><a href="#detail" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="detail"><code class="tsd-tag">Readonly</code> <code class="tsd-tag">Experimental</code><span>detail</span><a href="#detail" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">detail</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/errors.ts#L14">src/runtime/falcon/errors.ts:14</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/errors.ts#L16">src/runtime/falcon/errors.ts:16</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="frame"><code class="tsd-tag">Readonly</code><span>frame</span><a href="#frame" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="frame"><code class="tsd-tag">Readonly</code> <code class="tsd-tag">Experimental</code><span>frame</span><a href="#frame" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">frame</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/errors.ts#L15">src/runtime/falcon/errors.ts:15</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/errors.ts#L17">src/runtime/falcon/errors.ts:17</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="frametype"><code class="tsd-tag">Readonly</code><span>frame<wbr/>Type</span><a href="#frametype" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="frametype"><code class="tsd-tag">Readonly</code> <code class="tsd-tag">Experimental</code><span>frame<wbr/>Type</span><a href="#frametype" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">frameType</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/errors.ts#L13">src/runtime/falcon/errors.ts:13</a></li></ul></aside></section></section></details></div>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/errors.ts#L15">src/runtime/falcon/errors.ts:15</a></li></ul></aside></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

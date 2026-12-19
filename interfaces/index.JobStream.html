@@ -10,12 +10,13 @@
 <ul class="tsd-breadcrumb" aria-label="Breadcrumb">
 <li><a href="../modules/index.html">index</a></li>
 <li><a href="" aria-current="page">JobStream</a></li></ul>
-<h1>Interface JobStream&lt;Job&gt;</h1></div>
+<h1>Interface JobStream&lt;Job&gt;<code class="tsd-tag">Experimental</code></h1></div>
 <section class="tsd-panel tsd-comment">
 <div class="tsd-comment tsd-typography"><p>One Falcon connection carrying several caller-scheduled job subscriptions. Create it with
 <code>client.openJobStream()</code>. Job commands (complete / fail / error) go over the same socket where
 the frame can carry them, with the same 429/503 → REST and outcome-unknown rules as
 <code>createJobWorker</code>.</p>
+<p>Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.</p>
 </div></section>
 <div class="tsd-signature"><span class="tsd-signature-keyword">interface</span> <span class="tsd-kind-interface">JobStream</span><span class="tsd-signature-symbol">&lt;</span><a class="tsd-signature-type tsd-kind-type-parameter" href="#job">Job</a> <span class="tsd-signature-symbol">=</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">&gt;</span> <span class="tsd-signature-symbol">{</span><br/>    <a class="tsd-kind-property" href="#isopen">isOpen</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#leasesupported">leaseSupported</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#transport">transport</a><span class="tsd-signature-symbol">:</span> <a href="../types/index.JobStreamTransport.html" class="tsd-signature-type tsd-kind-type-alias">JobStreamTransport</a><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#unavailablereason">unavailableReason</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-call-signature" href="#close-1">close</a><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-call-signature" href="#subscribe-1">subscribe</a><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">options</span><span class="tsd-signature-symbol">:</span> <a href="index.JobStreamSubscribeOptions.html" class="tsd-signature-type tsd-kind-interface">JobStreamSubscribeOptions</a><span class="tsd-signature-symbol">&lt;</span><a class="tsd-signature-type tsd-kind-type-parameter" href="#job">Job</a><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="index.JobSubscription.html" class="tsd-signature-type tsd-kind-interface">JobSubscription</a><span class="tsd-signature-symbol">&lt;</span><a class="tsd-signature-type tsd-kind-type-parameter" href="#job">Job</a><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div>
 <section class="tsd-panel">
@@ -23,7 +24,7 @@ the frame can carry them, with the same 429/503 → REST and outcome-unknown rul
 <ul class="tsd-type-parameter-list">
 <li><span id="job"><span class="tsd-kind-type-parameter">Job</span> = <span class="tsd-signature-type">any</span></span></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/jobStream.ts#L90">src/runtime/falcon/jobStream.ts:90</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/jobStream.ts#L102">src/runtime/falcon/jobStream.ts:102</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -45,33 +46,33 @@ the frame can carry them, with the same 429/503 → REST and outcome-unknown rul
 <h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="isopen"><code class="tsd-tag">Readonly</code><span>is<wbr/>Open</span><a href="#isopen" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="isopen"><code class="tsd-tag">Readonly</code> <code class="tsd-tag">Experimental</code><span>is<wbr/>Open</span><a href="#isopen" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">isOpen</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span></div>
 <div class="tsd-comment tsd-typography"><p>True while the socket is open (it reconnects by itself after a drop, replaying subscriptions with their outstanding credits).</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/jobStream.ts#L98">src/runtime/falcon/jobStream.ts:98</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/jobStream.ts#L110">src/runtime/falcon/jobStream.ts:110</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="leasesupported"><code class="tsd-tag">Readonly</code><span>lease<wbr/>Supported</span><a href="#leasesupported" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="leasesupported"><code class="tsd-tag">Readonly</code> <code class="tsd-tag">Experimental</code><span>lease<wbr/>Supported</span><a href="#leasesupported" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">leaseSupported</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span></div>
 <div class="tsd-comment tsd-typography"><p>Whether the server advertises leased activation over Falcon (<code>withLease</code>).</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/jobStream.ts#L96">src/runtime/falcon/jobStream.ts:96</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/jobStream.ts#L108">src/runtime/falcon/jobStream.ts:108</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="transport"><code class="tsd-tag">Readonly</code><span>transport</span><a href="#transport" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="transport"><code class="tsd-tag">Readonly</code> <code class="tsd-tag">Experimental</code><span>transport</span><a href="#transport" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">transport</span><span class="tsd-signature-symbol">:</span> <a href="../types/index.JobStreamTransport.html" class="tsd-signature-type tsd-kind-type-alias">JobStreamTransport</a></div>
 <div class="tsd-comment tsd-typography"><p><code>'falcon'</code> when connected; <code>'unavailable'</code> when the host should use its own REST loop.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/jobStream.ts#L92">src/runtime/falcon/jobStream.ts:92</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/jobStream.ts#L104">src/runtime/falcon/jobStream.ts:104</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
-<h3 class="tsd-anchor-link" id="unavailablereason"><code class="tsd-tag">Optional</code> <code class="tsd-tag">Readonly</code><span>unavailable<wbr/>Reason</span><a href="#unavailablereason" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<h3 class="tsd-anchor-link" id="unavailablereason"><code class="tsd-tag">Optional</code> <code class="tsd-tag">Readonly</code> <code class="tsd-tag">Experimental</code><span>unavailable<wbr/>Reason</span><a href="#unavailablereason" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">unavailableReason</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span></div>
 <div class="tsd-comment tsd-typography"><p>Why the stream is unavailable (only set when <a href="#transport" class="tsd-kind-property">transport</a> is <code>'unavailable'</code>).</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/jobStream.ts#L94">src/runtime/falcon/jobStream.ts:94</a></li></ul></aside></section></section></details>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/jobStream.ts#L106">src/runtime/falcon/jobStream.ts:106</a></li></ul></aside></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -80,18 +81,18 @@ the frame can carry them, with the same 429/503 → REST and outcome-unknown rul
 <ul class="tsd-signatures">
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="close-1"><span class="tsd-kind-call-signature">close</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#close-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
-<div class="tsd-description">
+<div class="tsd-description"><code class="tsd-tag">Experimental</code>
 <div class="tsd-comment tsd-typography"><p>Close the socket and end every subscription. Idempotent.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/jobStream.ts#L102">src/runtime/falcon/jobStream.ts:102</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/jobStream.ts#L114">src/runtime/falcon/jobStream.ts:114</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="subscribe"><span>subscribe</span><a href="#subscribe" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="subscribe-1"><span class="tsd-kind-call-signature">subscribe</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">options</span><span class="tsd-signature-symbol">:</span> <a href="index.JobStreamSubscribeOptions.html" class="tsd-signature-type tsd-kind-interface">JobStreamSubscribeOptions</a><span class="tsd-signature-symbol">&lt;</span><a class="tsd-signature-type tsd-kind-type-parameter" href="#job">Job</a><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="index.JobSubscription.html" class="tsd-signature-type tsd-kind-interface">JobSubscription</a><span class="tsd-signature-symbol">&lt;</span><a class="tsd-signature-type tsd-kind-type-parameter" href="#job">Job</a><span class="tsd-signature-symbol">&gt;</span><a href="#subscribe-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
-<div class="tsd-description">
+<div class="tsd-description"><code class="tsd-tag">Experimental</code>
 <div class="tsd-comment tsd-typography"><p>Subscribe to a job type. Throws <code>FalconUnavailableError</code> on an unavailable stream.</p>
 </div>
 <div class="tsd-parameters">
@@ -100,7 +101,7 @@ the frame can carry them, with the same 429/503 → REST and outcome-unknown rul
 <li><span><span class="tsd-kind-parameter">options</span>: <a href="index.JobStreamSubscribeOptions.html" class="tsd-signature-type tsd-kind-interface">JobStreamSubscribeOptions</a><span class="tsd-signature-symbol">&lt;</span><a class="tsd-signature-type tsd-kind-type-parameter" href="#job">Job</a><span class="tsd-signature-symbol">&gt;</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <a href="index.JobSubscription.html" class="tsd-signature-type tsd-kind-interface">JobSubscription</a><span class="tsd-signature-symbol">&lt;</span><a class="tsd-signature-type tsd-kind-type-parameter" href="#job">Job</a><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/998eaf836e2c082668f89e7eabe7422c05f1a307/src/runtime/falcon/jobStream.ts#L100">src/runtime/falcon/jobStream.ts:100</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/camunda/orchestration-cluster-api-js/blob/0f3c0960a6f5d26059ec3ebb04596b4af0243c28/src/runtime/falcon/jobStream.ts#L112">src/runtime/falcon/jobStream.ts:112</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
