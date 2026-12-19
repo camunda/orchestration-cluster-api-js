@@ -1342,11 +1342,10 @@ export function falconCommandClient<C extends object>(
   const settleLease = (
     operationId: 'completeJob' | 'failJob' | 'throwJobError',
     jobKey: string,
-    opts: any,
+    handle: any,
     issuingRegistry: any
   ): void => {
     try {
-      const handle = opts?.jobCommandRetry?.[JOB_LEASE_HANDLE];
       const reg =
         handle && typeof handle.registry?.release === 'function'
           ? handle.registry
@@ -1370,6 +1369,9 @@ export function falconCommandClient<C extends object>(
     // A handle-less command on an adapter whose endpoint moved went to the OLD cluster: the
     // current registry belongs to another cluster, so no handle-less bookkeeping applies.
     const issuingRegistry = endpointMoved() ? undefined : rest._leaseRegistry;
+    // Snapshot the activation handle too: the retry options are caller-owned, and a handle
+    // swapped in while the acknowledgement is pending must not be settled in its place.
+    const issuingHandle = opts?.jobCommandRetry?.[JOB_LEASE_HANDLE];
     let res: { status: number; body: unknown };
     try {
       res = await ack;
@@ -1384,7 +1386,7 @@ export function falconCommandClient<C extends object>(
       );
     }
     if (res.status >= 200 && res.status < 300) {
-      settleLease(operationId, jobKey, opts, issuingRegistry);
+      settleLease(operationId, jobKey, issuingHandle, issuingRegistry);
       return undefined;
     }
     if (res.status === 429 || res.status === 503) {
