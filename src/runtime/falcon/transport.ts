@@ -1060,6 +1060,13 @@ const isPlainArray = (v: unknown): v is unknown[] =>
   Object.getPrototypeOf(v) === Array.prototype &&
   typeof (v as { toJSON?: unknown }).toJSON !== 'function';
 
+/** A plain array of strings, read by index (holes and overridden iterators fail closed). */
+const isStringArray = (v: unknown): v is string[] => {
+  if (!isPlainArray(v)) return false;
+  for (let i = 0; i < v.length; i++) if (typeof v[i] !== 'string') return false;
+  return true;
+};
+
 /** Signed 32-bit integer (the engine's `i32`). */
 const isInt32 = (v: unknown): boolean =>
   Number.isInteger(v) && (v as number) >= -2147483648 && (v as number) <= 2147483647;
@@ -1086,8 +1093,9 @@ export function toEngineValue(v: unknown, seen: Set<object> = new Set()): Mapped
     if (!isPlainArray(v) || seen.has(v)) return UNMAPPED;
     seen.add(v);
     const list: unknown[] = [];
-    for (const item of v) {
-      const m = toEngineValue(item, seen);
+    // By index, as JSON.stringify reads it (an overridden iterator must not change the value).
+    for (let i = 0; i < v.length; i++) {
+      const m = toEngineValue(v[i], seen);
       if (m === UNMAPPED) return UNMAPPED;
       list.push(m);
     }
@@ -1158,10 +1166,13 @@ export function mapJobResult(result: unknown): Mapped<CompleteJobFields> {
           k === 'priority'
             ? isInt32(v)
             : k === 'candidateUsers' || k === 'candidateGroups'
-              ? isPlainArray(v) && Array.from(v, (x) => typeof x === 'string').every(Boolean) // Array.from visits holes
+              ? isStringArray(v)
               : typeof v === 'string';
         if (!ok) return UNMAPPED;
-        corrections[names[k]] = v;
+        // Copy by index (as JSON.stringify reads it), never through an overridable iterator.
+        corrections[names[k]] = isPlainArray(v)
+          ? Array.from({ length: v.length }, (_, i) => v[i])
+          : v;
       }
       out.corrections = corrections;
     }
@@ -1181,7 +1192,9 @@ export function mapJobResult(result: unknown): Mapped<CompleteJobFields> {
     if (result.activateElements != null) {
       if (!isPlainArray(result.activateElements)) return UNMAPPED;
       const elements: Json[] = [];
-      for (const el of result.activateElements) {
+      // By index, as JSON.stringify reads it (an overridden iterator must not change the value).
+      for (let i = 0; i < result.activateElements.length; i++) {
+        const el = result.activateElements[i];
         if (!isPlainObject(el) || !onlyKeys(el, ['elementId', 'variables'])) return UNMAPPED;
         // The engine requires `element_id`; REST validates it, so let REST answer.
         if (typeof el.elementId !== 'string') return UNMAPPED;

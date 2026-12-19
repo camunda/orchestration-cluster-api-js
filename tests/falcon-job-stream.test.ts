@@ -330,4 +330,22 @@ describe('openJobStream: configure() changing the tenant scope (PR review round 
     expect(sub.credits).toBe(1);
     c.stopAllWorkers();
   });
+
+  it('never yields a queued job from the old tenant scope through the iterator', async () => {
+    const { ws, stream, c } = await open();
+    const sub = stream.subscribe({ type: 'a', credits: 2 });
+    push(ws, 'a', { tenantId: '<default>' });
+    await vi.waitFor(() => expect(sub.delivered).toBe(1));
+    const grantsBefore = ws.sentOfType('jobCredits').length;
+    c.configure({ config: { CAMUNDA_DEFAULT_TENANT_ID: 't9' } } as any);
+    push(ws, 'a', { tenantId: 't9' });
+    const it = sub[Symbol.asyncIterator]();
+    const r: any = await it.next();
+    expect(r.value.tenantId).toBe('t9');
+    // The dropped job's credit is returned to the caller's budget and the server.
+    expect(sub.delivered).toBe(1);
+    expect(sub.credits).toBe(1);
+    expect(ws.sentOfType('jobCredits').length).toBe(grantsBefore + 1);
+    c.stopAllWorkers();
+  });
 });

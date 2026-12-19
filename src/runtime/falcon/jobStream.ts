@@ -480,13 +480,15 @@ function checkCredits(n: number, what: string): number {
   return n;
 }
 
+const NONE = Symbol('none');
+
 class FalconJobSubscription implements JobSubscription {
   readonly type: string;
   private outstanding: number;
   private deliveredCount = 0;
   private ended = false;
   private readonly frame: Subscription;
-  private readonly queue: unknown[] = [];
+  private readonly queue: Array<{ job: unknown; tenantId: unknown; jobKey: unknown }> = [];
   private readonly waiters: Array<(r: IteratorResult<unknown>) => void> = [];
   /** The tenant scope last put on the wire (the getters below record it). */
   private sentScope: WorkerTenantScope = {};
@@ -665,13 +667,38 @@ class FalconJobSubscription implements JobSubscription {
     }
     const w = this.waiters.shift();
     if (w) w({ value: job, done: false });
-    else this.queue.push(job);
+    else this.queue.push({ job, tenantId: raw.tenantId, jobKey: raw.jobKey });
+  }
+  /**
+   * The next queued job still inside the current tenant scope. configure() can change the scope
+   * after a job was queued but before the caller read it: such a job is never handed out (left
+   * to time out), and the credit it consumed is returned so the caller's budget is unchanged.
+   */
+  private takeQueued(): unknown {
+    while (this.queue.length > 0) {
+      const q = this.queue.shift() as { job: unknown; tenantId: unknown; jobKey: unknown };
+      this.refreshTenantScope();
+      if (!outsideTenantScope(this.scopeOf(), q.tenantId)) return q.job;
+      this.log.warn(
+        `falcon.stream.outOfTenantScope: queued job ${String(q.jobKey)} (tenant ${String(q.tenantId)}) left to time out`
+      );
+      this.deliveredCount -= 1;
+      if (this.ended) continue;
+      this.outstanding += 1;
+      try {
+        this.falcon.grantCredits(this.type, 1);
+      } catch (e) {
+        // The outstanding credit stays, so the reconnect replays it.
+        this.log.warn('falcon.credit.grant.error', e);
+      }
+    }
+    return NONE;
   }
   [Symbol.asyncIterator](): AsyncIterator<unknown> {
     return {
       next: () => {
-        if (this.queue.length > 0)
-          return Promise.resolve({ value: this.queue.shift(), done: false });
+        const queued = this.takeQueued();
+        if (queued !== NONE) return Promise.resolve({ value: queued, done: false });
         if (this.ended) return Promise.resolve({ value: undefined, done: true });
         return new Promise((resolve) => this.waiters.push(resolve));
       },
