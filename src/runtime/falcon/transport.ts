@@ -1040,8 +1040,20 @@ function definedFields(fields: object): Json {
 const UNMAPPED = Symbol('unmapped');
 type Mapped<T> = T | typeof UNMAPPED;
 
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  v !== null && typeof v === 'object' && !Array.isArray(v);
+/**
+ * A plain JSON object: prototype `Object.prototype` or `null`, and no `toJSON()` (a `Date` or a
+ * class instance would serialize differently over REST, so it is left UNMAPPED for REST).
+ */
+const isPlainObject = (v: unknown): v is Record<string, unknown> => {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return false;
+  return typeof (v as { toJSON?: unknown }).toJSON !== 'function';
+};
+
+/** Signed 32-bit integer (the engine's `i32`). */
+const isInt32 = (v: unknown): boolean =>
+  Number.isInteger(v) && (v as number) >= -2147483648 && (v as number) <= 2147483647;
 
 /** Only the listed keys may be present; returns false when any other key is. */
 const onlyKeys = (o: Record<string, unknown>, allowed: readonly string[]): boolean =>
@@ -1071,7 +1083,8 @@ export function toEngineValue(v: unknown): Mapped<Json | string> {
     return { List: list };
   }
   if (isPlainObject(v)) {
-    const map: Json = {};
+    // Prototype-free, so a variable named `__proto__` stays an own key.
+    const map: Json = Object.create(null);
     for (const [k, item] of Object.entries(v)) {
       const m = toEngineValue(item);
       if (m === UNMAPPED) return UNMAPPED;
@@ -1120,7 +1133,7 @@ export function mapJobResult(result: unknown): Mapped<CompleteJobFields> {
         if (v == null) continue;
         const ok =
           k === 'priority'
-            ? Number.isInteger(v)
+            ? isInt32(v)
             : k === 'candidateUsers' || k === 'candidateGroups'
               ? Array.isArray(v) && v.every((x) => typeof x === 'string')
               : typeof v === 'string';

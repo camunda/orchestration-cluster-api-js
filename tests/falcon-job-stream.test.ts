@@ -297,3 +297,37 @@ describe('openJobStream tenant scope (issue #1090)', () => {
     c.stopAllWorkers();
   });
 });
+
+describe('openJobStream: configure() changing the tenant scope (PR review round 2)', () => {
+  const tenants = (f: any) => ({ tenantIds: f.tenantIds, tenantFilter: f.tenantFilter });
+  it('re-subscribes a live subscription with its outstanding credits on a healthy link', async () => {
+    const { ws, stream, c } = await open();
+    const sub = stream.subscribe({ type: 'a', credits: 3 });
+    const pinned = stream.subscribe({ type: 'p', tenantIds: ['t1'] });
+    expect(ws.sentOfType('subscribe')).toHaveLength(2);
+    c.configure({ config: { CAMUNDA_DEFAULT_TENANT_ID: 't9' } } as any);
+    // Only the subscription whose resolved scope changed is re-sent, with its credits.
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(3));
+    const re = ws.sentOfType('subscribe')[2] as any;
+    expect(re.jobType).toBe('a');
+    expect(re.jobCredits).toBe(3);
+    expect(tenants(re)).toEqual({ tenantIds: ['t9'], tenantFilter: undefined });
+    expect(sub.credits).toBe(3);
+    expect(pinned.credits).toBe(0);
+    c.stopAllWorkers();
+  });
+
+  it('never delivers a job dispatched for the old tenant scope', async () => {
+    const { ws, stream, c } = await open();
+    const got: any[] = [];
+    const sub = stream.subscribe({ type: 'a', credits: 2, onJob: (j: any) => got.push(j) });
+    c.configure({ config: { CAMUNDA_DEFAULT_TENANT_ID: 't9' } } as any);
+    push(ws, 'a', { tenantId: '<default>' });
+    push(ws, 'a', { tenantId: 't9' });
+    await vi.waitFor(() => expect(got).toHaveLength(1));
+    expect(got[0].tenantId).toBe('t9');
+    expect(sub.delivered).toBe(1);
+    expect(sub.credits).toBe(1);
+    c.stopAllWorkers();
+  });
+});

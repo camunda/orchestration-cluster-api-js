@@ -9,7 +9,13 @@
 import type { TenantFilterEnum } from '../../gen/types.gen';
 import { getMtlsMaterial, type MtlsMaterial } from '../auth';
 import type { CamundaConfig } from '../unifiedConfiguration';
-import { resolveWorkerTenantScope, type WorkerTenantClientConfig } from '../workerTenants';
+import {
+  outsideTenantScope,
+  resolveWorkerTenantScope,
+  tenantScopeKey,
+  type WorkerTenantClientConfig,
+  type WorkerTenantScope,
+} from '../workerTenants';
 import { FalconUnavailableError } from './errors';
 import {
   DEFAULT_FALCON_CONNECT_TIMEOUT_MS,
@@ -167,6 +173,14 @@ export function closeJobStreams(client: object): void {
   if (!set) return;
   openStreams.delete(client);
   for (const s of set) s.close();
+}
+
+/**
+ * configure() changed the client: let every open stream re-subscribe subscriptions whose
+ * resolved tenant scope (e.g. the default tenant) changed. Called by the client.
+ */
+export function reconfigureJobStreams(client: object): void {
+  for (const s of openStreams.get(client) ?? []) (s as FalconJobStream).refreshTenantScope?.();
 }
 
 /** Test seam: replace the dynamic transport import. */
@@ -445,6 +459,11 @@ class FalconJobStream implements JobStream {
     }
     return sub;
   }
+  /** Re-subscribe every subscription whose tenant scope changed (see reconfigureJobStreams). */
+  refreshTenantScope(): void {
+    if (this.closedFlag) return;
+    for (const s of [...this.subs.values()]) s.refreshTenantScope();
+  }
   close(): void {
     if (this.closedFlag) return;
     this.closedFlag = true;
@@ -469,6 +488,9 @@ class FalconJobSubscription implements JobSubscription {
   private readonly frame: Subscription;
   private readonly queue: unknown[] = [];
   private readonly waiters: Array<(r: IteratorResult<unknown>) => void> = [];
+  /** The tenant scope last put on the wire (the getters below record it). */
+  private sentScope: WorkerTenantScope = {};
+  private readonly scopeOf: () => WorkerTenantScope;
   constructor(
     private readonly falcon: FalconTransport,
     private readonly opts: JobStreamSubscribeOptions,
@@ -481,6 +503,7 @@ class FalconJobSubscription implements JobSubscription {
   ) {
     this.type = opts.type;
     this.outstanding = initialCredits;
+    this.scopeOf = () => resolveWorkerTenantScope(opts, tenantConfig());
     const self = this;
     this.frame = {
       jobType: opts.type,
@@ -495,10 +518,12 @@ class FalconJobSubscription implements JobSubscription {
       ...(opts.withLease ? { withLease: true } : {}),
       // Tenant scope, read on every (re)subscribe: a reconnect replays the current set.
       get tenantIds() {
-        return resolveWorkerTenantScope(opts, tenantConfig()).tenantIds;
+        self.sentScope = self.scopeOf();
+        return self.sentScope.tenantIds;
       },
       get tenantFilter() {
-        return resolveWorkerTenantScope(opts, tenantConfig()).tenantFilter;
+        self.sentScope = self.scopeOf();
+        return self.sentScope.tenantFilter;
       },
       onJob: (raw) => this.onPush(raw),
     };
@@ -529,6 +554,20 @@ class FalconJobSubscription implements JobSubscription {
     } catch (err) {
       this.outstanding -= n;
       throw err;
+    }
+  }
+  /**
+   * configure() changed the resolved tenant scope: re-send the subscription (with the credits
+   * still outstanding) so the server stops pushing jobs of the old scope on a healthy link.
+   */
+  refreshTenantScope(): void {
+    if (this.ended) return;
+    if (tenantScopeKey(this.scopeOf()) === tenantScopeKey(this.sentScope)) return;
+    try {
+      this.falcon.resendSubscription(this.frame);
+    } catch (e) {
+      // The link is failing: the reconnect replays the current scope.
+      this.log.warn('falcon.stream.resubscribe.error', e);
     }
   }
   revoke(): void {
@@ -590,6 +629,17 @@ class FalconJobSubscription implements JobSubscription {
       // configure() changed the client after opening (response validation): never hand
       // out a job the current settings would not accept. Left to time out and be re-activated.
       this.log.warn(`falcon.stream.ineligible: job ${raw.jobKey} left to time out (${reason})`);
+      return;
+    }
+    // configure() may have changed the tenant scope since the last subscribe: re-subscribe now,
+    // and never deliver a job dispatched for the old scope. Its credit belonged to the replaced
+    // subscription (the re-subscribe reset the server to the outstanding credits), so the
+    // outstanding count is unchanged. Left to time out.
+    this.refreshTenantScope();
+    if (outsideTenantScope(this.scopeOf(), raw.tenantId)) {
+      this.log.warn(
+        `falcon.stream.outOfTenantScope: job ${raw.jobKey} (tenant ${String(raw.tenantId)}) left to time out`
+      );
       return;
     }
     this.outstanding -= 1;

@@ -47,7 +47,11 @@ import { classifyDispatchError, projectValidationFailure } from './validationLog
 import { WorkerActivation, workerActivationObserveOnly } from './workerActivation';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
-import { resolveWorkerTenantScope, type WorkerTenantScope } from './workerTenants';
+import {
+  outsideTenantScope,
+  resolveWorkerTenantScope,
+  type WorkerTenantScope,
+} from './workerTenants';
 
 type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 
@@ -680,6 +684,23 @@ export class JobWorker {
     // before handing over a pushed job: it would bypass the validation, so leave it to time
     // out and be re-activated instead. (A tenant change re-subscribes with the new set.)
     if (!this._falconStillEligible()) return;
+    // A job dispatched for the previous tenant scope can arrive after a re-subscription changed
+    // it: never run it. Its credit belonged to the replaced subscription (the re-subscribe reset
+    // the server's credits to the free slots), so none is returned. Left to time out.
+    const sub = this._falconSub;
+    if (
+      sub &&
+      outsideTenantScope(
+        { tenantIds: sub.tenantIds as never, tenantFilter: sub.tenantFilter },
+        raw.tenantId
+      )
+    ) {
+      this._log.warn('worker.falcon.outOfTenantScope', {
+        jobKey: raw.jobKey,
+        tenantId: raw.tenantId,
+      });
+      return;
+    }
     // The deprecated `leaseToken` alias (pre-8.10 name) is accepted as the token.
     const jobLeaseToken =
       raw.jobLeaseToken ?? (typeof raw.leaseToken === 'string' ? raw.leaseToken : undefined);
@@ -783,8 +804,10 @@ export class JobWorker {
       'worker.falcon.resubscribe',
       { reason: 'tenant', tenantIds: scope.tenantIds, tenantFilter: scope.tenantFilter },
     ]);
+    // Identity-checked: a worker replaced by a newer same-type worker must not reclaim its
+    // subscription, and a failed write keeps the registration (a reconnect replays it).
     try {
-      transport.subscribeNow(sub);
+      transport.resendSubscription(sub);
     } catch (e) {
       this._log.warn('worker.falcon.resubscribeError', e);
     }

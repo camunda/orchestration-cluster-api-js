@@ -271,4 +271,31 @@ describe('wire-shape helpers', () => {
     });
     expect(typeof toEngineValue(Number.NaN)).toBe('symbol');
   });
+
+  it('toEngineValue keeps REST semantics: toJSON objects and class instances go over REST', () => {
+    expect(typeof toEngineValue({ at: new Date(0) })).toBe('symbol');
+    expect(typeof toEngineValue({ x: { toJSON: () => 'y' } })).toBe('symbol');
+    class K {
+      a = 1;
+    }
+    expect(typeof toEngineValue({ k: new K() })).toBe('symbol');
+    expect(toEngineValue(Object.assign(Object.create(null), { a: 1 }))).toEqual({
+      Map: { a: { Int: 1 } },
+    });
+  });
+
+  it('toEngineValue keeps a variable named __proto__ as an own key', () => {
+    const v = toEngineValue(JSON.parse('{"__proto__":{"kept":"value"}}')) as any;
+    expect(Object.keys(v.Map)).toEqual(['__proto__']);
+    expect(JSON.parse(JSON.stringify(v))).toEqual(
+      JSON.parse('{"Map":{"__proto__":{"Map":{"kept":{"Str":"value"}}}}}')
+    );
+  });
+
+  it('mapJobResult: a correction priority outside i32 goes over REST', () => {
+    const r = (priority: number) => mapJobResult({ type: 'userTask', corrections: { priority } });
+    expect(typeof r(2147483648)).toBe('symbol');
+    expect(typeof r(-2147483649)).toBe('symbol');
+    expect(r(2147483647)).toEqual({ taskResult: { corrections: { priority: 2147483647 } } });
+  });
 });

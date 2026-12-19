@@ -125,3 +125,48 @@ describe('Falcon subscriptions carry the worker tenant scope', () => {
     });
   }
 });
+
+describe('Falcon worker after a tenant-scope change (PR review round 2)', () => {
+  it('does not run a job dispatched for the old tenant scope', async () => {
+    const { c, config } = setup('auto', {}, { maxParallelJobs: 2 });
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome', heartbeatMs: 0 });
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
+    c.configure({ config: { ...config, CAMUNDA_DEFAULT_TENANT_ID: 't9' } } as any);
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(2));
+    ws.serverSend({
+      type: 'job',
+      job: { jobKey: '1', type: 'a', processInstanceKey: '1', tenantId: '<default>' },
+    });
+    ws.serverSend({
+      type: 'job',
+      job: { jobKey: '2', type: 'a', processInstanceKey: '1', tenantId: 't9' },
+    });
+    await vi.waitFor(() => expect(ws.sentOfType('completeJob')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(ws.sentOfType('completeJob').map((f: any) => f.jobKey)).toEqual(['2']);
+    c.stopAllWorkers();
+  });
+
+  it('a replaced same-type worker never reclaims the newer worker subscription', async () => {
+    const { c, config } = setup('auto', {}, {});
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome', heartbeatMs: 0 });
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
+    // A newer worker of the same type with explicit tenants replaces the subscription.
+    const w2 = c.createJobWorker({
+      jobType: 'a',
+      maxParallelJobs: 1,
+      tenantIds: ['pinned'],
+      jobHandler: (j: any) => j.complete(),
+    } as any);
+    await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(2));
+    c.configure({ config: { ...config, CAMUNDA_DEFAULT_TENANT_ID: 't9' } } as any);
+    await new Promise((r) => setTimeout(r, 30));
+    // The old worker's inherited scope changed, but it must not re-send its own subscription.
+    const subs = ws.sentOfType('subscribe') as any[];
+    expect(subs.every((f) => f.tenantIds?.[0] !== 't9')).toBe(true);
+    w2.stop();
+    c.stopAllWorkers();
+  });
+});
