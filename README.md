@@ -246,7 +246,7 @@ Inject a custom `fetch` to add tracing, mock responses, instrumentation, circuit
 `fetch` is a public, stable transport-injection seam:
 
 - **Signature:** `(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>` — the standard WHATWG `fetch` shape.
-- **Fully replaces the network.** Every outbound HTTP request the client makes goes through it: generated operations, job-worker activation and job commands, and the OAuth token exchange performed by the auth interceptor. The global `fetch` is not called. This covers HTTP traffic only: with `CAMUNDA_WORKER_TRANSPORT=auto` (when the cluster advertises it) or `falcon`, job workers open a WebSocket that does not go through `fetch`. Set `CAMUNDA_WORKER_TRANSPORT=rest` to keep all worker traffic on the injected transport.
+- **Fully replaces the network.** Every outbound HTTP request the client makes goes through it: generated operations, job-worker activation and job commands, and the OAuth token exchange performed by the auth interceptor. The global `fetch` is not called.
 - **Composes with the SDK's own layers.** User-Agent, mTLS dispatcher and telemetry wrappers are applied _over_ your function; your function is always the innermost call.
 - **Survives reconfiguration.** `client.configure({...})` keeps the injected `fetch` unless you pass a new `fetch`, which then replaces it.
 - Omitting it uses the global `fetch`, as before.
@@ -1230,92 +1230,6 @@ const client = createCamundaClient({
 });
 ```
 
-### Worker Transport: REST or Falcon (Nano)
-
-Job workers created with `createJobWorker` receive jobs over one of two transports:
-
-- **REST** (default): long-polling `activateJobs`, available on every Camunda 8 server.
-- **Falcon**: jobs pushed over a single WebSocket per client, offered by [Nano](https://github.com/jwulf/nano-sdk-js) servers. Completions, failures and errors travel over the same socket (requests the Falcon frame cannot carry, such as a completion with a `result`, still go over REST). A job command settles when Nano's correlated `commandResult` arrives, not when it is sent, so the worker's slot is held until the engine has acknowledged it, as on REST. A 429/503 reply re-sends the command over REST (with the REST retry policy); any other non-2xx rejects with that `status`; a dropped link or no reply within 30 seconds rejects with `outcomeUnknown: true`, and no automatic `failJob` follows. The handler API, `maxParallelJobs` capacity, `stop()` / `stopGracefully()` behaviour are the same on both transports. On Falcon, a client streams one subscription per job type, so create one worker per job type per client.
-
-Select the transport with `CAMUNDA_WORKER_TRANSPORT`:
-
-| Value    | Behaviour |
-| -------- | --------- |
-| `rest`   | Default. Always long-poll over REST. No probe request. |
-| `auto`   | Probe the server once per client (`GET /v2/topology`). If it advertises a Falcon endpoint, all job workers of the client stream over Falcon; otherwise (Camunda 8) they use REST. Workers created while the probe is in flight wait for its result. If the WebSocket cannot be opened, or the handshake does not finish within `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS` (default 30 seconds; for example a proxy that blocks WebSocket upgrades, or a busy gateway), workers fall back to REST. The fallback is not permanent: the client keeps re-probing Falcon in the background with jittered, capped exponential backoff (up to 30 seconds between attempts) and moves its REST workers to Falcon once it connects. |
-| `falcon` | Always use Falcon at `/falcon`; never falls back to REST. A failed connect or a handshake that misses `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS` is logged and retried with jittered, capped exponential backoff until it connects or `stopAllWorkers()` is called; the worker reports `'pending'` meanwhile. Failures that a retry cannot fix (obtaining credentials fails, the gateway rejects the upgrade with 401/403, no WebSocket implementation) stop the worker from starting. The 401/403 is only visible with the `ws` package; browsers and Node.js's built-in WebSocket hide the upgrade status, so there an authentication rejection is retried like any other connect failure. |
-
-Workers created with `withLease: true` use Falcon only when the server advertises leased activation over Falcon (it lists the `falconLease` capability in `nano.capabilities` of `GET /v2/topology`; the version string is never used to infer it. Under `falcon` the client makes that one request for its leased workers, and never after `stopAllWorkers()`). The subscription then asks for leases (`withLease: true`), each pushed job carries its `jobLeaseToken`, and `job.complete()` / `job.fail()` / `job.error()` echo it on the Falcon frame, so a superseded activation cannot settle the job. A 429/503 reply re-sends the command over REST with the token. Against a server that does not advertise lease support, a leased worker uses REST in `auto` and fails to start with `falcon`, so the fence is never dropped and an older server is never sent `withLease`. A leased job pushed without a token is not handled; it becomes available again after its job timeout.
-
-Some workers cannot use Falcon and always use REST in `auto`, even when the probe succeeds. With `falcon` they fail to start instead of silently losing these settings:
-
-- workers whose resolved tenant set (`tenantIds`, `CAMUNDA_TENANT_IDS` or `CAMUNDA_DEFAULT_TENANT_ID`) is anything other than `<default>`, or that set `tenantFilter: 'ASSIGNED'` (Falcon serves the default tenant only);
-- clients with custom TLS settings (mTLS certificates or a custom CA) when the optional `ws` package is not installed, or in a browser (the client logs why once);
-- clients with response validation enabled (`CAMUNDA_SDK_VALIDATION` with `res:` other than `none`), because pushed jobs do not pass through the REST response validation.
-
-With custom TLS settings on Node.js, install `ws` (`npm install ws`): the Falcon socket then uses it with the same CA, client certificate, key and passphrase as the REST requests, instead of the built-in WebSocket, which cannot carry them.
-
-<!-- snippet-source: examples/readme.ts | regions: ReadmeWorkerTransport -->
-```ts
-const client = createCamundaClient({
-  config: { CAMUNDA_WORKER_TRANSPORT: 'auto' },
-});
-const worker = client.createJobWorker({
-  jobType: 'payment',
-  jobHandler: async (job) => job.complete(),
-});
-// 'pending' until the server has been probed, then 'rest' or 'falcon'
-console.log(worker.transport);
-```
-
-`worker.transport` reports the transport a worker actually uses (`'pending'`, `'rest'` or `'falcon'`), so a test harness can detect a run that silently fell back to REST. `stopAllWorkers()` closes the client's Falcon connection. Stopping a single worker removes its subscription on the client but leaves the shared socket open: the server can still push up to the worker's outstanding job credits (no new credits are granted after `stop()`), and those jobs are not handled and become available again after their job timeout. Threaded job workers always use REST.
-
-The Falcon connection reuses the client's authentication: the upgrade request carries the same headers as REST calls (in Node.js; browsers cannot set headers on a WebSocket).
-
-**WebSocket runtime.** Falcon uses the global `WebSocket` of browsers, Deno, Bun and Node.js 22+. On runtimes without one, install the optional peer dependency [`ws`](https://www.npmjs.com/package/ws) (`npm install ws`); without it, selecting Falcon fails with a `FalconUnavailableError` (`auto` falls back to REST). The SDK has no hard dependency on `ws`, and the Falcon code is loaded with a lazy `import()` only when a worker selects it, so REST-only applications do not ship or load it.
-
-Falcon errors are exported for `instanceof` checks: `ConnectTimeoutError` (handshake did not finish in time), `MalformedFrameError` (the server sent a frame missing a required field), `SubmissionTimeoutError` (no submission credit granted in time) and `FalconUnavailableError`.
-
-#### Low-level job stream (custom schedulers)
-
-`createJobWorker` runs one self-scheduling worker per job type. A host that schedules one capacity across several job types itself can use the transport underneath: `client.openJobStream()` opens one Falcon socket on which it subscribes to any number of job types and grants credits itself.
-
-<!-- snippet-source: examples/readme.ts | regions: ReadmeJobStream -->
-```ts
-const stream = await client.openJobStream();
-if (stream.transport === 'unavailable') {
-  // No Falcon on this server: keep your own activateJobs loop.
-  console.log(stream.unavailableReason);
-} else {
-  // One socket, several job types, one capacity the host schedules itself.
-  const payment = stream.subscribe({
-    type: 'payment',
-    timeout: 30_000,
-    withLease: stream.leaseSupported,
-    onJob: async (job) => {
-      await job.complete({ paid: true });
-      payment.grant(1); // the freed slot goes back to 'payment'
-    },
-  });
-  const shipping = stream.subscribe({ type: 'shipping', timeout: 30_000 });
-  payment.grant(2); // the server may push at most 2 'payment' jobs
-  shipping.grant(1);
-  for await (const job of shipping) {
-    await job.complete();
-    shipping.revoke(); // pause 'shipping' without closing the socket
-    break;
-  }
-  stream.close();
-}
-```
-
-- **Availability.** `openJobStream()` never rejects for a server without Falcon: `stream.transport` is `'falcon'`, or `'unavailable'` with `stream.unavailableReason` (no Falcon endpoint on `GET /v2/topology`, the connection failed, or custom TLS without `ws`). Fall back to your own `activateJobs` loop then. It is independent of `CAMUNDA_WORKER_TRANSPORT`, which governs job workers.
-- **Caller-owned credits.** A subscription starts with `credits` (default 0), so nothing is pushed until `sub.grant(n)`. Credits are never replenished automatically: grant one per free slot. `sub.credits` is the number of jobs the server may still push. A push without an outstanding credit (a duplicate, or one the server dispatched before it saw a revoke) is not delivered and becomes available again after its job timeout, so the granted budget is never exceeded.
-- **Revoke.** `sub.revoke()` resets the subscription's credits to 0 on the server (the socket stays open); `sub.unsubscribe()` also removes it and ends its async iterator. One subscription per job type per stream.
-- **Jobs.** Receive them with `onJob`, or with `for await (const job of sub)`. They are the same objects a job worker's handler gets: `job.complete()` / `job.fail()` / `job.error()` go over the socket with the same rules (429/503 re-sent over REST, any other 5xx, a dropped link or no reply in 30 seconds rejects with `outcomeUnknown: true`), and `job.modifyJobTimeout()` / `job.modifyRetries()` go over REST.
-- **Leases.** `withLease: true` needs a server that advertises it (`stream.leaseSupported`; `subscribe` throws otherwise). Every command of a leased job carries its `jobLeaseToken`, and a leased job pushed without a token is never delivered.
-- **Reconnects.** A dropped socket reconnects with backoff and re-subscribes every type with exactly its outstanding credits. `stream.close()` or `stopAllWorkers()` closes it.
-
 ### Receipt Type (Unique Symbol)
 
 Action methods return a unique symbol (not a string) to avoid accidental misuse and allow internal metrics. If you store the receipt, annotate its type as `JobActionReceipt` to preserve uniqueness:
@@ -1516,7 +1430,7 @@ Bring your own auth: pass an `authProvider` to plug in any scheme (custom token 
 
 Behaviour to be aware of while a provider is set:
 
-- **Redirects are refused.** Every request is sent with `redirect: 'error'`, including same-origin redirects, because fetch strips only `Authorization` on a cross-origin redirect and would forward custom headers such as `X-Access-Token`. A gateway that redirects (for example a trailing-slash or HTTP→HTTPS redirect) makes the request fail, not return a 3xx response: client methods throw a `NetworkSdkError` whose `cause` is the fetch `TypeError`. Point `CAMUNDA_REST_ADDRESS` at the final URL. The Falcon worker transport's topology probe does the same when the provider returns headers other than `Authorization`, so a redirecting gateway means the worker falls back to REST.
+- **Redirects are refused.** Every request is sent with `redirect: 'error'`, including same-origin redirects, because fetch strips only `Authorization` on a cross-origin redirect and would forward custom headers such as `X-Access-Token`. A gateway that redirects (for example a trailing-slash or HTTP→HTTPS redirect) makes the request fail, not return a 3xx response: client methods throw a `NetworkSdkError` whose `cause` is the fetch `TypeError`. Point `CAMUNDA_REST_ADDRESS` at the final URL.
 - **`configure()` cannot remove a provider.** `configure()` keeps the current provider unless a new one is passed, so an existing client cannot go back to `CAMUNDA_AUTH_STRATEGY`. Create a new client without `authProvider` instead.
 - **The configured strategy is reported as `NONE`.** The hydrated config (`getConfig()`, support logs) shows `CAMUNDA_AUTH_STRATEGY` as `NONE`; the provider supplies the auth.
 - **Invalid header values reject the request.** If `getAuthHeaders()` returns a header name or value that fetch would reject, client methods throw a `ValidationSdkError` with the message "authProvider returned an invalid header name or value; request refused". Its `cause` is a sanitized `TypeError` that itself has no `cause`, so the value is not leaked.

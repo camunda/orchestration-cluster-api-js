@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
-import { FALCON_LEASE_CAPABILITY } from '../src/runtime/falcon/selection';
 import type { JobLeaseRegistry } from '../src/runtime/jobLeaseRegistry';
 import { bounded, FakeWebSocket } from './falcon-fake-ws';
 
@@ -90,7 +89,7 @@ describe('stream deliveries stay bound to the issuing endpoint', () => {
   it('a frame received after configure() switched the endpoint is never delivered', async () => {
     const topology = {
       brokers: [],
-      nano: { engine: 'nanobpmn', falconPath: '/falcon', capabilities: [FALCON_LEASE_CAPABILITY] },
+      nano: { engine: 'nanobpmn', falconPath: '/falcon' },
     };
     const c = createCamundaClient({
       config: { CAMUNDA_REST_ADDRESS: 'http://nano:8080', CAMUNDA_AUTH_STRATEGY: 'NONE' } as any,

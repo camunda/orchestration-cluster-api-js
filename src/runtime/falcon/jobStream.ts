@@ -12,9 +12,8 @@ import { resolveWorkerTenantScope } from '../workerTenants';
 import { FalconUnavailableError } from './errors';
 import {
   DEFAULT_FALCON_CONNECT_TIMEOUT_MS,
-  detectNano,
   type FalconSelectionClient,
-  nanoSupportsFalconLease,
+  probeTopology,
   restBase,
   tlsFingerprint,
   within,
@@ -25,10 +24,16 @@ import type { FalconTransport, JobFrame, Subscription } from './transport';
  * What a {@link JobStream} runs on: `'falcon'` (one Nano Falcon WebSocket) or `'unavailable'`
  * (the server offers no Falcon endpoint, or the connection could not be made). On
  * `'unavailable'` a host keeps its own REST activation loop (`activateJobs`).
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
  */
 export type JobStreamTransport = 'falcon' | 'unavailable';
 
-/** Options for {@link JobStream.subscribe}. */
+/**
+ * Options for {@link JobStream.subscribe}.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export interface JobStreamSubscribeOptions<Job = any> {
   /** The job type to receive. One subscription per job type per stream. */
   type: string;
@@ -53,7 +58,11 @@ export interface JobStreamSubscribeOptions<Job = any> {
   onJob?: (job: Job) => void;
 }
 
-/** One job-type subscription on a {@link JobStream}. */
+/**
+ * One job-type subscription on a {@link JobStream}.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export interface JobSubscription<Job = any> extends AsyncIterable<Job> {
   /** The subscribed job type. */
   readonly type: string;
@@ -87,6 +96,8 @@ export interface JobSubscription<Job = any> extends AsyncIterable<Job> {
  * `client.openJobStream()`. Job commands (complete / fail / error) go over the same socket where
  * the frame can carry them, with the same 429/503 → REST and outcome-unknown rules as
  * `createJobWorker`.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
  */
 export interface JobStream<Job = any> {
   /** `'falcon'` when connected; `'unavailable'` when the host should use its own REST loop. */
@@ -103,7 +114,11 @@ export interface JobStream<Job = any> {
   close(): void;
 }
 
-/** Options for `client.openJobStream()`. */
+/**
+ * Options for `client.openJobStream()`.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export interface OpenJobStreamOptions {
   /** Bound (ms) on the connect + handshake (default: `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS`). */
   connectTimeoutMs?: number;
@@ -312,9 +327,19 @@ async function openJobStreamInner(
   if (!headers) return unavailable(`credential lookup timed out after ${connectTimeoutMs} ms`);
   // The probe sends these credentials through the current client's fetch (TLS dispatcher).
   if (configChanged()) return unavailable(CHANGED);
-  const nano = await detectNano(cfg.restAddress, clientFetch(client), headers, undefined, signal);
+  const probe = await probeTopology(
+    cfg.restAddress,
+    clientFetch(client),
+    headers,
+    undefined,
+    signal
+  );
   if (signal.aborted) return unavailable(CANCELLED);
-  if (!nano) return unavailable('the server advertises no Falcon endpoint on /v2/topology');
+  if (probe.kind === 'failed')
+    return unavailable(`the /v2/topology probe failed (${probe.reason})`);
+  if (probe.kind === 'absent')
+    return unavailable('the server advertises no Falcon endpoint on /v2/topology');
+  const nano = probe.info;
   if (configChanged()) return unavailable(CHANGED);
   const transport = new mod.FalconTransport({
     url: mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), nano.falconPath),
@@ -362,7 +387,8 @@ async function openJobStreamInner(
   const commands = mod.falconCommandClient(client as object, transport, boundAddress);
   const stream = new FalconJobStream(
     transport,
-    nanoSupportsFalconLease(nano),
+    // nano.falconPath on /v2/topology implies leased activation over Falcon.
+    nano !== null,
     (raw) => enrich(raw, commands),
     () => streamIneligibleReason(client),
     log,
@@ -408,7 +434,7 @@ class FalconJobStream implements JobStream {
       throw new Error(`subscribe: job type '${options.type}' is already subscribed on this stream`);
     if (options.withLease && !this.leaseSupported)
       throw new FalconUnavailableError(
-        'withLease: this server does not advertise leased activation over Falcon (the "falconLease" capability)'
+        'withLease: this server does not advertise leased activation over Falcon (no `nano.falconPath` on /v2/topology)'
       );
     const reason = this.ineligible();
     if (reason) throw new FalconUnavailableError(`job stream unavailable: ${reason}`);

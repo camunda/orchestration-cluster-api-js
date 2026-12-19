@@ -4,19 +4,32 @@
 // redactor cannot see them. This module tracks the values a provider returned (a bounded window
 // plus values pinned by in-flight requests) and sanitizes everything derived from a provider-
 // authenticated request: transport errors, error-response bodies and provider rejections.
+// The same fetch boundary redacts transport errors and error-response bodies for the built-in
+// strategies too (configured credentials and the OAuth access token), so every auth layer
+// shares one redaction path (#1013).
 // `CamundaCore` only wires it up: `wrapFetch` (outermost fetch layer), `redactError`,
 // `knownSecrets` (fed to the output redactor), and `recordRequest` / `recordLookup`.
-import { MIN_REDACT_INPUT, REDACTED, redactDeep } from './secretRedaction';
+
+import { basicCredentialVariants } from './basicCredentials';
+import { redactErrorChain } from './errorChainRedaction';
+import { createRedactor, MIN_REDACT_INPUT, REDACTED } from './secretRedaction';
 
 export class ProviderRedaction {
   readonly #redactor: () => (t: string) => string;
+  readonly #secrets: () => readonly string[];
   readonly #active: () => boolean;
   /**
    * @param redactor the client's current output redactor (it includes {@link knownSecrets}).
+   * @param secrets the secret set the current output redactor is built from.
    * @param active whether an `authProvider` is currently configured.
    */
-  constructor(redactor: () => (t: string) => string, active: () => boolean) {
+  constructor(
+    redactor: () => (t: string) => string,
+    secrets: () => readonly string[],
+    active: () => boolean
+  ) {
     this.#redactor = redactor;
+    this.#secrets = secrets;
     this.#active = active;
   }
   /** Window values plus every value pinned by an in-flight request. Identity-stable while unchanged. */
@@ -25,11 +38,20 @@ export class ProviderRedaction {
   }
   /** Sanitizes an error (and its cause chain) against the current output redactor. */
   redactError(e: unknown): unknown {
-    return ProviderRedaction.#redactErrorChain(e, this.#redactor());
+    return redactErrorChain(e, this.#redactor());
   }
   /** Called by the auth interceptor with the outgoing request and the provider headers it carries. */
   recordRequest(req: object, hdrs: Record<string, string> | undefined): void {
     this.#requestSecrets.set(req, ProviderRedaction.#providerValues(hdrs));
+  }
+  /**
+   * Provider values (with their redaction variants) the auth interceptor recorded for this
+   * request, without consuming them. Outer layers (telemetry previews) snapshot them before
+   * the request reaches {@link wrapFetch}, where window eviction cannot drop them.
+   */
+  requestSecrets(input: unknown): readonly string[] {
+    if (!input || typeof input !== 'object') return [];
+    return this.#requestSecrets.get(input) ?? [];
   }
   /** Records the headers of a provider lookup; `hold` pins them for a bounded time (direct callers). */
   recordLookup(hdrs: Record<string, string>, hold: boolean): void {
@@ -94,20 +116,33 @@ export class ProviderRedaction {
       const payload = m[2].replace(/[\t ]+$/, '');
       add(payload);
       if (m[1].toLowerCase() === 'basic') {
-        try {
-          const decoded = atob(payload);
-          add(decoded);
-          const i = decoded.indexOf(':');
-          if (i >= 0) {
-            add(decoded.slice(0, i));
-            add(decoded.slice(i + 1));
-          }
-        } catch {
-          /* not base64 */
-        }
+        for (const x of basicCredentialVariants(payload)) add(x);
       }
     }
     return out;
+  }
+  /** Secrets current when each request entered the client (before telemetry hooks ran). */
+  #sendTimeSecrets = new WeakMap<object, readonly string[]>();
+  /**
+   * Outermost fetch layer: snapshots the client's secrets as the request enters, before any
+   * telemetry `beforeRequest` hook runs. A hook that rotates credentials (e.g. reconfigures
+   * mTLS) would otherwise replace them before {@link wrapFetch} snapshots, leaving the pending
+   * request's old key or passphrase unredacted in its transport error or error body (#1013).
+   */
+  captureFetch(inner: (input: any, init?: any) => Promise<Response>) {
+    return (input: any, init?: any) => {
+      // A URL-only call (`fetch(url)`) has no object to key the snapshot on: give it a fresh,
+      // empty init (equivalent to none) so its send-time secrets survive a rotating hook too.
+      if (!ProviderRedaction.#captureKey(input, init)) init = {};
+      const key = ProviderRedaction.#captureKey(input, init) as object;
+      this.#sendTimeSecrets.set(key, this.#snapshotSecrets());
+      return inner(input, init);
+    };
+  }
+  static #captureKey(input: unknown, init: unknown): object | undefined {
+    if (input && typeof input === 'object') return input;
+    if (init && typeof init === 'object') return init;
+    return undefined;
   }
   /** Fetch wrapper (outermost) pinning provider secrets until the request settles. */
   wrapFetch(inner: (input: any, init?: any) => Promise<Response>) {
@@ -127,70 +162,228 @@ export class ProviderRedaction {
       if (pinned) this.#acquirePins(pinned);
       try {
         // Unpinned with a provider set: a transport error may still echo a credential
-        // (window values), so the call below redacts it too.
-        if (!pinned && !this.#active()) return await inner(input, init);
+        // (window values), so the call below redacts it too. Without a provider the same holds
+        // for configured credentials (Basic password, static bearer token, OAuth access token,
+        // mTLS key and passphrase): every auth layer goes through this one boundary (#1013).
         // Redact everything derived from this request while its values are still pinned:
         // after release, window eviction could leave an echoed credential unredacted in a
         // transport error or an error body that is parsed and logged later.
+        // Snapshot the redactor as the request is sent: it knows the credential this request
+        // carries. A refresh or reconfiguration while the request is pending replaces the
+        // current redactor, so everything derived from the request is redacted with both.
+        // One redactor over the union of both secret sets (never two passes in sequence: an
+        // overlapping old/current pair would leave part of one exposed, and a marker could
+        // reintroduce a secret masked by the other pass).
+        // Plus the credential the request actually carries: a request that bypasses the auth
+        // interceptor (Falcon's topology probe) may send a token a refresh has since replaced,
+        // so the snapshot alone could miss it.
+        const sent = [
+          ...new Set([
+            ...this.#takeSendTimeSecrets(input, init),
+            ...this.#snapshotSecrets(),
+            ...ProviderRedaction.#authorizationIn(input, init),
+          ]),
+        ];
+        const redact = () => {
+          const now = this.#snapshotSecrets();
+          if (now.every((x) => sent.includes(x)) && sent.every((x) => now.includes(x)))
+            return this.#redactor();
+          return createRedactor([...new Set([...sent, ...now])]);
+        };
         let res: Response;
         try {
           res = await inner(input, init);
         } catch (e) {
-          throw ProviderRedaction.#redactErrorChain(e, this.#redactor());
+          throw redactErrorChain(e, redact());
         }
-        if (!pinned || res.ok || !res.body) return res;
+        if (!res.body) return res;
+        if (res.ok) {
+          // Successful bytes pass through unchanged, but a body stream that fails mid-read can
+          // still carry a credential (message or nested cause): redact its error chain.
+          let src: ReadableStreamDefaultReader<Uint8Array> | undefined = res.body.getReader();
+          const okBody = ProviderRedaction.#byteStream({
+            async pull(c) {
+              const rd = src as ReadableStreamDefaultReader<Uint8Array>;
+              try {
+                for (;;) {
+                  const { done, value } = await rd.read();
+                  if (done) {
+                    src = undefined;
+                    ProviderRedaction.#closeByteStream(c);
+                    return;
+                  }
+                  const bytes = ProviderRedaction.#chunkCopy(value);
+                  if (bytes.byteLength === 0) continue; // byte streams reject empty chunks
+                  c.enqueue(bytes);
+                  return;
+                }
+              } catch (e) {
+                src = undefined;
+                c.error(redactErrorChain(e, redact()));
+              }
+            },
+            cancel(reason) {
+              const rd = src;
+              src = undefined;
+              return rd?.cancel(reason).catch(() => {});
+            },
+          });
+          return ProviderRedaction.#withMeta(
+            new Response(okBody, {
+              status: ProviderRedaction.#responseStatus(res.status),
+              statusText: String(res.statusText ?? ''),
+              headers: res.headers,
+            }),
+            res
+          );
+        }
         const headers = new Headers(res.headers);
         headers.delete('content-length'); // body length changes with redaction
         headers.delete('content-encoding'); // text() already decoded it
         // Capture the redactor while the values are pinned; it alone keeps them, and only as
         // long as this response body is unread.
-        let r: ((t: string) => string) | undefined = this.#redactor();
-        const resInit = { status: res.status, statusText: r(res.statusText), headers };
+        // Keep the secret set (not a frozen redactor): credentials can rotate while the body is
+        // pending, so the body is redacted with the union of these and the secrets current when
+        // the read settles. One redactor over the union, never sequential passes.
+        let held: string[] | undefined = [...new Set([...sent, ...this.#snapshotSecrets()])];
+        const settle = (h: readonly string[]) => {
+          const now = this.#snapshotSecrets();
+          return createRedactor([...new Set([...h, ...now])]);
+        };
+        const r0 = settle(held);
+        // A non-numeric status (a hostile or buggy fetch) would make `new Response` throw and
+        // turn a delivered response into a transport error: keep its leading code, else 500.
+        const resInit = {
+          status: ProviderRedaction.#responseStatus(res.status),
+          statusText: r0(String(res.statusText ?? '')),
+          headers,
+        };
         // Return the status now and redact the body lazily: buffering it first would hide a
         // 429/503 (proof of not-applied) from send tracking until the body finished, so a
         // cancel while the body is pending would wrongly report an unknown outcome.
         // Read through an explicit reader so cancel() can abort a pending read: once text()
         // locks the body, body.cancel() rejects and the stalled read (and r) would stay alive.
         let reader: ReadableStreamDefaultReader<Uint8Array> | undefined = res.body.getReader();
-        const body = new ReadableStream<Uint8Array>(
-          {
-            async pull(c) {
-              const rd = reader as ReadableStreamDefaultReader<Uint8Array>;
-              const red = r as (t: string) => string;
-              try {
-                const dec = new TextDecoder();
-                let raw = '';
-                for (;;) {
-                  const { done, value } = await rd.read();
-                  if (done) break;
-                  raw += dec.decode(value, { stream: true });
-                }
-                raw += dec.decode();
-                if (reader === undefined) return; // cancelled while reading
-                c.enqueue(new TextEncoder().encode(ProviderRedaction.#redactBody(raw, red)));
-                c.close();
-              } catch (e) {
-                // Keep the status (retry / not-found classification): the body read rejects instead.
-                if (reader !== undefined) c.error(ProviderRedaction.#redactErrorChain(e, red));
-              } finally {
-                reader = undefined;
-                r = undefined;
+        const body = ProviderRedaction.#byteStream({
+          async pull(c) {
+            const rd = reader as ReadableStreamDefaultReader<Uint8Array>;
+            const h = held as string[];
+            let red: ((t: string) => string) | undefined;
+            try {
+              const dec = new TextDecoder();
+              let raw = '';
+              for (;;) {
+                const { done, value } = await rd.read();
+                if (done) break;
+                raw += dec.decode(value, { stream: true });
               }
-            },
-            cancel(reason) {
-              const rd = reader;
+              raw += dec.decode();
+              if (reader === undefined) return; // cancelled while reading
+              red = settle(h);
+              const out = new TextEncoder().encode(ProviderRedaction.#redactBody(raw, red));
+              if (out.byteLength > 0) c.enqueue(out); // byte streams reject empty chunks
+              ProviderRedaction.#closeByteStream(c);
+            } catch (e) {
+              // Keep the status (retry / not-found classification): the body read rejects instead.
+              if (reader !== undefined) c.error(redactErrorChain(e, red ?? settle(h)));
+            } finally {
               reader = undefined;
-              r = undefined;
-              return rd?.cancel(reason).catch(() => {});
-            },
+              held = undefined;
+            }
           },
-          { highWaterMark: 0 }
-        ); // demand-driven: an unread body never reads the transport
-        return new Response(body, resInit);
+          cancel(reason) {
+            const rd = reader;
+            reader = undefined;
+            held = undefined;
+            return rd?.cancel(reason).catch(() => {});
+          },
+        }); // demand-driven: an unread body never reads the transport
+        return ProviderRedaction.#withMeta(new Response(body, resInit), res);
       } finally {
         if (pinned) this.#releasePins(pinned);
       }
     };
+  }
+  /**
+   * A demand-driven body stream that keeps BYOB reader support (`getReader({ mode: 'byob' })`)
+   * where byte streams exist, falling back to a default stream elsewhere.
+   */
+  static #byteStream(source: UnderlyingDefaultSource<Uint8Array>): ReadableStream<Uint8Array> {
+    try {
+      return new ReadableStream({ ...source, type: 'bytes' } as never, { highWaterMark: 0 });
+    } catch {
+      return new ReadableStream<Uint8Array>(source, { highWaterMark: 0 });
+    }
+  }
+  /** Close a (byte) stream; a pending BYOB read resolves only via respond(0). */
+  static #closeByteStream(c: ReadableStreamDefaultController<Uint8Array>): void {
+    c.close();
+    (c as { byobRequest?: { respond(n: number): void } | null }).byobRequest?.respond(0);
+  }
+  /** A byte stream detaches enqueued buffers and rejects non-views: enqueue a private copy. */
+  static #chunkCopy(chunk: unknown): Uint8Array {
+    if (ArrayBuffer.isView(chunk))
+      return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice();
+    if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk.slice(0));
+    throw new TypeError('Response body chunk is not an ArrayBuffer or ArrayBufferView');
+  }
+  /** Keep the original response's `url`, `redirected` and `type` on the rewrapped one. */
+  static #withMeta(out: Response, res: Response): Response {
+    for (const k of ['url', 'redirected', 'type'] as const) {
+      try {
+        const v = (res as any)[k];
+        if (v !== undefined && (out as any)[k] !== v)
+          Object.defineProperty(out, k, { value: v, enumerable: true });
+      } catch {
+        /* metadata is best-effort */
+      }
+    }
+    // `clone()` copies internal state only: carry the metadata onto clones too.
+    try {
+      const clone = out.clone;
+      Object.defineProperty(out, 'clone', {
+        value: () => ProviderRedaction.#withMeta(clone.call(out), res),
+        configurable: true,
+      });
+    } catch {
+      /* metadata is best-effort */
+    }
+    return out;
+  }
+  static #responseStatus(s: unknown): number {
+    const n = typeof s === 'number' ? s : Number.parseInt(String(s), 10);
+    return Number.isInteger(n) && n >= 200 && n <= 599 ? n : 500;
+  }
+  /** Redaction variants of every Authorization value a request carries (Request input and init). */
+  static #authorizationIn(input: any, init?: any): string[] {
+    const out: string[] = [];
+    const scan = (h: unknown) => {
+      try {
+        if (!h) return;
+        const v = new Headers(h as any).get('authorization');
+        if (v)
+          for (const x of ProviderRedaction.#secretVariants(v)) if (!out.includes(x)) out.push(x);
+      } catch {
+        /* malformed headers: the transport refuses the request */
+      }
+    };
+    if (typeof Request !== 'undefined' && input instanceof Request) scan(input.headers);
+    scan(init?.headers);
+    return out;
+  }
+  #takeSendTimeSecrets(input: unknown, init: unknown): readonly string[] {
+    const key = ProviderRedaction.#captureKey(input, init);
+    if (!key) return [];
+    const v = this.#sendTimeSecrets.get(key) ?? [];
+    this.#sendTimeSecrets.delete(key);
+    return v;
+  }
+  #snapshotSecrets(): string[] {
+    try {
+      return this.#secrets().filter((x): x is string => typeof x === 'string' && x.length > 0);
+    } catch {
+      return [];
+    }
   }
   #acquirePins(values: readonly string[]): void {
     for (const v of values) {
@@ -225,7 +418,7 @@ export class ProviderRedaction {
       const pre = text.replace(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (m) => {
         if (m.startsWith('"') || r(m) === m) return m;
         hit = true;
-        return JSON.stringify(REDACTED);
+        return JSON.stringify(r(REDACTED));
       });
       parsed = JSON.parse(pre);
     } catch {
@@ -242,7 +435,7 @@ export class ProviderRedaction {
         const t = String(v);
         if (r(t) === t) return v;
         hit = true;
-        return REDACTED;
+        return r(REDACTED);
       }
       if (!v || typeof v !== 'object' || d > 64) return d > 64 ? null : v;
       if (Array.isArray(v)) return v.map((x) => walk(x, d + 1));
@@ -258,7 +451,7 @@ export class ProviderRedaction {
     if (hit || !ProviderRedaction.#rawHasSecret(text, r)) return JSON.stringify(walked);
     // The raw text holds a secret the parsed values no longer show: keep the result valid
     // JSON, retaining only the (redacted) Problem Details fields and dropping the rest.
-    const keep: Record<string, unknown> = { detail: REDACTED };
+    const keep: Record<string, unknown> = { detail: r(REDACTED) };
     if (walked && typeof walked === 'object' && !Array.isArray(walked)) {
       for (const k of ['type', 'title', 'status', 'instance']) {
         const v = (walked as Record<string, unknown>)[k];
@@ -286,159 +479,6 @@ export class ProviderRedaction {
       if (i + w >= text.length) break;
     }
     return false;
-  }
-  /**
-   * Redacts message/stack and nested causes (including string causes). Errors that cannot be
-   * rewritten in place (frozen, read-only) are replaced by a sanitized copy keeping name/code.
-   */
-  static #redactErrorChain(e: unknown, r: (t: string) => string, d = 0): unknown {
-    if (typeof e === 'string') return r(e);
-    if (!e || typeof e !== 'object') return e;
-    const cur: any = e;
-    if (d >= 8) {
-      // Beyond the depth limit: a redacted placeholder, never the raw subtree.
-      const t: any = new Error(`${REDACTED} [error chain truncated]`);
-      t.stack = undefined;
-      return t;
-    }
-    const read = (k: string) => {
-      try {
-        return cur[k];
-      } catch {
-        return undefined;
-      }
-    };
-    const msg = read('message');
-    const stack = read('stack');
-    const cause = read('cause');
-    const name = read('name');
-    const code = read('code');
-    const errors = read('errors');
-    const want: Record<string, unknown> = {};
-    if (typeof msg === 'string') want.message = r(msg);
-    if (typeof name === 'string') want.name = r(name);
-    if (typeof code === 'string') want.code = r(code);
-    // Aggregate members are kept (retry classification inspects them) and sanitized recursively.
-    if (Array.isArray(errors)) {
-      const next = errors.map((x) => ProviderRedaction.#redactErrorChain(x, r, d + 1));
-      want.errors = next.every((x, i) => x === errors[i]) ? errors : next;
-    }
-    if (typeof stack === 'string') want.stack = r(stack);
-    if (cause !== undefined) want.cause = ProviderRedaction.#redactErrorChain(cause, r, d + 1);
-    // Every other own property (structured metadata such as status, errno, details) is
-    // sanitized too; non-secret primitives survive unchanged, so retry classification still works.
-    // A key that itself embeds a credential is dropped.
-    const handled = new Set(['message', 'stack', 'cause', 'name', 'code', 'errors']);
-    const drop: (string | symbol)[] = [];
-    let keys: (string | symbol)[] = [];
-    try {
-      keys = Reflect.ownKeys(cur);
-    } catch {
-      keys = [];
-    }
-    const extra: [string | symbol, unknown][] = [];
-    for (const k of keys) {
-      if (typeof k === 'string' && handled.has(k)) continue;
-      const label = typeof k === 'string' ? k : (k.description ?? '');
-      if (r(label) !== label) {
-        drop.push(k);
-        continue;
-      }
-      let v: unknown;
-      try {
-        v = cur[k];
-      } catch {
-        drop.push(k);
-        continue;
-      }
-      const safe = redactDeep(v, r);
-      if (safe !== v) extra.push([k, safe]);
-    }
-    // Serialization/inspection hooks (own or inherited) and private state of user-defined
-    // Error subclasses can expose secrets the redaction above cannot see. Only plain built-in
-    // errors are rewritten in place; anything else becomes a sanitized plain-Error copy.
-    const hooks: (string | symbol)[] = [
-      'toJSON',
-      'toString',
-      Symbol.for('nodejs.util.inspect.custom'),
-    ];
-    for (const k of keys) if (hooks.includes(k) && !drop.includes(k)) drop.push(k);
-    let ok = ProviderRedaction.#isBuiltinError(cur);
-    for (const k of drop) {
-      try {
-        delete cur[k];
-      } catch {
-        /* non-configurable */
-      }
-      try {
-        if (Reflect.ownKeys(cur).includes(k)) ok = false;
-      } catch {
-        ok = false;
-      }
-    }
-    for (const [k, v] of extra) {
-      try {
-        cur[k] = v;
-      } catch {
-        /* read-only */
-      }
-      let now: unknown;
-      try {
-        now = cur[k];
-      } catch {
-        now = undefined;
-      }
-      if (now !== v) ok = false;
-    }
-    for (const [k, v] of Object.entries(want)) {
-      if (read(k) === v) continue;
-      try {
-        cur[k] = v;
-      } catch {
-        /* read-only */
-      }
-      if (read(k) !== v) ok = false;
-    }
-    if (ok) return e;
-    const copy: any = new Error(typeof want.message === 'string' ? want.message : '');
-    if (typeof want.name === 'string') copy.name = want.name;
-    if (code !== undefined) copy.code = 'code' in want ? want.code : code;
-    if ('errors' in want) copy.errors = want.errors;
-    copy.stack = typeof want.stack === 'string' ? want.stack : copy.stack;
-    if ('cause' in want) copy.cause = want.cause;
-    for (const [k, v] of extra) if (typeof k === 'string') copy[k] = v;
-    for (const k of keys) {
-      if (typeof k !== 'string' || handled.has(k) || drop.includes(k)) continue;
-      if (typeof cur[k] === 'function') continue;
-      if (extra.some(([x]) => x === k)) continue;
-      try {
-        copy[k] = cur[k]; // already verified unchanged by redaction
-      } catch {
-        /* skip */
-      }
-    }
-    return copy;
-  }
-  /** True when `e`'s prototype is a built-in Error prototype (no user-defined hooks or private state). */
-  static #isBuiltinError(e: object): boolean {
-    let proto: unknown;
-    try {
-      proto = Object.getPrototypeOf(e);
-    } catch {
-      return false;
-    }
-    const builtins: unknown[] = [
-      Error.prototype,
-      TypeError.prototype,
-      RangeError.prototype,
-      SyntaxError.prototype,
-      ReferenceError.prototype,
-      EvalError.prototype,
-      URIError.prototype,
-    ];
-    if (typeof AggregateError !== 'undefined') builtins.push(AggregateError.prototype);
-    if (typeof DOMException !== 'undefined') builtins.push(DOMException.prototype);
-    return builtins.includes(proto);
   }
   /** Called by the auth interceptor with the outgoing request and the provider secrets it carries. */
   static #providerValues(hdrs: Record<string, string> | undefined): string[] {

@@ -609,13 +609,20 @@ describe('sentinel-secret regression test', () => {
     expectNoLeak(sinks.text(), 'the network failure path');
   });
 
-  it('network failure: a credential in the error message would be detected', async () => {
-    // Self-check for the scenario above: if a credential rode in on a network error, it
-    // would reach the hook, the mirrored log line and the thrown error, and the guard
-    // has to see it in at least one of them.
+  it('network failure: a credential echoed by the transport is redacted (#1013), and the guard would see it', async () => {
+    // Every auth layer redacts transport errors at the fetch boundary (#1013), so a
+    // credential echoed in a network error never reaches the hook, the log or the error.
     const sinks = await driveNetworkFailure(
       `connect refused for ${SENTINELS.CAMUNDA_BASIC_AUTH_PASSWORD}`
     );
-    expect(() => expectNoLeak(sinks.text(), 'the network failure path')).toThrow();
+    expect(sinks.text()).toMatch(/telemetry\.requestError /);
+    expectNoLeak(sinks.text(), 'the network failure path');
+    // Self-check: had it got through, the guard would have caught it.
+    expect(() =>
+      expectNoLeak(
+        `${sinks.text()} connect refused for ${SENTINELS.CAMUNDA_BASIC_AUTH_PASSWORD}`,
+        'the network failure path'
+      )
+    ).toThrow();
   });
 });

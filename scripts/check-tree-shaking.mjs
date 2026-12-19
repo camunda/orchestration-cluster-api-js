@@ -47,9 +47,13 @@ const DEFAULT_BUDGET = 8 * 1024;
 // from the live upstream spec, and ./effect layerFromConfig measured 655,509 B (640 KB + 149 B).
 // The extra headroom covers a few more upstream operations until the spec is synced by PR (#988).
 // The client-shared 401/403 activation backoff (#964) adds ~2 KB and fits in this headroom.
+// Raised to 676 KB when the #1013 cross-layer auth redaction merged with #1052/#1075/#1077:
+// ./effect layerFromConfig measured 690,742 B (~674.6 KB).
 // Raised to 688 KB for the client-wide job-lease registry (#1025): ./effect layerFromConfig
 // measured 698,135 B (~681.8 KB), up ~10.4 KB from 687,441 B.
-const CLIENT_BUDGET = 688 * 1024;
+// Raised to 692 KB when #1025 merged with #1013/#1085/#1095: ./effect layerFromConfig
+// measured 707,293 B (~690.7 KB).
+const CLIENT_BUDGET = 692 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).
@@ -188,6 +192,13 @@ const FN = {
   // 206 KB: classifying pre-connect fetch validation errors (invalid URL, including one raised by
   // a followed redirect's Location) as not sent / outcome-unknown (#1075), merged with the Ada
   // defaults contract (#1077), took the core to ~205.5 KB (210,469 B).
+  // 205 KB: cross-layer redaction of transport errors and error bodies for every auth layer,
+  // including the send-time secret snapshot taken before telemetry hooks run (#1013), took the
+  // core to ~204.4 KB (209,282 B).
+  // 206 KB: keeping byte-stream (BYOB) support and the response `type`/`url`/`redirected`
+  // metadata on redacted responses (#1013) took the core to ~205.4 KB (210,291 B).
+  // 209 KB: #1013 (cross-layer redaction) merged with #1052/#1075/#1077 took the core to
+  // ~208.8 KB (213,794 B).
   // 217 KB: the client-wide job-lease registry (#1025) — per-key activation records, timeout
   // invalidation, batch barrier, outstanding/lost activation tracking — took the core to
   // ~215.7 KB (220,906 B).
@@ -195,7 +206,8 @@ const FN = {
   // overlap tombstones and Falcon acknowledgement bookkeeping took it to ~218.4 KB (223,655 B).
   // 220 KB: cancellable activation gate waits and the unknown-settlement warning (#1025 review)
   // took it to ~219.1 KB (224,389 B).
-  coreBudget: 220 * 1024,
+  // 223 KB: #1025 merged with #1013/#1085/#1095 took it to ~222.6 KB (227,926 B).
+  coreBudget: 223 * 1024,
   opBudget: 96 * 1024,
 };
 

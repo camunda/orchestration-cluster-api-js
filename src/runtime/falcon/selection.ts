@@ -10,10 +10,18 @@ import { isSecretLike, secretDigest } from '../secret';
 import type { CamundaConfig } from '../unifiedConfiguration';
 import type { FalconTransport } from './transport';
 
-/** Job-worker transport mode (`CAMUNDA_WORKER_TRANSPORT`). */
+/**
+ * Job-worker transport mode (`CAMUNDA_WORKER_TRANSPORT`).
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 
-/** The transport a job worker actually uses; `'pending'` until selection has completed. */
+/**
+ * The transport a job worker actually uses; `'pending'` until selection has completed.
+ *
+ * @experimental Falcon (Nano) is experimental and for internal testing only. It may change or be removed in any release, without notice.
+ */
 export type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 
 export interface FalconWorkerTransportSelection {
@@ -49,24 +57,6 @@ export interface NanoInfo {
   engine: string;
   version?: string;
   falconPath: string;
-  /** Explicit protocol capabilities the gateway advertises (`nano.capabilities`). */
-  capabilities?: string[];
-}
-
-/**
- * The capability a Nano gateway lists in `nano.capabilities` on `/v2/topology` when its Falcon
- * protocol carries leases: `subscribe.withLease`, and `jobLeaseToken` on pushed jobs and on
- * completeJob/failJob/throwError.
- */
-export const FALCON_LEASE_CAPABILITY = 'falconLease';
-
-/**
- * Whether a Nano gateway supports leased activation over Falcon. Decided only from the explicit
- * capability it advertises, never inferred from its version string (dev, snapshot and prerelease
- * builds do not order reliably). Unknown means unsupported, so `withLease` is never sent blind.
- */
-export function nanoSupportsFalconLease(nano: NanoInfo | null | undefined): boolean {
-  return nano?.capabilities?.includes(FALCON_LEASE_CAPABILITY) === true;
 }
 
 /** The client surface selection needs (kept structural to avoid a dependency on the generated client). */
@@ -271,18 +261,41 @@ export function restBase(restAddress: string, exact = false): string {
 }
 
 /**
- * Probe a REST address for a Nano gateway. Returns the advertised Falcon info, or
- * null for a server without Falcon (Camunda 8) or when the probe fails.
+ * Outcome of one `GET /v2/topology` probe:
+ * - `nano`: the server advertises a Falcon endpoint;
+ * - `absent`: the server answered 2xx without `nano.falconPath` (a Camunda 8 server). Definitive;
+ * - `failed`: the probe did not get an answer (network error, timeout, abort) or got a non-2xx
+ *   status. Transient: a later probe may succeed.
  */
-export async function detectNano(
+export type TopologyProbeResult =
+  { kind: 'nano'; info: NanoInfo } | { kind: 'absent' } | { kind: 'failed'; reason: string };
+
+/** Short, log-safe reason for a failed probe (the error code when there is one). */
+function probeFailureReason(e: unknown): string {
+  const err = e as {
+    code?: unknown;
+    cause?: { code?: unknown; message?: unknown };
+    message?: unknown;
+  };
+  const code = err?.cause?.code ?? err?.code;
+  if (typeof code === 'string' && code) return code;
+  const msg = err?.cause?.message ?? err?.message;
+  return typeof msg === 'string' && msg ? msg : String(e);
+}
+
+/**
+ * Probe a REST address for a Nano gateway, distinguishing a definitive "not Nano" answer from
+ * a transient probe failure.
+ */
+export async function probeTopology(
   restAddress: string,
   fetchImpl: typeof fetch,
   headers: Record<string, string> = {},
   timeoutMs: number = PROBE_TIMEOUT_MS,
   signal?: AbortSignal
-): Promise<NanoInfo | null> {
+): Promise<TopologyProbeResult> {
   // Shutdown already ran: send nothing.
-  if (signal?.aborted) return null;
+  if (signal?.aborted) return { kind: 'failed', reason: 'aborted' };
   // A liveness bound: it must fire even when the client's clock is pinned.
   const deadline = liveClock.deadline(timeoutMs);
   // Shutdown/supersession cancels a pending probe like the deadline does.
@@ -290,10 +303,15 @@ export async function detectNano(
   const onAbort = () => cancel.abort();
   deadline.signal.addEventListener('abort', onAbort, { once: true });
   signal?.addEventListener('abort', onAbort, { once: true });
-  const timedOut = new Promise<null>((resolve) =>
-    cancel.signal.addEventListener('abort', () => resolve(null))
+  const timedOut = new Promise<TopologyProbeResult>((resolve) =>
+    cancel.signal.addEventListener('abort', () =>
+      resolve({
+        kind: 'failed',
+        reason: signal?.aborted ? 'aborted' : `timed out after ${timeoutMs} ms`,
+      })
+    )
   );
-  const probe = async (): Promise<NanoInfo | null> => {
+  const probe = async (): Promise<TopologyProbeResult> => {
     const res = await fetchImpl(`${stripTrailingSlashes(restAddress)}/topology`, {
       headers: { accept: 'application/json', ...headers },
       signal: cancel.signal,
@@ -305,32 +323,53 @@ export async function detectNano(
     });
     if (!res.ok) {
       await discardResponseBody(res);
-      return null;
+      return { kind: 'failed', reason: `HTTP ${res.status}` };
     }
-    const body: any = await res.json().catch(() => ({}));
+    // A body-read / parse failure (connection dropped after the headers, truncated JSON)
+    // propagates to the outer catch as a `failed` probe: only a parsed body proves absence.
+    const body: any = await res.json();
     const nano = body?.nano;
     if (nano && typeof nano.falconPath === 'string' && nano.falconPath) {
       return {
-        engine: String(nano.engine ?? 'nanobpmn'),
-        version: nano.version ? String(nano.version) : undefined,
-        falconPath: nano.falconPath,
-        capabilities: Array.isArray(nano.capabilities)
-          ? nano.capabilities.filter((c: unknown): c is string => typeof c === 'string')
-          : undefined,
+        kind: 'nano',
+        info: {
+          engine: String(nano.engine ?? 'nanobpmn'),
+          version: nano.version ? String(nano.version) : undefined,
+          falconPath: nano.falconPath,
+        },
       };
     }
-    return null;
+    return { kind: 'absent' };
   };
   try {
     // Race the deadline too: a fetch implementation that ignores the signal must not hang selection.
-    return await Promise.race([probe().catch(() => null), timedOut]);
-  } catch {
-    /* unreachable or not Nano: stay on REST */
-    return null;
+    return await Promise.race([
+      probe().catch(
+        (e): TopologyProbeResult => ({ kind: 'failed', reason: probeFailureReason(e) })
+      ),
+      timedOut,
+    ]);
+  } catch (e) {
+    return { kind: 'failed', reason: probeFailureReason(e) };
   } finally {
     signal?.removeEventListener('abort', onAbort);
     deadline.dispose();
   }
+}
+
+/**
+ * Probe a REST address for a Nano gateway. Returns the advertised Falcon info, or
+ * null for a server without Falcon (Camunda 8) or when the probe fails.
+ */
+export async function detectNano(
+  restAddress: string,
+  fetchImpl: typeof fetch,
+  headers: Record<string, string> = {},
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+  signal?: AbortSignal
+): Promise<NanoInfo | null> {
+  const r = await probeTopology(restAddress, fetchImpl, headers, timeoutMs, signal);
+  return r.kind === 'nano' ? r.info : null;
 }
 
 /**
@@ -459,10 +498,14 @@ async function select(
   let path = DEFAULT_FALCON_PATH;
   /** The probe's answer (auto mode); forced `falcon` probes lazily, for leased workers only. */
   let probed: NanoInfo | null | undefined;
-  if (mode === 'auto') {
+  /**
+   * One topology probe with endpoint-bound credentials; null when the selection no longer
+   * applies (shutdown, supersession, or a reconfigured endpoint / TLS / mode).
+   */
+  const probeOnce = async (): Promise<TopologyProbeResult | null> => {
     // configure() may have run during the asynchronous `ws` check: the probe would pair this
     // selection's endpoint with the client's new fetch (and its new mTLS identity).
-    if (entry.closed || endpointChanged() || ineligible()) return { kind: 'rest' };
+    if (entry.closed || entry.retired || endpointChanged() || ineligible()) return null;
     // The probe's credential lookup shares its bound: a token request that never answers
     // must not keep the selection (and every worker awaiting it) pending forever.
     const probeHeaders = await within(
@@ -473,8 +516,8 @@ async function select(
     );
     // configure() may have run while credentials were looked up: the client's fetch could now
     // carry a replacement mTLS identity that must never reach this selection's old endpoint.
-    if (entry.closed || entry.retired || endpointChanged() || ineligible()) return { kind: 'rest' };
-    const nano = await detectNano(
+    if (entry.closed || entry.retired || endpointChanged() || ineligible()) return null;
+    const r = await probeTopology(
       cfg.restAddress,
       clientFetch(client),
       probeHeaders,
@@ -483,18 +526,31 @@ async function select(
     );
     // The probe answered for the endpoint this selection started with; a reconfigure
     // since then means this result (and any socket to that endpoint) no longer applies.
-    if (endpointChanged()) return { kind: 'rest' };
-    if (!nano) {
+    if (entry.closed || entry.retired || endpointChanged()) return null;
+    return r;
+  };
+  /** Auto mode: the first topology probe failed transiently (re-probed in the background). */
+  let probeFailure: string | undefined;
+  if (mode === 'auto') {
+    const r = await probeOnce();
+    if (!r) return { kind: 'rest' };
+    if (r.kind === 'absent') {
       log.info('falcon.probe: server advertises no Falcon endpoint; job workers use REST');
       return { kind: 'rest' };
     }
-    path = nano.falconPath;
-    probed = nano;
+    if (r.kind === 'failed') {
+      probeFailure = r.reason;
+    } else {
+      path = r.info.falconPath;
+      probed = r.info;
+    }
   }
   let leaseSupport: Promise<boolean> | undefined;
   const leaseSupportOf = (): Promise<boolean> => {
     leaseSupport ??= (async () => {
-      if (probed !== undefined) return nanoSupportsFalconLease(probed);
+      // A gateway advertising `nano.falconPath` supports leased activation over Falcon (no separate
+      // capability flag); `probed` is set only when it did.
+      if (probed !== undefined) return true;
       // After shutdown (or supersession) no topology request may be issued.
       if (entry.closed || entry.retired || endpointChanged()) return false;
       const probeHeaders = await within(
@@ -511,7 +567,7 @@ async function select(
         PROBE_TIMEOUT_MS,
         entry.abort.signal
       );
-      return !entry.closed && !entry.retired && !endpointChanged() && nanoSupportsFalconLease(nano);
+      return !entry.closed && !entry.retired && !endpointChanged() && nano !== null;
     })().catch(() => false);
     return leaseSupport;
   };
@@ -573,7 +629,22 @@ async function select(
   };
   const clock = client.clock ?? liveClock;
   const random = client.random ?? liveRandom;
-  const abandoned = () => !!entry.closed || !!entry.retired;
+  /** Closed, retired, or stale: the client was reconfigured since this selection began. */
+  const abandoned = () => {
+    if (entry.closed || entry.retired) return true;
+    let current: string | undefined;
+    try {
+      current = falconSelectionKey(client);
+    } catch {
+      current = undefined;
+    }
+    if (current === entry.key) return false;
+    // Reconfigured while workers sat on REST (nothing re-selected): retire this selection so
+    // the background loop stops and any socket it opened closes.
+    if (entries.get(client) === entry) entries.delete(client);
+    retireEntry(entry);
+    return true;
+  };
   /** Retry `attempt` with jittered, capped backoff; null once the selection is abandoned. */
   const retryLoop = async (
     first: number,
@@ -596,6 +667,67 @@ async function select(
       }
     }
   };
+  /** Hand a background-upgrade result to the selection (workers on REST move to Falcon). */
+  const adoptUpgrade = (
+    upgrade: Promise<FalconWorkerTransportSelection | null>
+  ): Promise<FalconWorkerTransportSelection | null> =>
+    upgrade.then(
+      (sel) => {
+        if (!sel) return null;
+        if (abandoned()) {
+          sel.transport.close();
+          return null;
+        }
+        log.info('falcon.reprobe: Falcon connected; moving job workers from REST to Falcon');
+        // Workers created from now on select Falcon directly.
+        entry.selection = Promise.resolve(sel);
+        return sel;
+      },
+      () => null
+    );
+  const reprobeConnectFailed = (err: unknown, n: number) =>
+    log.info(`falcon.reprobe: attempt ${n} failed (${errMessage(err)}); workers stay on REST`);
+  if (probeFailure !== undefined) {
+    // A failed probe (network error, timeout, non-2xx) is not proof that the server lacks
+    // Falcon: use REST for now and re-probe the topology in the background with backoff.
+    log.warn(
+      `falcon.unavailable: topology probe failed (${probeFailure}); re-probing in the background`
+    );
+    const topologyLoop = async (): Promise<FalconWorkerTransportSelection | null> => {
+      for (let n = 1; ; n++) {
+        try {
+          await clock.sleep(falconConnectRetryDelayMs(n - 1, random), entry.abort.signal);
+        } catch {
+          return null; // shutdown / supersession aborted the backoff
+        }
+        if (abandoned()) return null;
+        const r = await probeOnce();
+        if (!r || abandoned()) return null;
+        if (r.kind === 'absent') {
+          log.info(
+            'falcon.reprobe: server advertises no Falcon endpoint; job workers stay on REST'
+          );
+          return null;
+        }
+        if (r.kind === 'failed') {
+          log.info(
+            `falcon.reprobe: topology probe attempt ${n + 1} failed (${r.reason}); workers stay on REST`
+          );
+          continue;
+        }
+        path = r.info.falconPath;
+        probed = r.info;
+        try {
+          return await attempt();
+        } catch (e) {
+          if (abandoned() || isFatalConnectError(e)) return null;
+          reprobeConnectFailed(e, n + 1);
+          return await retryLoop(n + 1, reprobeConnectFailed);
+        }
+      }
+    };
+    return { kind: 'rest', upgrade: adoptUpgrade(topologyLoop()) };
+  }
   try {
     return await attempt();
   } catch (e) {
@@ -620,22 +752,7 @@ async function select(
     if (isFatalConnectError(e)) return { kind: 'rest' };
     // A slow or failed handshake is not proof that Falcon is blocked: keep re-probing in the
     // background and move workers to Falcon once it connects.
-    const upgrade = retryLoop(1, (err, n) =>
-      log.info(`falcon.reprobe: attempt ${n} failed (${errMessage(err)}); workers stay on REST`)
-    ).then(
-      (sel) => {
-        if (!sel) return null;
-        if (abandoned()) {
-          sel.transport.close();
-          return null;
-        }
-        log.info('falcon.reprobe: Falcon connected; moving job workers from REST to Falcon');
-        // Workers created from now on select Falcon directly.
-        entry.selection = Promise.resolve(sel);
-        return sel;
-      },
-      () => null
-    );
+    const upgrade = adoptUpgrade(retryLoop(1, reprobeConnectFailed));
     return { kind: 'rest', upgrade };
   }
 }

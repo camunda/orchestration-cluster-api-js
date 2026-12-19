@@ -28,6 +28,8 @@ function table(): string {
   const header = '| Key | Type | Default | Requirement | Flags | Description |';
   const separator = '|-----|------|---------|-------------|-------|-------------|';
   const rows = Object.entries(SCHEMA)
+    // Experimental settings for internal testing are left out of the user-facing reference.
+    .filter(([, raw]) => !(raw as any).internal)
     .map(([key, raw]) => {
       const entry: any = raw;
       const type =

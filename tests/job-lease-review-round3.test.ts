@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient } from '../src';
-import { FALCON_LEASE_CAPABILITY } from '../src/runtime/falcon/selection';
 import {
   activationOutcome,
   JOB_LEASE_HANDLE,
@@ -303,7 +302,6 @@ async function openStream() {
         nano: {
           engine: 'nanobpmn',
           falconPath: '/falcon',
-          capabilities: [FALCON_LEASE_CAPABILITY],
         },
       });
     return new Response(null, { status: 204 });
