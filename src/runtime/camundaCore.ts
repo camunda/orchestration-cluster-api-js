@@ -65,6 +65,7 @@ import {
   attemptMayHaveApplied,
   installSendTracking,
   isProvablyUnsent,
+  markPreSend,
   trackSend,
   wasPreSendError,
 } from './sendTracking';
@@ -196,26 +197,41 @@ export interface CamundaOptions {
   __camundaComponent?: 'CamundaCore' | 'CamundaClient';
 }
 
+// An unsendable payload is rejected before anything is sent: tagged pre-send, and with its
+// operation id so a job command's failure is classified as a job-command error (never
+// compensated with a failJob, issue #744).
+function unsendable(message: string, operationId: string | undefined): TypeError {
+  const err: any = new TypeError(message);
+  if (operationId !== undefined) err.operationId = operationId;
+  markPreSend(err);
+  return err;
+}
+
 /**
  * Deep copy of an outgoing request payload, so the SDK owns what it sends and tracks.
  * The copy always serializes to the same JSON the original would (bigints as strings,
  * as the wire serializer sends them): `structuredClone` drops class prototypes (a
  * prototype `toJSON()`), so when its copy would serialize differently, or it rejects the
  * value (e.g. functions), the JSON wire form is used instead. A value JSON cannot encode
- * (a cycle) is returned uncopied; the send rejects it. Issue #1025.
+ * (a cycle, a BigInt-incompatible or wire-less value) is rejected here, before any wait:
+ * returning it uncopied would leave caller-owned data in the request. Issue #1025.
  * @internal
  */
-export function _snapshotPayload<T>(body: T): T {
+export function _snapshotPayload<T>(body: T, operationId?: string): T {
   if (body === null || typeof body !== 'object') return body;
   const toJson = (v: unknown) =>
     JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
   let wire: string | undefined;
   try {
     wire = toJson(body);
-  } catch {
-    return body;
+  } catch (e) {
+    throw unsendable(
+      `Request payload cannot be serialized to JSON: ${e instanceof Error ? e.message : String(e)}`,
+      operationId
+    );
   }
-  if (wire === undefined) return body;
+  if (wire === undefined)
+    throw unsendable('Request payload serializes to no JSON value', operationId);
   try {
     const copy = structuredClone(body);
     if (toJson(copy) === wire) return copy;
@@ -882,8 +898,11 @@ export class CamundaCore {
         let outcome: 'ok' | 'not-applied' | 'unknown' = 'unknown';
         try {
           const data: any = await op();
+          // A response without a jobs array (possible with response validation off) does not
+          // establish which jobs were activated: leave the outcome unknown so `lost` is raised.
+          if (!Array.isArray(data?.jobs)) return data;
           // Register every job in receipt order before the result reaches any caller.
-          for (const job of Array.isArray(data?.jobs) ? data.jobs : []) {
+          for (const job of data.jobs) {
             if (job && typeof job === 'object') reg.register(job, attempt);
           }
           outcome = 'ok';

@@ -491,7 +491,7 @@ export type ${o.opId}Consistency = {
         // validation / send-gate / backpressure wait must not change what is sent relative to
         // what the lease bookkeeping tracked (issue #1025, PR #1088 review round 9).
         methods.push(
-          '      if (envelope.body !== undefined) envelope.body = _snapshotPayload(envelope.body);'
+          `      if (envelope.body !== undefined) envelope.body = _snapshotPayload(envelope.body, ${JSON.stringify(o.originalOpId)});`
         );
       }
       if (o.hasBody && o.optionalTenantIdInBody) {
