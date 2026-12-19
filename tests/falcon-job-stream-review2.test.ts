@@ -4,7 +4,7 @@ import { _setJobStreamTransportLoader } from '../src/runtime/falcon/jobStream';
 import { bounded, FakeWebSocket } from './falcon-fake-ws';
 
 /**
- * openJobStream review fixes (round 2): unsupported tenant scopes and response validation keep
+ * openJobStream review fixes (round 2): response validation keeps
  * the stream unavailable (at open and after configure()), configuration changes during the
  * handshake are rejected, module loading is bounded and cancellable, and failed frame writes
  * never leave a subscription half-registered.
@@ -60,7 +60,6 @@ afterEach(() => {
 
 describe('settings Falcon cannot honour keep the stream unavailable', () => {
   const variants: Array<[string, Record<string, unknown>]> = [
-    ['a non-default tenant (CAMUNDA_DEFAULT_TENANT_ID)', { CAMUNDA_DEFAULT_TENANT_ID: 'tenant-a' }],
     ['response validation res:strict', { CAMUNDA_SDK_VALIDATION: 'req:none,res:strict' }],
     ['response validation res:fanatical', { CAMUNDA_SDK_VALIDATION: 'req:none,res:fanatical' }],
   ];
@@ -74,13 +73,6 @@ describe('settings Falcon cannot honour keep the stream unavailable', () => {
   }
 
   const changes: Array<[string, (c: any) => void]> = [
-    [
-      'tenant',
-      (c) =>
-        c.configure({
-          config: { CAMUNDA_REST_ADDRESS: 'http://nano:8080', CAMUNDA_DEFAULT_TENANT_ID: 't' },
-        }),
-    ],
     [
       'validation',
       (c) =>

@@ -70,7 +70,6 @@ const changes: Array<[string, 'auto' | 'falcon', Record<string, string>]> = [
   ['auto → rest mode', 'auto', { CAMUNDA_WORKER_TRANSPORT: 'rest' }],
   ['falcon → rest mode', 'falcon', { CAMUNDA_WORKER_TRANSPORT: 'rest' }],
   ['auto + custom TLS', 'auto', { CAMUNDA_MTLS_CA: 'ca-pem' }],
-  ['auto + other tenant', 'auto', { CAMUNDA_DEFAULT_TENANT_ID: 'other' }],
   ['auto + response validation', 'auto', { CAMUNDA_SDK_VALIDATION: 'req:none,res:strict' }],
 ];
 

@@ -269,10 +269,26 @@ describe('#856 Falcon-delivered jobs carry every spec field', () => {
     vi.unstubAllGlobals();
   });
 
-  async function falconRun(handler: (job: any) => any, path: RegExp) {
-    let body: any;
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const req = input instanceof Request ? input : undefined;
+  /**
+   * Issue #1090: the Falcon job-command frames carry every spec field, so a spec-complete
+   * command stays on Falcon. A spec field a frame does not map makes the command fall back to
+   * REST, which fails this test: map the field onto the frame (see `falconCommandClient`).
+   * The wire name / shape of each field on the frame: the REST `JobResult` union maps onto the
+   * engine's snake_case `TaskListenerJobResult` (`taskResult`).
+   */
+  const WIRE: Record<string, [string, unknown]> = {
+    result: ['taskResult', { denied: true, denied_reason: 'no' }],
+  };
+  function expectFrameCarries(frame: Record<string, unknown>, schema: string) {
+    for (const f of specFields(schema)) {
+      const [key, value] = WIRE[f] ?? [f, SAMPLES[f]];
+      expect(frame, `${schema}.${f}`).toHaveProperty([key], value);
+    }
+  }
+
+  async function falconRun(handler: (job: any) => any, frameType: string) {
+    const restCalls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith('/v2/topology')) {
         return new Response(
@@ -280,7 +296,7 @@ describe('#856 Falcon-delivered jobs carry every spec field', () => {
           { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
-      if (path.test(url)) body = JSON.parse(req ? await req.text() : String(init?.body));
+      restCalls.push(url);
       return new Response(null, { status: 204 });
     });
     const client = createCamundaClient({
@@ -298,35 +314,35 @@ describe('#856 Falcon-delivered jobs carry every spec field', () => {
     ws.serverSend({ type: 'welcome' });
     await vi.waitFor(() => expect(ws.sentOfType('subscribe')).toHaveLength(1));
     ws.serverSend({ type: 'job', job: { ...rawJob(), type: 't' } });
-    await vi.waitFor(() => expect(body).toBeDefined(), { timeout: 2000 });
+    await vi.waitFor(() => expect(ws.sentOfType(frameType)).toHaveLength(1), { timeout: 2000 });
     client.stopAllWorkers();
-    // A spec-complete command never goes out as a (field-dropping) frame.
-    for (const t of ['completeJob', 'failJob', 'throwError']) expect(ws.sentOfType(t)).toEqual([]);
-    return body;
+    // A spec-complete command goes out as a Falcon frame, never over REST.
+    expect(restCalls.filter((u) => /\/jobs\//.test(u))).toEqual([]);
+    return ws.sentOfType(frameType)[0];
   }
 
-  it('job.complete() falls back to REST with every JobCompletionRequest field', async () => {
-    const body = await falconRun(
+  it('job.complete() sends every JobCompletionRequest field over Falcon', async () => {
+    const frame = await falconRun(
       (job) => job.complete(...completeArgs(sampleBody('JobCompletionRequest'))),
-      /\/completion$/
+      'completeJob'
     );
-    expectCarries(body, 'JobCompletionRequest');
+    expectFrameCarries(frame, 'JobCompletionRequest');
   });
 
-  it('job.fail() falls back to REST with every JobFailRequest field', async () => {
-    const body = await falconRun((job) => job.fail(sampleBody('JobFailRequest')), /\/failure$/);
-    expectCarries(body, 'JobFailRequest');
+  it('job.fail() sends every JobFailRequest field over Falcon', async () => {
+    const frame = await falconRun((job) => job.fail(sampleBody('JobFailRequest')), 'failJob');
+    expectFrameCarries(frame, 'JobFailRequest');
   });
 
-  it('job.error() falls back to REST with every JobErrorRequest field', async () => {
-    const body = await falconRun((job) => job.error(sampleBody('JobErrorRequest')), /\/error$/);
-    expectCarries(body, 'JobErrorRequest');
+  it('job.error() sends every JobErrorRequest field over Falcon', async () => {
+    const frame = await falconRun((job) => job.error(sampleBody('JobErrorRequest')), 'throwError');
+    expectFrameCarries(frame, 'JobErrorRequest');
   });
 
-  it('a thrown JobFailureError fails the job over REST with every JobFailRequest field', async () => {
-    const body = await falconRun(() => {
+  it('a thrown JobFailureError fails the job over Falcon with every JobFailRequest field', async () => {
+    const frame = await falconRun(() => {
       throw failureError();
-    }, /\/failure$/);
-    expectCarries(body, 'JobFailRequest');
+    }, 'failJob');
+    expectFrameCarries(frame, 'JobFailRequest');
   });
 });

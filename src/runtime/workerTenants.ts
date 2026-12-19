@@ -56,3 +56,20 @@ export function resolveWorkerTenantScope(
     ...(tenantFilter ? { tenantFilter } : {}),
   };
 }
+
+/**
+ * Whether a pushed job's `tenantId` lies outside an explicit (`PROVIDED`) tenant set. A job
+ * the server dispatched before a re-subscription changed the scope can still arrive afterwards;
+ * it must not run. Unknown scope (ASSIGNED, no tenant list) or a job without a tenant: false.
+ */
+export function outsideTenantScope(scope: WorkerTenantScope, tenantId: unknown): boolean {
+  if (scope.tenantFilter === 'ASSIGNED' || !scope.tenantIds || scope.tenantIds.length === 0)
+    return false;
+  if (typeof tenantId !== 'string') return false;
+  return !scope.tenantIds.includes(tenantId as TenantId);
+}
+
+/** A stable key of a tenant scope, to detect a change. */
+export function tenantScopeKey(scope: WorkerTenantScope): string {
+  return JSON.stringify([scope.tenantFilter ?? null, scope.tenantIds ?? []]);
+}

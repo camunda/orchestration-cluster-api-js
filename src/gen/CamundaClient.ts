@@ -8,6 +8,7 @@ import { type CancelablePromise, toCancelable } from '../runtime/cancelable';
 import { closeFalconTransport } from '../runtime/falcon/selection';
 import {
   closeJobStreams,
+  reconfigureJobStreams,
   type JobStream,
   type OpenJobStreamOptions,
   openJobStream as openFalconJobStream,
@@ -102,6 +103,12 @@ export class CamundaClientBase extends CamundaCore {
       } catch (e) {
         this._log.warn('worker.reconfigure.error', e);
       }
+    }
+    // Low-level job streams re-subscribe when their resolved tenant scope changed.
+    try {
+      reconfigureJobStreams(this);
+    } catch (e) {
+      this._log.warn('jobStream.reconfigure.error', e);
     }
   }
 
