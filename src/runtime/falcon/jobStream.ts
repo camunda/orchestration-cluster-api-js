@@ -12,8 +12,8 @@ import { resolveWorkerTenantScope } from '../workerTenants';
 import { FalconUnavailableError } from './errors';
 import {
   DEFAULT_FALCON_CONNECT_TIMEOUT_MS,
-  detectNano,
   type FalconSelectionClient,
+  probeTopology,
   restBase,
   tlsFingerprint,
   within,
@@ -321,9 +321,19 @@ async function openJobStreamInner(
   if (!headers) return unavailable(`credential lookup timed out after ${connectTimeoutMs} ms`);
   // The probe sends these credentials through the current client's fetch (TLS dispatcher).
   if (configChanged()) return unavailable(CHANGED);
-  const nano = await detectNano(cfg.restAddress, clientFetch(client), headers, undefined, signal);
+  const probe = await probeTopology(
+    cfg.restAddress,
+    clientFetch(client),
+    headers,
+    undefined,
+    signal
+  );
   if (signal.aborted) return unavailable(CANCELLED);
-  if (!nano) return unavailable('the server advertises no Falcon endpoint on /v2/topology');
+  if (probe.kind === 'failed')
+    return unavailable(`the /v2/topology probe failed (${probe.reason})`);
+  if (probe.kind === 'absent')
+    return unavailable('the server advertises no Falcon endpoint on /v2/topology');
+  const nano = probe.info;
   if (configChanged()) return unavailable(CHANGED);
   const transport = new mod.FalconTransport({
     url: mod.falconUrl(restBase(cfg.restAddress, cfg.restAddressExact === true), nano.falconPath),
