@@ -1110,14 +1110,15 @@ export function falconCommandClient<C extends object>(
   const settleLease = (
     operationId: 'completeJob' | 'failJob' | 'throwJobError',
     jobKey: string,
-    opts: any
+    opts: any,
+    issuingRegistry: any
   ): void => {
     try {
       const handle = opts?.jobCommandRetry?.[JOB_LEASE_HANDLE];
       const reg =
         handle && typeof handle.registry?.release === 'function'
           ? handle.registry
-          : rest._leaseRegistry;
+          : issuingRegistry;
       if (operationId === 'completeJob' && typeof reg?.confirmRemoved === 'function')
         reg.confirmRemoved(jobKey);
       if (handle && typeof handle.registry?.release === 'function') handle.registry.release(handle);
@@ -1132,6 +1133,9 @@ export function falconCommandClient<C extends object>(
     viaRest: (prior?: unknown) => Promise<unknown>,
     opts?: any
   ): Promise<unknown> => {
+    // The registry the command was issued under, read before awaiting the acknowledgement:
+    // a reconfigure while it is pending must not settle bookkeeping in the new registry.
+    const issuingRegistry = rest._leaseRegistry;
     let res: { status: number; body: unknown };
     try {
       res = await ack;
@@ -1146,7 +1150,7 @@ export function falconCommandClient<C extends object>(
       );
     }
     if (res.status >= 200 && res.status < 300) {
-      settleLease(operationId, jobKey, opts);
+      settleLease(operationId, jobKey, opts, issuingRegistry);
       return undefined;
     }
     if (res.status === 429 || res.status === 503) {

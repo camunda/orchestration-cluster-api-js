@@ -198,17 +198,31 @@ export interface CamundaOptions {
 
 /**
  * Deep copy of an outgoing request payload, so the SDK owns what it sends and tracks.
- * Falls back to a JSON round trip (what the wire carries anyway) for values
- * `structuredClone` rejects, e.g. functions. Issue #1025.
+ * The copy always serializes to the same JSON the original would (bigints as strings,
+ * as the wire serializer sends them): `structuredClone` drops class prototypes (a
+ * prototype `toJSON()`), so when its copy would serialize differently, or it rejects the
+ * value (e.g. functions), the JSON wire form is used instead. A value JSON cannot encode
+ * (a cycle) is returned uncopied; the send rejects it. Issue #1025.
  * @internal
  */
 export function _snapshotPayload<T>(body: T): T {
   if (body === null || typeof body !== 'object') return body;
+  const toJson = (v: unknown) =>
+    JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+  let wire: string | undefined;
   try {
-    return structuredClone(body);
+    wire = toJson(body);
   } catch {
-    return JSON.parse(JSON.stringify(body)) as T;
+    return body;
   }
+  if (wire === undefined) return body;
+  try {
+    const copy = structuredClone(body);
+    if (toJson(copy) === wire) return copy;
+  } catch {
+    /* fall through to the wire form */
+  }
+  return JSON.parse(wire) as T;
 }
 
 /**
