@@ -142,6 +142,13 @@ export interface Subscription {
    * lease support never receives the field.
    */
   withLease?: boolean;
+  /**
+   * Tenants whose jobs this subscription receives (REST `activateJobs` `tenantIds`). Read on
+   * every (re)subscribe, so a reconnect replays the current set. Omitted when undefined.
+   */
+  tenantIds?: string[];
+  /** Tenant-scoping strategy (REST `activateJobs` `tenantFilter`). Omitted when undefined. */
+  tenantFilter?: 'PROVIDED' | 'ASSIGNED';
   onJob: (job: JobFrame) => void;
 }
 
@@ -619,6 +626,8 @@ export class FalconTransport {
       timeout: sub.timeoutMs,
       fetchVariable: sub.fetchVariables,
       ...(sub.withLease ? { withLease: true } : {}),
+      ...(sub.tenantIds && sub.tenantIds.length > 0 ? { tenantIds: [...sub.tenantIds] } : {}),
+      ...(sub.tenantFilter ? { tenantFilter: sub.tenantFilter } : {}),
     });
   }
 
@@ -920,10 +929,17 @@ export class FalconTransport {
     jobKey: string,
     variables?: Record<string, unknown>,
     ackTimeoutMs = ACK_TIMEOUT_MS,
-    jobLeaseToken?: string | null
+    jobLeaseToken?: string | null,
+    fields: CompleteJobFields = {}
   ) {
     return this.jobCommand(
-      { type: 'completeJob', jobKey, variables: variables ?? null, ...leaseField(jobLeaseToken) },
+      {
+        type: 'completeJob',
+        jobKey,
+        variables: variables ?? null,
+        ...leaseField(jobLeaseToken),
+        ...definedFields(fields),
+      },
       ackTimeoutMs
     );
   }
@@ -932,7 +948,8 @@ export class FalconTransport {
     retries?: number,
     errorMessage?: string,
     ackTimeoutMs = ACK_TIMEOUT_MS,
-    jobLeaseToken?: string | null
+    jobLeaseToken?: string | null,
+    fields: FailJobFields = {}
   ) {
     return this.jobCommand(
       {
@@ -941,6 +958,7 @@ export class FalconTransport {
         retries: retries ?? 0,
         errorMessage: errorMessage ?? null,
         ...leaseField(jobLeaseToken),
+        ...definedFields(fields),
       },
       ackTimeoutMs
     );
@@ -950,7 +968,8 @@ export class FalconTransport {
     errorCode: string,
     errorMessage?: string,
     ackTimeoutMs = ACK_TIMEOUT_MS,
-    jobLeaseToken?: string | null
+    jobLeaseToken?: string | null,
+    fields: ThrowErrorFields = {}
   ) {
     return this.jobCommand(
       {
@@ -959,6 +978,7 @@ export class FalconTransport {
         errorCode,
         errorMessage: errorMessage ?? null,
         ...leaseField(jobLeaseToken),
+        ...definedFields(fields),
       },
       ackTimeoutMs
     );
@@ -989,6 +1009,218 @@ export class FalconTransport {
  */
 function leaseField(jobLeaseToken: string | null | undefined): Json {
   return jobLeaseToken != null ? { jobLeaseToken } : {};
+}
+
+/** Optional fields of a `completeJob` frame (Nano `ClientFrame::CompleteJob`). */
+export interface CompleteJobFields {
+  /** Engine `AdHocJobResult` wire shape (snake_case); see {@link mapJobResult}. */
+  adhocResult?: Json;
+  /** Engine `TaskListenerJobResult` wire shape (snake_case); see {@link mapJobResult}. */
+  taskResult?: Json;
+  businessId?: string;
+}
+/** Optional fields of a `failJob` frame (Nano `ClientFrame::FailJob`). */
+export interface FailJobFields {
+  retryBackOff?: number;
+  variables?: Record<string, unknown>;
+}
+/** Optional fields of a `throwError` frame (Nano `ClientFrame::ThrowError`). */
+export interface ThrowErrorFields {
+  variables?: Record<string, unknown>;
+}
+
+/** Drop undefined fields, so an ordinary command frame stays byte-identical. */
+function definedFields(fields: object): Json {
+  const out: Json = {};
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) out[k] = v;
+  return out;
+}
+
+/** Marker for a value Falcon frames cannot encode: the command goes over REST, as sent. */
+const UNMAPPED = Symbol('unmapped');
+type Mapped<T> = T | typeof UNMAPPED;
+
+/**
+ * A plain JSON object: prototype `Object.prototype` or `null`, and no `toJSON()` (a `Date` or a
+ * class instance would serialize differently over REST, so it is left UNMAPPED for REST).
+ */
+const isPlainObject = (v: unknown): v is Record<string, unknown> => {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return false;
+  return typeof (v as { toJSON?: unknown }).toJSON !== 'function';
+};
+
+/**
+ * A plain JSON array: prototype `Array.prototype` and no `toJSON()` (own or inherited), so it
+ * serializes over REST exactly as its elements; anything else is left UNMAPPED for REST.
+ */
+const isPlainArray = (v: unknown): v is unknown[] =>
+  Array.isArray(v) &&
+  Object.getPrototypeOf(v) === Array.prototype &&
+  typeof (v as { toJSON?: unknown }).toJSON !== 'function';
+
+/** A plain array of strings, read by index (holes and overridden iterators fail closed). */
+const isStringArray = (v: unknown): v is string[] => {
+  if (!isPlainArray(v)) return false;
+  for (let i = 0; i < v.length; i++) if (typeof v[i] !== 'string') return false;
+  return true;
+};
+
+/** Signed 32-bit integer (the engine's `i32`). */
+const isInt32 = (v: unknown): boolean =>
+  Number.isInteger(v) && (v as number) >= -2147483648 && (v as number) <= 2147483647;
+
+/** Only the listed keys may be present; returns false when any other key is. */
+const onlyKeys = (o: Record<string, unknown>, allowed: readonly string[]): boolean =>
+  Object.keys(o).every((k) => allowed.includes(k));
+
+/**
+ * A JSON value in the engine's externally tagged `Value` encoding (`"Null"`, `{"Bool":b}`,
+ * `{"Int":n}`, `{"Double":x}`, `{"Str":s}`, `{"List":[...]}`, `{"Map":{...}}`), which the
+ * ad-hoc `activate_elements[].variables` of a `completeJob` frame carry.
+ */
+export function toEngineValue(v: unknown, seen: Set<object> = new Set()): Mapped<Json | string> {
+  if (v === null) return 'Null';
+  if (typeof v === 'boolean') return { Bool: v };
+  if (typeof v === 'string') return { Str: v };
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return UNMAPPED;
+    if (Number.isInteger(v)) return Number.isSafeInteger(v) ? { Int: v } : UNMAPPED;
+    return { Double: v };
+  }
+  if (Array.isArray(v)) {
+    if (!isPlainArray(v) || seen.has(v)) return UNMAPPED;
+    seen.add(v);
+    const list: unknown[] = [];
+    // By index, as JSON.stringify reads it (an overridden iterator must not change the value).
+    for (let i = 0; i < v.length; i++) {
+      const m = toEngineValue(v[i], seen);
+      if (m === UNMAPPED) return UNMAPPED;
+      list.push(m);
+    }
+    seen.delete(v);
+    return { List: list };
+  }
+  if (isPlainObject(v)) {
+    // Prototype-free, so a variable named `__proto__` stays an own key.
+    if (seen.has(v)) return UNMAPPED;
+    seen.add(v);
+    const map: Json = Object.create(null);
+    for (const [k, item] of Object.entries(v)) {
+      const m = toEngineValue(item, seen);
+      if (m === UNMAPPED) return UNMAPPED;
+      map[k] = m;
+    }
+    seen.delete(v);
+    return { Map: map };
+  }
+  return UNMAPPED;
+}
+
+/**
+ * Map the REST `JobResult` union onto the `completeJob` frame fields Nano deserializes:
+ * `type: 'userTask'` → `taskResult` (engine `TaskListenerJobResult`), `type: 'adHocSubProcess'`
+ * → `adhocResult` (engine `AdHocJobResult`). Both engine shapes are snake_case and ignore the
+ * REST camelCase names, so every field is renamed here. A result with a field or value these
+ * shapes cannot carry returns `UNMAPPED`, and the command goes over REST intact.
+ */
+function safeMapJobResult(result: unknown): Mapped<CompleteJobFields> {
+  try {
+    return mapJobResult(result);
+  } catch {
+    return UNMAPPED;
+  }
+}
+
+export function mapJobResult(result: unknown): Mapped<CompleteJobFields> {
+  if (result === undefined || result === null) return {};
+  if (!isPlainObject(result)) return UNMAPPED;
+  if (result.type === 'userTask') {
+    if (!onlyKeys(result, ['type', 'denied', 'deniedReason', 'corrections'])) return UNMAPPED;
+    const out: Json = {};
+    if (result.denied != null) {
+      if (typeof result.denied !== 'boolean') return UNMAPPED;
+      out.denied = result.denied;
+    }
+    if (result.deniedReason != null) {
+      if (typeof result.deniedReason !== 'string') return UNMAPPED;
+      out.denied_reason = result.deniedReason;
+    }
+    if (result.corrections != null) {
+      const c = result.corrections;
+      if (!isPlainObject(c)) return UNMAPPED;
+      const names: Record<string, string> = {
+        assignee: 'assignee',
+        dueDate: 'due_date',
+        followUpDate: 'follow_up_date',
+        candidateUsers: 'candidate_users',
+        candidateGroups: 'candidate_groups',
+        priority: 'priority',
+      };
+      if (!onlyKeys(c, Object.keys(names))) return UNMAPPED;
+      const corrections: Json = {};
+      for (const [k, v] of Object.entries(c)) {
+        if (v == null) continue;
+        const ok =
+          k === 'priority'
+            ? isInt32(v)
+            : k === 'candidateUsers' || k === 'candidateGroups'
+              ? isStringArray(v)
+              : typeof v === 'string';
+        if (!ok) return UNMAPPED;
+        // Copy by index (as JSON.stringify reads it), never through an overridable iterator.
+        corrections[names[k]] = isPlainArray(v)
+          ? Array.from({ length: v.length }, (_, i) => v[i])
+          : v;
+      }
+      out.corrections = corrections;
+    }
+    return { taskResult: out };
+  }
+  if (result.type === 'adHocSubProcess') {
+    if (
+      !onlyKeys(result, [
+        'type',
+        'activateElements',
+        'isCompletionConditionFulfilled',
+        'isCancelRemainingInstances',
+      ])
+    )
+      return UNMAPPED;
+    const out: Json = {};
+    if (result.activateElements != null) {
+      if (!isPlainArray(result.activateElements)) return UNMAPPED;
+      const elements: Json[] = [];
+      // By index, as JSON.stringify reads it (an overridden iterator must not change the value).
+      for (let i = 0; i < result.activateElements.length; i++) {
+        const el = result.activateElements[i];
+        if (!isPlainObject(el) || !onlyKeys(el, ['elementId', 'variables'])) return UNMAPPED;
+        // The engine requires `element_id`; REST validates it, so let REST answer.
+        if (typeof el.elementId !== 'string') return UNMAPPED;
+        const element: Json = { element_id: el.elementId };
+        if (el.variables != null) {
+          if (!isPlainObject(el.variables)) return UNMAPPED;
+          const vars = toEngineValue(el.variables);
+          if (vars === UNMAPPED) return UNMAPPED;
+          element.variables = (vars as { Map: Json }).Map;
+        }
+        elements.push(element);
+      }
+      out.activate_elements = elements;
+    }
+    for (const [rest, wire] of [
+      ['isCompletionConditionFulfilled', 'completion_condition_fulfilled'],
+      ['isCancelRemainingInstances', 'cancel_remaining_instances'],
+    ] as const) {
+      const v = result[rest];
+      if (v == null) continue;
+      if (typeof v !== 'boolean') return UNMAPPED;
+      out[wire] = v;
+    }
+    return { adhocResult: out };
+  }
+  return UNMAPPED;
 }
 
 /** Bound on waiting for Nano's `commandResult` to a job command. */
@@ -1186,9 +1418,9 @@ export function falconCommandClient<C extends object>(
   };
   /**
    * Fields Falcon frames cannot carry stay in `extra`, so such a request goes over REST
-   * intact (as does every command while request validation is enabled). The activation fence
-   * `jobLeaseToken` is carried by the completeJob/failJob/throwError frames, so it is not one
-   * of them.
+   * intact (as does every command while request validation is enabled). Each command first
+   * takes out the fields its frame carries (the activation fence `jobLeaseToken` among them),
+   * so only genuinely unmapped fields remain here.
    */
   const unsupported = (extra: Record<string, unknown>): boolean => {
     // Request validation runs inside the generated REST operations; Falcon frames would skip
@@ -1202,16 +1434,41 @@ export function falconCommandClient<C extends object>(
   };
   const leaseOf = (extra: Record<string, unknown>): string | undefined =>
     typeof extra.jobLeaseToken === 'string' ? extra.jobLeaseToken : undefined;
+  /** A `variables` map a frame can carry: absent/null → omitted; anything but an object → REST. */
+  const varsOf = (v: unknown): Mapped<Record<string, unknown> | undefined> =>
+    v == null ? undefined : isPlainObject(v) ? v : UNMAPPED;
+  /**
+   * Runs a transport send; a synchronous throw (e.g. the frame encoder rejecting a value) happens
+   * before anything reaches the wire, so it yields `undefined` and the caller falls back to REST.
+   */
+  const tryWire = <T>(send: () => T): T | undefined => {
+    try {
+      return send();
+    } catch {
+      return undefined;
+    }
+  };
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
     completeJob: (req, opts) => {
       const viaRest = (prior?: unknown) =>
         guardRest('completeJob', req?.jobKey, () =>
           rest.completeJob.call(pinned, req, withPriorAttempt(opts, prior))
         )();
-      const { jobKey, variables, ...extra } = req ?? {};
+      const { jobKey, variables, result, businessId, ...extra } = req ?? {};
+      // Map only once the request is known to be wire-eligible, and treat a mapping throw
+      // (e.g. a circular `activateElements[].variables`) as unmappable so it goes over REST.
+      const mapped = unsupported(extra) ? UNMAPPED : safeMapJobResult(result);
+      const vars = varsOf(variables);
       const ack =
-        !unsupported(extra) &&
-        transport.completeJob(String(jobKey), variables ?? undefined, undefined, leaseOf(extra));
+        mapped !== UNMAPPED &&
+        vars !== UNMAPPED &&
+        (businessId == null || typeof businessId === 'string') &&
+        tryWire(() =>
+          transport.completeJob(String(jobKey), vars, undefined, leaseOf(extra), {
+            ...mapped,
+            businessId: businessId ?? undefined,
+          })
+        );
       return ack ? settle('completeJob', String(jobKey), ack, viaRest, opts) : viaRest();
     },
     failJob: (req, opts) => {
@@ -1219,10 +1476,18 @@ export function falconCommandClient<C extends object>(
         guardRest('failJob', req?.jobKey, () =>
           rest.failJob.call(pinned, req, withPriorAttempt(opts, prior))
         )();
-      const { jobKey, retries, errorMessage, ...extra } = req ?? {};
+      const { jobKey, retries, errorMessage, retryBackOff, variables, ...extra } = req ?? {};
+      const vars = varsOf(variables);
       const ack =
         !unsupported(extra) &&
-        transport.failJob(String(jobKey), retries, errorMessage, undefined, leaseOf(extra));
+        vars !== UNMAPPED &&
+        (retryBackOff == null || Number.isSafeInteger(retryBackOff)) &&
+        tryWire(() =>
+          transport.failJob(String(jobKey), retries, errorMessage, undefined, leaseOf(extra), {
+            retryBackOff: retryBackOff ?? undefined,
+            variables: vars,
+          })
+        );
       return ack ? settle('failJob', String(jobKey), ack, viaRest, opts) : viaRest();
     },
     throwJobError: (req, opts) => {
@@ -1230,10 +1495,16 @@ export function falconCommandClient<C extends object>(
         guardRest('throwJobError', req?.jobKey, () =>
           rest.throwJobError.call(pinned, req, withPriorAttempt(opts, prior))
         )();
-      const { jobKey, errorCode, errorMessage, ...extra } = req ?? {};
+      const { jobKey, errorCode, errorMessage, variables, ...extra } = req ?? {};
+      const vars = varsOf(variables);
       const ack =
         !unsupported(extra) &&
-        transport.throwError(String(jobKey), errorCode, errorMessage, undefined, leaseOf(extra));
+        vars !== UNMAPPED &&
+        tryWire(() =>
+          transport.throwError(String(jobKey), errorCode, errorMessage, undefined, leaseOf(extra), {
+            variables: vars,
+          })
+        );
       return ack ? settle('throwJobError', String(jobKey), ack, viaRest, opts) : viaRest();
     },
     // Other job actions on this socket's jobs (cancelWorkflow, modifyJobTimeout, modifyRetries)

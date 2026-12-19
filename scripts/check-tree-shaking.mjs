@@ -49,11 +49,15 @@ const DEFAULT_BUDGET = 8 * 1024;
 // The client-shared 401/403 activation backoff (#964) adds ~2 KB and fits in this headroom.
 // Raised to 676 KB when the #1013 cross-layer auth redaction merged with #1052/#1075/#1077:
 // ./effect layerFromConfig measured 690,742 B (~674.6 KB).
+// Raised to 680 KB for the Falcon job-command field mapping and tenant-scope checks (#1090):
+// ./effect layerFromConfig measured 692,613 B (~676.4 KB).
 // Raised to 688 KB for the client-wide job-lease registry (#1025): ./effect layerFromConfig
 // measured 698,135 B (~681.8 KB), up ~10.4 KB from 687,441 B.
 // Raised to 692 KB when #1025 merged with #1013/#1085/#1095: ./effect layerFromConfig
 // measured 707,293 B (~690.7 KB).
-const CLIENT_BUDGET = 692 * 1024;
+// Raised to 696 KB when #1025 merged with #1090: ./effect layerFromConfig
+// measured 708,961 B (~692.3 KB).
+const CLIENT_BUDGET = 696 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).
@@ -306,9 +310,10 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
  * when a job worker selects it. Bundle a consumer of the client with code
  * splitting and check that the transport stays out of the eager entry chunk and
  * that its lazy chunk stays within FALCON_BUDGET (measured ~9 KB min on
- * introduction). `jobCredits` is a Falcon frame type that only the transport sends.
+ * introduction; ~18 KB once the job-command frames carried the full JobResult /
+ * retryBackOff / variables mapping, issue #1090). `jobCredits` is a Falcon frame type that only the transport sends.
  */
-const FALCON_BUDGET = 16 * 1024;
+const FALCON_BUDGET = 20 * 1024;
 const FALCON_MARKER = 'jobCredits';
 {
   const indexFile = join(root, pkg.exports['.'].import);

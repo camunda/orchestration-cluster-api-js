@@ -3,7 +3,7 @@ import { createCamundaClient } from '../src';
 import { FakeWebSocket } from './falcon-fake-ws';
 
 /**
- * Falcon review fixes (PR 844, round 18): configure() can change the tenant or response
+ * Falcon review fixes (PR 844, round 18): configure() can enable response
  * validation while transport selection is pending. The worker re-checks eligibility once
  * selection resolves, so it falls back to REST (auto) or fails to start (forced falcon).
  */
@@ -43,7 +43,6 @@ describe('reconfiguration during a gated transport probe', () => {
   };
   const changes: Array<[string, Record<string, string>]> = [
     ['response validation', { CAMUNDA_SDK_VALIDATION: 'req:none,res:strict' }],
-    ['tenant', { CAMUNDA_DEFAULT_TENANT_ID: 'other-tenant' }],
   ];
 
   for (const [name, change] of changes) {
