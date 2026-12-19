@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCamundaClient, FalconUnavailableError } from '../src';
-import { FALCON_LEASE_CAPABILITY } from '../src/runtime/falcon/selection';
 import { bounded, FakeWebSocket } from './falcon-fake-ws';
 
 /**
@@ -30,9 +29,9 @@ function client(topology: unknown) {
   return { c, rest };
 }
 
-const nanoTopology = (caps: string[] = [FALCON_LEASE_CAPABILITY]) => ({
+const nanoTopology = () => ({
   brokers: [],
-  nano: { engine: 'nanobpmn', falconPath: '/falcon', capabilities: caps },
+  nano: { engine: 'nanobpmn', falconPath: '/falcon' },
 });
 
 /** Open a stream against the fake socket and complete the handshake. */
@@ -270,10 +269,10 @@ describe('openJobStream', () => {
     c.stopAllWorkers();
   });
 
-  it('withLease is refused when the server does not advertise lease support', async () => {
-    const { stream, c } = await open(nanoTopology([]));
-    expect(stream.leaseSupported).toBe(false);
-    expect(() => stream.subscribe({ type: 'a', withLease: true })).toThrow(FalconUnavailableError);
+  it('leaseSupported is true whenever the server advertises nano.falconPath (no capabilities)', async () => {
+    const { stream, c } = await open(nanoTopology());
+    expect(stream.leaseSupported).toBe(true);
+    expect(() => stream.subscribe({ type: 'a', withLease: true })).not.toThrow();
     c.stopAllWorkers();
   });
 });

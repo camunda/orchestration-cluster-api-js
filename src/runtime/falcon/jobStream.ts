@@ -14,7 +14,6 @@ import {
   DEFAULT_FALCON_CONNECT_TIMEOUT_MS,
   detectNano,
   type FalconSelectionClient,
-  nanoSupportsFalconLease,
   restBase,
   tlsFingerprint,
   within,
@@ -356,7 +355,8 @@ async function openJobStreamInner(
   const commands = mod.falconCommandClient(client as object, transport, boundAddress);
   const stream = new FalconJobStream(
     transport,
-    nanoSupportsFalconLease(nano),
+    // nano.falconPath on /v2/topology implies leased activation over Falcon.
+    nano !== null,
     (raw) => enrich(raw, commands),
     () => streamIneligibleReason(client),
     log,
@@ -396,7 +396,7 @@ class FalconJobStream implements JobStream {
       throw new Error(`subscribe: job type '${options.type}' is already subscribed on this stream`);
     if (options.withLease && !this.leaseSupported)
       throw new FalconUnavailableError(
-        'withLease: this server does not advertise leased activation over Falcon (the "falconLease" capability)'
+        'withLease: this server does not advertise leased activation over Falcon (no `nano.falconPath` on /v2/topology)'
       );
     const reason = this.ineligible();
     if (reason) throw new FalconUnavailableError(`job stream unavailable: ${reason}`);
