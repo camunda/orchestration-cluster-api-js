@@ -888,11 +888,19 @@ function inheritedKeyLeaks(v: object, redact: (text: string) => string): boolean
  */
 export function redactDeep(value: unknown, redact: (text: string) => string): unknown {
   const seen = new WeakMap<object, unknown>();
+  // Placeholder from the redactor itself: when a configured secret equals REDACTED, the
+  // redactor's collision-safe marker is used instead, so a placeholder never reveals a secret.
+  let marker: string;
+  try {
+    marker = redact(REDACTED);
+  } catch {
+    marker = '';
+  }
   const walk = (v: unknown, depth: number): unknown => {
     if (typeof v === 'string') return redact(v);
     if (typeof v === 'bigint' || typeof v === 'number') {
       const s = String(v);
-      return redact(s) === s ? v : REDACTED;
+      return redact(s) === s ? v : marker;
     }
     // A symbol's description can carry a credential; a callable can reach state (or a custom
     // inspect hook) the sanitized copy does not carry, so it is withheld whole.
@@ -909,7 +917,7 @@ export function redactDeep(value: unknown, redact: (text: string) => string): un
     if (v instanceof Date) return new Date(v.getTime());
     if (v instanceof RegExp) {
       const s = `/${v.source}/${v.flags}`;
-      return redact(s) === s ? new RegExp(v.source, v.flags) : REDACTED;
+      return redact(s) === s ? new RegExp(v.source, v.flags) : marker;
     }
     if (Array.isArray(v)) {
       const out: unknown[] = [];
@@ -934,8 +942,8 @@ export function redactDeep(value: unknown, redact: (text: string) => string): un
     // on the retained prototype (e.g. via `inspect(err, { showHidden: true })`), so renaming it
     // on the copy is not enough: withhold the whole error.
     if (isErr && inheritedKeyLeaks(v, redact)) {
-      seen.set(v, REDACTED);
-      return REDACTED;
+      seen.set(v, marker);
+      return marker;
     }
     // Errors keep their prototype; any other class instance becomes a plain object (its
     // methods could reach private state the copy does not carry, e.g. a custom inspect).

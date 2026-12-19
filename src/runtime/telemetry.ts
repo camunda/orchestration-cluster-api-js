@@ -1,5 +1,6 @@
 // Telemetry Phase 1: hook-based lightweight instrumentation
 
+import { basicCredentialVariants } from './basicCredentials';
 import { liveClock } from './clock';
 import type { Logger } from './logger';
 import { OPERATION_KEY_HEADER } from './operationKeyHeader';
@@ -26,6 +27,12 @@ export interface TelemetryOptionsInternal {
   supportLogger?: SupportLogger; // unconditional sink (even when main log level filters)
   /** Configured credentials (e.g. the OAuth client secret) redacted from error messages. */
   knownSecrets?: () => (string | undefined)[];
+  /**
+   * Credentials an inner auth layer recorded for this request (e.g. `authProvider` header
+   * values in custom headers {@link headerSecrets} does not recognize). The
+   * bounded known-secret window may already have evicted them under concurrency (#1013).
+   */
+  requestSecrets?: (input: unknown) => readonly string[];
 }
 
 interface BaseEvt {
@@ -433,16 +440,7 @@ function headerSecrets(input: unknown, init: RequestInit | undefined): string[] 
       if (!m) continue;
       out.push(m[2]);
       if (m[1].toLowerCase() === 'basic') {
-        try {
-          const decoded = typeof atob === 'function' ? atob(m[2]) : '';
-          if (decoded) {
-            out.push(decoded);
-            const i = decoded.indexOf(':');
-            if (i >= 0 && i < decoded.length - 1) out.push(decoded.slice(i + 1));
-          }
-        } catch {
-          /* not base64 */
-        }
+        out.push(...basicCredentialVariants(m[2], false));
       }
     }
   }
@@ -786,11 +784,48 @@ export function wrapFetch(
   // precomputes every variant, which is too costly to repeat per request).
   let cachedKey: string | undefined;
   let cachedRedactor: (s: string) => string = (x) => x;
-  function configuredRedactor(): (s: string) => string {
+  // The credentials a request actually carries: an inner wrapper may send a value (e.g. a
+  // token refreshed away) the configured set no longer names, and previews are built before
+  // that wrapper runs (#1013).
+  function sentSecrets(input?: unknown, init?: RequestInit): string[] {
+    let sent: string[] = [];
     try {
-      const known = (opts!.knownSecrets?.() ?? []).filter(
-        (k): k is string => typeof k === 'string' && k.length > 0
+      sent = headerSecrets(input, init);
+    } catch {
+      /* malformed headers: the transport refuses the request */
+    }
+    try {
+      sent.push(...(opts!.requestSecrets?.(input) ?? []));
+    } catch {
+      /* no recorded request secrets */
+    }
+    return sent;
+  }
+  // Redacts the given sent credentials together with the credentials configured *now*. Call
+  // it again after awaiting the response: a credential rotated in the meantime must be
+  // masked jointly with the sent one, or an overlapping value leaks its suffix (#1013).
+  // True when a credential configured now was not among the given snapshot (fail closed).
+  function newSecretsSince(snapshot: readonly string[]): boolean {
+    try {
+      const seen = new Set(snapshot);
+      return (opts!.knownSecrets?.() ?? []).some(
+        (k) => typeof k === 'string' && k.length > 0 && !seen.has(k)
       );
+    } catch {
+      return true;
+    }
+  }
+  function configuredRedactor(sent: readonly string[]): (s: string) => string {
+    try {
+      // De-duplicated, so a request whose sent values are already configured reuses the
+      // cached redactor instead of rebuilding one per request.
+      const known = [
+        ...new Set(
+          [...(opts!.knownSecrets?.() ?? []), ...sent].filter(
+            (k): k is string => typeof k === 'string' && k.length > 0
+          )
+        ),
+      ];
       const key = JSON.stringify(known);
       if (key !== cachedKey) {
         cachedRedactor = known.length ? createRedactor(known) : (x) => x;
@@ -815,7 +850,15 @@ export function wrapFetch(
     else origUrl = (input as any)?.url || input?.toString?.() || String(input);
     // Configured credentials (the OAuth client secret) are redacted by value from every string
     // this wrapper reports (URL, body and response previews), in all encodings.
-    const configured = configuredRedactor();
+    // Retain the send-time configured secrets too: a non-header credential (mTLS passphrase,
+    // client secret) rotated while the request is pending may be echoed in the response (#1013).
+    const sent = sentSecrets(input, init);
+    try {
+      for (const k of opts.knownSecrets?.() ?? []) if (typeof k === 'string' && k) sent.push(k);
+    } catch {
+      /* no configured secrets */
+    }
+    const configured = configuredRedactor(sent);
     const redactedUrl = configured(redactUrl(origUrl));
     const requestId = `r${(++globalRequestCounter).toString(36)}`;
     const correlationId = opts.correlation ? opts.correlation() : undefined;
@@ -917,9 +960,14 @@ export function wrapFetch(
     try {
       hooks?.beforeRequest?.(startEvt);
       mirrorLog(startEvt);
-      if (bodyPreview && logger?.level?.() === 'silly') {
+      // `beforeRequest` may rotate credentials after the preview was redacted: a value that
+      // overlaps a new one could leave its suffix exposed, so omit the preview then (#1013).
+      if (bodyPreview && newSecretsSince(sent))
+        bodyPreview = '[body preview omitted: credentials changed]';
+      const preview = bodyPreview;
+      if (preview && logger?.level?.() === 'silly') {
         logger!.silly(() => [
-          `op=${method} ${redactedUrl} http.body requestId=${requestId} size=${bodyPreview.length} preview=${bodyPreview}`,
+          `op=${method} ${redactedUrl} http.body requestId=${requestId} size=${preview.length} preview=${preview}`,
         ]);
       }
     } catch {
@@ -996,7 +1044,7 @@ export function wrapFetch(
               const text = await cloned.text();
               originalSize = text.length;
               // The OAuth token endpoint answers on this path: redact before truncating.
-              const safe = configured(redactBodyPreview(text, ctype));
+              const safe = configuredRedactor(sent)(redactBodyPreview(text, ctype));
               respPreview = safe.slice(0, 4000);
               if (safe.length > 4000) respPreview += '…';
             } catch {
@@ -1016,7 +1064,7 @@ export function wrapFetch(
               const text = await cloned.text();
               if (text) {
                 originalSize = text.length;
-                const safe = configured(redactBodyPreview(text, ctype));
+                const safe = configuredRedactor(sent)(redactBodyPreview(text, ctype));
                 respPreview = safe.slice(0, 200); // shorter for unknown types
                 if (safe.length > 200) respPreview += '…';
               }
