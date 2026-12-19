@@ -89,6 +89,12 @@ interface PendingInvalidation {
   updatesInFlight: number;
   uncertain: boolean;
   lastSettledSeq: number;
+  /**
+   * A `completeJob` for the key was confirmed: the job is permanently removed, so an update
+   * that settles as unknown afterwards (in either acknowledgement order) cannot apply to a
+   * later activation and must not restore `uncertain`.
+   */
+  removed?: boolean;
 }
 
 /** An activation HTTP attempt (REST poll) or an open push stream. @internal */
@@ -470,7 +476,10 @@ export class JobLeaseRegistry {
     const key = normalizeJobKey(jobKey);
     if (key === undefined) return;
     const p = this._pending.get(key);
-    if (p) p.uncertain = false;
+    if (p) {
+      p.uncertain = false;
+      p.removed = true;
+    }
     this._tryRetire(key);
   }
 
@@ -545,8 +554,8 @@ export class JobLeaseRegistry {
     const p = u.jobKey !== undefined ? this._pending.get(u.jobKey) : undefined;
     if (!p) return;
     p.updatesInFlight--;
-    if (outcome === 'unknown') p.uncertain = true;
-    else p.lastSettledSeq = seq;
+    if (outcome !== 'unknown') p.lastSettledSeq = seq;
+    else if (!p.removed) p.uncertain = true;
     this._tryRetire(u.jobKey!);
   }
 
@@ -772,12 +781,19 @@ export class JobLeaseRegistry {
   }
 
   private _dropOldestEmptyHeaders(): void {
-    for (const [key, h] of this._headers) {
+    // Walk the empty-header index, never the live headers: at saturation every header can be
+    // live, and a full scan per registration would be O(maxHeaders).
+    for (const key of [...this._emptyHeaders]) {
       if (this._headers.size < this._limits.maxHeaders) return;
-      if (h.records.length === 0 && !this._pending.has(key)) {
-        this._headers.delete(key);
-        this._tombstone(key, h);
+      const h = this._headers.get(key);
+      if (!h || h.records.length > 0) {
+        this._emptyHeaders.delete(key);
+        continue;
       }
+      if (this._pending.has(key)) continue;
+      this._emptyHeaders.delete(key);
+      this._headers.delete(key);
+      this._tombstone(key, h);
     }
   }
 

@@ -827,6 +827,9 @@ export class CamundaCore {
     op: () => Promise<T>
   ): () => Promise<T> {
     if (!LEASE_TRACKED_OPERATIONS.has(opId)) return op;
+    // Bound to the registry of the endpoint the generated operation captured: a later
+    // configure() must not redirect this call's gate waits or bookkeeping to another registry.
+    const reg = this._leaseRegistry;
     // "Not sent" needs positive evidence (a pre-send failure or a pre-send transport code): an
     // error raised after a response arrived (validation, enrichment) carries no send tag and
     // would otherwise look unsent.
@@ -837,11 +840,10 @@ export class CamundaCore {
         const jobType = typeof input?.type === 'string' ? input.type : undefined;
         // Rule 9 send gate: never send a poll for a type while an unfenced retry for it is in
         // flight. Re-checked after every wake; the activation begins synchronously after.
-        for (let w = this._leaseRegistry.sendGateWait(jobType); w; ) {
+        for (let w = reg.sendGateWait(jobType); w; ) {
           await w;
-          w = this._leaseRegistry.sendGateWait(jobType);
+          w = reg.sendGateWait(jobType);
         }
-        const reg = this._leaseRegistry;
         const attempt = reg.beginActivation(jobType);
         let outcome: 'ok' | 'not-applied' | 'unknown' = 'unknown';
         try {
@@ -865,7 +867,6 @@ export class CamundaCore {
     if (input?.changeset?.timeout == null) return op;
     if (opId === 'updateJob') {
       return async () => {
-        const reg = this._leaseRegistry;
         const u = reg.beginUpdate(input?.jobKey);
         try {
           const r = await op();
@@ -878,7 +879,6 @@ export class CamundaCore {
       };
     }
     return async () => {
-      const reg = this._leaseRegistry;
       const u = reg.beginBatch();
       try {
         const r: any = await op();
@@ -1096,6 +1096,13 @@ export class CamundaCore {
     };
     const lease = this._jobCommandLease(jobCommand?.body, (perCall as any)[JOB_LEASE_HANDLE]);
     let settled = false;
+    // Completion bookkeeping goes to the issuing registry: the activation's own for a handle,
+    // else the one current when the command started (a later configure() may replace it).
+    const handle = (perCall as any)[JOB_LEASE_HANDLE];
+    const issuingRegistry: JobLeaseRegistry =
+      handle && typeof handle === 'object' && handle.registry instanceof JobLeaseRegistry
+        ? handle.registry
+        : this._leaseRegistry;
     const permit = exempt ? undefined : await this._bp.acquire(undefined);
     try {
       const result = await executeJobCommandWithRetry(
@@ -1127,7 +1134,7 @@ export class CamundaCore {
       this._bp.recordHealthyHint();
       // The activation settled: a successful completeJob permanently removes the job.
       if (!settled && opId === 'completeJob')
-        this._leaseRegistry.confirmRemoved(jobCommand?.body?.jobKey);
+        issuingRegistry.confirmRemoved(jobCommand?.body?.jobKey);
       lease.release();
       return result;
     } catch (e: any) {
