@@ -1,0 +1,131 @@
+# Falcon (Nano job push transport): internal notes
+
+> [!WARNING]
+> **Experimental. Not intended for production, and not supported in production.**
+> Falcon is for internal testing against Nano only. It may change or be removed in any release without notice.
+> It targets the **latest Nano server only**: there is no compatibility with older Nano releases, and no capability probe for them.
+> Keep it out of the user-facing docs (`README.md`, `documentation/`). Its public surfaces carry `@experimental` TSDoc,
+> and its config keys are `internal: true` in `src/runtime/configSchema.ts`, so they are left out of `CONFIG_REFERENCE.md`.
+
+This file is for people and agents testing or changing Falcon. Update it in the same PR whenever Falcon behaviour changes.
+
+## What it is
+
+Job workers created with `createJobWorker` receive jobs over one of two transports:
+
+- **REST** (default): long-polling `activateJobs`. Works on every Camunda 8 server.
+- **Falcon**: jobs are pushed over a single WebSocket per client. Only Nano servers offer it.
+  - Completions, failures and errors travel over the same socket. Exceptions are listed under "What stays on REST" below.
+  - A job command settles when Nano's correlated `commandResult` arrives, not when it is sent. The worker's slot is held until then, as on REST.
+  - The handler API, `maxParallelJobs` capacity, and `stop()` / `stopGracefully()` behave the same on both transports.
+  - A client streams one subscription per job type, so create one worker per job type per client.
+
+Code map:
+
+| File | Role |
+| ---- | ---- |
+| `selection.ts` | Transport selection per client (`rest` / `auto` / `falcon`), the topology probe, background re-probing, the REST-only rules, and endpoint-bound credentials |
+| `transport.ts` | `FalconTransport`: socket, handshake, subscribe and credit frames, the job command frames, heartbeat, reconnect, and the `unsupported()` REST fallback |
+| `jobStream.ts` | `client.openJobStream()`, the low-level multi-type stream with caller-owned credits |
+| `errors.ts` | `ConnectTimeoutError`, `FalconUnavailableError`, `MalformedFrameError`, `SubmissionTimeoutError` |
+| `../jobWorker.ts` | Worker integration: `_restOnlyReason`, `_falconStillEligible`, `_onClientReconfigured`, credit return |
+
+The wire protocol is defined by Nano: `server/crates/nano-falcon-protocol/src/lib.rs` (`ClientFrame` / `ServerFrame`) in https://github.com/nanobpm/nano-bpm. Check new frame fields against it.
+
+## Selecting the transport
+
+`CAMUNDA_WORKER_TRANSPORT` (internal config key):
+
+| Value    | Behaviour |
+| -------- | --------- |
+| `rest`   | Default. Always long-poll over REST. No probe request. |
+| `auto`   | Probe the server once per client with `GET /v2/topology`. If it advertises a Falcon endpoint (`nano.falconPath`), all of the client's job workers stream over Falcon; otherwise they use REST. Workers created while the probe is in flight wait for its result. If the WebSocket can't be opened, or the handshake doesn't finish within `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS` (default 30 s), workers fall back to REST. The fallback isn't permanent: the client keeps re-probing in the background with jittered, capped exponential backoff (at most 30 s between attempts) and moves its REST workers to Falcon once it connects. |
+| `falcon` | Always use Falcon at `/falcon`, with no REST fallback. A failed connect or a handshake timeout is logged and retried with backoff until it connects or `stopAllWorkers()` is called; meanwhile the worker reports `'pending'`. Failures a retry can't fix stop the worker from starting: credentials can't be obtained, the gateway rejects the upgrade with 401/403, or there is no WebSocket implementation. The 401/403 is only visible with the `ws` package; browsers and Node's built-in WebSocket hide the upgrade status, so there an auth rejection is retried like any other connect failure. |
+
+`worker.transport` reports the transport a worker actually uses (`'pending'`, `'rest'` or `'falcon'`), so a test harness can detect a run that silently fell back to REST.
+
+```ts
+const client = createCamundaClient({
+  config: { CAMUNDA_WORKER_TRANSPORT: 'auto' },
+});
+const worker = client.createJobWorker({
+  jobType: 'payment',
+  jobHandler: async (job) => job.complete(),
+});
+console.log(worker.transport); // 'pending', then 'rest' or 'falcon'
+```
+
+## Rules to preserve
+
+These are settled decisions, mostly from the Falcon review rounds (`tests/falcon-*.test.ts`). Don't change them without a reason.
+
+- **Command outcomes.**
+  - A 429 or 503 reply re-sends the command over REST, under the REST retry policy, with the same payload and lease token.
+  - Any other non-2xx rejects with that `status`.
+  - A dropped link, or no reply within 30 s, rejects with `outcomeUnknown: true`. No automatic `failJob` follows (see #753 in the tests).
+- **Leases (`withLease: true`).**
+  - Any Nano that advertises `nano.falconPath` supports leased activation; there's no separate flag.
+  - The subscription asks for leases, each pushed job carries its `jobLeaseToken`, and every command echoes it, so a superseded activation can't settle the job.
+  - A leased job pushed without a token is never handled; it is re-activated after its timeout.
+- **Credits.** Workers grant one credit per free slot and never exceed `maxParallelJobs`. After `stop()` no new credits are granted. Jobs the server pushes anyway are not handled; they become available again after their job timeout. Stopping one worker removes its subscription but leaves the shared socket open; `stopAllWorkers()` closes it.
+- **Credentials are bound to the endpoint.** The upgrade request carries the same auth headers as REST calls (Node only; browsers can't set WebSocket headers). If `configure()` changes the endpoint while a connect is pending, credentials are not sent to the new endpoint over the stale socket.
+- **Reconfiguration.** `configure()` re-checks eligibility (`_falconStillEligible`). Under `falcon`, a worker that is no longer eligible is stopped instead of running pushed jobs with stale settings.
+- **Reconnects.** A dropped socket reconnects with backoff and re-subscribes every type with exactly its outstanding credits.
+- **Lazy loading.** The Falcon code is loaded with a lazy `import()` only when a worker selects it, and `ws` is an optional peer dependency, so REST-only applications don't ship or load it.
+
+## What stays on REST
+
+The current state. https://github.com/camunda/orchestration-cluster-api-js/issues/1090 removes the first two groups; update this section when it lands.
+
+- **Command fields the SDK's Falcon frames don't send yet** (`unsupported(extra)` in `transport.ts` routes the whole command to REST):
+  - `completeJob` with `result` (user-task-listener denial/corrections, ad-hoc subprocess) or `businessId`;
+  - `failJob` with `retryBackOff` or `variables`;
+  - `throwError` with `variables`.
+  Nano's frames already accept all of these.
+- **Tenants.** A worker whose resolved tenant set isn't `<default>`, or that uses `tenantFilter: 'ASSIGNED'`, uses REST under `auto` and fails to start under `falcon`. Nano's `Subscribe` frame has accepted `tenantIds` / `tenantFilter` since https://github.com/nanobpm/nano-bpm/pull/3005; the SDK doesn't send them yet.
+- **Validation.** With request validation on, every job command uses REST. With response validation on (`res:` other than `none`), workers use REST, because pushed jobs would skip validation.
+- **Job updates.** `job.modifyJobTimeout()` and `job.modifyRetries()` always use REST; Falcon has no frame for them.
+- **Threaded job workers** always use REST.
+- **Custom TLS** (mTLS or a custom CA) needs the optional `ws` package: the built-in WebSocket can't carry client certificates. Without `ws`, or in a browser, these clients use REST under `auto` and fail to start under `falcon`.
+
+## WebSocket runtime
+
+Falcon uses the global `WebSocket` of browsers, Deno, Bun and Node 22+. On runtimes without one, install `ws`. Without either, selecting Falcon fails with `FalconUnavailableError`, and `auto` falls back to REST. With custom TLS on Node, `ws` is used with the same CA, client certificate, key and passphrase as the REST requests.
+
+## Low-level job stream
+
+`client.openJobStream()` is for a host that schedules one capacity across several job types itself. It opens one Falcon socket on which the host subscribes to any number of job types and grants credits itself. It is independent of `CAMUNDA_WORKER_TRANSPORT`.
+
+```ts
+const stream = await client.openJobStream();
+if (stream.transport === 'unavailable') {
+  console.log(stream.unavailableReason); // keep your own activateJobs loop
+} else {
+  const payment = stream.subscribe({
+    type: 'payment',
+    timeout: 30_000,
+    withLease: stream.leaseSupported,
+    onJob: async (job) => {
+      await job.complete({ paid: true });
+      payment.grant(1); // the freed slot goes back to 'payment'
+    },
+  });
+  const shipping = stream.subscribe({ type: 'shipping', timeout: 30_000 });
+  payment.grant(2);
+  shipping.grant(1);
+  for await (const job of shipping) {
+    await job.complete();
+    shipping.revoke(); // pause 'shipping' without closing the socket
+    break;
+  }
+  stream.close();
+}
+```
+
+- **Availability.** `openJobStream()` never rejects for a server without Falcon. `stream.transport` is either `'falcon'`, or `'unavailable'` with `stream.unavailableReason`: no Falcon endpoint, the connection failed, or custom TLS without `ws`.
+- **Caller-owned credits.** A subscription starts with `credits` (default 0) and is never replenished automatically. A push without an outstanding credit is not delivered, so the granted budget is never exceeded.
+- **Revoke and unsubscribe.** `sub.revoke()` resets the subscription's server-side credits to 0. `sub.unsubscribe()` also removes the subscription and ends its iterator. One subscription per job type per stream.
+- **Jobs** are the same objects a worker handler gets, with the same command rules.
+- **Leases.** `withLease: true` needs `stream.leaseSupported`; otherwise `subscribe` throws.
+
+Both code samples here mirror the `ReadmeWorkerTransport` and `ReadmeJobStream` regions of `examples/readme.ts`, which are type-checked.

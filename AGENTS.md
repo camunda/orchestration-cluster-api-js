@@ -37,6 +37,10 @@ Value definitions: [shared policy, "Opening issues"](https://github.com/camunda/
 
 ## Repo-specific instructions
 
+### Falcon (Nano job push transport) is experimental and internal
+
+Read `src/runtime/falcon/README.md` before you change anything under `src/runtime/falcon/`, Falcon handling in `src/runtime/jobWorker.ts`, or the `CAMUNDA_WORKER_TRANSPORT` / `CAMUNDA_FALCON_CONNECT_TIMEOUT_MS` config. Falcon is not intended for or supported in production. Only the latest Nano is supported. Keep it out of `README.md` and `documentation/`, keep `@experimental` on its public surfaces, and update that README in the same PR when Falcon behaviour changes.
+
 ### Role & boundary
 
 This repo generates the TypeScript SDK (`@camunda8/orchestration-cluster-api`) from a multi-file OpenAPI spec sourced from the Camunda monorepo. The published SDK is consumed by application code and downstream tools (e.g. `c8ctl`).
