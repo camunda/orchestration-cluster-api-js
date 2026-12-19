@@ -13,6 +13,8 @@
  * @internal
  */
 
+import { type Clock, liveClock } from './clock';
+
 /**
  * Key of the activation handle: set on every activated job object received through the client
  * (and copied by object spread, so enrichment keeps it), and passed as a per-call
@@ -106,6 +108,35 @@ export interface UpdateAttempt {
 
 const SWEEP_INTERVAL_MS = 1000;
 
+/** Bound on how long an unfenced retry may hold its job type's activation send gate (rule 9). */
+export const DEFAULT_GATE_WATCHDOG_MS = 30_000;
+
+/** An unfenced retry in flight: activation sends for its job type wait (design 3.3 rule 9). */
+interface SendGate {
+  readonly jobKey: string;
+  readonly jobType: string | undefined;
+  done: boolean;
+  cancelTimer?: () => void;
+}
+
+/** Schedules `fn` after `ms`; returns a canceller. @internal */
+export type GateScheduler = (ms: number, fn: () => void) => () => void;
+
+/**
+ * Builds a scheduler on a clock's `deadline` (a liveness bound: it fires even when the clock's
+ * `now` is pinned or advanced by `sleep`, so the watchdog never warps or freezes the clock).
+ * @internal
+ */
+export function deadlineScheduler(clock: { deadline: Clock['deadline'] }): GateScheduler {
+  return (ms, fn) => {
+    const d = clock.deadline(ms);
+    d.signal.addEventListener('abort', () => fn(), { once: true });
+    return () => d.dispose();
+  };
+}
+
+const defaultScheduler: GateScheduler = deadlineScheduler(liveClock);
+
 export type AttemptOutcome = 'ok' | 'not-applied' | 'unknown';
 
 function parseDeadline(d: unknown): number | undefined {
@@ -125,16 +156,17 @@ export function normalizeJobKey(k: unknown): string | undefined {
 }
 
 /**
- * True when an activation HTTP attempt could have activated jobs this client never received:
- * anything except a definite broker answer that activates nothing (4xx, 429, 503) or a request
- * provably never sent. A response that arrived but failed processing is unknown too.
+ * True when an HTTP attempt could have been applied (or activated jobs this client never
+ * received): anything except a definite broker rejection (4xx, 503) or a request with
+ * POSITIVE evidence it was never sent (`provablyUnsent`). An error with no status and no such
+ * evidence (e.g. a successful response that failed validation or enrichment) and an error
+ * carrying a success status are unknown: the broker may have applied the request.
  * @internal
  */
 export function activationOutcome(err: any, provablyUnsent: boolean): AttemptOutcome {
   if (provablyUnsent) return 'not-applied';
   const status = err?.status ?? err?.response?.status;
-  if (typeof status === 'number') {
-    if (status >= 500 && status !== 503) return 'unknown';
+  if (typeof status === 'number' && ((status >= 400 && status < 500) || status === 503)) {
     return 'not-applied';
   }
   return 'unknown';
@@ -157,8 +189,18 @@ export class JobLeaseRegistry {
   /** Insertion-ordered live records, for global-cap eviction. */
   private readonly _recordOrder = new Set<ActivationHandle>();
   private readonly _byObject = new WeakMap<object, ActivationHandle>();
-  private readonly _tombstones = new Set<string>();
+  /** Swept keys -> the `seq` of their last registration (overlap history survives reclaim). */
+  private readonly _tombstones = new Map<string, number>();
   private _historyOverflow = false;
+  /** Highest last-registration `seq` among keys whose history was dropped (tombstone cap). */
+  private _droppedHistorySeq = -1;
+  /** Pending keys that could not retire only because an activation attempt was outstanding. */
+  private readonly _retireOnSettle = new Set<string>();
+  private readonly _gates = new Set<SendGate>();
+  private _gateWaiters: Array<() => void> = [];
+  private readonly _schedule: GateScheduler;
+  private readonly _gateWatchdogMs: number;
+  private readonly _onGateExpired?: (jobKey: string, jobType: string | undefined) => void;
   /** Headers whose last record went away (candidates for reclaim). */
   private readonly _emptyHeaders = new Set<string>();
   private _lastSweepAt = Number.NEGATIVE_INFINITY;
@@ -178,9 +220,22 @@ export class JobLeaseRegistry {
   private readonly _lostTypes = new Set<string>();
   private _lostOverflow = false;
 
-  constructor(opts: { now: () => number; limits?: Partial<JobLeaseRegistryLimits> }) {
+  constructor(opts: {
+    now: () => number;
+    limits?: Partial<JobLeaseRegistryLimits>;
+    /** Timer for the send-gate watchdog (the client passes its injectable clock). */
+    schedule?: GateScheduler;
+    gateWatchdogMs?: number;
+    /** Called once per gate that expired with an unknown outcome (warn-level log). */
+    onGateExpired?: (jobKey: string, jobType: string | undefined) => void;
+  }) {
     this._now = opts.now;
     this._limits = { ...DEFAULT_JOB_LEASE_LIMITS, ...(opts.limits ?? {}) };
+    this._schedule = opts.schedule ?? defaultScheduler;
+    const w = opts.gateWatchdogMs;
+    this._gateWatchdogMs =
+      typeof w === 'number' && Number.isFinite(w) && w >= 0 ? w : DEFAULT_GATE_WATCHDOG_MS;
+    this._onGateExpired = opts.onGateExpired;
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -196,6 +251,13 @@ export class JobLeaseRegistry {
     this._outstanding.clear();
     this._lostTypes.clear();
     this._tombstones.clear();
+    this._retireOnSettle.clear();
+    for (const g of this._gates) {
+      g.done = true;
+      g.cancelTimer?.();
+    }
+    this._gates.clear();
+    this._wakeGateWaiters();
   }
 
   get disposed(): boolean {
@@ -223,11 +285,24 @@ export class JobLeaseRegistry {
   endActivation(a: ActivationAttempt, outcome: AttemptOutcome): void {
     if (outcome === 'unknown') this._raiseLost(a.jobType);
     this._outstanding.delete(a);
+    // Pending invalidations without a header (the key was never delivered) are revisited
+    // here: nothing else would, and they would hold `maxPending` slots (and the overflow
+    // barrier) forever.
+    if (this._retireOnSettle.size > 0) {
+      for (const key of [...this._retireOnSettle]) {
+        this._retireOnSettle.delete(key);
+        this._tryRetire(key);
+      }
+    }
     this._sweep();
   }
 
   /** A push stream for `jobType` opened: outstanding for its whole life. Returns its closer. */
   openStream(jobType: string | undefined): { attempt: ActivationAttempt; close: () => void } {
+    // A stream opened synchronously while an unfenced retry for its type is in flight cannot
+    // be deferred: fail closed with the sticky `lost` fence (callers that can wait use
+    // sendGateWait() first).
+    if (this._gateBlocks(jobType)) this._raiseLost(jobType);
     const a: ActivationAttempt = { seq: this._nextSeq(), jobType, stream: true };
     this._outstanding.add(a);
     let closed = false;
@@ -288,14 +363,21 @@ export class JobLeaseRegistry {
         // Past the header cap the registration is closed (fail closed).
         if (this._headers.size >= this._limits.maxHeaders) closed = true;
       }
+      const tomb = this._tombstones.get(key);
+      if (tomb !== undefined) this._tombstones.delete(key);
       header = {
         generation: 0,
         invalidatedBefore: 0,
         activationCount: 0,
-        evicted: this._tombstones.delete(key),
+        evicted: tomb !== undefined,
         records: [],
       };
       this._headers.set(key, header);
+      // Rule 7 across reclaim: a request sent before the key's last (reclaimed) registration
+      // was received overlaps it. A key whose history was dropped past the tombstone cap
+      // compares against the newest dropped registration (conservative).
+      const lastSeq = tomb ?? this._droppedHistorySeq;
+      if (requestSeq < lastSeq) closed = true;
     }
     const generation = ++this._generation;
     const jobType = typeof (job as any).type === 'string' ? (job as any).type : via?.jobType;
@@ -490,10 +572,87 @@ export class JobLeaseRegistry {
       }
     }
     for (const a of this._outstanding) {
-      if (a.seq <= p.lastSettledSeq) return;
+      if (a.seq <= p.lastSettledSeq) {
+        this._retireOnSettle.add(key);
+        return;
+      }
     }
     this._pending.delete(key);
+    this._retireOnSettle.delete(key);
     this._maybeClearOverflow();
+  }
+
+  // ------------------------------------------------------------------ send gate (rule 9)
+
+  private _gateBlocks(jobType: string | undefined): boolean {
+    for (const g of this._gates) {
+      if (g.jobType === undefined || jobType === undefined || g.jobType === jobType) return true;
+    }
+    return false;
+  }
+
+  private _wakeGateWaiters(): void {
+    const ws = this._gateWaiters;
+    this._gateWaiters = [];
+    for (const w of ws) w();
+  }
+
+  /**
+   * A promise to await before sending an activation request (REST poll, Falcon subscribe)
+   * for `jobType`, or `undefined` when no unfenced retry for that type is in flight. Callers
+   * loop: re-check after it resolves, then begin the activation synchronously.
+   */
+  sendGateWait(jobType: string | undefined): Promise<void> | undefined {
+    if (this._disposed || !this._gateBlocks(jobType)) return undefined;
+    return new Promise<void>((resolve) => this._gateWaiters.push(resolve));
+  }
+
+  /**
+   * Arm the send gate for an unfenced retry of `jobKey` that is about to be sent (call
+   * synchronously after its fence check). Activation sends for the key's job type wait until
+   * the returned settle function runs: a known outcome releases the gate; an unknown one
+   * raises the sticky per-type `lost` fence first. The watchdog (the command's cutoff, capped
+   * by the gate bound) takes the unknown path; a settlement after expiry is ignored.
+   */
+  armSendGate(
+    jobKey: unknown,
+    jobType: string | undefined,
+    cutoffMs: number | undefined
+  ): (outcome: 'known' | 'unknown') => void {
+    const key = normalizeJobKey(jobKey);
+    if (this._disposed || key === undefined) return () => {};
+    const g: SendGate = { jobKey: key, jobType, done: false };
+    const settle = (outcome: 'known' | 'unknown' | 'expired') => {
+      if (g.done) return;
+      g.done = true;
+      g.cancelTimer?.();
+      // Fence before release: no instant where a poll could slip past both.
+      if (outcome !== 'known') this._raiseLost(jobType);
+      this._gates.delete(g);
+      if (outcome === 'expired') {
+        try {
+          this._onGateExpired?.(key, jobType);
+        } catch {
+          /* a throwing logger must not keep the gate up */
+        }
+      }
+      this._wakeGateWaiters();
+    };
+    this._gates.add(g);
+    let due = this._gateWatchdogMs;
+    if (typeof cutoffMs === 'number' && Number.isFinite(cutoffMs)) {
+      due = Math.max(0, Math.min(due, cutoffMs - this._now()));
+    }
+    g.cancelTimer = this._schedule(due, () => settle('expired'));
+    return (outcome) => settle(outcome);
+  }
+
+  /** Job type of a key's latest registration, for gating a bare-key retry. */
+  keyJobType(jobKey: unknown): { known: boolean; jobType: string | undefined } {
+    const key = normalizeJobKey(jobKey);
+    const h = key === undefined ? undefined : this._headers.get(key);
+    const last = h?.last?.handle;
+    return last ? { known: true, jobType: last.jobType } : { known: false, jobType: undefined };
   }
 
   // ------------------------------------------------------------------ queries
@@ -608,7 +767,7 @@ export class JobLeaseRegistry {
         }
       }
       this._headers.delete(key);
-      this._tombstone(key);
+      this._tombstone(key, h);
     }
   }
 
@@ -617,18 +776,21 @@ export class JobLeaseRegistry {
       if (this._headers.size < this._limits.maxHeaders) return;
       if (h.records.length === 0 && !this._pending.has(key)) {
         this._headers.delete(key);
-        this._tombstone(key);
+        this._tombstone(key, h);
       }
     }
   }
 
-  private _tombstone(key: string): void {
+  private _tombstone(key: string, h: KeyHeader): void {
+    const lastSeq = h.last?.receivedSeq ?? -1;
     if (this._tombstones.size >= this._limits.maxTombstones) {
-      // History lost: a swept key would look never-seen. Sticky until reset.
+      // History lost: a swept key would look never-seen. Sticky until reset; later
+      // registrations from requests older than any dropped registration register closed.
       this._historyOverflow = true;
+      if (lastSeq > this._droppedHistorySeq) this._droppedHistorySeq = lastSeq;
       return;
     }
-    this._tombstones.add(key);
+    this._tombstones.set(key, lastSeq);
   }
 
   /** Introspection for tests and diagnostics. @internal */
@@ -672,4 +834,23 @@ export function leaseHandleOf(job: unknown): ActivationHandle | undefined {
   return h && typeof h === 'object' && typeof h.registry?.isRetryFenced === 'function'
     ? h
     : undefined;
+}
+
+/**
+ * Registry identity of a REST address: scheme and host are case-insensitive (lowercased by
+ * URL parsing), the path is not, so a path-case change is a different endpoint and resets
+ * the registry. Trailing slashes are trimmed in linear time. An unparsable address is kept
+ * verbatim (any change resets: fail closed).
+ * @internal
+ */
+export function normalizeLeaseAddress(raw: string): string {
+  let s = raw.trim();
+  try {
+    s = new URL(s).href;
+  } catch {
+    /* not a URL: compare verbatim */
+  }
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47 /* '/' */) end--;
+  return s.slice(0, end);
 }

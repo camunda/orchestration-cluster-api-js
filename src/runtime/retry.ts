@@ -524,8 +524,11 @@ export interface JobCommandRetryOptions extends Partial<JobCommandRetryConfig> {
  * @internal
  */
 export interface JobCommandLease {
-  /** The key is known to the registry (an activation handle, or a tracked bare key). */
-  tracked: boolean;
+  /**
+   * The key is known to the registry (an activation handle, or a tracked bare key). Read at
+   * every fence check: an implementation may resolve it live (a getter).
+   */
+  readonly tracked: boolean;
   /** The activation's deadline (epoch ms), when the call carries an activation handle. */
   deadline?: number;
   /**
@@ -535,6 +538,11 @@ export interface JobCommandLease {
   fenced(): boolean;
   /** Unknown-outcome path only: fence check plus a known deadline outside the margin. */
   mayRetryUnfenced(now: number, margin: number): boolean;
+  /**
+   * Arm the per-type activation send gate for an unfenced retry about to be sent (design 3.3
+   * rule 9); returns its settle function. Called synchronously right after the fence check.
+   */
+  armSendGate?(cutoffMs: number | undefined): (outcome: 'known' | 'unknown') => void;
 }
 
 /**
@@ -704,6 +712,8 @@ export async function executeJobCommandWithRetry<T>(
     return clock.now() >= deadline - (marginValid ? margin : 0);
   };
   let attempt = 0;
+  let gateSettle: ((outcome: 'known' | 'unknown') => void) | undefined;
+  let gateUnknown = false;
   let anyUnknown = false;
   let lastError: any;
   // A not-applied attempt already sent over another transport is attempt 1: it goes through
@@ -744,8 +754,35 @@ export async function executeJobCommandWithRetry<T>(
           pendingPrior = undefined;
           throw prior;
         }
+        // An unfenced retry holds its job type's activation send gate until its outcome is
+        // known (rule 9): armed synchronously after the fence check that preceded it, so no
+        // activation can begin in between.
+        // One gate per command: it stays up across later retries and backoffs, and settles
+        // when the command finishes (unknown if any gated attempt had an unknown outcome).
+        if (
+          attempt > 1 &&
+          !gateSettle &&
+          !fenced &&
+          exec.opId !== 'completeJob' &&
+          exec.lease?.tracked
+        ) {
+          gateSettle = exec.lease.armSendGate?.(
+            deadline === undefined ? undefined : deadline - (marginValid ? margin : 0)
+          );
+        }
         return await op();
       } catch (e: any) {
+        // Stopped at the send boundary (cutoff guard): never sent, not an unknown outcome.
+        if (
+          gateSettle &&
+          !hitCutoff(e) &&
+          (isJobCommandOutcomeUnknown(e) ||
+            classifyJobCommandError(e) === 'unknown' ||
+            // A cancelled attempt's outcome is equally unknown (design 3.3 rule 9).
+            exec.signal?.aborted === true)
+        ) {
+          gateUnknown = true;
+        }
         if (lastError !== undefined && hitCutoff(e)) {
           throw tagJobCommandError(lastError, {
             operationId: exec.opId,
@@ -863,6 +900,9 @@ export async function executeJobCommandWithRetry<T>(
       }
     }
   } finally {
+    // The command is finished: release the send gate. An unknown gated attempt may still
+    // apply, so it converts to the sticky per-type `lost` fence before release.
+    gateSettle?.(gateUnknown ? 'unknown' : 'known');
     if (exec.signal) setSendGuard(exec.signal, undefined);
   }
 }

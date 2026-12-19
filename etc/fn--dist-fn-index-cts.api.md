@@ -8409,6 +8409,9 @@ type FormResult = {
     formKey: FormKey;
 };
 
+// @internal
+type GateScheduler = (ms: number, fn: () => void) => () => void;
+
 // Warning: (ae-forgotten-export) The symbol "GetAgentDefinitionData" needs to be exported by the entry point index.d.cts
 // Warning: (ae-forgotten-export) The symbol "GetAgentDefinitionResponses" needs to be exported by the entry point index.d.cts
 // Warning: (ae-forgotten-export) The symbol "GetAgentDefinitionErrors" needs to be exported by the entry point index.d.cts
@@ -12669,7 +12672,11 @@ class JobLeaseRegistry {
     constructor(opts: {
         now: () => number;
         limits?: Partial<JobLeaseRegistryLimits>;
+        schedule?: GateScheduler;
+        gateWatchdogMs?: number;
+        onGateExpired?: (jobKey: string, jobType: string | undefined) => void;
     });
+    armSendGate(jobKey: unknown, jobType: string | undefined, cutoffMs: number | undefined): (outcome: 'known' | 'unknown') => void;
     // Warning: (ae-forgotten-export) The symbol "ActivationAttempt" needs to be exported by the entry point index.d.cts
     beginActivation(jobType: string | undefined): ActivationAttempt;
     beginBatch(): UpdateAttempt;
@@ -12685,6 +12692,10 @@ class JobLeaseRegistry {
     // Warning: (ae-forgotten-export) The symbol "ActivationHandle" needs to be exported by the entry point index.d.cts
     handleOf(job: unknown): ActivationHandle | undefined;
     isRetryFenced(handle: ActivationHandle | undefined): boolean;
+    keyJobType(jobKey: unknown): {
+        known: boolean;
+        jobType: string | undefined;
+    };
     keyOnlyStatus(jobKey: unknown): 'untracked' | 'fenced' | 'open';
     mayRetryUnfenced(handle: ActivationHandle | undefined, now: number, margin: number): boolean;
     openStream(jobType: string | undefined): {
@@ -12693,6 +12704,7 @@ class JobLeaseRegistry {
     };
     register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined;
     release(handle: ActivationHandle | undefined): void;
+    sendGateWait(jobType: string | undefined): Promise<void> | undefined;
     stats(): {
         records: number;
         headers: number;
@@ -12707,7 +12719,7 @@ class JobLeaseRegistry {
     sweepNow(): void;
 }
 
-// @public (undocumented)
+// @internal
 interface JobLeaseRegistryLimits {
     maxBatches: number;
     maxHeaders: number;
@@ -23742,6 +23754,7 @@ type WorkerTransportKind = 'pending' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "ClientMeta" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "BackpressureSeverity" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "JobLeaseRegistryLimits" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "GateScheduler" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "HttpRetryPolicy" needs to be exported by the entry point index.d.cts

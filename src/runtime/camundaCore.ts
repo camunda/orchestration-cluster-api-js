@@ -29,9 +29,11 @@ import { installAuthInterceptor } from './installAuthInterceptor';
 import {
   type ActivationHandle,
   activationOutcome,
+  deadlineScheduler,
   JOB_LEASE_HANDLE,
   JobLeaseRegistry,
   LEASE_TRACKED_OPERATIONS,
+  normalizeLeaseAddress,
 } from './jobLeaseRegistry';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
 import { ProviderRedaction } from './providerRedaction';
@@ -49,6 +51,7 @@ import {
   isInitiationBackpressureStatus,
   isJobCommandOperation,
   isJobCommandOutcomeUnknown,
+  isRequestNotSentError,
   JOB_COMMAND_NO_ACK_PROBE,
   JOB_COMMAND_PRIOR_ATTEMPT,
   type JobCommandLease,
@@ -63,6 +66,7 @@ import {
   installSendTracking,
   isProvablyUnsent,
   trackSend,
+  wasPreSendError,
 } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
@@ -794,15 +798,22 @@ export class CamundaCore {
 
   /** Reset rule: a new registry only when the normalized cluster address changes. */
   private _resetLeaseRegistryIfAddressChanged(): void {
-    const raw = String(this._config.restAddress ?? '').trim();
-    // Linear-time trailing-slash trim (a /\/+$/ regex is polynomial on long '/' runs).
-    let end = raw.length;
-    while (end > 0 && raw.charCodeAt(end - 1) === 47 /* '/' */) end--;
-    const addr = raw.slice(0, end).toLowerCase();
+    const addr = normalizeLeaseAddress(String(this._config.restAddress ?? ''));
     if (this._leaseRegistry && this._leaseAddress === addr) return;
     this._leaseRegistry?.dispose();
     this._leaseAddress = addr;
-    this._leaseRegistry = new JobLeaseRegistry({ now: () => this._clock.now() });
+    this._leaseRegistry = new JobLeaseRegistry({
+      now: () => this._clock.now(),
+      // The send-gate watchdog runs on the client's (injectable) clock.
+      schedule: (ms, fn) => deadlineScheduler(this._clock)(ms, fn),
+      onGateExpired: (jobKey, jobType) =>
+        this._log.warn('job.command.retry.gateExpired', {
+          jobKey,
+          jobType,
+          detail:
+            'an unfenced retry with an unknown outcome may still apply to a later activation of this job; use lease-token (fenced) commands for that guarantee',
+        }),
+    });
   }
 
   /**
@@ -816,13 +827,22 @@ export class CamundaCore {
     op: () => Promise<T>
   ): () => Promise<T> {
     if (!LEASE_TRACKED_OPERATIONS.has(opId)) return op;
-    const outcomeOf = (e: unknown) => activationOutcome(e, isProvablyUnsent(e));
+    // "Not sent" needs positive evidence (a pre-send failure or a pre-send transport code): an
+    // error raised after a response arrived (validation, enrichment) carries no send tag and
+    // would otherwise look unsent.
+    const outcomeOf = (e: unknown) =>
+      activationOutcome(e, wasPreSendError(e) || (isProvablyUnsent(e) && isRequestNotSentError(e)));
     if (opId === 'activateJobs') {
       return async () => {
+        const jobType = typeof input?.type === 'string' ? input.type : undefined;
+        // Rule 9 send gate: never send a poll for a type while an unfenced retry for it is in
+        // flight. Re-checked after every wake; the activation begins synchronously after.
+        for (let w = this._leaseRegistry.sendGateWait(jobType); w; ) {
+          await w;
+          w = this._leaseRegistry.sendGateWait(jobType);
+        }
         const reg = this._leaseRegistry;
-        const attempt = reg.beginActivation(
-          typeof input?.type === 'string' ? input.type : undefined
-        );
+        const attempt = reg.beginActivation(jobType);
         let outcome: 'ok' | 'not-applied' | 'unknown' = 'unknown';
         try {
           const data: any = await op();
@@ -1020,21 +1040,31 @@ export class CamundaCore {
   ): JobCommandLease & {
     release: () => void;
   } {
-    const reg = this._leaseRegistry;
     if (handle && typeof handle === 'object' && handle.registry instanceof JobLeaseRegistry) {
       return {
         tracked: true,
         deadline: handle.deadlineMs,
         fenced: () => handle.registry.isRetryFenced(handle),
         mayRetryUnfenced: (now, margin) => handle.registry.mayRetryUnfenced(handle, now, margin),
+        armSendGate: (cutoff) => handle.registry.armSendGate(handle.jobKey, handle.jobType, cutoff),
         release: () => handle.registry.release(handle),
       };
     }
     const jobKey = body?.jobKey;
+    // Resolved against the CURRENT registry at every fence check, never snapshotted: a key
+    // unseen when the command started can be activated and invalidated during a backoff.
+    const live = () => this._leaseRegistry.keyOnlyStatus(jobKey);
     return {
       // A never-seen key keeps today's proven-not-applied retries (compatibility path).
-      tracked: reg.keyOnlyStatus(jobKey) !== 'untracked',
-      fenced: () => reg.keyOnlyStatus(jobKey) === 'fenced',
+      get tracked() {
+        return live() !== 'untracked';
+      },
+      fenced: () => live() === 'fenced',
+      // A tracked bare key gates its latest registration's type (unknown type: every type).
+      armSendGate: (cutoff) => {
+        const r = this._leaseRegistry;
+        return r.armSendGate(jobKey, r.keyJobType(jobKey).jobType, cutoff);
+      },
       // Unknown-outcome retries need an activation-bound handle.
       mayRetryUnfenced: () => false,
       release: () => {},

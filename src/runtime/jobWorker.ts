@@ -656,6 +656,12 @@ export class JobWorker {
       onJob: (raw) => this._onFalconJob(raw),
     };
     this._falconSub = sub;
+    // Rule 9 send gate: do not subscribe while an unfenced retry for this type is in flight.
+    for (let w = this._client._leaseRegistry?.sendGateWait(this._cfg.jobType); w; ) {
+      await w;
+      if (this._falconSub !== sub || this._falcon !== transport) return; // superseded meanwhile
+      w = this._client._leaseRegistry?.sendGateWait(this._cfg.jobType);
+    }
     // A push stream is a permanently outstanding activation for its job type on the client's
     // job-lease registry, from before subscribe until it is closed (design rule 10).
     this._closeFalconStream();

@@ -8503,6 +8503,9 @@ export type FormResult = {
     formKey: FormKey;
 };
 
+// @internal
+type GateScheduler = (ms: number, fn: () => void) => () => void;
+
 // @public
 const getAgentDefinition$1: <ThrowOnError extends boolean = true>(options: Options<GetAgentDefinitionData, ThrowOnError>) => RequestResult<GetAgentDefinitionResponses, GetAgentDefinitionErrors, ThrowOnError>;
 
@@ -12751,7 +12754,11 @@ class JobLeaseRegistry {
     constructor(opts: {
         now: () => number;
         limits?: Partial<JobLeaseRegistryLimits>;
+        schedule?: GateScheduler;
+        gateWatchdogMs?: number;
+        onGateExpired?: (jobKey: string, jobType: string | undefined) => void;
     });
+    armSendGate(jobKey: unknown, jobType: string | undefined, cutoffMs: number | undefined): (outcome: 'known' | 'unknown') => void;
     // Warning: (ae-forgotten-export) The symbol "ActivationAttempt" needs to be exported by the entry point index.d.ts
     beginActivation(jobType: string | undefined): ActivationAttempt;
     beginBatch(): UpdateAttempt;
@@ -12767,6 +12774,10 @@ class JobLeaseRegistry {
     // Warning: (ae-forgotten-export) The symbol "ActivationHandle" needs to be exported by the entry point index.d.ts
     handleOf(job: unknown): ActivationHandle | undefined;
     isRetryFenced(handle: ActivationHandle | undefined): boolean;
+    keyJobType(jobKey: unknown): {
+        known: boolean;
+        jobType: string | undefined;
+    };
     keyOnlyStatus(jobKey: unknown): 'untracked' | 'fenced' | 'open';
     mayRetryUnfenced(handle: ActivationHandle | undefined, now: number, margin: number): boolean;
     openStream(jobType: string | undefined): {
@@ -12775,6 +12786,7 @@ class JobLeaseRegistry {
     };
     register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined;
     release(handle: ActivationHandle | undefined): void;
+    sendGateWait(jobType: string | undefined): Promise<void> | undefined;
     stats(): {
         records: number;
         headers: number;
@@ -12789,7 +12801,7 @@ class JobLeaseRegistry {
     sweepNow(): void;
 }
 
-// @public (undocumented)
+// @internal
 interface JobLeaseRegistryLimits {
     maxBatches: number;
     maxHeaders: number;
@@ -23168,6 +23180,7 @@ export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "ResolvedRequestOptions" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "ClientMeta" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "JobLeaseRegistryLimits" needs to be exported by the entry point index.d.ts
+// (ae-forgotten-export) The symbol "GateScheduler" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.ts
 // (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.ts

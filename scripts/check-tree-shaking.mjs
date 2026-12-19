@@ -191,7 +191,9 @@ const FN = {
   // 217 KB: the client-wide job-lease registry (#1025) — per-key activation records, timeout
   // invalidation, batch barrier, outstanding/lost activation tracking — took the core to
   // ~215.7 KB (220,906 B).
-  coreBudget: 217 * 1024,
+  // 219 KB: the registry's per-type activation send gate for unfenced retries (rule 9),
+  // overlap tombstones and Falcon acknowledgement bookkeeping took it to ~218.4 KB (223,655 B).
+  coreBudget: 219 * 1024,
   opBudget: 96 * 1024,
 };
 

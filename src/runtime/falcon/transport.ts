@@ -1025,6 +1025,9 @@ const JOB_COMMAND_PRIOR_ATTEMPT = Symbol.for(
   '@camunda8/orchestration-cluster-api/jobCommandPriorAttempt'
 );
 
+/** Same key as `JOB_LEASE_HANDLE` in ../jobLeaseRegistry (Symbol.for: no import into this lazy chunk). */
+const JOB_LEASE_HANDLE = Symbol.for('@camunda8/orchestration-cluster-api/jobLeaseHandle');
+
 /** Per-call options marking the REST send as a retry of a not-applied Falcon attempt. */
 function withPriorAttempt(opts: any, prior: unknown): any {
   if (prior === undefined) return opts;
@@ -1098,11 +1101,36 @@ export function falconCommandClient<C extends object>(
       return Reflect.get(target, prop, target);
     },
   });
+  /**
+   * A 2xx Falcon acknowledgement settles the activation exactly like a REST one: release the
+   * activation handle the call carries, and a completion permanently removes the job (clears
+   * an unknown-outcome timeout update's uncertainty for the key). Structural access only: the
+   * registry class is not imported into this lazy chunk.
+   */
+  const settleLease = (
+    operationId: 'completeJob' | 'failJob' | 'throwJobError',
+    jobKey: string,
+    opts: any
+  ): void => {
+    try {
+      const handle = opts?.jobCommandRetry?.[JOB_LEASE_HANDLE];
+      const reg =
+        handle && typeof handle.registry?.release === 'function'
+          ? handle.registry
+          : rest._leaseRegistry;
+      if (operationId === 'completeJob' && typeof reg?.confirmRemoved === 'function')
+        reg.confirmRemoved(jobKey);
+      if (handle && typeof handle.registry?.release === 'function') handle.registry.release(handle);
+    } catch {
+      /* bookkeeping must never fail an acknowledged command */
+    }
+  };
   const settle = async (
     operationId: 'completeJob' | 'failJob' | 'throwJobError',
     jobKey: string,
     ack: Promise<{ status: number; body: unknown }>,
-    viaRest: (prior?: unknown) => Promise<unknown>
+    viaRest: (prior?: unknown) => Promise<unknown>,
+    opts?: any
   ): Promise<unknown> => {
     let res: { status: number; body: unknown };
     try {
@@ -1117,7 +1145,10 @@ export function falconCommandClient<C extends object>(
         jobKey
       );
     }
-    if (res.status >= 200 && res.status < 300) return undefined;
+    if (res.status >= 200 && res.status < 300) {
+      settleLease(operationId, jobKey, opts);
+      return undefined;
+    }
     if (res.status === 429 || res.status === 503) {
       // The Falcon send was the first attempt (not applied): the REST resend is a retry, so
       // the lease fence and the stale-deadline guard apply to it, including at its send.
@@ -1175,7 +1206,7 @@ export function falconCommandClient<C extends object>(
       const ack =
         !unsupported(extra) &&
         transport.completeJob(String(jobKey), variables ?? undefined, undefined, leaseOf(extra));
-      return ack ? settle('completeJob', String(jobKey), ack, viaRest) : viaRest();
+      return ack ? settle('completeJob', String(jobKey), ack, viaRest, opts) : viaRest();
     },
     failJob: (req, opts) => {
       const viaRest = (prior?: unknown) =>
@@ -1186,7 +1217,7 @@ export function falconCommandClient<C extends object>(
       const ack =
         !unsupported(extra) &&
         transport.failJob(String(jobKey), retries, errorMessage, undefined, leaseOf(extra));
-      return ack ? settle('failJob', String(jobKey), ack, viaRest) : viaRest();
+      return ack ? settle('failJob', String(jobKey), ack, viaRest, opts) : viaRest();
     },
     throwJobError: (req, opts) => {
       const viaRest = (prior?: unknown) =>
@@ -1197,7 +1228,7 @@ export function falconCommandClient<C extends object>(
       const ack =
         !unsupported(extra) &&
         transport.throwError(String(jobKey), errorCode, errorMessage, undefined, leaseOf(extra));
-      return ack ? settle('throwJobError', String(jobKey), ack, viaRest) : viaRest();
+      return ack ? settle('throwJobError', String(jobKey), ack, viaRest, opts) : viaRest();
     },
     // Other job actions on this socket's jobs (cancelWorkflow, modifyJobTimeout, modifyRetries)
     // also address keys that belong to the bound server.
