@@ -1421,11 +1421,13 @@ export function falconCommandClient<C extends object>(
       // Map only once the request is known to be wire-eligible, and treat a mapping throw
       // (e.g. a circular `activateElements[].variables`) as unmappable so it goes over REST.
       const mapped = unsupported(extra) ? UNMAPPED : safeMapJobResult(result);
+      const vars = varsOf(variables);
       const ack =
         mapped !== UNMAPPED &&
+        vars !== UNMAPPED &&
         (businessId == null || typeof businessId === 'string') &&
         tryWire(() =>
-          transport.completeJob(String(jobKey), variables ?? undefined, undefined, leaseOf(extra), {
+          transport.completeJob(String(jobKey), vars, undefined, leaseOf(extra), {
             ...mapped,
             businessId: businessId ?? undefined,
           })
