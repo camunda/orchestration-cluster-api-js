@@ -152,7 +152,7 @@ const LEASE_SNAPSHOT = '{ ...envelope.body, ...envelope.path }';
 // job-command retry options to the lease-fencing retry rule (issue #744).
 function jobCommandOpt(opId: string): string {
   return JOB_COMMAND_OPS.has(opId)
-    ? `, jobCommand: { body: ${LEASE_SNAPSHOT}, signal, retry: options?.jobCommandRetry }`
+    ? `, jobCommand: { body: ${LEASE_SNAPSHOT}, signal, retry: _jobCommandRetry }`
     : '';
 }
 
@@ -451,6 +451,14 @@ export type ${o.opId}Consistency = {
     }
     methods.push('    return toCancelable(async signal => {');
     // Build envelope
+    if (JOB_COMMAND_OPS.has(o.originalOpId)) {
+      // Snapshot the caller-owned job-command retry bag (own enumerable keys, including the
+      // JOB_LEASE_HANDLE symbol) before the first validation await: a caller mutating or
+      // replacing it while validation is pending must not redirect the lease fencing.
+      methods.push(
+        '      const _jobCommandRetry = options?.jobCommandRetry ? Object.assign({}, options.jobCommandRetry) : undefined;'
+      );
+    }
     const hasInputs = o.hasBody || o.pathParams.length || o.queryParams.length;
     if (hasInputs) {
       // Destructure and separate
