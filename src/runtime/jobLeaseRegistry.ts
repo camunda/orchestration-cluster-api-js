@@ -232,6 +232,16 @@ export class JobLeaseRegistry {
   private readonly _barrier = new Set<string>();
   private _pendingBatches = 0;
   private _batchCount = 0;
+  /**
+   * `seq` of the latest lowering of a known batch's reason (rule 6). Every activation whose
+   * request was sent before it stays closed: it was outstanding or registered while the batch
+   * could still change its timeout.
+   */
+  private _batchLoweredSeq = -1;
+  /** Known batches whose reason completion polling may still lower (not cancelled). */
+  private readonly _lowerableBatches = new Set<string>();
+  /** Aborted on disposal: stops batch-completion polling bound to this registry. */
+  private readonly _disposeController = new AbortController();
 
   /** Outstanding activation attempts (REST polls and open streams). */
   private readonly _outstanding = new Set<ActivationAttempt>();
@@ -265,11 +275,13 @@ export class JobLeaseRegistry {
   /** Drop all state; every handle of this registry is fenced from now on. */
   dispose(): void {
     this._disposed = true;
+    this._disposeController.abort();
     this._headers.clear();
     this._recordOrder.clear();
     this._recordCount = 0;
     this._pending.clear();
     this._barrier.clear();
+    this._lowerableBatches.clear();
     this._outstanding.clear();
     this._lostTypes.clear();
     this._tombstones.clear();
@@ -591,9 +603,10 @@ export class JobLeaseRegistry {
       } else if (outcome === 'ok') {
         if (batchKey !== undefined && this._batchCount < this._limits.maxBatches) {
           this._batchCount++;
-          // Lowered only by the reset rule: completion polling is not implemented, so a
-          // created batch keeps unfenced retries closed for the registry's lifetime.
+          // Lowered by `observeBatch` on confirmed completion (the client polls the batch
+          // operation), else only by the reset rule or disposal.
           this._barrier.add(`batch:${batchKey}`);
+          this._lowerableBatches.add(batchKey);
         } else {
           this._barrier.add(batchKey === undefined ? 'batch:unknown' : 'batch:overflow');
         }
@@ -615,6 +628,52 @@ export class JobLeaseRegistry {
     if (outcome !== 'unknown') p.lastSettledSeq = seq;
     else if (!p.removed) p.uncertain = true;
     this._tryRetire(u.jobKey!);
+  }
+
+  /** Aborts when this registry is disposed (reset rule): batch-completion polling stops. */
+  get disposeSignal(): AbortSignal {
+    return this._disposeController.signal;
+  }
+
+  /** Whether a poll of batch `batchKey` could still lower its reason (rule 6). */
+  isBatchLowerable(batchKey: string): boolean {
+    return !this._disposed && this._lowerableBatches.has(batchKey);
+  }
+
+  /**
+   * Apply a polled status of known batch `batchKey` (rule 6). Completion evidence is a
+   * non-null `endDate` and processed + failed item counts equal to the total; only that lowers
+   * the batch's own reason. A cancelled batch keeps its reason sticky (a delayed partition can
+   * still apply updates after the cancel is observed). Anything else, including a terminal
+   * state with a null `endDate` or items left, and a suspension, keeps the reason up.
+   * Returns `'lowered'` or `'sticky'` when polling can stop, `'pending'` otherwise.
+   */
+  observeBatch(batchKey: string, status: unknown): 'pending' | 'lowered' | 'sticky' {
+    const reason = `batch:${batchKey}`;
+    if (this._disposed || !this._lowerableBatches.has(batchKey)) return 'sticky';
+    const s = status as any;
+    if (!s || typeof s !== 'object') return 'pending';
+    if (s.state === 'CANCELED') {
+      this._lowerableBatches.delete(batchKey);
+      return 'sticky';
+    }
+    const total = s.operationsTotalCount;
+    const done = s.operationsCompletedCount;
+    const failed = s.operationsFailedCount;
+    const counted =
+      typeof total === 'number' &&
+      typeof done === 'number' &&
+      typeof failed === 'number' &&
+      done + failed === total;
+    const ended = typeof s.endDate === 'string' && s.endDate.length > 0;
+    if (!ended || !counted) return 'pending';
+    if (s.state !== 'COMPLETED' && s.state !== 'PARTIALLY_COMPLETED' && s.state !== 'FAILED') {
+      return 'pending';
+    }
+    this._batchLoweredSeq = this._nextSeq();
+    this._lowerableBatches.delete(batchKey);
+    this._barrier.delete(reason);
+    return 'lowered';
   }
 
   private _maybeClearOverflow(): void {
@@ -764,6 +823,8 @@ export class JobLeaseRegistry {
     if (reg._disposed) return true;
     reg._sweep();
     if (handle.closed) return true;
+    // Rule 6: requested before a batch's reason was lowered → closed permanently.
+    if (handle.requestSeq < reg._batchLoweredSeq) return true;
     const header = reg._headers.get(handle.jobKey);
     if (!header?.records.includes(handle)) return true;
     if (!header || header.generation !== handle.generation) return true;
