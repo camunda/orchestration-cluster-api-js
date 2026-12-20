@@ -1260,6 +1260,17 @@ const JOB_COMMAND_PRIOR_ATTEMPT = Symbol.for(
 /** Same key as `JOB_LEASE_HANDLE` in ../jobLeaseRegistry (Symbol.for: no import into this lazy chunk). */
 const JOB_LEASE_HANDLE = Symbol.for('@camunda8/orchestration-cluster-api/jobLeaseHandle');
 
+/**
+ * A shallow copy of caller-owned per-call options (and their `jobCommandRetry` bag, symbol
+ * keys included) taken when the command is invoked: mutating them while a Falcon ack is
+ * pending must not change the activation the acknowledgement handling or the REST resend uses.
+ */
+function snapshotOpts(opts: any): any {
+  if (opts == null || typeof opts !== 'object') return opts;
+  const r = opts.jobCommandRetry;
+  return r != null && typeof r === 'object' ? { ...opts, jobCommandRetry: { ...r } } : { ...opts };
+}
+
 /** Per-call options marking the REST send as a retry of a not-applied Falcon attempt. */
 function withPriorAttempt(opts: any, prior: unknown): any {
   if (prior === undefined) return opts;
@@ -1451,7 +1462,8 @@ export function falconCommandClient<C extends object>(
     }
   };
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
-    completeJob: (req, opts) => {
+    completeJob: (req, callerOpts) => {
+      const opts = snapshotOpts(callerOpts);
       const viaRest = (prior?: unknown) =>
         guardRest('completeJob', req?.jobKey, () =>
           rest.completeJob.call(pinned, req, withPriorAttempt(opts, prior))
@@ -1473,7 +1485,8 @@ export function falconCommandClient<C extends object>(
         );
       return ack ? settle('completeJob', String(jobKey), ack, viaRest, opts) : viaRest();
     },
-    failJob: (req, opts) => {
+    failJob: (req, callerOpts) => {
+      const opts = snapshotOpts(callerOpts);
       const viaRest = (prior?: unknown) =>
         guardRest('failJob', req?.jobKey, () =>
           rest.failJob.call(pinned, req, withPriorAttempt(opts, prior))
@@ -1492,7 +1505,8 @@ export function falconCommandClient<C extends object>(
         );
       return ack ? settle('failJob', String(jobKey), ack, viaRest, opts) : viaRest();
     },
-    throwJobError: (req, opts) => {
+    throwJobError: (req, callerOpts) => {
+      const opts = snapshotOpts(callerOpts);
       const viaRest = (prior?: unknown) =>
         guardRest('throwJobError', req?.jobKey, () =>
           rest.throwJobError.call(pinned, req, withPriorAttempt(opts, prior))

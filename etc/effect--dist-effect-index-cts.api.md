@@ -12791,7 +12791,9 @@ class JobLeaseRegistry {
         gateWatchdogMs?: number;
         onGateExpired?: (jobKey: string, jobType: string | undefined, reason: 'expired' | 'unknown') => void;
     });
-    armSendGate(jobKey: unknown, jobType: string | undefined, cutoffMs: number | undefined): (outcome: 'known' | 'unknown') => void;
+    armSendGate(jobKey: unknown, jobType: string | undefined, cutoffMs: number | undefined): ((outcome: 'known' | 'unknown') => void) & {
+        expired: () => boolean;
+    };
     // Warning: (ae-forgotten-export) The symbol "ActivationAttempt" needs to be exported by the entry point index.d.cts
     beginActivation(jobType: string | undefined): ActivationAttempt;
     beginBatch(): UpdateAttempt;

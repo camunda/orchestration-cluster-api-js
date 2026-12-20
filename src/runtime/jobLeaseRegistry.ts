@@ -687,9 +687,10 @@ export class JobLeaseRegistry {
     jobKey: unknown,
     jobType: string | undefined,
     cutoffMs: number | undefined
-  ): (outcome: 'known' | 'unknown') => void {
+  ): ((outcome: 'known' | 'unknown') => void) & { expired: () => boolean } {
     const key = normalizeJobKey(jobKey);
-    if (this._disposed || key === undefined) return () => {};
+    if (this._disposed || key === undefined)
+      return Object.assign(() => {}, { expired: () => false });
     const g: SendGate = { jobKey: key, jobType, done: false };
     const settle = (outcome: 'known' | 'unknown' | 'expired') => {
       if (g.done) return;
@@ -714,8 +715,16 @@ export class JobLeaseRegistry {
     if (typeof cutoffMs === 'number' && Number.isFinite(cutoffMs)) {
       due = Math.max(0, Math.min(due, cutoffMs - this._now()));
     }
-    g.cancelTimer = this._schedule(due, () => settle('expired'));
-    return (outcome) => settle(outcome);
+    let expired = false;
+    g.cancelTimer = this._schedule(due, () => {
+      if (!g.done) expired = true;
+      settle('expired');
+    });
+    // `expired()`: the watchdog lifted the gate, so activations may run again; the command
+    // must not send any further retry (its send guard checks this).
+    return Object.assign((outcome: 'known' | 'unknown') => settle(outcome), {
+      expired: () => expired,
+    });
   }
 
   /** Job type of a key's latest registration, for gating a bare-key retry. */

@@ -542,7 +542,9 @@ export interface JobCommandLease {
    * Arm the per-type activation send gate for an unfenced retry about to be sent (design 3.3
    * rule 9); returns its settle function. Called synchronously right after the fence check.
    */
-  armSendGate?(cutoffMs: number | undefined): (outcome: 'known' | 'unknown') => void;
+  armSendGate?(
+    cutoffMs: number | undefined
+  ): ((outcome: 'known' | 'unknown') => void) & { expired?: () => boolean };
 }
 
 /**
@@ -712,7 +714,9 @@ export async function executeJobCommandWithRetry<T>(
     return clock.now() >= deadline - (marginValid ? margin : 0);
   };
   let attempt = 0;
-  let gateSettle: ((outcome: 'known' | 'unknown') => void) | undefined;
+  let gateSettle:
+    | (((outcome: 'known' | 'unknown') => void) & { expired?: () => boolean })
+    | undefined;
   let gateUnknown = false;
   let anyUnknown = false;
   let lastError: any;
@@ -730,6 +734,9 @@ export async function executeJobCommandWithRetry<T>(
         attempt > 1 &&
         (exec.signal?.aborted ||
           retryFenceBroken() ||
+          // The gate's watchdog expired (e.g. while authentication delayed the send): polling
+          // has resumed and may re-activate the job, so this retry must not be sent.
+          gateSettle?.expired?.() === true ||
           (unfencedUnknownGate() && !unknownRetryAllowed()))
       ) {
         const err: any = new Error('Job-command retry stopped at the lease cutoff');
