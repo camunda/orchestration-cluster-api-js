@@ -153,6 +153,12 @@ export type JobStreamClient = FalconSelectionClient & {
   };
 };
 
+/** The parts of the client's job-lease registry a stream uses (structural: no import here). */
+interface LeaseRegistryLike {
+  openStream(jobType: string | undefined): { attempt: unknown; close: () => void };
+  register(job: object, via: any): unknown;
+}
+
 /** Builds the job object handed to the caller (the client's enrichActivatedJob). */
 export type JobEnricher = (raw: Record<string, unknown>, commands: unknown) => unknown;
 
@@ -405,7 +411,11 @@ async function openJobStreamInner(
     () => streamIneligibleReason(client),
     () => (client as any).getConfig?.(),
     log,
-    () => openStreams.get(client)?.delete(stream)
+    () => openStreams.get(client)?.delete(stream),
+    () => (client as any)._leaseRegistry as LeaseRegistryLike | undefined,
+    // The registry of the endpoint this socket was opened against (configChanged() was just
+    // checked, synchronously): every frame of this stream is bookkept there and nowhere else.
+    (client as any)._leaseRegistry as LeaseRegistryLike | undefined
   );
   let set = openStreams.get(client);
   if (!set) {
@@ -429,7 +439,9 @@ class FalconJobStream implements JobStream {
     private readonly ineligible: () => string | undefined,
     private readonly tenantConfig: () => WorkerTenantClientConfig | undefined,
     private readonly log: Log,
-    private readonly onClose: () => void
+    private readonly onClose: () => void,
+    private readonly leases: () => LeaseRegistryLike | undefined = () => undefined,
+    private readonly issuingLeases: LeaseRegistryLike | undefined = leases()
   ) {}
   get isOpen(): boolean {
     return !this.closedFlag && this.falcon.isOpen;
@@ -446,6 +458,12 @@ class FalconJobStream implements JobStream {
       );
     const reason = this.ineligible();
     if (reason) throw new FalconUnavailableError(`job stream unavailable: ${reason}`);
+    // configure() switched the endpoint since this stream opened: its socket still talks to the
+    // old endpoint, so a subscription's deliveries could never be bookkept correctly.
+    if (this.leases() !== this.issuingLeases)
+      throw new FalconUnavailableError(
+        'job stream unavailable: the client configuration (endpoint or TLS) changed since the stream opened'
+      );
     const initial = checkCredits(options.credits ?? 0, 'credits');
     const sub = new FalconJobSubscription(
       this.falcon,
@@ -457,7 +475,9 @@ class FalconJobStream implements JobStream {
       this.log,
       () => {
         if (this.subs.get(options.type) === sub) this.subs.delete(options.type);
-      }
+      },
+      this.leases,
+      this.issuingLeases
     );
     this.subs.set(options.type, sub);
     try {
@@ -465,6 +485,11 @@ class FalconJobStream implements JobStream {
     } catch (e) {
       // The transport dropped its registration; drop ours too so the type can be retried.
       if (this.subs.get(options.type) === sub) this.subs.delete(options.type);
+      try {
+        sub.end(); // closes its job-lease stream guard
+      } catch {
+        /* the original subscribe error is the one to report */
+      }
       throw e;
     }
     return sub;
@@ -500,6 +525,8 @@ class FalconJobSubscription implements JobSubscription {
   private readonly frame: Subscription;
   private readonly queue: Array<{ job: unknown; tenantId: unknown; jobKey: unknown }> = [];
   private readonly waiters: Array<(r: IteratorResult<unknown>) => void> = [];
+  private leaseReg: LeaseRegistryLike | undefined;
+  private leaseStream: { attempt: unknown; close: () => void } | undefined;
   /** The tenant scope last put on the wire (the getters below record it). */
   private sentScope: WorkerTenantScope = {};
   private readonly scopeOf: () => WorkerTenantScope;
@@ -511,7 +538,9 @@ class FalconJobSubscription implements JobSubscription {
     private readonly ineligible: () => string | undefined,
     tenantConfig: () => WorkerTenantClientConfig | undefined,
     private readonly log: Log,
-    private readonly detach: () => void
+    private readonly detach: () => void,
+    private readonly leases: () => LeaseRegistryLike | undefined = () => undefined,
+    private readonly issuingLeases: LeaseRegistryLike | undefined = leases()
   ) {
     this.type = opts.type;
     this.outstanding = initialCredits;
@@ -550,6 +579,14 @@ class FalconJobSubscription implements JobSubscription {
     return this.ended;
   }
   start(): void {
+    // A push stream is a permanently outstanding activation for its type on the client's
+    // job-lease registry, from before subscribe until it ends (design rules 8-10), exactly as
+    // for a JobWorker's Falcon stream.
+    const reg = this.issuingLeases;
+    if (reg && typeof reg.openStream === 'function') {
+      this.leaseReg = reg;
+      this.leaseStream = reg.openStream(this.type);
+    }
     // Synchronous while open, so a grant() right after subscribe() follows the subscribe frame.
     this.falcon.subscribeNow(this.frame);
   }
@@ -603,13 +640,40 @@ class FalconJobSubscription implements JobSubscription {
     if (this.ended) return;
     this.ended = true;
     this.outstanding = 0;
-    this.falcon.unsubscribe(this.type, this.frame);
-    this.detach();
+    try {
+      this.falcon.unsubscribe(this.type, this.frame);
+    } finally {
+      // Raises the per-type `lost` fence before dropping the stream's lifetime guard.
+      this.leaseStream?.close();
+      this.detach();
+    }
     for (const w of this.waiters.splice(0)) w({ value: undefined, done: true });
     this.queue.length = 0;
   }
   private onPush(raw: JobFrame): void {
+    // Register at frame receipt, before any filtering: a dropped (or late) frame is still an
+    // activation the broker made for this client, and it must invalidate older handles.
+    try {
+      // Only the issuing endpoint's registry: a frame must never supersede (and disable retries
+      // of) a live activation of the same key on another endpoint's registry.
+      const reg = this.leaseReg;
+      if (reg && typeof reg.register === 'function' && raw && typeof raw === 'object') {
+        reg.register(raw, this.leaseStream?.attempt);
+      }
+    } catch (e) {
+      this.log.warn('falcon.stream.leaseRegister.error', e);
+    }
     if (this.ended) return;
+    if (this.leaseReg && this.leases() !== this.leaseReg) {
+      // configure() switched the endpoint since subscribe: this frame came from the old
+      // endpoint, but its handle would be bookkept on the new endpoint's registry, so an
+      // acknowledgement could clear uncertainty for an unrelated job there. Never deliver it;
+      // it is left to time out and be re-activated.
+      this.log.warn(
+        `falcon.stream.endpointChanged: job ${raw.jobKey} of type '${this.type}' left to time out`
+      );
+      return;
+    }
     const jobLeaseToken =
       raw.jobLeaseToken ?? (typeof raw.leaseToken === 'string' ? raw.leaseToken : undefined);
     if (this.opts.withLease && (typeof jobLeaseToken !== 'string' || jobLeaseToken === '')) {

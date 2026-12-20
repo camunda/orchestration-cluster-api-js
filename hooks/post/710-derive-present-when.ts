@@ -388,7 +388,7 @@ function patchClient(
         // embedding so any literal/property value (e.g. one containing a quote)
         // yields valid TypeScript rather than a broken single-quoted string.
         const message = `${method}: ${f}=${lit} was requested but the server returned an item without '${m.prop}' — the server may predate this feature. Refusing to silently mis-type the dependent field.`;
-        const guard = `${guardMark} if (data && data.${arr} && _body && (_body as any).${f} === ${lit}) { for (const _el of data.${arr}) { if (_el.${m.prop} == null) { const _e: any = new Error(${JSON.stringify(
+        const guard = `${guardMark} if (data && data.${arr} && opts.body && (opts.body as any).${f} === ${lit}) { for (const _el of data.${arr}) { if (_el.${m.prop} == null) { const _e: any = new Error(${JSON.stringify(
           message
         )}); _e.name = 'PresentWhenUnsupportedError'; _e.nonRetryable = true; throw _e; } } }\n        `;
         src = src.replace(enrichAnchor, guard + enrichAnchor);

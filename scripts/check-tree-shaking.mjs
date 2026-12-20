@@ -51,7 +51,13 @@ const DEFAULT_BUDGET = 8 * 1024;
 // ./effect layerFromConfig measured 690,742 B (~674.6 KB).
 // Raised to 680 KB for the Falcon job-command field mapping and tenant-scope checks (#1090):
 // ./effect layerFromConfig measured 692,613 B (~676.4 KB).
-const CLIENT_BUDGET = 680 * 1024;
+// Raised to 688 KB for the client-wide job-lease registry (#1025): ./effect layerFromConfig
+// measured 698,135 B (~681.8 KB), up ~10.4 KB from 687,441 B.
+// Raised to 692 KB when #1025 merged with #1013/#1085/#1095: ./effect layerFromConfig
+// measured 707,293 B (~690.7 KB).
+// Raised to 696 KB when #1025 merged with #1090: ./effect layerFromConfig
+// measured 708,961 B (~692.3 KB).
+const CLIENT_BUDGET = 696 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).
@@ -197,7 +203,17 @@ const FN = {
   // metadata on redacted responses (#1013) took the core to ~205.4 KB (210,291 B).
   // 209 KB: #1013 (cross-layer redaction) merged with #1052/#1075/#1077 took the core to
   // ~208.8 KB (213,794 B).
-  coreBudget: 209 * 1024,
+  // 217 KB: the client-wide job-lease registry (#1025) — per-key activation records, timeout
+  // invalidation, batch barrier, outstanding/lost activation tracking — took the core to
+  // ~215.7 KB (220,906 B).
+  // 219 KB: the registry's per-type activation send gate for unfenced retries (rule 9),
+  // overlap tombstones and Falcon acknowledgement bookkeeping took it to ~218.4 KB (223,655 B).
+  // 220 KB: cancellable activation gate waits and the unknown-settlement warning (#1025 review)
+  // took it to ~219.1 KB (224,389 B).
+  // 223 KB: #1025 merged with #1013/#1085/#1095 took it to ~222.6 KB (227,926 B).
+  // 224 KB: the review round 14 lease-registry fixes (#1025: header cap, parked pinned
+  // headers, stream retirement) took it to ~223.0 KB (228,381 B).
+  coreBudget: 224 * 1024,
   opBudget: 96 * 1024,
 };
 

@@ -3,12 +3,20 @@ import { TestClock } from 'effect/testing';
 import { describe, expect, it } from 'vitest';
 import { CamundaEffect, type CamundaEffectClient } from '../src/effect';
 import { type Job, RetryableJobError, runWorkerLoop, TerminalJobError } from '../src/effect-worker';
-import { jobCommandCallOptions } from '../src/runtime/jobActions';
-import { JOB_DEADLINE_STALE_PROBE } from '../src/runtime/retry';
+import { JOB_LEASE_HANDLE, JobLeaseRegistry } from '../src/runtime/jobLeaseRegistry';
+
+/** Simulates the client's activateJobs wrapper: registers every job at receipt. */
+function registered<T extends object>(reg: JobLeaseRegistry, jobs: T[]): T[] {
+  const attempt = reg.beginActivation('test-job');
+  for (const j of jobs) reg.register(j, attempt);
+  reg.endActivation(attempt, 'ok');
+  return jobs;
+}
+const handleOf = (opts: any) => opts?.jobCommandRetry?.[JOB_LEASE_HANDLE];
 
 // Every job command the Effect worker sends for an activated job (complete / fail /
-// incident) must carry that job's lease deadline in its per-call OperationOptions, the
-// same as the Promise worker's job actions. Without it, client-level `within-lease`
+// incident) must carry that job's activation handle (with its lease deadline) in its
+// per-call OperationOptions, the same as the Promise worker's job actions. Without it, client-level `within-lease`
 // never retries an unfenced fail/error whose outcome is unknown (issue #782).
 
 const DEADLINE = 1_900_000_000_000;
@@ -24,6 +32,7 @@ async function capturedOptions(
   makeClient?: (methods: Record<string, unknown>) => CamundaEffectClient
 ): Promise<Record<string, unknown[]>> {
   const calls: Record<string, unknown[]> = {};
+  const reg = new JobLeaseRegistry({ now: () => 0 });
   let served = false;
   const record = (name: string) => (body: unknown, opts?: unknown) =>
     Effect.sync(() => {
@@ -41,18 +50,21 @@ async function capturedOptions(
         if (served) return { jobs: [] };
         served = true;
         return {
-          jobs: jobKeys.map(
-            (jobKey) =>
-              ({
-                jobKey,
-                type: 'test-job',
-                retries: 3,
-                deadline: DEADLINE,
-                jobLeaseToken: null,
-                variables: {},
-                customHeaders: {},
-                processInstanceKey: '10',
-              }) as unknown as Job
+          jobs: registered(
+            reg,
+            jobKeys.map(
+              (jobKey) =>
+                ({
+                  jobKey,
+                  type: 'test-job',
+                  retries: 3,
+                  deadline: DEADLINE,
+                  jobLeaseToken: null,
+                  variables: {},
+                  customHeaders: {},
+                  processInstanceKey: '10',
+                }) as unknown as Job
+            )
           ),
         };
       }),
@@ -99,23 +111,22 @@ const cases: Array<[Path | 'defect' | 'interrupt', string, () => Effect.Effect<v
   ['interrupt', 'failJob', () => Effect.never],
 ];
 
-describe('Effect worker passes the job deadline to every job command', () => {
+describe('Effect worker passes the activation handle to every job command', () => {
   for (const [path, op, handler] of cases) {
-    it(`${path} → ${op} carries jobCommandRetry.deadline`, async () => {
+    it(`${path} → ${op} carries the activation handle and its deadline`, async () => {
       const calls = await capturedOptions(handler);
       expect(calls[op]?.length).toBe(1);
-      const opts = calls[op]?.[0] as { jobCommandRetry?: { deadline?: unknown } } | undefined;
-      expect(opts?.jobCommandRetry?.deadline).toBe(DEADLINE);
+      expect(handleOf(calls[op]?.[0])?.deadlineMs).toBe(DEADLINE);
     });
   }
 });
 
-// Unfenced retries are bounded by the activation's ORIGINAL deadline only. A newer
-// activation of the same job key received by this worker supersedes the older one: its
-// commands then carry no deadline and their within-lease retries stop.
+// A newer activation of the same job key received by the client supersedes the older one
+// on the job-lease registry: the older activation's unfenced retries are fenced.
 describe('a newer activation of the same job key supersedes the older one', () => {
-  it('the older activation omits the deadline and its stale probe fires; the newer keeps it', async () => {
+  it('the older activation is fenced; the newer is not', async () => {
     const calls: Array<{ handlerRun: number; opts: any }> = [];
+    const reg = new JobLeaseRegistry({ now: () => 0 });
     let polls = 0;
     let runs = 0;
     const job = (): Job =>
@@ -133,7 +144,7 @@ describe('a newer activation of the same job key supersedes the older one', () =
       activateJobs: () =>
         Effect.sync(() => {
           polls++;
-          return polls <= 2 ? { jobs: [job()] } : { jobs: [] };
+          return polls <= 2 ? { jobs: registered(reg, [job()]) } : { jobs: [] };
         }),
       completeJob: (body: any, opts: any) =>
         Effect.sync(() => {
@@ -167,21 +178,9 @@ describe('a newer activation of the same job key supersedes the older one', () =
     const older = calls.find((c) => c.handlerRun === 1);
     const newer = calls.find((c) => c.handlerRun === 2);
     expect(older && newer).toBeTruthy();
-    expect(newer?.opts.jobCommandRetry.deadline).toBe(DEADLINE);
-    expect(older?.opts.jobCommandRetry).toBeDefined();
-    expect(older?.opts.jobCommandRetry).not.toHaveProperty('deadline');
-    expect(older?.opts.jobCommandRetry[JOB_DEADLINE_STALE_PROBE]()).toBe(true);
-  });
-});
-
-describe('jobCommandCallOptions: the superseded probe is live', () => {
-  it('a command keeps its original deadline until a newer activation arrives', () => {
-    let superseded = false;
-    const opts: any = jobCommandCallOptions({ deadline: DEADLINE }, undefined, () => superseded);
-    expect(opts.jobCommandRetry.deadline).toBe(DEADLINE);
-    expect(opts.jobCommandRetry[JOB_DEADLINE_STALE_PROBE]()).toBe(false);
-    superseded = true;
-    expect(opts.jobCommandRetry[JOB_DEADLINE_STALE_PROBE]()).toBe(true);
+    expect(handleOf(newer?.opts)?.deadlineMs).toBe(DEADLINE);
+    expect(reg.isRetryFenced(handleOf(newer?.opts))).toBe(false);
+    expect(reg.isRetryFenced(handleOf(older?.opts))).toBe(true);
   });
 });
 
@@ -190,6 +189,7 @@ describe('jobCommandCallOptions: the superseded probe is live', () => {
 describe('a newer activation invalidates the deadline on the defect and interruption paths', () => {
   const run = async (older: Effect.Effect<never, never, never>) => {
     const fails: any[] = [];
+    const reg = new JobLeaseRegistry({ now: () => 0 });
     let polls = 0;
     let runs = 0;
     const job = (): Job =>
@@ -208,7 +208,7 @@ describe('a newer activation invalidates the deadline on the defect and interrup
       activateJobs: () =>
         Effect.sync(() => {
           polls++;
-          return polls <= 2 ? { jobs: [job()] } : { jobs: [] };
+          return polls <= 2 ? { jobs: registered(reg, [job()]) } : { jobs: [] };
         }),
       completeJob: (_b: unknown, opts: any) => Effect.sync(() => void completes.push(opts)),
       failJob: (_b: unknown, opts: any) => Effect.sync(() => void fails.push(opts)),
@@ -230,7 +230,7 @@ describe('a newer activation invalidates the deadline on the defect and interrup
         Effect.provide(TestClock.layer())
       )
     );
-    return { fails, completes };
+    return { fails, completes, reg };
   };
 
   const paths: Array<[string, Effect.Effect<never, never, never>]> = [
@@ -238,14 +238,12 @@ describe('a newer activation invalidates the deadline on the defect and interrup
     ['interrupt', Effect.never],
   ];
   for (const [path, older] of paths) {
-    it(`${path}: older activation's failJob omits the deadline and its stale probe fires`, async () => {
-      const { fails, completes } = await run(older);
+    it(`${path}: the older activation's failJob is fenced`, async () => {
+      const { fails, completes, reg } = await run(older);
       expect(completes).toHaveLength(1);
-      expect(completes[0].jobCommandRetry.deadline).toBe(DEADLINE);
+      expect(reg.isRetryFenced(handleOf(completes[0]))).toBe(false);
       expect(fails).toHaveLength(1);
-      expect(fails[0].jobCommandRetry).toBeDefined();
-      expect(fails[0].jobCommandRetry).not.toHaveProperty('deadline');
-      expect(fails[0].jobCommandRetry[JOB_DEADLINE_STALE_PROBE]()).toBe(true);
+      expect(reg.isRetryFenced(handleOf(fails[0]))).toBe(true);
     });
   }
 });

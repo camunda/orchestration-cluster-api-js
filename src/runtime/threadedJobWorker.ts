@@ -18,12 +18,12 @@ import { isPresentWhenUnsupportedError } from './errors';
 import {
   type EnrichedActivatedJob,
   jobCommandCallOptions,
-  markJobDeadlineStale,
   runTerminalAction,
   terminalActionsSettled,
   terminalCommandSent,
 } from './jobActions';
 import { autoFailBody, type JobFailureOptions, jobFailureOptionsOf } from './jobFailure';
+import { leaseHandleOf } from './jobLeaseRegistry';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
 import {
@@ -363,6 +363,10 @@ export class ThreadedJobWorker {
     for (const item of dropped) {
       try {
         this._log.debug(() => ['job.queue.released', { jobKey: item.raw.jobKey }]);
+        // Registered at receipt (before it was queued); this activation will never send a
+        // command, so its lease record is dropped.
+        const handle = leaseHandleOf(item.raw);
+        handle?.registry.release(handle);
       } finally {
         this._decrementOnce();
       }
@@ -568,7 +572,6 @@ export class ThreadedJobWorker {
         processInstanceKey:
           raw.processInstanceKey == null ? undefined : String(raw.processInstanceKey),
         callOptions: () => jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
-        onTimeoutChanged: () => markJobDeadlineStale(raw),
         terminalLedger: raw,
       },
       onComplete: (completionAction, handlerError, terminalActions, failOptions) => {

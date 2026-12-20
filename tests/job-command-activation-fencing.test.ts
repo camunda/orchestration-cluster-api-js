@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
 import type { Clock } from '../src/runtime/clock';
+import { JOB_LEASE_HANDLE } from '../src/runtime/jobLeaseRegistry';
 
 /**
  * Issue #755 — a job-command retry belonging to one activation never affects a newer
@@ -103,9 +104,14 @@ function fakeClock(onSleep: () => void) {
   return { clock, state };
 }
 
-function send(c: any, command: Command, token: string | undefined) {
+function send(c: any, command: Command, token: string | undefined, handle?: unknown) {
   const body = token ? { jobKey: JOB_KEY, jobLeaseToken: token } : { jobKey: JOB_KEY };
-  const opts = { jobCommandRetry: { deadline: DEADLINE_1 } };
+  const opts = {
+    jobCommandRetry: {
+      deadline: DEADLINE_1,
+      ...(handle ? { [JOB_LEASE_HANDLE]: handle } : {}),
+    },
+  };
   return command === 'complete'
     ? c.completeJob(body, opts)
     : command === 'fail'
@@ -247,7 +253,16 @@ describe('job-command retry fencing: the cutoff is re-checked after telemetry pr
             },
           },
         } as any);
-        const r = await send(c, command, undefined).then(
+        // An unknown-outcome retry needs an activation-bound handle (design 3.4): register
+        // activation 1 on the client's lease registry and pass its handle, as a job object does.
+        const reg = (c as any)._leaseRegistry;
+        const attempt = reg.beginActivation('test-task');
+        const handle = reg.register(
+          { jobKey: JOB_KEY, type: 'test-task', deadline: DEADLINE_1 },
+          attempt
+        );
+        reg.endActivation(attempt, 'ok');
+        const r = await send(c, command, undefined, handle).then(
           (v: unknown) => ({ ok: true as const, v }),
           (e: any) => ({ ok: false as const, e })
         );
