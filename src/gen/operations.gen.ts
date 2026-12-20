@@ -3173,6 +3173,7 @@ export function completeJob(core: CamundaCore, input: completeJobInput, options?
 export function completeJob(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
+    const _jobCommandRetry = options?.jobCommandRetry ? Object.assign({}, options.jobCommandRetry) : undefined;
     const { jobKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { jobKey };
@@ -3228,7 +3229,7 @@ export function completeJob(core: CamundaCore, arg: any, options?: OperationOpti
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'completeJob', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: options?.jobCommandRetry } });
+    return rt._invokeWithRetry(() => call(), { opId: 'completeJob', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: _jobCommandRetry } });
   }, { jobCommand: 'completeJob', jobKey: arg?.jobKey });
 }
 
@@ -6311,6 +6312,7 @@ export function failJob(core: CamundaCore, input: failJobInput, options?: Operat
 export function failJob(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
+    const _jobCommandRetry = options?.jobCommandRetry ? Object.assign({}, options.jobCommandRetry) : undefined;
     const { jobKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { jobKey };
@@ -6366,7 +6368,7 @@ export function failJob(core: CamundaCore, arg: any, options?: OperationOptions)
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'failJob', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: options?.jobCommandRetry } });
+    return rt._invokeWithRetry(() => call(), { opId: 'failJob', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: _jobCommandRetry } });
   }, { jobCommand: 'failJob', jobKey: arg?.jobKey });
 }
 
@@ -17273,6 +17275,7 @@ export function throwJobError(core: CamundaCore, input: throwJobErrorInput, opti
 export function throwJobError(core: CamundaCore, arg: any, options?: OperationOptions): CancelablePromise<any> {
   const rt = core as unknown as OperationRuntime;
   return toCancelable(async signal => {
+    const _jobCommandRetry = options?.jobCommandRetry ? Object.assign({}, options.jobCommandRetry) : undefined;
     const { jobKey, ..._body } = arg || {};
     let envelope: any = {};
     envelope.path = { jobKey };
@@ -17328,7 +17331,7 @@ export function throwJobError(core: CamundaCore, arg: any, options?: OperationOp
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'throwJobError', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: options?.jobCommandRetry } });
+    return rt._invokeWithRetry(() => call(), { opId: 'throwJobError', exempt: true, retryOverride: options?.retry, jobCommand: { body: { ...envelope.body, ...envelope.path }, signal, retry: _jobCommandRetry } });
   }, { jobCommand: 'throwJobError', jobKey: arg?.jobKey });
 }
 
