@@ -12689,6 +12689,7 @@ class JobLeaseRegistry {
     dispose(): void;
     // (undocumented)
     get disposed(): boolean;
+    get disposeSignal(): AbortSignal;
     // Warning: (ae-forgotten-export) The symbol "AttemptOutcome" needs to be exported by the entry point index.d.cts
     endActivation(a: ActivationAttempt, outcome: AttemptOutcome): void;
     endUpdate(u: UpdateAttempt, outcome: AttemptOutcome, batchKey?: string): void;
@@ -12701,6 +12702,7 @@ class JobLeaseRegistry {
     };
     keyOnlyStatus(jobKey: unknown): 'untracked' | 'fenced' | 'open';
     mayRetryUnfenced(handle: ActivationHandle | undefined, now: number, margin: number): boolean;
+    observeBatch(batchKey: string, status: unknown): 'pending' | 'lowered' | 'sticky';
     openStream(jobType: string | undefined): {
         attempt: ActivationAttempt;
         close: () => void;
