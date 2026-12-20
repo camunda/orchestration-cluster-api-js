@@ -213,7 +213,9 @@ const FN = {
   // 223 KB: #1025 merged with #1013/#1085/#1095 took it to ~222.6 KB (227,926 B).
   // 224 KB: the review round 14 lease-registry fixes (#1025: header cap, parked pinned
   // headers, stream retirement) took it to ~223.0 KB (228,381 B).
-  coreBudget: 224 * 1024,
+  // 226 KB: job-lease batch completion (#1087) — background batch-status polling with capped
+  // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
+  coreBudget: 226 * 1024,
   opBudget: 96 * 1024,
 };
 
