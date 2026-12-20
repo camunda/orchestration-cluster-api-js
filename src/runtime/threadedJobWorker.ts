@@ -27,11 +27,11 @@ import { leaseHandleOf } from './jobLeaseRegistry';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
 import {
-  backpressureHoldMs,
   DEFAULT_POLL_BACKOFF_MAX_MS,
   DEFAULT_POLL_BACKOFF_MIN_MS,
   isActivationBackpressure,
   nextActivationRetryDelayMs,
+  nextBackpressureDelay,
 } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { isProvablyUnsent } from './sendTracking';
@@ -105,6 +105,8 @@ export interface ThreadedJobWorkerConfig<
   pollBackoffMinMs?: number;
   /**
    * Ceiling (ms) of the between-failed-poll exponential backoff. Default `60000` (Ada `activate.error-backoff`).
+   * Also caps the independent backpressure backoff (429, or 503 `RESOURCE_EXHAUSTED`), which
+   * starts at a 500 ms ceiling and doubles (Ada `activate.backpressure-pacing`).
    */
   pollBackoffMaxMs?: number;
   /** Immediately start polling for work - default `true` */
@@ -217,6 +219,8 @@ export class ThreadedJobWorker {
   private _inFlightActivation: any = null;
   /** Consecutive failed activation requests; drives the retry backoff, reset on success. */
   private _consecutiveActivationErrors = 0;
+  /** Backpressure backoff ceiling (ms); 0 until backpressure, reset on any successful poll. */
+  private _backpressureCeilingMs = 0;
   /** Client-shared 401/403 state: one probe per window across all of the client's workers. */
   private _authGate: AuthBackoffGate;
   private _authCfg: AuthBackoffConfig;
@@ -774,6 +778,7 @@ export class ThreadedJobWorker {
       // A successful poll (jobs or an empty long-poll) proves connectivity —
       // clear the failure streak so the next error starts backoff from the floor.
       this._consecutiveActivationErrors = 0;
+      this._backpressureCeilingMs = 0;
       logAuthEdge(
         this._log,
         this._authGate.onSuccess(this._client.clock.now(), this._authCfg, ticket),
@@ -842,9 +847,14 @@ export class ThreadedJobWorker {
       this._activation.onActivationError(e);
       if (isActivationBackpressure(e)) {
         // Broker backpressure (429, or 503 RESOURCE_EXHAUSTED) is not a failed poll
-        // (Ada decision activate.backpressure-pacing): hold the error streak, wait
-        // max(pollIntervalMs, 100 ms) and log at debug, not as activation.error.
-        const holdMs = backpressureHoldMs(this._cfg.pollIntervalMs);
+        // (Ada decision activate.backpressure-pacing): hold the error streak and back off on
+        // an independent clock (500 ms doubling to pollBackoffMaxMs, equal jitter, floored at
+        // max(pollIntervalMs, 100 ms)); log at debug, not as activation.error.
+        const bp = nextBackpressureDelay(this._backpressureCeilingMs, this._cfg, () =>
+          this._client.random.next()
+        );
+        this._backpressureCeilingMs = bp.ceilingMs;
+        const holdMs = bp.delayMs;
         this._authGate.onOtherOutcome(ticket, { now: this._client.clock.now(), retryInMs: holdMs });
         this._log.debug(() => [
           'activation.backpressure',

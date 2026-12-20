@@ -12,6 +12,15 @@
       "source": "src/camunda_contract.ads:Default_Poll_Interval_Ms"
     },
     {
+      "key": "worker.pollBackpressureBaseMs",
+      "type": "integer",
+      "value": 500,
+      "unit": "ms",
+      "env": null,
+      "decision": "activate.backpressure-pacing",
+      "source": "src/camunda_contract.ads:Default_Backpressure_Base_Ms"
+    },
+    {
       "key": "worker.pollErrorBaseMs",
       "type": "integer",
       "value": 2000,

@@ -1,8 +1,8 @@
 # Vendored Camunda contract traces
 
-Source: https://github.com/camunda/orchestration-cluster-api-ada/tree/f25e85bc170d78d00efcbfa08c391cc01fbf059f/spec
+Source: https://github.com/camunda/orchestration-cluster-api-ada/tree/b70f64e259bdd2dd5c2fc884c48f303d24974410/spec
 
-Pinned commit: `f25e85bc170d78d00efcbfa08c391cc01fbf059f` (`main`). Adds the SDK defaults contract
+Pinned commit: `b70f64e259bdd2dd5c2fc884c48f303d24974410` (`main`). Adds the SDK defaults contract
 (`spec/defaults.json` and its `defaults` trace) and the `falcon_link` and `transport_pool`
 machines to the earlier `auth`, `poll`, `initiation`, `slots`, `backpressure`, `rpc_gate`,
 `lease`, `retry`, `http_gate`, `handler` and `settle` machines.
