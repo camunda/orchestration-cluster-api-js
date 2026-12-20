@@ -1979,15 +1979,10 @@
                               "status": {
                                 "type": "integer"
                               },
-                              "title": {
-                                "type": "string",
-                                "description": "Problem title of the answer, when it carries one (RESOURCE_EXHAUSTED on a 503 is backpressure)"
-                              },
                               "class": {
                                 "enum": [
                                   "transient",
-                                  "auth",
-                                  "backpressure"
+                                  "auth"
                                 ]
                               }
                             }
@@ -3539,8 +3534,7 @@
         "immediate",
         "empty",
         "error",
-        "authHold",
-        "backpressureHold"
+        "authHold"
       ]
     },
     "pollState": {

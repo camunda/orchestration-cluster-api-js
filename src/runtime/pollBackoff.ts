@@ -11,13 +11,7 @@
  * thundering herd). The backoff resets to zero the moment a poll succeeds.
  */
 
-import {
-  classifyActivateError,
-  DEFAULT_POLL_BACKPRESSURE_BASE_MS,
-  DEFAULT_POLL_ERROR_BASE_MS,
-  DEFAULT_POLL_ERROR_CAP_MS,
-  backpressureHoldMs as kernelBackpressureHoldMs,
-} from './contractKernel';
+import { DEFAULT_POLL_ERROR_BASE_MS, DEFAULT_POLL_ERROR_CAP_MS } from './contractKernel';
 import { liveRandom } from './random';
 
 /** Default floor of the backoff window (first retry ≈ 1–2s). Ada `activate.error-backoff`. */
@@ -130,75 +124,4 @@ export function nextActivationRetryDelayMs(
   // this helper's documented contract and (for NaN/negative) be coerced by
   // setTimeout to a 0ms delay, spinning the very tight retry loop we avoid.
   return Number.isFinite(cfg.pollIntervalMs) ? Math.max(0, Math.round(cfg.pollIntervalMs)) : 0;
-}
-
-/**
- * Whether a failed activation is broker backpressure (Ada `Classify_Activate_Error` →
- * `Backpressure`: 429, or 503 with problem title `RESOURCE_EXHAUSTED`) rather than a failed
- * poll. Backpressure holds the poll error streak and is paced by
- * {@link backpressureHoldMs} (Ada decision `activate.backpressure-pacing`).
- */
-export function isActivationBackpressure(e: unknown): boolean {
-  const err = e as any;
-  const status = err?.status ?? err?.response?.status ?? err?.statusCode;
-  if (typeof status !== 'number') return false;
-  const title = err?.title ?? err?.response?.data?.title;
-  return (
-    classifyActivateError(status, typeof title === 'string' ? title : undefined) === 'backpressure'
-  );
-}
-
-/** Largest delay `setTimeout` honours without overflowing to ~0 ms (2^31 - 1). */
-const MAX_TIMER_MS = 2_147_483_647;
-
-/**
- * Worker backpressure hold: `max(pollIntervalMs, 100)` with no jitter (Ada
- * `activate.backpressure-pacing`). Unlike the kernel's `backpressureHoldMs`, which bounds the
- * interval at the kernel's 600,000 ms positive range, this keeps any larger interval the workers
- * accept, clamped only to the timer-safe maximum, so a hold never polls sooner than configured.
- */
-export function backpressureHoldMs(pollIntervalMs: number): number {
-  const interval = Number.isFinite(pollIntervalMs)
-    ? Math.min(Math.max(0, Math.round(pollIntervalMs)), MAX_TIMER_MS)
-    : 0;
-  return Math.max(interval, kernelBackpressureHoldMs(0));
-}
-
-/** First backpressure backoff ceiling (Ada `Default_Backpressure_Base_Ms`, 500 ms). */
-export const POLL_BACKPRESSURE_BASE_MS = DEFAULT_POLL_BACKPRESSURE_BASE_MS;
-
-/**
- * Independent activation backpressure backoff (Ada decision `activate.backpressure-pacing`,
- * camunda/orchestration-cluster-api-ada#117). The ceiling `D` is `min(500, cap)` on the first
- * backpressure since the last successful activation, then `min(2 * D, cap)`, where `cap` is the
- * worker's error cap (`pollBackoffMaxMs`). The wait is drawn uniformly from
- * `[max(floor, D - floor(D/2)), max(floor, D)]` with `floor = max(pollIntervalMs, 100)`.
- * The caller keeps `D` across transient/auth errors and resets it to 0 on any successful poll.
- *
- * @param previousCeilingMs the current ceiling (0 when no backpressure since the last success).
- * @returns the new ceiling and the delay before the next activation.
- */
-export function nextBackpressureDelay(
-  previousCeilingMs: number,
-  cfg: { pollIntervalMs: number; pollBackoffMaxMs: number },
-  rng: () => number = () => liveRandom.next()
-): { ceilingMs: number; delayMs: number } {
-  const cap = Number.isFinite(cfg.pollBackoffMaxMs)
-    ? Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(cfg.pollBackoffMaxMs)))
-    : DEFAULT_POLL_BACKOFF_MAX_MS;
-  const prev = Number.isFinite(previousCeilingMs)
-    ? Math.min(cap, Math.max(0, Math.floor(previousCeilingMs)))
-    : 0;
-  const ceilingMs =
-    prev === 0
-      ? Math.min(POLL_BACKPRESSURE_BASE_MS, cap)
-      : prev > Math.trunc(cap / 2)
-        ? cap
-        : 2 * prev;
-  const floor = backpressureHoldMs(cfg.pollIntervalMs);
-  const minMs = Math.max(ceilingMs - Math.trunc(ceilingMs / 2), floor);
-  const maxMs = Math.max(ceilingMs, floor);
-  const r = rng();
-  const jitter = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
-  return { ceilingMs, delayMs: Math.round(minMs + jitter * (maxMs - minMs)) };
 }
