@@ -434,8 +434,9 @@ export class JobLeaseRegistry {
       this._headers.set(key, header);
       // Rule 7 across reclaim: a request sent before the key's last (reclaimed) registration
       // was received overlaps it. A key whose history was dropped past the tombstone cap
-      // compares against the newest dropped registration (conservative).
-      const lastSeq = tomb ?? this._droppedHistorySeq;
+      // compares against the newest dropped registration (conservative). A retained tombstone
+      // does not cover registrations dropped later (header-cap rejection), so take both.
+      const lastSeq = Math.max(tomb ?? -1, this._droppedHistorySeq);
       if (requestSeq < lastSeq) closed = true;
     }
     const generation = ++this._generation;
