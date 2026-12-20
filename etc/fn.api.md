@@ -12695,6 +12695,7 @@ class JobLeaseRegistry {
     endUpdate(u: UpdateAttempt, outcome: AttemptOutcome, batchKey?: string): void;
     // Warning: (ae-forgotten-export) The symbol "ActivationHandle" needs to be exported by the entry point index.d.ts
     handleOf(job: unknown): ActivationHandle | undefined;
+    isBatchLowerable(batchKey: string): boolean;
     isRetryFenced(handle: ActivationHandle | undefined): boolean;
     keyJobType(jobKey: unknown): {
         known: boolean;
