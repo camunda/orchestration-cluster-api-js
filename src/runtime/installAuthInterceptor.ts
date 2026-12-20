@@ -21,7 +21,12 @@ export function installAuthInterceptor(
   onCustomRequest?: (request: Request, headers: Record<string, string>) => void
 ) {
   const check = () => {
-    if (!isCurrent()) throw new Error('client configuration changed; request refused');
+    // Refused before fetch: tagged pre-send so callers never treat it as an unknown outcome.
+    if (!isCurrent()) {
+      const err = new Error('client configuration changed; request refused');
+      markPreSend(err);
+      throw err;
+    }
   };
   client.interceptors.request.use(async (request) => {
     check();
@@ -65,9 +70,12 @@ export function installAuthInterceptor(
       } catch {
         // The platform's validation error quotes the offending name or value (a credential).
         // Reject with a fixed message and no cause, so the raw input never reaches an SDK error.
-        throw new TypeError(
+        // Refused before fetch: tagged pre-send so callers never treat it as an unknown outcome.
+        const err = new TypeError(
           'authProvider returned an invalid header name or value; request refused'
         );
+        markPreSend(err);
+        throw err;
       }
       onCustomRequest?.(out, hdrs ?? {});
       return out;

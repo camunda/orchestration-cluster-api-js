@@ -26,6 +26,15 @@ import type { EnvOverrides } from './configSchema';
 import { normalizeError, toBackpressureSdkError, toOutcomeUnknownSdkError } from './errors';
 import { setFalconAuthIdentity } from './falcon/selection';
 import { installAuthInterceptor } from './installAuthInterceptor';
+import {
+  type ActivationHandle,
+  activationOutcome,
+  deadlineScheduler,
+  JOB_LEASE_HANDLE,
+  JobLeaseRegistry,
+  LEASE_TRACKED_OPERATIONS,
+  normalizeLeaseAddress,
+} from './jobLeaseRegistry';
 import { createLogger, type Logger, type LogLevel, type LogTransport } from './logger';
 import { ProviderRedaction } from './providerRedaction';
 import { liveRandom, type RandomSource } from './random';
@@ -42,22 +51,53 @@ import {
   isInitiationBackpressureStatus,
   isJobCommandOperation,
   isJobCommandOutcomeUnknown,
+  isRequestNotSentError,
   JOB_COMMAND_NO_ACK_PROBE,
   JOB_COMMAND_PRIOR_ATTEMPT,
-  JOB_DEADLINE_STALE_PROBE,
+  type JobCommandLease,
   type JobCommandRetryConfig,
   type JobCommandRetryOptions,
   jobCommandHttpClassifier,
   unknownOutcomeClassifier,
 } from './retry';
 import { createRedactor, REDACTED, redactDeep } from './secretRedaction';
-import { attemptMayHaveApplied, installSendTracking, trackSend } from './sendTracking';
+import {
+  attemptMayHaveApplied,
+  installSendTracking,
+  isProvablyUnsent,
+  markPreSend,
+  trackSend,
+  wasPreSendError,
+} from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
 import type { CamundaConfig } from './unifiedConfiguration';
 import { hydrateConfig, wrapSecretOverrides } from './unifiedConfiguration';
 import { withUserAgent } from './userAgent';
 import { ValidationManager } from './validationManager';
+
+/** Rejects with a pre-send AbortError when the call was cancelled before its request was sent. */
+function throwIfAbortedPreSend(signal: AbortSignal | undefined): void {
+  if (!signal?.aborted) return;
+  const err: any = new Error('The operation was aborted');
+  err.name = 'AbortError';
+  if (signal.reason !== undefined) err.cause = signal.reason;
+  markPreSend(err);
+  throw err;
+}
+
+/** Waits for `w`, or resolves early when `signal` aborts (the caller re-checks the signal). */
+function abortableWait(w: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (!signal) return w;
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    signal.addEventListener('abort', done, { once: true });
+    w.then(done, done);
+  });
+}
 
 // Internal deep-freeze to make exposed config immutable for consumers.
 function deepFreeze<T>(obj: T): T {
@@ -89,9 +129,11 @@ export interface CamundaOptions {
    * - `leaseMarginMs`: stop `within-lease` retries this long before the job deadline
    *   (default 2000; `CAMUNDA_JOB_COMMAND_RETRY_LEASE_MARGIN_MS`).
    *
-   * `within-lease` is bounded by the activation's original deadline only. A timeout
-   * shortened through `updateJob` / `updateJobsBatchOperation` is not tracked (see
-   * https://github.com/camunda/orchestration-cluster-api-js/issues/940).
+   * Every activation this client receives is tracked in a client-wide job-lease registry:
+   * once its timeout is changed through `updateJob` / `updateJobsBatchOperation` (by any
+   * caller on this client), a newer activation of the same job arrives, or the client may
+   * have missed an activation of its type, its unfenced fail/error commands are no longer
+   * retried (see docs/design/job-lease-tracking.md).
    */
   jobCommandRetry?: Partial<JobCommandRetryConfig>;
   /**
@@ -178,6 +220,50 @@ export interface CamundaOptions {
   __camundaComponent?: 'CamundaCore' | 'CamundaClient';
 }
 
+// An unsendable payload is rejected before anything is sent: tagged pre-send, and with its
+// operation id so a job command's failure is classified as a job-command error (never
+// compensated with a failJob, issue #744).
+function unsendable(message: string, operationId: string | undefined): TypeError {
+  const err: any = new TypeError(message);
+  if (operationId !== undefined) err.operationId = operationId;
+  markPreSend(err);
+  return err;
+}
+
+/**
+ * Deep copy of an outgoing request payload, so the SDK owns what it sends and tracks.
+ * The copy always serializes to the same JSON the original would (bigints as strings,
+ * as the wire serializer sends them): `structuredClone` drops class prototypes (a
+ * prototype `toJSON()`), so when its copy would serialize differently, or it rejects the
+ * value (e.g. functions), the JSON wire form is used instead. A value JSON cannot encode
+ * (a cycle, a BigInt-incompatible or wire-less value) is rejected here, before any wait:
+ * returning it uncopied would leave caller-owned data in the request. Issue #1025.
+ * @internal
+ */
+export function _snapshotPayload<T>(body: T, operationId?: string): T {
+  if (body === null || typeof body !== 'object') return body;
+  const toJson = (v: unknown) =>
+    JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+  let wire: string | undefined;
+  try {
+    wire = toJson(body);
+  } catch (e) {
+    throw unsendable(
+      `Request payload cannot be serialized to JSON: ${e instanceof Error ? e.message : String(e)}`,
+      operationId
+    );
+  }
+  if (wire === undefined)
+    throw unsendable('Request payload serializes to no JSON value', operationId);
+  try {
+    const copy = structuredClone(body);
+    if (toJson(copy) === wire) return copy;
+  } catch {
+    /* fall through to the wire form */
+  }
+  return JSON.parse(wire) as T;
+}
+
 /**
  * Decide, per union variant, whether the body being sent accepts an optional
  * `tenantId` that the default tenant should be injected into. The generator
@@ -235,6 +321,8 @@ export interface OperationRuntime {
       retryOverride?: Partial<HttpRetryPolicy> | false;
       /** Job commands: request body, caller signal and per-call retry options. */
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
+      /** Lease-tracked operations: the operation input. */
+      lease?: { input?: any; signal?: AbortSignal };
     }
   ): Promise<T>;
 }
@@ -307,6 +395,13 @@ export class CamundaCore {
   protected _telemetryHooks?: import('./telemetry').TelemetryHooks;
   protected _clock: Clock;
   protected _random: RandomSource;
+  /**
+   * Cluster-scoped job-lease registry (docs/design/job-lease-tracking.md). Replaced only when
+   * `configure()` changes the normalized REST address (reset rule).
+   * @internal
+   */
+  _leaseRegistry!: JobLeaseRegistry;
+  private _leaseAddress?: string;
   /** Support logger (Node-only; no-op in browser). */
   protected _supportLogger: SupportLogger = new (class implements SupportLogger {
     log() {}
@@ -426,6 +521,7 @@ export class CamundaCore {
       env: opts.env,
     });
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
+    this._resetLeaseRegistryIfAddressChanged();
     // Initialize per-client logger
     this._log = createLogger({
       level: opts.log?.level || this._config.logLevel,
@@ -617,6 +713,7 @@ export class CamundaCore {
     // Keep the client's one Agent when pool / TLS settings are unchanged (issue #1037). Runs after
     // the logger update so a TLS reread's failure or weak-key warning reaches the new settings.
     carryHttpDispatcher(prevConfig, this._config, this._log);
+    this._resetLeaseRegistryIfAddressChanged();
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
     this._fetch = withUserAgent(
       withHttpDispatcher(this._config, this._baseFetch as any, this._log) as any,
@@ -783,9 +880,122 @@ export class CamundaCore {
     return _withCorrelation(id, fn);
   }
 
+  /** Reset rule: a new registry only when the normalized cluster address changes. */
+  private _resetLeaseRegistryIfAddressChanged(): void {
+    const addr = normalizeLeaseAddress(String(this._config.restAddress ?? ''));
+    if (this._leaseRegistry && this._leaseAddress === addr) return;
+    this._leaseRegistry?.dispose();
+    this._leaseAddress = addr;
+    this._leaseRegistry = new JobLeaseRegistry({
+      now: () => this._clock.now(),
+      // The send-gate watchdog runs on the client's (injectable) clock.
+      schedule: (ms, fn) => deadlineScheduler(this._clock)(ms, fn),
+      onGateExpired: (jobKey, jobType, reason) =>
+        this._log.warn('job.command.retry.gateExpired', {
+          jobKey,
+          jobType,
+          reason,
+          detail:
+            'an unfenced retry with an unknown outcome may still apply to a later activation of this job; use lease-token (fenced) commands for that guarantee',
+        }),
+    });
+  }
+
+  /**
+   * Wrap one HTTP attempt of a lease-tracked operation (see jobLeaseRegistry.ts): activation
+   * attempts are tracked and their jobs registered at receipt; timeout updates invalidate
+   * before send; batch timeout updates raise the client-wide barrier before send.
+   */
+  private _leaseTrackedAttempt<T>(
+    opId: string,
+    input: any,
+    op: () => Promise<T>,
+    signal?: AbortSignal
+  ): () => Promise<T> {
+    if (!LEASE_TRACKED_OPERATIONS.has(opId)) return op;
+    // Bound to the registry of the endpoint the generated operation captured: a later
+    // configure() must not redirect this call's gate waits or bookkeeping to another registry.
+    const reg = this._leaseRegistry;
+    // Lease metadata is snapshotted from the input once, like the request the generated
+    // operation builds: a caller mutating `input` during a retry backoff must not redirect
+    // the bookkeeping to another key or type than the one every attempt actually targets.
+    const jobType = typeof input?.type === 'string' ? input.type : undefined;
+    const jobKey = input?.jobKey;
+    const changesTimeout = input?.changeset?.timeout != null;
+    // "Not sent" needs positive evidence (a pre-send failure or a pre-send transport code): an
+    // error raised after a response arrived (validation, enrichment) carries no send tag and
+    // would otherwise look unsent.
+    const outcomeOf = (e: unknown) =>
+      activationOutcome(e, wasPreSendError(e) || (isProvablyUnsent(e) && isRequestNotSentError(e)));
+    if (opId === 'activateJobs') {
+      return async () => {
+        // Rule 9 send gate: never send a poll for a type while an unfenced retry for it is in
+        // flight. Re-checked after every wake; the activation begins synchronously after.
+        // The wait is cancellable: a call cancelled before send rejects pre-send here, so it
+        // never begins an activation (which would read the abort as an unknown outcome).
+        for (let w = reg.sendGateWait(jobType); ; w = reg.sendGateWait(jobType)) {
+          throwIfAbortedPreSend(signal);
+          if (!w) break;
+          await abortableWait(w, signal);
+        }
+        const attempt = reg.beginActivation(jobType);
+        let outcome: 'ok' | 'not-applied' | 'unknown' = 'unknown';
+        try {
+          const data: any = await op();
+          // A response without a jobs array (possible with response validation off) does not
+          // establish which jobs were activated: leave the outcome unknown so `lost` is raised.
+          if (!Array.isArray(data?.jobs)) return data;
+          // Register every job in receipt order before the result reaches any caller.
+          // Every item is registered; one that yields no handle (malformed, missing jobKey)
+          // leaves an activated job unidentified, so the outcome stays unknown.
+          let allRegistered = true;
+          for (const job of data.jobs) {
+            const h = job && typeof job === 'object' ? reg.register(job, attempt) : undefined;
+            if (!h) allRegistered = false;
+          }
+          if (allRegistered) outcome = 'ok';
+          return data;
+        } catch (e) {
+          outcome = outcomeOf(e);
+          throw e;
+        } finally {
+          // A response whose processing threw is an unknown outcome: `lost` is raised before
+          // the attempt leaves the outstanding table.
+          reg.endActivation(attempt, outcome);
+        }
+      };
+    }
+    if (!changesTimeout) return op;
+    if (opId === 'updateJob') {
+      return async () => {
+        const u = reg.beginUpdate(jobKey);
+        try {
+          const r = await op();
+          reg.endUpdate(u, 'ok');
+          return r;
+        } catch (e) {
+          reg.endUpdate(u, outcomeOf(e));
+          throw e;
+        }
+      };
+    }
+    return async () => {
+      const u = reg.beginBatch();
+      try {
+        const r: any = await op();
+        const key = r?.batchOperationKey;
+        reg.endUpdate(u, 'ok', key == null ? undefined : String(key));
+        return r;
+      } catch (e) {
+        reg.endUpdate(u, outcomeOf(e));
+        throw e;
+      }
+    };
+  }
+
   /** Internal invocation helper to apply global backpressure gating + retry + normalization */
   public async _invokeWithRetry<T>(
-    op: () => Promise<T>,
+    rawOp: () => Promise<T>,
     opts: {
       opId: string;
       exempt?: boolean;
@@ -793,9 +1003,14 @@ export class CamundaCore {
       retryOverride?: Partial<HttpRetryPolicy> | false;
       /** Job commands: request body, caller signal and per-call retry options. */
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
+      /** Lease-tracked operations: the operation input (see jobLeaseRegistry.ts). */
+      lease?: { input?: any; signal?: AbortSignal };
     }
   ): Promise<T> {
     const { opId, exempt, classify, retryOverride } = opts;
+    const op = opts.lease
+      ? this._leaseTrackedAttempt(opId, opts.lease.input, rawOp, opts.lease.signal)
+      : rawOp;
     if (isJobCommandOperation(opId) && !classify) {
       return this._invokeJobCommand(op, opts) as Promise<T>;
     }
@@ -918,6 +1133,47 @@ export class CamundaCore {
       if (!exempt) this._bp.release(permit);
     }
   }
+  /**
+   * The job-lease view of one job command: the activation handle it carries (from the job
+   * object) or, for a bare `jobKey`, the conservative key-only resolution (design 3.4).
+   */
+  private _jobCommandLease(
+    body: any,
+    handle: ActivationHandle | undefined
+  ): JobCommandLease & {
+    release: () => void;
+  } {
+    if (handle && typeof handle === 'object' && handle.registry instanceof JobLeaseRegistry) {
+      return {
+        tracked: true,
+        deadline: handle.deadlineMs,
+        fenced: () => handle.registry.isRetryFenced(handle),
+        mayRetryUnfenced: (now, margin) => handle.registry.mayRetryUnfenced(handle, now, margin),
+        armSendGate: (cutoff) => handle.registry.armSendGate(handle.jobKey, handle.jobType, cutoff),
+        release: () => handle.registry.release(handle),
+      };
+    }
+    const jobKey = body?.jobKey;
+    // Bound to the registry of the endpoint the command targets (captured with the request),
+    // but resolved LIVE within it at every fence check: a key unseen when the command started
+    // can be activated and invalidated during a backoff. A configure() that disposes the
+    // issuing registry fails closed (fenced): its invalidations can no longer be observed.
+    const reg = this._leaseRegistry;
+    const live = () => (reg.disposed ? 'fenced' : reg.keyOnlyStatus(jobKey));
+    return {
+      // A never-seen key keeps today's proven-not-applied retries (compatibility path).
+      get tracked() {
+        return live() !== 'untracked';
+      },
+      fenced: () => live() === 'fenced',
+      // A tracked bare key gates its latest registration's type (unknown type: every type).
+      armSendGate: (cutoff) => reg.armSendGate(jobKey, reg.keyJobType(jobKey).jobType, cutoff),
+      // Unknown-outcome retries need an activation-bound handle.
+      mayRetryUnfenced: () => false,
+      release: () => {},
+    };
+  }
+
   /** Job commands: lease-fencing retry rule (see executeJobCommandWithRetry). */
   private async _invokeJobCommand<T>(
     op: () => Promise<T>,
@@ -941,6 +1197,15 @@ export class CamundaCore {
         perCall.unfencedFailAndError ?? this._config.jobCommandRetry.unfencedFailAndError,
       leaseMarginMs: perCall.leaseMarginMs ?? this._config.jobCommandRetry.leaseMarginMs,
     };
+    const lease = this._jobCommandLease(jobCommand?.body, (perCall as any)[JOB_LEASE_HANDLE]);
+    let settled = false;
+    // Completion bookkeeping goes to the issuing registry: the activation's own for a handle,
+    // else the one current when the command started (a later configure() may replace it).
+    const handle = (perCall as any)[JOB_LEASE_HANDLE];
+    const issuingRegistry: JobLeaseRegistry =
+      handle && typeof handle === 'object' && handle.registry instanceof JobLeaseRegistry
+        ? handle.registry
+        : this._leaseRegistry;
     const permit = exempt ? undefined : await this._bp.acquire(undefined);
     try {
       const result = await executeJobCommandWithRetry(
@@ -951,9 +1216,12 @@ export class CamundaCore {
           signal: jobCommand?.signal,
           settings,
           deadline: perCall.deadline,
-          deadlineStale: (perCall as any)[JOB_DEADLINE_STALE_PROBE],
+          lease,
           priorAttempt: (perCall as any)[JOB_COMMAND_PRIOR_ATTEMPT],
-          onNoAck: (perCall as any)[JOB_COMMAND_NO_ACK_PROBE],
+          onNoAck: () => {
+            settled = true;
+            (perCall as any)[JOB_COMMAND_NO_ACK_PROBE]?.();
+          },
         },
         policy,
         {
@@ -967,6 +1235,10 @@ export class CamundaCore {
         }
       );
       this._bp.recordHealthyHint();
+      // The activation settled: a successful completeJob permanently removes the job.
+      if (!settled && opId === 'completeJob')
+        issuingRegistry.confirmRemoved(jobCommand?.body?.jobKey);
+      lease.release();
       return result;
     } catch (e: any) {
       if (e && (e as any).status === 429) this._bp.recordBackpressure();

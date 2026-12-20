@@ -2,9 +2,9 @@ import { MessageChannel } from 'node:worker_threads';
 import { describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
 import { installClientCallHandler } from '../src/runtime/clientProxy';
-import { JOB_DEADLINE_STALE, jobCommandCallOptions } from '../src/runtime/jobActions';
+import { JobLeaseRegistry } from '../src/runtime/jobLeaseRegistry';
 import { classifyJobCommandFailure } from '../src/runtime/jobWorker';
-import { executeJobCommandWithRetry, JOB_DEADLINE_STALE_PROBE } from '../src/runtime/retry';
+import { executeJobCommandWithRetry, type JobCommandLease } from '../src/runtime/retry';
 import { installSendTracking, trackSend } from '../src/runtime/sendTracking';
 
 /**
@@ -175,17 +175,27 @@ describe('job-command lease cutoff and handler-failure guards (#744)', () => {
     });
   }
 
-  it('jobCommandCallOptions omits a stale deadline', () => {
-    const job: any = { deadline: 123 };
-    expect(jobCommandCallOptions(job).jobCommandRetry?.deadline).toBe(123);
-    job[JOB_DEADLINE_STALE] = true;
-    expect(jobCommandCallOptions(job).jobCommandRetry?.deadline).toBeUndefined();
-  });
+  /** An activation registered on a fresh registry, with its command-side lease view. */
+  function leasedActivation(deadline: number): { reg: JobLeaseRegistry; lease: JobCommandLease } {
+    const reg = new JobLeaseRegistry({ now: () => 0 });
+    const attempt = reg.beginActivation('t');
+    const h = reg.register({ jobKey: '1', type: 't', deadline }, attempt)!;
+    reg.endActivation(attempt, 'ok');
+    return {
+      reg,
+      lease: {
+        tracked: true,
+        deadline: h.deadlineMs,
+        fenced: () => reg.isRetryFenced(h),
+        mayRetryUnfenced: (now, margin) => reg.mayRetryUnfenced(h, now, margin),
+      },
+    };
+  }
 
   for (const opId of ['failJob', 'throwJobError']) {
     for (const status of [504, 503, 429]) {
       it(`${opId}: a timeout change during backoff after ${status} stops the unfenced retry`, async () => {
-        const job: any = { jobKey: '1', deadline: 3_600_000 };
+        const { reg, lease } = leasedActivation(3_600_000);
         let attempts = 0;
         const op = async () => {
           attempts++;
@@ -197,18 +207,15 @@ describe('job-command lease cutoff and handler-failure guards (#744)', () => {
             opId,
             body: { jobKey: '1' },
             settings: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
-            deadline: job.deadline,
-            deadlineStale: (jobCommandCallOptions(job).jobCommandRetry as any)[
-              JOB_DEADLINE_STALE_PROBE
-            ],
+            lease,
           },
           { maxAttempts: 5, baseDelayMs: 1, maxDelayMs: 1 },
           {
             clock: {
               now: () => 0,
-              // modifyJobTimeout lands while the command backs off.
+              // updateJob (timeout change) lands while the command backs off.
               sleep: async () => {
-                job[JOB_DEADLINE_STALE] = true;
+                reg.beginUpdate('1');
               },
             } as any,
             random: { next: () => 0 },
@@ -220,10 +227,8 @@ describe('job-command lease cutoff and handler-failure guards (#744)', () => {
       });
 
       it(`${opId}: a timeout changed before the command starts stops the unfenced retry after ${status}`, async () => {
-        const job: any = { jobKey: '1', deadline: 3_600_000 };
-        job[JOB_DEADLINE_STALE] = true;
-        const callOpts: any = jobCommandCallOptions(job).jobCommandRetry;
-        expect(callOpts.deadline).toBeUndefined();
+        const { reg, lease } = leasedActivation(3_600_000);
+        reg.endUpdate(reg.beginUpdate('1'), 'ok');
         let attempts = 0;
         const op = async () => {
           attempts++;
@@ -235,8 +240,7 @@ describe('job-command lease cutoff and handler-failure guards (#744)', () => {
             opId,
             body: { jobKey: '1' },
             settings: { unfencedFailAndError: 'within-lease', leaseMarginMs: 2000 },
-            deadline: callOpts.deadline,
-            deadlineStale: callOpts[JOB_DEADLINE_STALE_PROBE],
+            lease,
           },
           { maxAttempts: 5, baseDelayMs: 1, maxDelayMs: 1 },
           {
@@ -367,18 +371,24 @@ describe('threaded handler: awaited job commands get the worker retry context (#
     });
   }
 
-  it('updateJob changing the timeout marks the deadline stale', async () => {
+  it("a handler's updateJob changing the timeout invalidates the activation on the client", async () => {
     const { port1, port2 } = new MessageChannel();
-    let changed = 0;
-    installClientCallHandler(port1 as any, { updateJob: async () => undefined } as any, {
-      jobKey: '7',
-      onTimeoutChanged: () => changed++,
-    });
+    const client: any = createCamundaClient({
+      config: CONFIG as any,
+      env: {},
+      fetch: (async () => new Response(null, { status: 204 })) as any,
+      log: { level: 'silent' },
+    } as any);
+    const reg = client._leaseRegistry;
+    const attempt = reg.beginActivation('t');
+    const h = reg.register({ jobKey: '7', type: 't', deadline: Date.now() + 60_000 }, attempt);
+    reg.endActivation(attempt, 'ok');
+    installClientCallHandler(port1 as any, client, { jobKey: '7' });
     await call(port2, 'updateJob', [{ jobKey: '7', changeset: { retries: 1 } }]);
     await call(port2, 'updateJob', [{ jobKey: '8', changeset: { timeout: 1 } }]);
-    expect(changed).toBe(0);
+    expect(reg.isRetryFenced(h)).toBe(false);
     await call(port2, 'updateJob', [{ jobKey: '7', changeset: { timeout: 1 } }]);
     port1.close();
-    expect(changed).toBe(1);
+    expect(reg.isRetryFenced(h)).toBe(true);
   });
 });

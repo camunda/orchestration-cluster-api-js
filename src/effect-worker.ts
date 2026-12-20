@@ -309,7 +309,7 @@ function completeJob<A extends CompleteVars>(
         variables: (vars ?? {}) as { [key: string]: unknown },
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job, undefined, supersededProbe(job))
+      jobCommandCallOptions(job)
     );
   });
 }
@@ -329,7 +329,7 @@ function failJobRetryable(
         ...(error.variables ? { variables: { ...error.variables } } : {}),
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job, undefined, supersededProbe(job))
+      jobCommandCallOptions(job)
     );
   });
 }
@@ -348,7 +348,7 @@ function raiseIncident(
         ...(error.variables ? { variables: { ...error.variables } } : {}),
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job, undefined, supersededProbe(job))
+      jobCommandCallOptions(job)
     );
   });
 }
@@ -367,7 +367,7 @@ function releaseLease(job: Job): Effect.Effect<void, never, CamundaEffect> {
         retries: job.retries ?? 1,
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job, undefined, supersededProbe(job))
+      jobCommandCallOptions(job)
     );
   }).pipe(Effect.ignore);
 }
@@ -397,42 +397,14 @@ function failJobOnDefect(
         retries: Math.max(0, (job.retries ?? 1) - 1),
         ...(job.jobLeaseToken != null ? { jobLeaseToken: job.jobLeaseToken } : {}),
       },
-      jobCommandCallOptions(job, undefined, supersededProbe(job))
+      jobCommandCallOptions(job)
     );
   });
 }
 
-/**
- * Per-execution activation generations. Unfenced fail/error retries are bounded by the
- * activation's ORIGINAL `deadline` only; a timeout change made with `updateJob` is not
- * tracked (see https://github.com/camunda/orchestration-cluster-api-js/issues/940). One
- * cheap guard remains: once this worker receives a newer activation of the same job key,
- * commands for the older activation stop retrying.
- */
-interface ActivationGenerations {
-  counter: number;
-  latest: Map<string, number>;
-}
-
-const jobGenerations = new WeakMap<object, { gens: ActivationGenerations; gen: number }>();
-
-function recordActivation(gens: ActivationGenerations, job: Job): void {
-  const gen = ++gens.counter;
-  gens.latest.set(String(job.jobKey), gen);
-  jobGenerations.set(job, { gens, gen });
-}
-
-function supersededProbe(job: Job): (() => boolean) | undefined {
-  const entry = jobGenerations.get(job);
-  if (!entry) return undefined;
-  const key = String(job.jobKey);
-  return () => entry.gens.latest.get(key) !== entry.gen;
-}
-
 function processJob<A extends CompleteVars, R>(
   config: EffectWorkerConfig<A, R>,
-  job: Job,
-  gens?: ActivationGenerations
+  job: Job
 ): Effect.Effect<void, DomainError, CamundaEffect | R> {
   const handled: Effect.Effect<A, JobError, R> = config.handlerRetrySchedule
     ? Effect.retry(config.handler(job), {
@@ -505,16 +477,7 @@ function processJob<A extends CompleteVars, R>(
           : eff
       )
   );
-  if (!gens) return processed;
-  const entry = jobGenerations.get(job);
-  return processed.pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        const key = String(job.jobKey);
-        if (entry && gens.latest.get(key) === entry.gen) gens.latest.delete(key);
-      })
-    )
-  );
+  return processed;
 }
 
 /**
@@ -536,17 +499,10 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
     typeof concurrency === 'number'
       ? Math.min(config.maxJobsToActivate ?? DEFAULT_MAX_JOBS, concurrency)
       : config.maxJobsToActivate;
-  // Generations are allocated per execution (inside `suspend`), so concurrent runs of
-  // the same loop Effect never share them.
+  // Superseded activations are fenced by the client's job-lease registry (jobs are
+  // registered when the activation response is received).
   return Effect.suspend(() => {
-    const gens: ActivationGenerations = { counter: 0, latest: new Map() };
-    const activation = activationEffect<R>(config.type, { ...config, maxJobsToActivate }).pipe(
-      Effect.tap((jobs) =>
-        Effect.sync(() => {
-          for (const job of jobs) recordActivation(gens, job);
-        })
-      )
-    );
+    const activation = activationEffect<R>(config.type, { ...config, maxJobsToActivate });
     return Stream.fromIterableEffectRepeat(activation).pipe(
       Stream.mapEffect(
         (job) =>
@@ -563,7 +519,7 @@ export function runWorkerLoop<A extends CompleteVars, R = never>(
           // NOTE: `Effect.catchAll` is avoided deliberately — under the effect 4.0.0-rc it
           // suppresses `Stream.mapEffect` emission even on the success path; `catchCause`
           // does not.
-          processJob(config, job, gens).pipe(
+          processJob(config, job).pipe(
             Effect.catchCause((cause) =>
               Cause.hasInterruptsOnly(cause) || Cause.hasDies(cause)
                 ? Effect.failCause(cause)

@@ -224,6 +224,34 @@ export type ActivateProbesResponses = {
     200: ProbeActivationResult;
 };
 
+// @internal
+interface ActivationAttempt {
+    // (undocumented)
+    readonly jobType: string | undefined;
+    // (undocumented)
+    readonly seq: number;
+    readonly stream: boolean;
+}
+
+// @internal
+interface ActivationHandle {
+    closed: boolean;
+    // (undocumented)
+    readonly deadlineMs: number | undefined;
+    // (undocumented)
+    readonly generation: number;
+    // (undocumented)
+    readonly jobKey: string;
+    // (undocumented)
+    readonly jobType: string | undefined;
+    readonly receivedSeq: number;
+    // Warning: (ae-forgotten-export) The symbol "JobLeaseRegistry" needs to be exported by the entry point index.d.cts
+    //
+    // (undocumented)
+    readonly registry: JobLeaseRegistry;
+    readonly requestSeq: number;
+}
+
 // @public
 const addClock$1: <ThrowOnError extends boolean = true>(options: Options<AddClockData, ThrowOnError>) => RequestResult<AddClockResponses, AddClockErrors, ThrowOnError>;
 
@@ -2255,6 +2283,9 @@ export type AssignUserToTenantResponses = {
     204: void;
 };
 
+// @public (undocumented)
+type AttemptOutcome = 'ok' | 'not-applied' | 'unknown';
+
 // @public
 export const AuditLogActorTypeEnum: {
     readonly ANONYMOUS: "ANONYMOUS";
@@ -3787,7 +3818,7 @@ class CamundaCore {
     // Warning: (ae-forgotten-export) The symbol "EnvOverrides" needs to be exported by the entry point index.d.cts
     protected _getOverrides(): EnvOverrides;
     _getSupportLogger(): SupportLogger;
-    _invokeWithRetry<T>(op: () => Promise<T>, opts: {
+    _invokeWithRetry<T>(rawOp: () => Promise<T>, opts: {
         opId: string;
         exempt?: boolean;
         classify?: (e: any) => {
@@ -3800,7 +3831,13 @@ class CamundaCore {
             signal?: AbortSignal;
             retry?: JobCommandRetryOptions;
         };
+        lease?: {
+            input?: any;
+            signal?: AbortSignal;
+        };
     }): Promise<T>;
+    // @internal
+    _leaseRegistry: JobLeaseRegistry;
     // (undocumented)
     protected _log: Logger;
     logger(scope?: string): Logger;
@@ -4434,7 +4471,6 @@ type Client = Client$1<RequestFn, Config, MethodFn, BuildUrlFn, SseFn> & {
 interface ClientCallJobContext {
     callOptions?: () => OperationOptions;
     jobKey?: string;
-    onTimeoutChanged?: () => void;
     processInstanceKey?: string;
     terminalLedger?: object;
 }
@@ -8467,6 +8503,9 @@ export type FormResult = {
     version: number;
     formKey: FormKey;
 };
+
+// @internal
+type GateScheduler = (ms: number, fn: () => void) => () => void;
 
 // @public
 const getAgentDefinition$1: <ThrowOnError extends boolean = true>(options: Options<GetAgentDefinitionData, ThrowOnError>) => RequestResult<GetAgentDefinitionResponses, GetAgentDefinitionErrors, ThrowOnError>;
@@ -12710,6 +12749,71 @@ export type JobKindExactMatchWritable = JobKindEnum;
 
 // @public
 export type JobKindFilterProperty = JobKindExactMatch | AdvancedJobKindFilter;
+
+// @internal
+class JobLeaseRegistry {
+    constructor(opts: {
+        now: () => number;
+        limits?: Partial<JobLeaseRegistryLimits>;
+        schedule?: GateScheduler;
+        gateWatchdogMs?: number;
+        onGateExpired?: (jobKey: string, jobType: string | undefined, reason: 'expired' | 'unknown') => void;
+    });
+    armSendGate(jobKey: unknown, jobType: string | undefined, cutoffMs: number | undefined): ((outcome: 'known' | 'unknown') => void) & {
+        expired: () => boolean;
+    };
+    // Warning: (ae-forgotten-export) The symbol "ActivationAttempt" needs to be exported by the entry point index.d.cts
+    beginActivation(jobType: string | undefined): ActivationAttempt;
+    beginBatch(): UpdateAttempt;
+    // Warning: (ae-forgotten-export) The symbol "UpdateAttempt" needs to be exported by the entry point index.d.cts
+    beginUpdate(jobKey: unknown): UpdateAttempt;
+    confirmRemoved(jobKey: unknown): void;
+    dispose(): void;
+    // (undocumented)
+    get disposed(): boolean;
+    // Warning: (ae-forgotten-export) The symbol "AttemptOutcome" needs to be exported by the entry point index.d.cts
+    endActivation(a: ActivationAttempt, outcome: AttemptOutcome): void;
+    endUpdate(u: UpdateAttempt, outcome: AttemptOutcome, batchKey?: string): void;
+    // Warning: (ae-forgotten-export) The symbol "ActivationHandle" needs to be exported by the entry point index.d.cts
+    handleOf(job: unknown): ActivationHandle | undefined;
+    isRetryFenced(handle: ActivationHandle | undefined): boolean;
+    keyJobType(jobKey: unknown): {
+        known: boolean;
+        jobType: string | undefined;
+    };
+    keyOnlyStatus(jobKey: unknown): 'untracked' | 'fenced' | 'open';
+    mayRetryUnfenced(handle: ActivationHandle | undefined, now: number, margin: number): boolean;
+    openStream(jobType: string | undefined): {
+        attempt: ActivationAttempt;
+        close: () => void;
+    };
+    register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined;
+    release(handle: ActivationHandle | undefined): void;
+    sendGateWait(jobType: string | undefined): Promise<void> | undefined;
+    stats(): {
+        records: number;
+        headers: number;
+        pending: number;
+        tombstones: number;
+        barrier: string[];
+        lostTypes: string[];
+        lostOverflow: boolean;
+        historyOverflow: boolean;
+        outstanding: number;
+    };
+    sweepNow(): void;
+}
+
+// @internal
+interface JobLeaseRegistryLimits {
+    maxBatches: number;
+    maxHeaders: number;
+    maxLostTypes: number;
+    maxPending: number;
+    maxRecords: number;
+    maxRecordsPerKey: number;
+    maxTombstones: number;
+}
 
 // @public
 export type JobLeaseToken = CamundaKey<'JobLeaseToken'>;
@@ -21573,6 +21677,16 @@ export type UpdateAgentInstanceResponses = {
     200: AgentInstanceUpdateResult;
 };
 
+// @internal
+interface UpdateAttempt {
+    // (undocumented)
+    readonly jobKey?: string;
+    // (undocumented)
+    readonly kind: 'job' | 'batch' | 'unrecorded';
+    // (undocumented)
+    readonly reason?: string;
+}
+
 // @public
 const updateAuthorization$1: <ThrowOnError extends boolean = true>(options: Options<UpdateAuthorizationData, ThrowOnError>) => RequestResult<UpdateAuthorizationResponses, UpdateAuthorizationErrors, ThrowOnError>;
 
@@ -23080,6 +23194,8 @@ export type WorkerTransportMode = 'auto' | 'rest' | 'falcon';
 // (ae-forgotten-export) The symbol "Middleware" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ResolvedRequestOptions" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "ClientMeta" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "JobLeaseRegistryLimits" needs to be exported by the entry point index.d.cts
+// (ae-forgotten-export) The symbol "GateScheduler" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "LogLevel" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "LogTransport" needs to be exported by the entry point index.d.cts
 // (ae-forgotten-export) The symbol "JobCommandRetryOptions" needs to be exported by the entry point index.d.cts

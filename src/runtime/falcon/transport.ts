@@ -1257,6 +1257,20 @@ const JOB_COMMAND_PRIOR_ATTEMPT = Symbol.for(
   '@camunda8/orchestration-cluster-api/jobCommandPriorAttempt'
 );
 
+/** Same key as `JOB_LEASE_HANDLE` in ../jobLeaseRegistry (Symbol.for: no import into this lazy chunk). */
+const JOB_LEASE_HANDLE = Symbol.for('@camunda8/orchestration-cluster-api/jobLeaseHandle');
+
+/**
+ * A shallow copy of caller-owned per-call options (and their `jobCommandRetry` bag, symbol
+ * keys included) taken when the command is invoked: mutating them while a Falcon ack is
+ * pending must not change the activation the acknowledgement handling or the REST resend uses.
+ */
+function snapshotOpts(opts: any): any {
+  if (opts == null || typeof opts !== 'object') return opts;
+  const r = opts.jobCommandRetry;
+  return r != null && typeof r === 'object' ? { ...opts, jobCommandRetry: { ...r } } : { ...opts };
+}
+
 /** Per-call options marking the REST send as a retry of a not-applied Falcon attempt. */
 function withPriorAttempt(opts: any, prior: unknown): any {
   if (prior === undefined) return opts;
@@ -1330,12 +1344,45 @@ export function falconCommandClient<C extends object>(
       return Reflect.get(target, prop, target);
     },
   });
+  /**
+   * A 2xx Falcon acknowledgement settles the activation exactly like a REST one: release the
+   * activation handle the call carries, and a completion permanently removes the job (clears
+   * an unknown-outcome timeout update's uncertainty for the key). Structural access only: the
+   * registry class is not imported into this lazy chunk.
+   */
+  const settleLease = (
+    operationId: 'completeJob' | 'failJob' | 'throwJobError',
+    jobKey: string,
+    handle: any,
+    issuingRegistry: any
+  ): void => {
+    try {
+      const reg =
+        handle && typeof handle.registry?.release === 'function'
+          ? handle.registry
+          : issuingRegistry;
+      if (operationId === 'completeJob' && typeof reg?.confirmRemoved === 'function')
+        reg.confirmRemoved(jobKey);
+      if (handle && typeof handle.registry?.release === 'function') handle.registry.release(handle);
+    } catch {
+      /* bookkeeping must never fail an acknowledged command */
+    }
+  };
   const settle = async (
     operationId: 'completeJob' | 'failJob' | 'throwJobError',
     jobKey: string,
     ack: Promise<{ status: number; body: unknown }>,
-    viaRest: (prior?: unknown) => Promise<unknown>
+    viaRest: (prior?: unknown) => Promise<unknown>,
+    opts?: any
   ): Promise<unknown> => {
+    // The registry the command was issued under, read before awaiting the acknowledgement:
+    // a reconfigure while it is pending must not settle bookkeeping in the new registry.
+    // A handle-less command on an adapter whose endpoint moved went to the OLD cluster: the
+    // current registry belongs to another cluster, so no handle-less bookkeeping applies.
+    const issuingRegistry = endpointMoved() ? undefined : rest._leaseRegistry;
+    // Snapshot the activation handle too: the retry options are caller-owned, and a handle
+    // swapped in while the acknowledgement is pending must not be settled in its place.
+    const issuingHandle = opts?.jobCommandRetry?.[JOB_LEASE_HANDLE];
     let res: { status: number; body: unknown };
     try {
       res = await ack;
@@ -1349,7 +1396,10 @@ export function falconCommandClient<C extends object>(
         jobKey
       );
     }
-    if (res.status >= 200 && res.status < 300) return undefined;
+    if (res.status >= 200 && res.status < 300) {
+      settleLease(operationId, jobKey, issuingHandle, issuingRegistry);
+      return undefined;
+    }
     if (res.status === 429 || res.status === 503) {
       // The Falcon send was the first attempt (not applied): the REST resend is a retry, so
       // the lease fence and the stale-deadline guard apply to it, including at its send.
@@ -1412,7 +1462,8 @@ export function falconCommandClient<C extends object>(
     }
   };
   const commands: Record<string, (req: any, opts?: any) => unknown> = {
-    completeJob: (req, opts) => {
+    completeJob: (req, callerOpts) => {
+      const opts = snapshotOpts(callerOpts);
       const viaRest = (prior?: unknown) =>
         guardRest('completeJob', req?.jobKey, () =>
           rest.completeJob.call(pinned, req, withPriorAttempt(opts, prior))
@@ -1432,9 +1483,10 @@ export function falconCommandClient<C extends object>(
             businessId: businessId ?? undefined,
           })
         );
-      return ack ? settle('completeJob', String(jobKey), ack, viaRest) : viaRest();
+      return ack ? settle('completeJob', String(jobKey), ack, viaRest, opts) : viaRest();
     },
-    failJob: (req, opts) => {
+    failJob: (req, callerOpts) => {
+      const opts = snapshotOpts(callerOpts);
       const viaRest = (prior?: unknown) =>
         guardRest('failJob', req?.jobKey, () =>
           rest.failJob.call(pinned, req, withPriorAttempt(opts, prior))
@@ -1451,9 +1503,10 @@ export function falconCommandClient<C extends object>(
             variables: vars,
           })
         );
-      return ack ? settle('failJob', String(jobKey), ack, viaRest) : viaRest();
+      return ack ? settle('failJob', String(jobKey), ack, viaRest, opts) : viaRest();
     },
-    throwJobError: (req, opts) => {
+    throwJobError: (req, callerOpts) => {
+      const opts = snapshotOpts(callerOpts);
       const viaRest = (prior?: unknown) =>
         guardRest('throwJobError', req?.jobKey, () =>
           rest.throwJobError.call(pinned, req, withPriorAttempt(opts, prior))
@@ -1468,7 +1521,7 @@ export function falconCommandClient<C extends object>(
             variables: vars,
           })
         );
-      return ack ? settle('throwJobError', String(jobKey), ack, viaRest) : viaRest();
+      return ack ? settle('throwJobError', String(jobKey), ack, viaRest, opts) : viaRest();
     },
     // Other job actions on this socket's jobs (cancelWorkflow, modifyJobTimeout, modifyRetries)
     // also address keys that belong to the bound server.
