@@ -27,10 +27,8 @@ import { leaseHandleOf } from './jobLeaseRegistry';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
 import {
-  backpressureHoldMs,
   DEFAULT_POLL_BACKOFF_MAX_MS,
   DEFAULT_POLL_BACKOFF_MIN_MS,
-  isActivationBackpressure,
   nextActivationRetryDelayMs,
 } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
@@ -837,23 +835,10 @@ export class ThreadedJobWorker {
         this._scheduleNext(boundedAuthWait(r.waitMs));
         return;
       }
+      this._consecutiveActivationErrors += 1;
       // A 429/503 that survived the HTTP retries feeds the activation AIMD (observe-only
       // under the LEGACY profile).
       this._activation.onActivationError(e);
-      if (isActivationBackpressure(e)) {
-        // Broker backpressure (429, or 503 RESOURCE_EXHAUSTED) is not a failed poll
-        // (Ada decision activate.backpressure-pacing): hold the error streak, wait
-        // max(pollIntervalMs, 100 ms) and log at debug, not as activation.error.
-        const holdMs = backpressureHoldMs(this._cfg.pollIntervalMs);
-        this._authGate.onOtherOutcome(ticket, { now: this._client.clock.now(), retryInMs: holdMs });
-        this._log.debug(() => [
-          'activation.backpressure',
-          { status, retryInMs: holdMs, errorStreak: this._consecutiveActivationErrors },
-        ]);
-        this._scheduleNext(holdMs);
-        return;
-      }
-      this._consecutiveActivationErrors += 1;
       // nextActivationRetryDelayMs is the single source of truth shared with
       // JobWorker so the two implementations cannot drift. When backoff is
       // disabled (pollBackoffMinMs <= 0) it falls back to the normal poll interval

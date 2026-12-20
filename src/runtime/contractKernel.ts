@@ -994,11 +994,9 @@ export function settleStep(
 export const DEFAULT_POLL_ERROR_BASE_MS = 2_000;
 export const DEFAULT_POLL_ERROR_CAP_MS = 60_000;
 export const ERROR_STREAK_LAST = 100; // Error_Streak'Last
-/** Floor of the backpressure hold (Ada `Min_Backpressure_Hold_Ms`, decision `activate.backpressure-pacing`). */
-export const MIN_BACKPRESSURE_HOLD_MS = 100;
 
-export type ActivateErrorClass = 'auth' | 'transient' | 'backpressure';
-export type PollPacing = 'immediate' | 'empty' | 'error' | 'authHold' | 'backpressureHold';
+export type ActivateErrorClass = 'auth' | 'transient';
+export type PollPacing = 'immediate' | 'empty' | 'error' | 'authHold';
 export type PollEvent =
   | { type: 'activateOk'; nJobs: number }
   | { type: 'activateError'; class: ActivateErrorClass }
@@ -1022,20 +1020,9 @@ export interface PollOutput {
   ready: boolean;
 }
 
-/**
- * `Classify_Activate_Error`: 401 / 403 are auth rejections; 429, or a 503 whose problem title is
- * `RESOURCE_EXHAUSTED`, is broker backpressure (not a failure, camunda/orchestration-cluster-api-ada#115);
- * everything else is transient.
- */
-export function classifyActivateError(status: number, title?: string): ActivateErrorClass {
-  if (status === 401 || status === 403) return 'auth';
-  if (status === 429 || (status === 503 && title === 'RESOURCE_EXHAUSTED')) return 'backpressure';
-  return 'transient';
-}
-
-/** Wait after a backpressure answer: `max(pollIntervalMs, 100)`, no jitter (`activate.backpressure-pacing`). */
-export function backpressureHoldMs(pollIntervalMs: number): number {
-  return Math.max(clampInt(pollIntervalMs, 0, MAX_POSITIVE_MS), MIN_BACKPRESSURE_HOLD_MS);
+/** 401 / 403 are auth rejections; everything else is transient. */
+export function classifyActivateError(status: number): ActivateErrorClass {
+  return status === 401 || status === 403 ? 'auth' : 'transient';
 }
 
 export function makePoll(
@@ -1088,10 +1075,6 @@ export function pollStep(p: PollState, e: PollEvent): { state: PollState; output
     case 'activateError':
       if (e.class === 'auth') {
         next = { ...p, pacing: 'authHold', waitMinMs: floor, waitMaxMs: floor };
-      } else if (e.class === 'backpressure') {
-        // Streak and backoff are held: backpressure is not a failed poll.
-        const hold = backpressureHoldMs(floor);
-        next = { ...p, pacing: 'backpressureHold', waitMinMs: hold, waitMaxMs: hold };
       } else {
         const backoff =
           p.streak === 0
