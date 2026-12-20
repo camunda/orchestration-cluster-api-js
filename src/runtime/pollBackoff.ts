@@ -13,6 +13,7 @@
 
 import {
   classifyActivateError,
+  DEFAULT_POLL_BACKPRESSURE_BASE_MS,
   DEFAULT_POLL_ERROR_BASE_MS,
   DEFAULT_POLL_ERROR_CAP_MS,
   backpressureHoldMs as kernelBackpressureHoldMs,
@@ -161,4 +162,43 @@ export function backpressureHoldMs(pollIntervalMs: number): number {
     ? Math.min(Math.max(0, Math.round(pollIntervalMs)), MAX_TIMER_MS)
     : 0;
   return Math.max(interval, kernelBackpressureHoldMs(0));
+}
+
+/** First backpressure backoff ceiling (Ada `Default_Backpressure_Base_Ms`, 500 ms). */
+export const POLL_BACKPRESSURE_BASE_MS = DEFAULT_POLL_BACKPRESSURE_BASE_MS;
+
+/**
+ * Independent activation backpressure backoff (Ada decision `activate.backpressure-pacing`,
+ * camunda/orchestration-cluster-api-ada#117). The ceiling `D` is `min(500, cap)` on the first
+ * backpressure since the last successful activation, then `min(2 * D, cap)`, where `cap` is the
+ * worker's error cap (`pollBackoffMaxMs`). The wait is drawn uniformly from
+ * `[max(floor, D - floor(D/2)), max(floor, D)]` with `floor = max(pollIntervalMs, 100)`.
+ * The caller keeps `D` across transient/auth errors and resets it to 0 on any successful poll.
+ *
+ * @param previousCeilingMs the current ceiling (0 when no backpressure since the last success).
+ * @returns the new ceiling and the delay before the next activation.
+ */
+export function nextBackpressureDelay(
+  previousCeilingMs: number,
+  cfg: { pollIntervalMs: number; pollBackoffMaxMs: number },
+  rng: () => number = () => liveRandom.next()
+): { ceilingMs: number; delayMs: number } {
+  const cap = Number.isFinite(cfg.pollBackoffMaxMs)
+    ? Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(cfg.pollBackoffMaxMs)))
+    : DEFAULT_POLL_BACKOFF_MAX_MS;
+  const prev = Number.isFinite(previousCeilingMs)
+    ? Math.min(cap, Math.max(0, Math.floor(previousCeilingMs)))
+    : 0;
+  const ceilingMs =
+    prev === 0
+      ? Math.min(POLL_BACKPRESSURE_BASE_MS, cap)
+      : prev > Math.trunc(cap / 2)
+        ? cap
+        : 2 * prev;
+  const floor = backpressureHoldMs(cfg.pollIntervalMs);
+  const minMs = Math.max(ceilingMs - Math.trunc(ceilingMs / 2), floor);
+  const maxMs = Math.max(ceilingMs, floor);
+  const r = rng();
+  const jitter = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
+  return { ceilingMs, delayMs: Math.round(minMs + jitter * (maxMs - minMs)) };
 }
