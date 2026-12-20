@@ -11,7 +11,6 @@ import { describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
 import * as K from '../src/runtime/contractKernel';
 import { ACK_TIMEOUT_MS, FALCON_RECONNECT_MAX_MS } from '../src/runtime/falcon/transport';
-import { POLL_BACKPRESSURE_BASE_MS } from '../src/runtime/pollBackoff';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 interface TraceStep {
@@ -357,9 +356,7 @@ const poll: Machine<K.PollState> = {
         return unknownEvent('poll', e.type);
     }
   },
-  // The trace state omits Ada's internal Pressure_Backoff_Ms; it is observable through the
-  // backpressure wait windows the trace does record.
-  project: ({ pressureBackoffMs: _pressure, ...s }) => ({ ...s }),
+  project: (s) => ({ ...s }),
 };
 
 const AUTH_EVENTS = new Set<string>(['rejected', 'requestOk', 'transientError', 'probe', 'tick']);
@@ -462,8 +459,6 @@ function workerConfigDefaults(): Record<string, any> {
 /** Ada key → this SDK's value, read from the live configuration it would run with. */
 const DEFAULT_READERS: Record<string, (env: Record<string, string>) => unknown> = {
   'worker.pollIntervalMs': () => workerConfigDefaults().pollIntervalMs,
-  // Not configurable (Ada has no env/key for it either): the constant both workers use.
-  'worker.pollBackpressureBaseMs': () => POLL_BACKPRESSURE_BASE_MS,
   'worker.pollErrorBaseMs': () => workerConfigDefaults().pollBackoffMinMs,
   'worker.pollErrorCapMs': () => workerConfigDefaults().pollBackoffMaxMs,
   'jobCommandRetry.unfencedFailAndError': (env) =>

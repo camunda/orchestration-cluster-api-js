@@ -51,24 +51,14 @@ describe('job worker activation backpressure', () => {
     '%s holds the error streak on backpressure and still backs off on network / 5xx failures',
     async (kind) => {
       // Each answer is one poll; delays are the expected reschedule after it (rng 0 → cap/2).
-      // Backpressure backs off on its own clock (Ada activate.backpressure-pacing, #117):
-      // ceiling 500 ms doubling to pollBackoffMaxMs, wait in [ceiling/2, ceiling].
-      const EMPTY: Answer = () =>
-        new Response(JSON.stringify({ jobs: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
       const script: Array<[Answer, number]> = [
-        [RE503, 250], // backpressure ceiling 500, streak 0
-        [RE503, 500], // ceiling 1000
-        [TOO_MANY, 1000], // ceiling 2000
+        [RE503, 100], // backpressure: hold max(pollIntervalMs, 100), streak 0
+        [RE503, 100],
+        [TOO_MANY, 100],
         [NETWORK, 500], // streak 1: cap 1000 → 500 (not 4000 — backpressure did not count)
         [INTERNAL500, 1000], // streak 2
-        [RE503, 2000], // ceiling 4000: transient errors kept the backpressure clock; streak held at 2
+        [RE503, 100], // streak held at 2
         [UNAVAILABLE503, 2000], // streak 3: a non-backpressure 503 still counts
-        [EMPTY, 1], // an empty activation resets both clocks
-        [TOO_MANY, 250], // backpressure restarts from the 500 ms ceiling
-        [NETWORK, 500], // and so did the error streak
       ];
       let i = 0;
       const fetchMock = vi.fn(async () => {
@@ -135,8 +125,8 @@ describe('job worker activation backpressure', () => {
       // The start gate schedules the first poll at 0 ms; drop it.
       if (scheduled[0] === 0) scheduled.shift();
       expect(scheduled.slice(0, script.length)).toEqual(script.map(([, d]) => d));
-      // Backpressure never logs as activation.error; the four real failures do.
-      expect(errorSpy.mock.calls.filter((c) => c[0] === 'activation.error')).toHaveLength(4);
+      // Backpressure never logs as activation.error; the three real failures do.
+      expect(errorSpy.mock.calls.filter((c) => c[0] === 'activation.error')).toHaveLength(3);
     }
   );
 });
@@ -149,40 +139,5 @@ describe('worker backpressureHoldMs adapter', () => {
     expect(backpressureHoldMs(5)).toBe(100);
     expect(backpressureHoldMs(Number.NaN)).toBe(100);
     expect(backpressureHoldMs(1e12)).toBe(2_147_483_647);
-  });
-});
-
-describe('nextBackpressureDelay', () => {
-  it('starts at 500 ms, doubles to the error cap and draws over [ceiling/2, ceiling]', async () => {
-    const { nextBackpressureDelay } = await import('../src/runtime/pollBackoff');
-    const cfg = { pollIntervalMs: 0, pollBackoffMaxMs: 3_000 };
-    let d = 0;
-    const ceilings: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const r = nextBackpressureDelay(d, cfg, () => 0);
-      d = r.ceilingMs;
-      ceilings.push(d);
-    }
-    expect(ceilings).toEqual([500, 1000, 2000, 3000, 3000]);
-    expect(nextBackpressureDelay(0, cfg, () => 0).delayMs).toBe(250);
-    expect(nextBackpressureDelay(0, cfg, () => 1).delayMs).toBe(500);
-    // Odd cap: jitter minimum is d - floor(d/2).
-    expect(nextBackpressureDelay(0, { pollIntervalMs: 0, pollBackoffMaxMs: 301 }, () => 0)).toEqual(
-      {
-        ceilingMs: 301,
-        delayMs: 151,
-      }
-    );
-    // Floored at max(pollIntervalMs, 100), even above the cap.
-    expect(nextBackpressureDelay(0, { pollIntervalMs: 0, pollBackoffMaxMs: 1 }, () => 1)).toEqual({
-      ceilingMs: 1,
-      delayMs: 100,
-    });
-    expect(
-      nextBackpressureDelay(0, { pollIntervalMs: 800, pollBackoffMaxMs: 60_000 }, () => 0)
-    ).toEqual({
-      ceilingMs: 500,
-      delayMs: 800,
-    });
   });
 });

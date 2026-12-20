@@ -996,11 +996,6 @@ export const DEFAULT_POLL_ERROR_CAP_MS = 60_000;
 export const ERROR_STREAK_LAST = 100; // Error_Streak'Last
 /** Floor of the backpressure hold (Ada `Min_Backpressure_Hold_Ms`, decision `activate.backpressure-pacing`). */
 export const MIN_BACKPRESSURE_HOLD_MS = 100;
-/**
- * First ceiling of the independent backpressure backoff (Ada `Default_Backpressure_Base_Ms`,
- * decision `activate.backpressure-pacing`, camunda/orchestration-cluster-api-ada#117).
- */
-export const DEFAULT_POLL_BACKPRESSURE_BASE_MS = 500;
 
 export type ActivateErrorClass = 'auth' | 'transient' | 'backpressure';
 export type PollPacing = 'immediate' | 'empty' | 'error' | 'authHold' | 'backpressureHold';
@@ -1015,8 +1010,6 @@ export interface PollState {
   readonly errorCapMs: number;
   readonly streak: number;
   readonly backoffMs: number;
-  /** Backpressure backoff ceiling; 0 until the first backpressure since the last success. */
-  readonly pressureBackoffMs: number;
   readonly pacing: PollPacing;
   readonly waitMinMs: number;
   readonly waitMaxMs: number;
@@ -1040,31 +1033,9 @@ export function classifyActivateError(status: number, title?: string): ActivateE
   return 'transient';
 }
 
-/** Floor of a backpressure wait: `max(pollIntervalMs, 100)` (Ada `Pressure_Floor`). */
+/** Wait after a backpressure answer: `max(pollIntervalMs, 100)`, no jitter (`activate.backpressure-pacing`). */
 export function backpressureHoldMs(pollIntervalMs: number): number {
   return Math.max(clampInt(pollIntervalMs, 0, MAX_POSITIVE_MS), MIN_BACKPRESSURE_HOLD_MS);
-}
-
-/**
- * Ada `Next_Pressure_Backoff`: `min(500, cap)` on the first backpressure since the last success,
- * then doubling to `cap`.
- */
-export function nextPressureBackoff(previousMs: number, capMs: number): number {
-  if (previousMs <= 0) return Math.min(DEFAULT_POLL_BACKPRESSURE_BASE_MS, capMs);
-  if (previousMs > idiv(capMs, 2)) return capMs;
-  return 2 * previousMs;
-}
-
-/**
- * Wait window for backpressure ceiling `d`: `[max(floor, d - d/2), max(floor, d)]` with
- * `floor = max(pollIntervalMs, 100)` (decision `activate.backpressure-pacing`).
- */
-export function backpressureWindow(
-  d: number,
-  pollIntervalMs: number
-): { minMs: number; maxMs: number } {
-  const floor = backpressureHoldMs(pollIntervalMs);
-  return { minMs: Math.max(jitterMin(d), floor), maxMs: Math.max(d, floor) };
 }
 
 export function makePoll(
@@ -1081,7 +1052,6 @@ export function makePoll(
     ),
     streak: 0,
     backoffMs: 0,
-    pressureBackoffMs: 0,
     pacing: 'immediate',
     waitMinMs: 0,
     waitMaxMs: 0,
@@ -1112,40 +1082,16 @@ export function pollStep(p: PollState, e: PollEvent): { state: PollState; output
       // The poll interval paces EMPTY polls only, never a full batch.
       next =
         e.nJobs === 0
-          ? {
-              ...p,
-              streak: 0,
-              backoffMs: 0,
-              pressureBackoffMs: 0,
-              pacing: 'empty',
-              waitMinMs: floor,
-              waitMaxMs: floor,
-            }
-          : {
-              ...p,
-              streak: 0,
-              backoffMs: 0,
-              pressureBackoffMs: 0,
-              pacing: 'immediate',
-              waitMinMs: 0,
-              waitMaxMs: 0,
-            };
+          ? { ...p, streak: 0, backoffMs: 0, pacing: 'empty', waitMinMs: floor, waitMaxMs: floor }
+          : { ...p, streak: 0, backoffMs: 0, pacing: 'immediate', waitMinMs: 0, waitMaxMs: 0 };
       break;
     case 'activateError':
       if (e.class === 'auth') {
         next = { ...p, pacing: 'authHold', waitMinMs: floor, waitMaxMs: floor };
       } else if (e.class === 'backpressure') {
-        // Streak and backoff are held: backpressure is not a failed poll. It advances its own
-        // independent backoff instead (camunda/orchestration-cluster-api-ada#117).
-        const d = nextPressureBackoff(p.pressureBackoffMs, p.errorCapMs);
-        const w = backpressureWindow(d, floor);
-        next = {
-          ...p,
-          pressureBackoffMs: d,
-          pacing: 'backpressureHold',
-          waitMinMs: w.minMs,
-          waitMaxMs: w.maxMs,
-        };
+        // Streak and backoff are held: backpressure is not a failed poll.
+        const hold = backpressureHoldMs(floor);
+        next = { ...p, pacing: 'backpressureHold', waitMinMs: hold, waitMaxMs: hold };
       } else {
         const backoff =
           p.streak === 0
