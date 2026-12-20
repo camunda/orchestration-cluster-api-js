@@ -67,7 +67,7 @@ export const MAX_TIMER_MS = 2_147_483_647;
  * Returns a canceller; the live timer handle is swapped as the chain advances, so callers
  * must cancel through this rather than holding a handle.
  */
-function scheduleLong(ms: number, onElapsed: () => void): () => void {
+function scheduleLong(ms: number, onElapsed: () => void, unref = false): () => void {
   let remaining = Math.max(0, ms);
   let timer: ReturnType<typeof setTimeout>;
 
@@ -76,6 +76,8 @@ function scheduleLong(ms: number, onElapsed: () => void): () => void {
     remaining -= slice;
     // biome-ignore lint/plugin: this is the allowed module -- the single edge where injected cadence meets the platform timer
     timer = setTimeout(remaining > 0 ? step : onElapsed, slice);
+    // Background waits must not keep a one-shot process alive (Node/Bun/Deno expose unref).
+    if (unref) (timer as { unref?: () => void } | undefined)?.unref?.();
   };
 
   step();
@@ -134,17 +136,21 @@ export function createLiveClock(source: () => number = () => Date.now()): Clock 
     return observed + offsetMs;
   };
 
-  const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  const wait = (ms: number, signal: AbortSignal | undefined, unref: boolean): Promise<void> =>
     new Promise<void>((resolve, reject) => {
       if (signal?.aborted) {
         reject(signal.reason);
         return;
       }
 
-      const cancel = scheduleLong(ms, () => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve();
-      });
+      const cancel = scheduleLong(
+        ms,
+        () => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        },
+        unref
+      );
 
       function onAbort(): void {
         cancel();
@@ -162,7 +168,26 @@ export function createLiveClock(source: () => number = () => Date.now()): Clock 
     return { signal: controller.signal, dispose: cancel };
   };
 
-  return { now, sleep, deadline };
+  const sleep = (ms: number, signal?: AbortSignal): Promise<void> => wait(ms, signal, false);
+  const clock: Clock = { now, sleep, deadline };
+  backgroundSleepers.set(clock, (ms, signal) => wait(ms, signal, true));
+  return clock;
+}
+
+/** Unreferenced sleeps of live clocks, keyed by clock (internal; not part of `Clock`). */
+const backgroundSleepers = new WeakMap<
+  Clock,
+  (ms: number, signal?: AbortSignal) => Promise<void>
+>();
+
+/**
+ * Sleep for background work that must not keep the process alive: on a live clock the timer
+ * is unreferenced; an injected clock's own `sleep` is used unchanged (tests stay driven).
+ * @internal
+ */
+export function backgroundSleep(clock: Clock, ms: number, signal?: AbortSignal): Promise<void> {
+  const bg = backgroundSleepers.get(clock);
+  return bg ? bg(ms, signal) : clock.sleep(ms, signal);
 }
 
 /**

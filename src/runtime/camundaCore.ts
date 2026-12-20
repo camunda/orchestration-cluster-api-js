@@ -21,7 +21,7 @@ import {
   withHttpDispatcher,
 } from './auth';
 import { BackpressureManager } from './backpressure';
-import { type Clock, createLiveClock } from './clock';
+import { backgroundSleep, type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
 import { normalizeError, toBackpressureSdkError, toOutcomeUnknownSdkError } from './errors';
 import { setFalconAuthIdentity } from './falcon/selection';
@@ -990,7 +990,10 @@ export class CamundaCore {
         const r: any = await op();
         const key = r?.batchOperationKey;
         reg.endUpdate(u, 'ok', key == null ? undefined : String(key));
-        if (key != null) this._pollBatchCompletion(reg, String(key));
+        // Poll only a batch whose reason can still be lowered (not overflow/disposed).
+        if (key != null && reg.isBatchLowerable(String(key))) {
+          this._pollBatchCompletion(reg, String(key));
+        }
         return r;
       } catch (e) {
         reg.endUpdate(u, outcomeOf(e));
@@ -1011,8 +1014,13 @@ export class CamundaCore {
     const run = async () => {
       let delay = BATCH_POLL_INITIAL_MS;
       let waited = 0;
-      while (!signal.aborted && waited < BATCH_POLL_MAX_TOTAL_MS) {
-        await this._clock.sleep(delay, signal);
+      while (
+        !signal.aborted &&
+        waited < BATCH_POLL_MAX_TOTAL_MS &&
+        reg.isBatchLowerable(batchKey)
+      ) {
+        // Unreferenced on the live clock: polling must not keep a one-shot script alive.
+        await backgroundSleep(this._clock, delay, signal);
         waited += delay;
         delay = Math.min(delay * 2, BATCH_POLL_MAX_MS);
         let status: unknown;
@@ -1026,7 +1034,7 @@ export class CamundaCore {
         }
         if (reg.observeBatch(batchKey, status) !== 'pending') return;
       }
-      if (!signal.aborted) {
+      if (!signal.aborted && reg.isBatchLowerable(batchKey)) {
         this._log.warn('job.lease.batchPollGaveUp', {
           batchOperationKey: batchKey,
           detail:

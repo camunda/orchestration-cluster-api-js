@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
-import { createTestClock } from '../src/runtime/clock';
+import { backgroundSleep, createLiveClock, createTestClock } from '../src/runtime/clock';
 import { JOB_LEASE_HANDLE, JobLeaseRegistry } from '../src/runtime/jobLeaseRegistry';
 
 /**
@@ -219,5 +219,42 @@ describe('CamundaClient polls the batch it created (rule 6)', () => {
     c.configure({ config: { CAMUNDA_REST_ADDRESS: 'http://other.example.com:8080' } });
     await flush();
     expect(clock.pending).toBe(0);
+  });
+});
+
+describe('batch polling stays bounded and does not hold the process (rule 6)', () => {
+  it('no poller starts for a batch past maxBatches (overflow cannot be lowered)', async () => {
+    const clock = createTestClock({ autoAdvance: false });
+    const { c, seen } = client([404], clock);
+    c._leaseRegistry._limits.maxBatches = 0;
+    await c.updateJobsBatchOperation({ filter: {}, changeset: { timeout: 1000 } });
+    expect(c._leaseRegistry.stats().barrier).toEqual(['batch:overflow']);
+    expect(clock.pending).toBe(0);
+    await clock.advance(60_000);
+    await flush();
+    expect(seen.filter((u) => /batch-operations\//.test(u)).length).toBe(0);
+  });
+
+  it('backgroundSleep unrefs live-clock timers and uses an injected clock unchanged', async () => {
+    const live = createLiveClock();
+    const timers: { hasRef(): boolean }[] = [];
+    const orig = globalThis.setTimeout;
+    (globalThis as any).setTimeout = (fn: () => void, ms: number) => {
+      const t = orig(fn, ms);
+      timers.push(t);
+      return t;
+    };
+    try {
+      await backgroundSleep(live, 1);
+      await live.sleep(1);
+    } finally {
+      globalThis.setTimeout = orig;
+    }
+    expect(timers.map((t) => t.hasRef())).toEqual([false, true]);
+    const test = createTestClock({ autoAdvance: false });
+    const p = backgroundSleep(test, 5);
+    expect(test.pending).toBe(1);
+    await test.advance(5);
+    await p;
   });
 });

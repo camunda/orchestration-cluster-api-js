@@ -635,6 +635,11 @@ export class JobLeaseRegistry {
     return this._disposeController.signal;
   }
 
+  /** Whether a poll of batch `batchKey` could still lower its reason (rule 6). */
+  isBatchLowerable(batchKey: string): boolean {
+    return !this._disposed && this._lowerableBatches.has(batchKey);
+  }
+
   /**
    * Apply a polled status of known batch `batchKey` (rule 6). Completion evidence is a
    * non-null `endDate` and processed + failed item counts equal to the total; only that lowers
