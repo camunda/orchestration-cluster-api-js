@@ -76,6 +76,11 @@ import { hydrateConfig, wrapSecretOverrides } from './unifiedConfiguration';
 import { withUserAgent } from './userAgent';
 import { ValidationManager } from './validationManager';
 
+/** Batch-completion polling (job-lease rule 6): first wait, backoff cap and total bound. */
+const BATCH_POLL_INITIAL_MS = 1_000;
+const BATCH_POLL_MAX_MS = 30_000;
+const BATCH_POLL_MAX_TOTAL_MS = 60 * 60 * 1_000;
+
 /** Rejects with a pre-send AbortError when the call was cancelled before its request was sent. */
 function throwIfAbortedPreSend(signal: AbortSignal | undefined): void {
   if (!signal?.aborted) return;
@@ -985,12 +990,51 @@ export class CamundaCore {
         const r: any = await op();
         const key = r?.batchOperationKey;
         reg.endUpdate(u, 'ok', key == null ? undefined : String(key));
+        if (key != null) this._pollBatchCompletion(reg, String(key));
         return r;
       } catch (e) {
         reg.endUpdate(u, outcomeOf(e));
         throw e;
       }
     };
+  }
+
+  /**
+   * Rule 6 (docs/design/job-lease-tracking.md): poll a timeout-changing batch until the
+   * registry confirms completion (its `batch:<key>` reason is lowered) or makes the reason
+   * sticky (cancelled). Runs in the background on the client clock with capped backoff; stops
+   * when the registry is disposed (reset rule) or after a bounded total wait, leaving the
+   * reason up (fail closed). Poll errors (e.g. not yet visible in secondary storage) retry.
+   */
+  private _pollBatchCompletion(reg: JobLeaseRegistry, batchKey: string): void {
+    const signal = reg.disposeSignal;
+    const run = async () => {
+      let delay = BATCH_POLL_INITIAL_MS;
+      let waited = 0;
+      while (!signal.aborted && waited < BATCH_POLL_MAX_TOTAL_MS) {
+        await this._clock.sleep(delay, signal);
+        waited += delay;
+        delay = Math.min(delay * 2, BATCH_POLL_MAX_MS);
+        let status: unknown;
+        try {
+          status = await (this as any).getBatchOperation(
+            { batchOperationKey: batchKey },
+            { consistency: { waitUpToMs: 0 } }
+          );
+        } catch {
+          continue;
+        }
+        if (reg.observeBatch(batchKey, status) !== 'pending') return;
+      }
+      if (!signal.aborted) {
+        this._log.warn('job.lease.batchPollGaveUp', {
+          batchOperationKey: batchKey,
+          detail:
+            'batch completion was not confirmed; unfenced job command retries stay disabled on this client',
+        });
+      }
+    };
+    run().catch(() => {});
   }
 
   /** Internal invocation helper to apply global backpressure gating + retry + normalization */
