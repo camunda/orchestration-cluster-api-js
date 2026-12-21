@@ -196,6 +196,8 @@ export type AuthAdmission = ({ ok: true } & AuthTicket) | { ok: false; waitMs: n
 export class AuthBackoffGate {
   state: AuthBackoffState = INITIAL_AUTH_BACKOFF_STATE;
   nextProbeAt = 0;
+  /** Length of the current auth window; a probe admission restarts it (kernel `probe`). */
+  private windowMs = 0;
   /** Bumped on every recovery; outcomes admitted in an older epoch are stale. */
   epoch = 0;
   private probeOwner: number | null = null;
@@ -237,6 +239,9 @@ export class AuthBackoffGate {
     if (now < this.nextProbeAt) return { ok: false, waitMs: this.nextProbeAt - now };
     const probeId = this.nextProbeId++;
     this.probeOwner = probeId;
+    // Kernel `probe` event: an admitted probe starts a new window at admission, so a
+    // probe that then fails transiently still holds other probes for a full window.
+    this.nextProbeAt = now + this.windowMs;
     return { ok: true, probe: true, epoch: this.epoch, probeId };
   }
 
@@ -286,6 +291,7 @@ export class AuthBackoffGate {
     const range = d.delay ?? { minMs: 0, maxMs: 0 };
     const waitMs = Math.round(range.minMs + j * (range.maxMs - range.minMs));
     this.nextProbeAt = now + waitMs;
+    this.windowMs = waitMs;
     return { waitMs, logEdge: d.logEdge, attempt: this.state.failures };
   }
 
@@ -303,7 +309,10 @@ export class AuthBackoffGate {
       this.epoch += 1;
       this.probeOwner = null;
     }
-    if (!this.rejected) this.nextProbeAt = 0;
+    if (!this.rejected) {
+      this.nextProbeAt = 0;
+      this.windowMs = 0;
+    }
     return d.logEdge;
   }
 

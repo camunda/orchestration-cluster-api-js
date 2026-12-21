@@ -242,7 +242,11 @@ describe('authBackoffStep (pure decision)', () => {
     expect(g.admit(1000)).toEqual({ ok: false, waitMs: 3000 });
     const p2 = take(g, 4000);
     g.onOtherOutcome(p2);
-    expect(take(g, 4000).probe).toBe(true);
+    // The slot is free, but the admission restarted the window (kernel `probe`):
+    // the next probe waits for it instead of going out at once.
+    expect(g.probeInFlight).toBe(false);
+    expect(g.admit(4000)).toEqual({ ok: false, waitMs: 1000 });
+    expect(take(g, 5000).probe).toBe(true);
   });
 });
 
@@ -253,7 +257,11 @@ describe('job workers on one client against a 401 stub', () => {
     vi.restoreAllMocks();
   });
 
-  function setup(statusFor: (call: number) => number, rng: () => number = () => 0) {
+  function setup(
+    statusFor: (call: number) => number,
+    rng: () => number = () => 0,
+    level: 'info' | 'debug' = 'info'
+  ) {
     let calls = 0;
     const times: number[] = [];
     const fetchMock = vi.fn(async (input: any) => {
@@ -273,7 +281,7 @@ describe('job workers on one client against a 401 stub', () => {
       env: {},
       fetch: fetchMock as any,
       random: { next: rng },
-      log: { level: 'info', transport },
+      log: { level, transport },
     });
     return { client, fetchMock, times, logs, calls: () => calls };
   }
@@ -404,21 +412,35 @@ describe('job workers on one client against a 401 stub', () => {
   // (5xx / network) retry streak. Conformance case poll:auth-rejection-holds-transient-streak.
   it('auth rejection holds the transient streak and transients leave the auth window alone', async () => {
     const seq = [503, 0, 401, 503, 401, 200];
-    const h = setup((n) => seq[n - 1] ?? 200);
+    const h = setup(
+      (n) => seq[n - 1] ?? 200,
+      () => 0,
+      'debug'
+    );
     const [w] = mk(h.client, 1, { pollBackoffMinMs: 1000, pollBackoffMaxMs: 30_000 });
     const g = authBackoffGateFor(h.client);
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(1_500);
     expect(h.calls()).toBe(3); // 503, network error, 401
     expect(g.state.failures).toBe(1);
-    await vi.advanceTimersByTimeAsync(35_000);
+    await vi.advanceTimersByTimeAsync(45_000);
     expect(h.calls()).toBeGreaterThanOrEqual(6);
     const gaps = h.times.slice(1, 6).map((t, i) => t - h.times[i]);
     // rng 0 → transient attempt n waits 1000*2^(n-1)/2; auth windows 10s then 20s.
-    // [503→1, net→2] 500, 1000; 401 → 10s auth window (not a transient retry);
-    // 503 → attempt 3 (2000): the 401 neither reset (500) nor advanced (4000) the streak;
-    // 401 → auth window 20s: the 503 neither reset (10s) nor advanced (40s) the auth window.
-    expect(gaps).toEqual([500, 1000, 10_000, 2_000, 20_000]);
+    // [503→1, net→2] 500, 1000; 401 → 10s auth window (not a transient retry).
+    // The probe's 503 is transient attempt 3, but the probe admission restarted the
+    // 10s auth window (kernel `probe`, traces/auth.json), so the next probe waits for
+    // both: max(10s window, 2s retry) = 10s. 401 → auth window 20s: the 503 neither
+    // reset (10s) nor advanced (40s) the auth window.
+    expect(gaps).toEqual([500, 1000, 10_000, 10_000, 20_000]);
+    // The transient streak is asserted on its own, so the longer auth wait cannot hide
+    // a reset: the 401 neither reset (attempt 1, 500ms) nor advanced (attempt 4, 4000ms) it.
+    const retries = h.logs.filter((l) => l.args.includes('activation.retry')).map((l) => l.args[1]);
+    expect(retries).toEqual([
+      { attempt: 1, retryInMs: 500 },
+      { attempt: 2, retryInMs: 1000 },
+      { attempt: 3, retryInMs: 2000 },
+    ]);
     // The first success recovers both machines.
     expect(g.state).toEqual(INITIAL_AUTH_BACKOFF_STATE);
     const errs = h.logs.filter((l) => l.level === 'error');
