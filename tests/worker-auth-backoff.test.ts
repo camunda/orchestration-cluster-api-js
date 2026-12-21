@@ -399,6 +399,69 @@ describe('job workers on one client against a 401 stub', () => {
     expect(h.logs.filter((l) => l.args.includes('activation.auth.rejected')).length).toBe(0);
     for (const w of workers) w.stop();
   });
+
+  // Interaction of the client-shared 401/403 window with the per-worker transient
+  // (5xx / network) retry streak. Conformance case poll:auth-rejection-holds-transient-streak.
+  it('auth rejection holds the transient streak and transients leave the auth window alone', async () => {
+    const seq = [503, 0, 401, 503, 401, 200];
+    const h = setup((n) => seq[n - 1] ?? 200);
+    const [w] = mk(h.client, 1, { pollBackoffMinMs: 1000, pollBackoffMaxMs: 30_000 });
+    const g = authBackoffGateFor(h.client);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(h.calls()).toBe(3); // 503, network error, 401
+    expect(g.state.failures).toBe(1);
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(h.calls()).toBeGreaterThanOrEqual(6);
+    const gaps = h.times.slice(1, 6).map((t, i) => t - h.times[i]);
+    // rng 0 → transient attempt n waits 1000*2^(n-1)/2; auth windows 10s then 20s.
+    // [503→1, net→2] 500, 1000; 401 → 10s auth window (not a transient retry);
+    // 503 → attempt 3 (2000): the 401 neither reset (500) nor advanced (4000) the streak;
+    // 401 → auth window 20s: the 503 neither reset (10s) nor advanced (40s) the auth window.
+    expect(gaps).toEqual([500, 1000, 10_000, 2_000, 20_000]);
+    // The first success recovers both machines.
+    expect(g.state).toEqual(INITIAL_AUTH_BACKOFF_STATE);
+    const errs = h.logs.filter((l) => l.level === 'error');
+    expect(errs.filter((l) => l.args.includes('activation.error'))).toHaveLength(3);
+    expect(errs.filter((l) => l.args.includes('activation.auth.rejected'))).toHaveLength(1);
+    w.stop();
+  });
+
+  it('a transient failure inside the auth window neither resets nor extends it', () => {
+    const g = new AuthBackoffGate();
+    g.adopt(cfg);
+    g.onRejected(0, 401, g.admit(0) as any, cfg, () => 0); // window until 1000
+    const before = { state: g.state, nextProbeAt: g.nextProbeAt };
+    // A non-probe activation admitted before the episode fails transiently mid-window.
+    g.onOtherOutcome({ ok: true, probe: false, epoch: g.epoch } as any, {
+      now: 200,
+      retryInMs: 500,
+    });
+    expect({ state: g.state, nextProbeAt: g.nextProbeAt }).toEqual(before);
+    g.onOtherOutcome({ ok: true, probe: false, epoch: g.epoch } as any);
+    expect({ state: g.state, nextProbeAt: g.nextProbeAt }).toEqual(before);
+  });
+
+  it('a 401 is not retried by the HTTP transient retry policy', async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async (input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (!String(url).includes('/jobs/activation')) return json(200, {});
+      calls += 1;
+      return json(401, { title: 'Unauthorized', status: 401, detail: 'nope' });
+    });
+    const client = createCamundaClient({
+      config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 5 },
+      env: {},
+      fetch: fetchMock as any,
+      random: { next: () => 0 },
+      log: { level: 'silent' as any },
+    });
+    const [w] = mk(client, 1);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(calls).toBe(1);
+    w.stop();
+  });
 });
 
 describe('client-level auth policy', () => {
