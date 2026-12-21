@@ -6050,16 +6050,43 @@ export const zProcessInstanceCreationStartInstruction = /*#__PURE__*/ (() => z.o
  */
 export const zProcessInstanceCreationTerminateInstruction = /*#__PURE__*/ (() => z.object({
     type: z.string().register(z.globalRegistry, {
-        description: 'The type of the runtime instruction'
+        description: 'The type of the runtime instruction. Optional since 8.9: an instruction without `type`\nis treated as `TERMINATE_PROCESS_INSTANCE`. The discriminator cannot express this\ndefault.\n'
     }).optional(),
     afterElementId: zElementId
 }).register(z.globalRegistry, {
     description: 'Terminates the process instance after a specific BPMN element is completed or terminated.\n'
 }))();
 
-export const zProcessInstanceCreationRuntimeInstruction = /*#__PURE__*/ (() => z.object({
-        type: z.literal('TERMINATE_PROCESS_INSTANCE')
-    }).and(zProcessInstanceCreationTerminateInstruction))();
+/**
+ * Stub call activities instruction
+ *
+ * Stubs every call activity in the process instance tree that calls one of the listed
+ * processes. Instead of starting the called process, the engine creates a job of kind
+ * `CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.
+ * The job type is `io.camunda.zeebe:callActivityStub:<called process id>`, for example
+ * `io.camunda.zeebe:callActivityStub:child-a`.
+ *
+ * This instruction is an alpha feature and may be subject to change
+ * in future releases.
+ *
+ * Requests that combine this instruction with `awaitCompletion` set to `true` are rejected.
+ *
+ */
+export const zProcessInstanceCreationStubCallActivitiesInstruction = /*#__PURE__*/ (() => z.object({
+    type: z.string().register(z.globalRegistry, {
+        description: 'The type of the runtime instruction, `STUB_CALL_ACTIVITIES`.'
+    }),
+    processDefinitionIds: z.array(zProcessDefinitionId).min(1).register(z.globalRegistry, {
+        description: 'The ids of the called processes (BPMN process ids). Every call activity that calls one\nof them is stubbed.\n'
+    })
+}).register(z.globalRegistry, {
+    description: 'Stubs every call activity in the process instance tree that calls one of the listed\nprocesses. Instead of starting the called process, the engine creates a job of kind\n`CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.\nThe job type is `io.camunda.zeebe:callActivityStub:<called process id>`, for example\n`io.camunda.zeebe:callActivityStub:child-a`.\n\nThis instruction is an alpha feature and may be subject to change\nin future releases.\n\nRequests that combine this instruction with `awaitCompletion` set to `true` are rejected.\n'
+}))();
+
+export const zProcessInstanceCreationRuntimeInstruction = /*#__PURE__*/ (() => z.discriminatedUnion('type', [
+    zProcessInstanceCreationTerminateInstruction.extend({ type: z.literal('TERMINATE_PROCESS_INSTANCE') }),
+    zProcessInstanceCreationStubCallActivitiesInstruction.extend({ type: z.literal('STUB_CALL_ACTIVITIES') })
+]))();
 
 /**
  * Fields shared by all process instance creation instructions.
@@ -10570,7 +10597,7 @@ export const zUserTaskSearchQuery = /*#__PURE__*/ (() => zSearchQueryRequest.and
     }).optional(),
     filter: zUserTaskFilter.optional(),
     includeVariables: z.array(z.string()).max(10).register(z.globalRegistry, {
-        description: 'The names of the variables to return with each user task. It never filters\nuser tasks: every user task that matches the filter is returned, each with the named\nvariables it has, so a user task that has only some or none of them is still returned.\nAn empty array returns an empty `variables` array for every user task. A name repeated\nin the array still counts toward the limit, and its variable is returned once.\n\nThe request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10\nvariables or if `page.limit` is greater than 100. An empty array is not limited.\n'
+        description: 'The names of the variables to return with each user task. It never filters\nuser tasks: every user task that matches the filter is returned, each with the named\nvariables it has, so a user task that has only some or none of them is still returned.\nAn empty array returns an empty `variables` array for every user task. A name repeated\nin the array still counts toward the limit, and its variable is returned once.\n\nThe request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10\nvariables or if `page.limit` is greater than 100. An empty array is not limited.\n\nKeep the values of the named variables small. The cost of a request grows with the size\nof its page: user tasks × variables × characters per value. Naming short, known\nvariables (ids, statuses, amounts) keeps the search fast and does not affect other\nrequests served by the cluster; long values make each request heavier, and many of them\nat the same time slow down every other search.\n'
     }).optional()
 })).register(z.globalRegistry, {
     description: 'User task search query request.'

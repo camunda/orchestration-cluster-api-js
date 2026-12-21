@@ -10797,7 +10797,9 @@ export type ProcessInstanceCreationStartInstruction = {
 
 export type ProcessInstanceCreationRuntimeInstruction = ({
     type: 'TERMINATE_PROCESS_INSTANCE';
-} & ProcessInstanceCreationTerminateInstruction);
+} & ProcessInstanceCreationTerminateInstruction) | ({
+    type: 'STUB_CALL_ACTIVITIES';
+} & ProcessInstanceCreationStubCallActivitiesInstruction);
 
 /**
  * Terminates the process instance after a specific BPMN element is completed or terminated.
@@ -10805,7 +10807,10 @@ export type ProcessInstanceCreationRuntimeInstruction = ({
  */
 export type ProcessInstanceCreationTerminateInstruction = {
     /**
-     * The type of the runtime instruction
+     * The type of the runtime instruction. Optional since 8.9: an instruction without `type`
+     * is treated as `TERMINATE_PROCESS_INSTANCE`. The discriminator cannot express this
+     * default.
+     *
      */
     type?: string;
     /**
@@ -10813,6 +10818,34 @@ export type ProcessInstanceCreationTerminateInstruction = {
      *
      */
     afterElementId: ElementId;
+};
+
+/**
+ * Stub call activities instruction
+ *
+ * Stubs every call activity in the process instance tree that calls one of the listed
+ * processes. Instead of starting the called process, the engine creates a job of kind
+ * `CALL_ACTIVITY_STUB` for the call activity, which waits until a job worker completes it.
+ * The job type is `io.camunda.zeebe:callActivityStub:<called process id>`, for example
+ * `io.camunda.zeebe:callActivityStub:child-a`.
+ *
+ * This instruction is an alpha feature and may be subject to change
+ * in future releases.
+ *
+ * Requests that combine this instruction with `awaitCompletion` set to `true` are rejected.
+ *
+ */
+export type ProcessInstanceCreationStubCallActivitiesInstruction = {
+    /**
+     * The type of the runtime instruction, `STUB_CALL_ACTIVITIES`.
+     */
+    type: string;
+    /**
+     * The ids of the called processes (BPMN process ids). Every call activity that calls one
+     * of them is stubbed.
+     *
+     */
+    processDefinitionIds: Array<ProcessDefinitionId>;
 };
 
 export type CreateProcessInstanceResult = {
@@ -12507,6 +12540,12 @@ export type UserTaskSearchQuery = SearchQueryRequest & {
      *
      * The request is rejected with a 400 `INVALID_ARGUMENT` if it names more than 10
      * variables or if `page.limit` is greater than 100. An empty array is not limited.
+     *
+     * Keep the values of the named variables small. The cost of a request grows with the size
+     * of its page: user tasks × variables × characters per value. Naming short, known
+     * variables (ids, statuses, amounts) keeps the search fast and does not affect other
+     * requests served by the cluster; long values make each request heavier, and many of them
+     * at the same time slow down every other search.
      *
      */
     includeVariables?: Array<string>;
@@ -26194,7 +26233,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.2.0
-// specHash=sha256:2ba4b2e67922b7989d24c165338dac444efc57bff910ff3dc4effae832b64b94
+// specHash=sha256:cfb7ef9b5a5556b9776784cd6c2812de08181618e5f51d42dd9826e80fac8599
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
