@@ -99,9 +99,16 @@ export function authBackoffStep(
   const rawMin = norm(cfg.minMs, DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS);
   const min = rawMin >= 1 ? rawMin : DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS;
   const max = Math.max(min, norm(cfg.maxMs, DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS));
-  let kernel =
-    state.kernel ??
-    K.makeAuthBackoff({ baseMs: min, capMs: max, reminderMs: norm(cfg.reminderMs, 0) });
+  const reminderMs = norm(cfg.reminderMs, 0);
+  // `makeAuthBackoff` clamps to the kernel's MAX_POSITIVE_MS (10 min), but the worker
+  // accepts up to 2^31-1 ms. The machine's step function has no such limit, so seed it
+  // with the worker's validated values (defaults and trace limits are unchanged).
+  let kernel = state.kernel ?? {
+    ...K.makeAuthBackoff({ baseMs: min, capMs: max, reminderMs }),
+    baseMs: min,
+    capMs: max,
+    reminderMs,
+  };
   // While rejected, the kernel's tick decides whether a reminder log is due.
   const tick = K.authStep(kernel, 'tick', event.now);
   kernel = tick.state;
@@ -114,9 +121,12 @@ export function authBackoffStep(
       : cfg.jitter === 'full'
         ? { minMs: 0, maxMs: cap }
         : { minMs: cap, maxMs: cap };
+  // The kernel treats a zero reminder interval as disabled; the worker contract is
+  // "remind on every subsequent rejected probe", so the adapter keeps that edge.
+  const zeroReminder = reminderMs === 0 && state.kernel?.isRejected === true;
   const logEdge: AuthLogEdge = r.output.logRejected
     ? 'enter'
-    : tick.output.logReminder
+    : tick.output.logReminder || zeroReminder
       ? 'reminder'
       : null;
   return {

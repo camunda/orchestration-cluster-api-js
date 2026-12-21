@@ -88,6 +88,38 @@ describe('authBackoffStep (pure decision)', () => {
     }
   );
 
+  it('overrides above the kernel 10-minute limit are honoured (ceiling and reminder)', () => {
+    const c = { ...cfg, minMs: 1_000_000, maxMs: 1_800_000, reminderMs: 1_200_000 };
+    let state = INITIAL_AUTH_BACKOFF_STATE;
+    const caps: number[] = [];
+    const edges: unknown[] = [];
+    let now = 0;
+    for (let i = 0; i < 3; i++) {
+      const d = authBackoffStep(state, { type: 'rejected', now, status: 401 }, c);
+      caps.push(d.delay?.maxMs ?? -1);
+      edges.push(d.logEdge);
+      state = d.state;
+      now += d.delay?.maxMs ?? 0;
+    }
+    expect(caps).toEqual([1_000_000, 1_800_000, 1_800_000]);
+    // t=0 enter; t=1_000_000 < 1_200_000 silent; t=2_800_000 → reminder (not at 600_000 clamp)
+    expect(edges).toEqual(['enter', null, 'reminder']);
+  });
+
+  it('reminderMs 0 logs a reminder on every subsequent rejected probe', () => {
+    const c = { ...cfg, reminderMs: 0 };
+    let state = INITIAL_AUTH_BACKOFF_STATE;
+    const edges: unknown[] = [];
+    let now = 0;
+    for (let i = 0; i < 4; i++) {
+      const d = authBackoffStep(state, { type: 'rejected', now, status: 401 }, c);
+      edges.push(d.logEdge);
+      state = d.state;
+      now += d.delay?.maxMs ?? 0;
+    }
+    expect(edges).toEqual(['enter', 'reminder', 'reminder', 'reminder']);
+  });
+
   it('boundedAuthWait caps every auth sleep at the recheck interval', () => {
     expect(boundedAuthWait(300_000)).toBe(AUTH_WAIT_RECHECK_MS);
     expect(boundedAuthWait(200)).toBe(200);
@@ -253,10 +285,10 @@ describe('job workers on one client against a 401 stub', () => {
   });
 
   it('at defaults, probe gaps follow the kernel auth window (2s doubling to 60s, no jitter)', async () => {
-    // Draw the top of any jitter range so a jittered default would show up.
+    // A sub-one draw: either jitter mode would shorten the gap below the window.
     const h = setup(
       () => 401,
-      () => 1
+      () => 0.5
     );
     const [w] = Array.from({ length: 1 }, () =>
       (h.client as any).createJobWorker({
@@ -273,15 +305,14 @@ describe('job workers on one client against a 401 stub', () => {
     let k = K.makeAuthBackoff();
     const expected: number[] = [];
     let now = 0;
-    for (let i = 0; i < gaps.length; i++) {
+    for (let i = 0; i < 7; i++) {
       const r = K.authStep(k, 'rejected', now);
       k = r.state;
       expected.push(r.output.waitMs);
       now += r.output.waitMs;
     }
-    expect(gaps.slice(0, 7)).toEqual(
-      [2000, 4000, 8000, 16000, 32000, 60000, 60000].slice(0, gaps.length)
-    );
+    // 182s of gaps fit in the 200s advance: require the complete sequence.
+    expect(gaps).toEqual([2000, 4000, 8000, 16000, 32000, 60000, 60000]);
     expect(gaps).toEqual(expected);
     w.stop();
   });
