@@ -157,6 +157,9 @@ describe('authBackoffStep (pure decision)', () => {
       state = d.state;
     }
     expect(edges).toEqual(['enter', 'reminder', null, 'reminder']);
+    // The worker-only reminder is tracked by the adapter, not written into kernel state.
+    expect(state.lastLogAt).toBe(2500);
+    expect(state.kernel?.lastLogMs).toBe(1000);
   });
 
   it('boundedAuthWait caps every auth sleep at the recheck interval', () => {
