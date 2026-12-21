@@ -236,12 +236,25 @@ export class AuthBackoffGate {
   admit(now: number): AuthAdmission {
     if (!this.rejected) return { ok: true, probe: false, epoch: this.epoch };
     if (this.probeOwner !== null) return { ok: false, waitMs: PROBE_RECHECK_MS };
+    // `nextProbeAt` also carries the separate transient-retry deadline and guards a
+    // clock rollback (the kernel's modular clock would read it as a wrap).
     if (now < this.nextProbeAt) return { ok: false, waitMs: this.nextProbeAt - now };
+    const k = this.state.kernel;
+    if (k) {
+      // Kernel `probe` event decides admission. The window it checks is the adapter's
+      // drawn window (equal to the kernel window unless opt-in jitter is set).
+      const d = K.authStep({ ...k, windowMs: this.windowMs }, 'probe', now);
+      if (!d.output.probeAllowed) return { ok: false, waitMs: Math.max(1, d.output.waitMs) };
+      // An admitted probe restarts the window at admission (kernel `windowStartMs`),
+      // so a probe that then fails transiently still holds other probes for a full
+      // window. Keep the kernel's own window length so its doubling is unchanged.
+      this.state = { ...this.state, kernel: { ...d.state, windowMs: k.windowMs } };
+      this.nextProbeAt = now + d.output.waitMs;
+    } else {
+      this.nextProbeAt = now + this.windowMs;
+    }
     const probeId = this.nextProbeId++;
     this.probeOwner = probeId;
-    // Kernel `probe` event: an admitted probe starts a new window at admission, so a
-    // probe that then fails transiently still holds other probes for a full window.
-    this.nextProbeAt = now + this.windowMs;
     return { ok: true, probe: true, epoch: this.epoch, probeId };
   }
 

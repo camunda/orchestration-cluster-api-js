@@ -248,6 +248,31 @@ describe('authBackoffStep (pure decision)', () => {
     expect(g.admit(4000)).toEqual({ ok: false, waitMs: 1000 });
     expect(take(g, 5000).probe).toBe(true);
   });
+
+  it('admission follows the kernel probe decision (traces/auth.json transient case)', () => {
+    // Replays transient-error-during-auth-backoff: admit() must agree with the
+    // kernel `probe` output (allowed / waitMs) at every probe step.
+    const kcfg = { minMs: 2000, maxMs: 60000, jitter: 'none' as const, reminderMs: 0 };
+    const g = new AuthBackoffGate();
+    let k = K.authStep(K.makeAuthBackoff({ baseMs: 2000, capMs: 60000 }), 'rejected', 100).state;
+    g.onRejected(100, 401, take(g, 100), kcfg, () => 0);
+    const check = (now: number) => {
+      const r = K.authStep(k, 'probe', now);
+      k = r.state;
+      const a = g.admit(now);
+      expect(a.ok).toBe(r.output.probeAllowed);
+      if (!a.ok) expect(a.waitMs).toBe(r.output.waitMs);
+      expect(g.state.kernel?.windowStartMs).toBe(k.windowStartMs);
+      return a;
+    };
+    const p = check(2100);
+    if (!p.ok) throw new Error('not admitted');
+    k = K.authStep(k, 'transientError', 2150).state;
+    g.onOtherOutcome(p, { now: 2150, retryInMs: 0 });
+    check(2200);
+    check(4099);
+    check(4100);
+  });
 });
 
 describe('job workers on one client against a 401 stub', () => {
