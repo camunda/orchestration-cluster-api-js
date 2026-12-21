@@ -489,6 +489,25 @@ describe('job workers on one client against a 401 stub', () => {
     expect({ state: g.state, nextProbeAt: g.nextProbeAt }).toEqual(before);
   });
 
+  it('the kernel decides in-window admission; transient deadline and clock rollback are held separately', () => {
+    const g = new AuthBackoffGate();
+    g.adopt(cfg);
+    g.onRejected(0, 401, g.admit(0) as any, cfg, () => 0); // window [0, 1000)
+    // In-window: the kernel probe decision denies with its remaining wait.
+    expect(g.admit(400)).toEqual({ ok: false, waitMs: 600 });
+    // Clock rollback before the window start is held, never read as a wrap.
+    expect(g.admit(-50)).toMatchObject({ ok: false });
+    // Window elapsed: the kernel admits the probe and restarts the window at admission.
+    const p = g.admit(1000) as any;
+    expect(p).toMatchObject({ ok: true, probe: true });
+    expect(g.state.kernel?.windowStartMs).toBe(1000);
+    // The probe fails transiently: the retry deadline holds others past the window end.
+    g.onOtherOutcome(p, { now: 1100, retryInMs: 5000 });
+    expect(g.admit(2500)).toEqual({ ok: false, waitMs: 3600 });
+    expect(g.state.kernel?.streak).toBe(1);
+    expect(g.admit(6100)).toMatchObject({ ok: true, probe: true });
+  });
+
   it('a 401 is not retried by the HTTP transient retry policy', async () => {
     let calls = 0;
     const fetchMock = vi.fn(async (input: any) => {

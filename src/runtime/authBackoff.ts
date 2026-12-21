@@ -196,6 +196,8 @@ export type AuthAdmission = ({ ok: true } & AuthTicket) | { ok: false; waitMs: n
 export class AuthBackoffGate {
   state: AuthBackoffState = INITIAL_AUTH_BACKOFF_STATE;
   nextProbeAt = 0;
+  /** Shared retry deadline after the owning probe failed transiently (not an auth window). */
+  retryAt = 0;
   /** Length of the current auth window; a probe admission restarts it (kernel `probe`). */
   private windowMs = 0;
   /** Bumped on every recovery; outcomes admitted in an older epoch are stale. */
@@ -236,21 +238,31 @@ export class AuthBackoffGate {
   admit(now: number): AuthAdmission {
     if (!this.rejected) return { ok: true, probe: false, epoch: this.epoch };
     if (this.probeOwner !== null) return { ok: false, waitMs: PROBE_RECHECK_MS };
-    // `nextProbeAt` also carries the separate transient-retry deadline and guards a
-    // clock rollback (the kernel's modular clock would read it as a wrap).
-    if (now < this.nextProbeAt) return { ok: false, waitMs: this.nextProbeAt - now };
+    // The separate transient-retry deadline (set when a probe failed transiently) is
+    // not an auth window, so it is checked on its own before the kernel decides.
+    if (now < this.retryAt) return { ok: false, waitMs: this.retryAt - now };
     const k = this.state.kernel;
     if (k) {
-      // Kernel `probe` event decides admission. The window it checks is the adapter's
-      // drawn window (equal to the kernel window unless opt-in jitter is set).
+      // A clock rollback before the window start would read as a wrap of the kernel's
+      // modular clock and admit at once; hold until the clock catches up instead.
+      if (now < k.windowStartMs) {
+        return { ok: false, waitMs: Math.max(1, k.windowStartMs - now) };
+      }
+      // The kernel `probe` event decides admission and the remaining wait. The window it
+      // checks is the adapter's drawn window, which equals the kernel window unless the
+      // opt-in jitter is set (the kernel has no sampled-interval input).
       const d = K.authStep({ ...k, windowMs: this.windowMs }, 'probe', now);
       if (!d.output.probeAllowed) return { ok: false, waitMs: Math.max(1, d.output.waitMs) };
-      // An admitted probe restarts the window at admission (kernel `windowStartMs`),
-      // so a probe that then fails transiently still holds other probes for a full
-      // window. Keep the kernel's own window length so its doubling is unchanged.
-      this.state = { ...this.state, kernel: { ...d.state, windowMs: k.windowMs } };
+      // An admitted probe restarts the window at admission (kernel `windowStartMs`).
+      // Without jitter the kernel's returned state is stored unchanged; with jitter the
+      // kernel's own (undrawn) window length is kept so its doubling is unchanged.
+      this.state = {
+        ...this.state,
+        kernel: this.windowMs === k.windowMs ? d.state : { ...d.state, windowMs: k.windowMs },
+      };
       this.nextProbeAt = now + d.output.waitMs;
     } else {
+      if (now < this.nextProbeAt) return { ok: false, waitMs: this.nextProbeAt - now };
       this.nextProbeAt = now + this.windowMs;
     }
     const probeId = this.nextProbeId++;
@@ -285,14 +297,14 @@ export class AuthBackoffGate {
     const owner = this.release(ticket);
     if (ticket.epoch !== this.epoch) {
       return {
-        waitMs: this.rejected ? Math.max(0, this.nextProbeAt - now) : 0,
+        waitMs: this.rejected ? Math.max(0, this.nextProbeAt - now, this.retryAt - now) : 0,
         logEdge: null,
         attempt: this.state.failures,
       };
     }
     if (this.rejected && !owner) {
       return {
-        waitMs: Math.max(0, this.nextProbeAt - now),
+        waitMs: Math.max(0, this.nextProbeAt - now, this.retryAt - now),
         logEdge: null,
         attempt: this.state.failures,
       };
@@ -304,6 +316,7 @@ export class AuthBackoffGate {
     const range = d.delay ?? { minMs: 0, maxMs: 0 };
     const waitMs = Math.round(range.minMs + j * (range.maxMs - range.minMs));
     this.nextProbeAt = now + waitMs;
+    this.retryAt = 0;
     this.windowMs = waitMs;
     return { waitMs, logEdge: d.logEdge, attempt: this.state.failures };
   }
@@ -324,6 +337,7 @@ export class AuthBackoffGate {
     }
     if (!this.rejected) {
       this.nextProbeAt = 0;
+      this.retryAt = 0;
       this.windowMs = 0;
     }
     return d.logEdge;
@@ -338,10 +352,7 @@ export class AuthBackoffGate {
   onOtherOutcome(ticket: AuthTicket, transient?: { now: number; retryInMs: number }): void {
     if (!this.release(ticket)) return;
     if (transient && this.rejected && ticket.epoch === this.epoch) {
-      this.nextProbeAt = Math.max(
-        this.nextProbeAt,
-        transient.now + Math.max(0, transient.retryInMs)
-      );
+      this.retryAt = Math.max(this.retryAt, transient.now + Math.max(0, transient.retryInMs));
     }
   }
 }
