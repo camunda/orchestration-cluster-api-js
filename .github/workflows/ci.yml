@@ -145,6 +145,11 @@ jobs:
           npm run api:check
       - name: Generate & Build
         run: npm run build
+      # Packed-tarball gate (#1115): unpacked size budget, no source maps, every export
+      # loads under require() and import(), publint and attw. Deterministic: one leg suffices.
+      - name: Check Packed Package
+        if: matrix.node == '22.x' && matrix.stack == 'simple'
+        run: npm run check:pack
       - name: Check SDK Example Coverage
         run: node scripts/check-example-coverage.cjs
       - name: Check Method Example Completeness
