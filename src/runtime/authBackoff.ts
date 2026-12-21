@@ -127,7 +127,11 @@ export function authBackoffStep(
         : { minMs: cap, maxMs: cap };
   // The kernel treats a zero reminder interval as disabled; the worker contract is
   // "remind on every subsequent rejected probe", so the adapter keeps that edge.
-  const zeroReminder = reminderMs === 0 && state.kernel?.isRejected === true;
+  // Guard it against a clock rollback: only remind once the clock has reached the last
+  // logged timestamp, and record each such reminder as a log so later rollbacks see it.
+  const zeroReminder =
+    reminderMs === 0 && state.kernel?.isRejected === true && event.now >= state.kernel.lastLogMs;
+  if (zeroReminder && !r.output.logRejected) kernel = { ...kernel, lastLogMs: event.now };
   const logEdge: AuthLogEdge = r.output.logRejected
     ? 'enter'
     : tick.output.logReminder || zeroReminder

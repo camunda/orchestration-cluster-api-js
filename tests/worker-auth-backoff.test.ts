@@ -147,6 +147,18 @@ describe('authBackoffStep (pure decision)', () => {
     expect(edges).toEqual(['enter', 'reminder', 'reminder', 'reminder']);
   });
 
+  it('reminderMs 0 does not remind when the clock rolls back past the last reminder', () => {
+    const c = { ...cfg, reminderMs: 0 };
+    let state = INITIAL_AUTH_BACKOFF_STATE;
+    const edges: unknown[] = [];
+    for (const now of [1000, 2000, 1500, 2500]) {
+      const d = authBackoffStep(state, { type: 'rejected', now, status: 401 }, c);
+      edges.push(d.logEdge);
+      state = d.state;
+    }
+    expect(edges).toEqual(['enter', 'reminder', null, 'reminder']);
+  });
+
   it('boundedAuthWait caps every auth sleep at the recheck interval', () => {
     expect(boundedAuthWait(300_000)).toBe(AUTH_WAIT_RECHECK_MS);
     expect(boundedAuthWait(200)).toBe(200);
