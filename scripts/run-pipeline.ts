@@ -103,7 +103,6 @@ runCommand('build threadWorkerEntry', 'tsup', [
   'src/runtime/threadWorkerEntry.ts',
   '--format',
   'esm,cjs',
-  '--sourcemap',
   '--out-dir',
   'dist',
   '--no-splitting',
