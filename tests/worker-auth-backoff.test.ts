@@ -234,6 +234,18 @@ describe('authBackoffStep (pure decision)', () => {
     expect(g.state.failures).toBe(1);
   });
 
+  it('deadlines are inactive by default on clocks before the Unix epoch', () => {
+    // No transient failure has happened, so retryAt / nextProbeAt must not act as
+    // a deadline at 0: negative clocks (createTestClock({ start })) are valid.
+    const g = new AuthBackoffGate();
+    expect(g.admit(-20_000).ok).toBe(true);
+    g.onRejected(-10_000, 401, take(g, -10_000), cfg, () => 0);
+    expect(take(g, -9_000).probe).toBe(true);
+    const fresh = new AuthBackoffGate();
+    fresh.onRejected(-10_000, 401, take(fresh, -10_000), cfg, () => 0);
+    expect(fresh.admit(-11_000).ok).toBe(false);
+  });
+
   it('transient probe failure sets a shared retry deadline; cancel only frees the slot', () => {
     const g = new AuthBackoffGate();
     g.onRejected(0, 401, take(g, 0), cfg, () => 0);

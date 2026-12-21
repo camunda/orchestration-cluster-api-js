@@ -195,9 +195,10 @@ export type AuthAdmission = ({ ok: true } & AuthTicket) | { ok: false; waitMs: n
  */
 export class AuthBackoffGate {
   state: AuthBackoffState = INITIAL_AUTH_BACKOFF_STATE;
-  nextProbeAt = 0;
+  /** Next probe deadline; `-Infinity` = inactive (clocks may start before the epoch). */
+  nextProbeAt = Number.NEGATIVE_INFINITY;
   /** Shared retry deadline after the owning probe failed transiently (not an auth window). */
-  retryAt = 0;
+  retryAt = Number.NEGATIVE_INFINITY;
   /** Length of the current auth window; a probe admission restarts it (kernel `probe`). */
   private windowMs = 0;
   /** Bumped on every recovery; outcomes admitted in an older epoch are stale. */
@@ -316,7 +317,7 @@ export class AuthBackoffGate {
     const range = d.delay ?? { minMs: 0, maxMs: 0 };
     const waitMs = Math.round(range.minMs + j * (range.maxMs - range.minMs));
     this.nextProbeAt = now + waitMs;
-    this.retryAt = 0;
+    this.retryAt = Number.NEGATIVE_INFINITY;
     this.windowMs = waitMs;
     return { waitMs, logEdge: d.logEdge, attempt: this.state.failures };
   }
@@ -336,8 +337,8 @@ export class AuthBackoffGate {
       this.probeOwner = null;
     }
     if (!this.rejected) {
-      this.nextProbeAt = 0;
-      this.retryAt = 0;
+      this.nextProbeAt = Number.NEGATIVE_INFINITY;
+      this.retryAt = Number.NEGATIVE_INFINITY;
       this.windowMs = 0;
     }
     return d.logEdge;
