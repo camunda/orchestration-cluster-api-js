@@ -504,10 +504,6 @@ const DEFAULTS_UNSUPPORTED_KEYS: Record<string, string> = {
 const DEFAULTS_VALUE_MISMATCHES: Record<string, string> = {
   'worker.maxJobsActive':
     'maxParallelJobs (default 10) is the nearest knob (https://github.com/camunda/orchestration-cluster-api-js/issues/1074)',
-  'auth.backoffBaseMs':
-    'authFailureBackoffMinMs defaults to 5000 (https://github.com/camunda/orchestration-cluster-api-js/issues/1073)',
-  'auth.backoffCapMs':
-    'authFailureBackoffMaxMs defaults to 300000 (https://github.com/camunda/orchestration-cluster-api-js/issues/1073)',
   'falcon.reconnectCapMs':
     'reconnect backoff caps at 2000 ms (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
 };

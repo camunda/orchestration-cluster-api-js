@@ -11,6 +11,7 @@ import {
   cancelableProbe,
   INITIAL_AUTH_BACKOFF_STATE,
 } from '../src/runtime/authBackoff';
+import * as K from '../src/runtime/contractKernel';
 
 /**
  * Client-scoped backoff for activations rejected with 401/403
@@ -29,6 +30,33 @@ const json = (status: number, body: unknown) =>
 const cfg: AuthBackoffConfig = { minMs: 1000, maxMs: 8000, jitter: 'none', reminderMs: 60_000 };
 
 describe('authBackoffStep (pure decision)', () => {
+  it('does not fire a reminder when the clock moves backward', () => {
+    const c = { ...cfg, reminderMs: 300_000 };
+    const first = authBackoffStep(
+      INITIAL_AUTH_BACKOFF_STATE,
+      { type: 'rejected', now: 1_000_000, status: 401 },
+      c
+    );
+    for (const back of [1, 1_000, 999_999]) {
+      const d = authBackoffStep(
+        first.state,
+        { type: 'rejected', now: 1_000_000 - back, status: 401 },
+        c
+      );
+      expect(d.logEdge).toBeNull();
+    }
+    const due = authBackoffStep(first.state, { type: 'rejected', now: 1_300_000, status: 401 }, c);
+    expect(due.logEdge).toBe('reminder');
+  });
+
+  it('keeps counting attempts past the kernel streak saturation', () => {
+    let state = INITIAL_AUTH_BACKOFF_STATE;
+    for (let i = 0; i < 150; i++) {
+      state = authBackoffStep(state, { type: 'rejected', now: i * 10_000, status: 401 }, cfg).state;
+    }
+    expect(state.failures).toBe(150);
+  });
+
   it('grows to the ceiling, logs enter once then reminders, recovers on success', () => {
     let state = INITIAL_AUTH_BACKOFF_STATE;
     const caps: number[] = [];
@@ -52,17 +80,87 @@ describe('authBackoffStep (pure decision)', () => {
     expect(authBackoffStep(ok.state, { type: 'success', now: 72_000 }, cfg).logEdge).toBeNull();
   });
 
+  it('every rejected window equals the kernel auth machine window (any base/cap)', () => {
+    for (const [minMs, maxMs] of [
+      [1000, 8000],
+      [2000, 60_000],
+      [3, 7],
+      [1500, 1500],
+      [700, 100_000],
+    ]) {
+      const c = { ...cfg, minMs, maxMs, jitter: 'none' as const };
+      let state = INITIAL_AUTH_BACKOFF_STATE;
+      let k = K.makeAuthBackoff({ baseMs: minMs, capMs: maxMs, reminderMs: c.reminderMs });
+      let now = 0;
+      for (let i = 0; i < 12; i++) {
+        const d = authBackoffStep(state, { type: 'rejected', now, status: 401 }, c);
+        const r = K.authStep(k, 'rejected', now);
+        k = r.state;
+        expect(d.delay).toEqual({ minMs: r.output.waitMs, maxMs: r.output.waitMs });
+        state = d.state;
+        now += r.output.waitMs;
+      }
+    }
+  });
+
   it.each([0, 0.5, -1, Number.NaN])(
     'floor %s falls back to the default so the cap is never 0',
     (minMs) => {
       const ev = { type: 'rejected' as const, now: 0, status: 401 };
       for (const jitter of ['none', 'equal'] as const) {
         const d = authBackoffStep(INITIAL_AUTH_BACKOFF_STATE, ev, { ...cfg, minMs, jitter });
-        expect(d.delay?.maxMs).toBe(5000);
+        expect(d.delay?.maxMs).toBe(2000);
         expect(d.delay?.minMs).toBeGreaterThan(0);
       }
     }
   );
+
+  it('overrides above the kernel 10-minute limit are honoured (ceiling and reminder)', () => {
+    const c = { ...cfg, minMs: 1_000_000, maxMs: 1_800_000, reminderMs: 1_200_000 };
+    let state = INITIAL_AUTH_BACKOFF_STATE;
+    const caps: number[] = [];
+    const edges: unknown[] = [];
+    let now = 0;
+    for (let i = 0; i < 3; i++) {
+      const d = authBackoffStep(state, { type: 'rejected', now, status: 401 }, c);
+      caps.push(d.delay?.maxMs ?? -1);
+      edges.push(d.logEdge);
+      state = d.state;
+      now += d.delay?.maxMs ?? 0;
+    }
+    expect(caps).toEqual([1_000_000, 1_800_000, 1_800_000]);
+    // t=0 enter; t=1_000_000 < 1_200_000 silent; t=2_800_000 → reminder (not at 600_000 clamp)
+    expect(edges).toEqual(['enter', null, 'reminder']);
+  });
+
+  it('reminderMs 0 logs a reminder on every subsequent rejected probe', () => {
+    const c = { ...cfg, reminderMs: 0 };
+    let state = INITIAL_AUTH_BACKOFF_STATE;
+    const edges: unknown[] = [];
+    let now = 0;
+    for (let i = 0; i < 4; i++) {
+      const d = authBackoffStep(state, { type: 'rejected', now, status: 401 }, c);
+      edges.push(d.logEdge);
+      state = d.state;
+      now += d.delay?.maxMs ?? 0;
+    }
+    expect(edges).toEqual(['enter', 'reminder', 'reminder', 'reminder']);
+  });
+
+  it('reminderMs 0 does not remind when the clock rolls back past the last reminder', () => {
+    const c = { ...cfg, reminderMs: 0 };
+    let state = INITIAL_AUTH_BACKOFF_STATE;
+    const edges: unknown[] = [];
+    for (const now of [1000, 2000, 1500, 2500]) {
+      const d = authBackoffStep(state, { type: 'rejected', now, status: 401 }, c);
+      edges.push(d.logEdge);
+      state = d.state;
+    }
+    expect(edges).toEqual(['enter', 'reminder', null, 'reminder']);
+    // The worker-only reminder is tracked by the adapter, not written into kernel state.
+    expect(state.lastLogAt).toBe(2500);
+    expect(state.kernel?.lastLogMs).toBe(1000);
+  });
 
   it('boundedAuthWait caps every auth sleep at the recheck interval', () => {
     expect(boundedAuthWait(300_000)).toBe(AUTH_WAIT_RECHECK_MS);
@@ -136,6 +234,18 @@ describe('authBackoffStep (pure decision)', () => {
     expect(g.state.failures).toBe(1);
   });
 
+  it('deadlines are inactive by default on clocks before the Unix epoch', () => {
+    // No transient failure has happened, so retryAt / nextProbeAt must not act as
+    // a deadline at 0: negative clocks (createTestClock({ start })) are valid.
+    const g = new AuthBackoffGate();
+    expect(g.admit(-20_000).ok).toBe(true);
+    g.onRejected(-10_000, 401, take(g, -10_000), cfg, () => 0);
+    expect(take(g, -9_000).probe).toBe(true);
+    const fresh = new AuthBackoffGate();
+    fresh.onRejected(-10_000, 401, take(fresh, -10_000), cfg, () => 0);
+    expect(fresh.admit(-11_000).ok).toBe(false);
+  });
+
   it('transient probe failure sets a shared retry deadline; cancel only frees the slot', () => {
     const g = new AuthBackoffGate();
     g.onRejected(0, 401, take(g, 0), cfg, () => 0);
@@ -144,7 +254,36 @@ describe('authBackoffStep (pure decision)', () => {
     expect(g.admit(1000)).toEqual({ ok: false, waitMs: 3000 });
     const p2 = take(g, 4000);
     g.onOtherOutcome(p2);
-    expect(take(g, 4000).probe).toBe(true);
+    // The slot is free, but the admission restarted the window (kernel `probe`):
+    // the next probe waits for it instead of going out at once.
+    expect(g.probeInFlight).toBe(false);
+    expect(g.admit(4000)).toEqual({ ok: false, waitMs: 1000 });
+    expect(take(g, 5000).probe).toBe(true);
+  });
+
+  it('admission follows the kernel probe decision (traces/auth.json transient case)', () => {
+    // Replays transient-error-during-auth-backoff: admit() must agree with the
+    // kernel `probe` output (allowed / waitMs) at every probe step.
+    const kcfg = { minMs: 2000, maxMs: 60000, jitter: 'none' as const, reminderMs: 0 };
+    const g = new AuthBackoffGate();
+    let k = K.authStep(K.makeAuthBackoff({ baseMs: 2000, capMs: 60000 }), 'rejected', 100).state;
+    g.onRejected(100, 401, take(g, 100), kcfg, () => 0);
+    const check = (now: number) => {
+      const r = K.authStep(k, 'probe', now);
+      k = r.state;
+      const a = g.admit(now);
+      expect(a.ok).toBe(r.output.probeAllowed);
+      if (!a.ok) expect(a.waitMs).toBe(r.output.waitMs);
+      expect(g.state.kernel?.windowStartMs).toBe(k.windowStartMs);
+      return a;
+    };
+    const p = check(2100);
+    if (!p.ok) throw new Error('not admitted');
+    k = K.authStep(k, 'transientError', 2150).state;
+    g.onOtherOutcome(p, { now: 2150, retryInMs: 0 });
+    check(2200);
+    check(4099);
+    check(4100);
   });
 });
 
@@ -155,7 +294,11 @@ describe('job workers on one client against a 401 stub', () => {
     vi.restoreAllMocks();
   });
 
-  function setup(statusFor: (call: number) => number) {
+  function setup(
+    statusFor: (call: number) => number,
+    rng: () => number = () => 0,
+    level: 'info' | 'debug' = 'info'
+  ) {
     let calls = 0;
     const times: number[] = [];
     const fetchMock = vi.fn(async (input: any) => {
@@ -174,8 +317,8 @@ describe('job workers on one client against a 401 stub', () => {
       config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1 },
       env: {},
       fetch: fetchMock as any,
-      random: { next: () => 0 },
-      log: { level: 'info', transport },
+      random: { next: rng },
+      log: { level, transport },
     });
     return { client, fetchMock, times, logs, calls: () => calls };
   }
@@ -228,6 +371,39 @@ describe('job workers on one client against a 401 stub', () => {
     for (const w of workers) w.stop();
   });
 
+  it('at defaults, probe gaps follow the kernel auth window (2s doubling to 60s, no jitter)', async () => {
+    // A sub-one draw: either jitter mode would shorten the gap below the window.
+    const h = setup(
+      () => 401,
+      () => 0.5
+    );
+    const [w] = Array.from({ length: 1 }, () =>
+      (h.client as any).createJobWorker({
+        jobType: 'auth-defaults',
+        jobHandler: async () => 'JOB_ACTION_RECEIPT' as const,
+        maxParallelJobs: 1,
+        pollIntervalMs: 100,
+      })
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(200_000);
+    const gaps = h.times.slice(1).map((t, i) => t - h.times[i]);
+    // Expected windows replayed from the kernel itself, not hand-coded.
+    let k = K.makeAuthBackoff();
+    const expected: number[] = [];
+    let now = 0;
+    for (let i = 0; i < 7; i++) {
+      const r = K.authStep(k, 'rejected', now);
+      k = r.state;
+      expected.push(r.output.waitMs);
+      now += r.output.waitMs;
+    }
+    // 182s of gaps fit in the 200s advance: require the complete sequence.
+    expect(gaps).toEqual([2000, 4000, 8000, 16000, 32000, 60000, 60000]);
+    expect(gaps).toEqual(expected);
+    w.stop();
+  });
+
   it('recovery wakes workers sleeping in a long auth window within ~1s', async () => {
     let healed = false;
     const h = setup(() => (healed ? 200 : 401));
@@ -267,6 +443,137 @@ describe('job workers on one client against a 401 stub', () => {
     expect(h.calls()).toBe(6);
     expect(h.logs.filter((l) => l.args.includes('activation.auth.rejected')).length).toBe(0);
     for (const w of workers) w.stop();
+  });
+
+  // Interaction of the client-shared 401/403 window with the per-worker transient
+  // (5xx / network) retry streak. Conformance case poll:auth-rejection-holds-transient-streak.
+  it('auth rejection holds the transient streak and transients leave the auth window alone', async () => {
+    const seq = [503, 0, 401, 503, 401, 200];
+    const h = setup(
+      (n) => seq[n - 1] ?? 200,
+      () => 0,
+      'debug'
+    );
+    const [w] = mk(h.client, 1, { pollBackoffMinMs: 1000, pollBackoffMaxMs: 30_000 });
+    const g = authBackoffGateFor(h.client);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(h.calls()).toBe(3); // 503, network error, 401
+    expect(g.state.failures).toBe(1);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(h.calls()).toBeGreaterThanOrEqual(6);
+    const gaps = h.times.slice(1, 6).map((t, i) => t - h.times[i]);
+    // rng 0 → transient attempt n waits 1000*2^(n-1)/2; auth windows 10s then 20s.
+    // [503→1, net→2] 500, 1000; 401 → 10s auth window (not a transient retry).
+    // The probe's 503 is transient attempt 3, but the probe admission restarted the
+    // 10s auth window (kernel `probe`, traces/auth.json), so the next probe waits for
+    // both: max(10s window, 2s retry) = 10s. 401 → auth window 20s: the 503 neither
+    // reset (10s) nor advanced (40s) the auth window.
+    expect(gaps).toEqual([500, 1000, 10_000, 10_000, 20_000]);
+    // The transient streak is asserted on its own, so the longer auth wait cannot hide
+    // a reset: the 401 neither reset (attempt 1, 500ms) nor advanced (attempt 4, 4000ms) it.
+    const retries = h.logs.filter((l) => l.args.includes('activation.retry')).map((l) => l.args[1]);
+    expect(retries).toEqual([
+      { attempt: 1, retryInMs: 500 },
+      { attempt: 2, retryInMs: 1000 },
+      { attempt: 3, retryInMs: 2000 },
+    ]);
+    // The first success recovers both machines.
+    expect(g.state).toEqual(INITIAL_AUTH_BACKOFF_STATE);
+    const errs = h.logs.filter((l) => l.level === 'error');
+    expect(errs.filter((l) => l.args.includes('activation.error'))).toHaveLength(3);
+    expect(errs.filter((l) => l.args.includes('activation.auth.rejected'))).toHaveLength(1);
+    w.stop();
+  });
+
+  it('a transient failure inside the auth window neither resets nor extends it', () => {
+    const g = new AuthBackoffGate();
+    g.adopt(cfg);
+    g.onRejected(0, 401, g.admit(0) as any, cfg, () => 0); // window until 1000
+    const before = { state: g.state, nextProbeAt: g.nextProbeAt };
+    // A non-probe activation admitted before the episode fails transiently mid-window.
+    g.onOtherOutcome({ ok: true, probe: false, epoch: g.epoch } as any, {
+      now: 200,
+      retryInMs: 500,
+    });
+    expect({ state: g.state, nextProbeAt: g.nextProbeAt }).toEqual(before);
+    g.onOtherOutcome({ ok: true, probe: false, epoch: g.epoch } as any);
+    expect({ state: g.state, nextProbeAt: g.nextProbeAt }).toEqual(before);
+  });
+
+  // Auth backoff vs transient retries, per transient kind (5xx and network error look
+  // the same to the gate: an outcome reported with a transient retry delay).
+  for (const kind of ['5xx', 'network error'] as const) {
+    it(`a ${kind} during the auth backoff neither resets nor extends it; counters stay independent`, () => {
+      const g = new AuthBackoffGate();
+      g.adopt(cfg);
+      g.onRejected(0, 401, g.admit(0) as any, cfg, () => 0); // window [0, 1000)
+      const kernelBefore = g.state.kernel;
+      // Non-probe transient mid-window: no auth state change at all.
+      g.onOtherOutcome({ ok: true, probe: false, epoch: g.epoch } as any, {
+        now: 300,
+        retryInMs: 50,
+      });
+      expect(g.state.kernel).toEqual(kernelBefore);
+      expect(g.state.failures).toBe(1);
+      expect(g.nextProbeAt).toBe(1000);
+      expect(g.retryAt).toBe(Number.NEGATIVE_INFINITY);
+      expect(g.admit(999)).toEqual({ ok: false, waitMs: 1 }); // not shortened (no reset)
+      // The probe fails transiently: only the separate retry deadline is set; the auth
+      // streak and failure count are untouched (the transient counter lives in the worker).
+      const p = g.admit(1000) as any;
+      g.onOtherOutcome(p, { now: 1010, retryInMs: 200 });
+      expect(g.state.failures).toBe(1);
+      expect(g.state.kernel?.streak).toBe(kernelBefore?.streak);
+      expect(g.retryAt).toBe(1210);
+      // Next 401 doubles from the pre-transient window: neither reset to 1000 nor
+      // advanced twice to 4000 by the transient.
+      const p2 = g.admit(2000) as any;
+      const r = g.onRejected(2000, 401, p2, cfg, () => 0);
+      expect(r.waitMs).toBe(2000);
+      expect(r.attempt).toBe(2);
+      expect(g.retryAt).toBe(Number.NEGATIVE_INFINITY);
+    });
+  }
+
+  it('the kernel decides in-window admission; transient deadline and clock rollback are held separately', () => {
+    const g = new AuthBackoffGate();
+    g.adopt(cfg);
+    g.onRejected(0, 401, g.admit(0) as any, cfg, () => 0); // window [0, 1000)
+    // In-window: the kernel probe decision denies with its remaining wait.
+    expect(g.admit(400)).toEqual({ ok: false, waitMs: 600 });
+    // Clock rollback before the window start is held, never read as a wrap.
+    expect(g.admit(-50)).toMatchObject({ ok: false });
+    // Window elapsed: the kernel admits the probe and restarts the window at admission.
+    const p = g.admit(1000) as any;
+    expect(p).toMatchObject({ ok: true, probe: true });
+    expect(g.state.kernel?.windowStartMs).toBe(1000);
+    // The probe fails transiently: the retry deadline holds others past the window end.
+    g.onOtherOutcome(p, { now: 1100, retryInMs: 5000 });
+    expect(g.admit(2500)).toEqual({ ok: false, waitMs: 3600 });
+    expect(g.state.kernel?.streak).toBe(1);
+    expect(g.admit(6100)).toMatchObject({ ok: true, probe: true });
+  });
+
+  it('a 401 is not retried by the HTTP transient retry policy', async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async (input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (!String(url).includes('/jobs/activation')) return json(200, {});
+      calls += 1;
+      return json(401, { title: 'Unauthorized', status: 401, detail: 'nope' });
+    });
+    const client = createCamundaClient({
+      config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 5 },
+      env: {},
+      fetch: fetchMock as any,
+      random: { next: () => 0 },
+      log: { level: 'silent' as any },
+    });
+    const [w] = mk(client, 1);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(calls).toBe(1);
+    w.stop();
   });
 });
 

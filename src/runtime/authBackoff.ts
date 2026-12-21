@@ -7,17 +7,19 @@
  * instead of N, backs off to a much longer ceiling than the transient-error
  * backoff in `pollBackoff.ts`, and logs once per rejected episode.
  *
- * The decision itself is the pure {@link authBackoffStep} function
- * `(state, event, cfg) -> (delay range, logEdge, state')`, kept apart from the
- * worker loop and from `pollBackoff.ts` so it can later be replaced by the
- * contract kernel's `activate.auth-backoff` step. {@link AuthBackoffGate} is the
- * thin, impure per-client holder the workers consult.
+ * The window itself comes from the contract kernel's auth machine
+ * ({@link K.authStep}, decision `activate.auth-backoff`, ported from the Ada
+ * `camunda_contract`): base 2000 ms doubling to 60000 ms, no jitter by default.
+ * {@link authBackoffStep} only maps worker events onto kernel events and kernel
+ * outputs onto a delay range and log edge; it computes no window of its own.
+ * {@link AuthBackoffGate} is the thin, impure per-client holder the workers consult.
  */
+import * as K from './contractKernel';
 
-/** Default floor of the auth-failure backoff window. */
-export const DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS = 5_000;
-/** Default ceiling of the auth-failure backoff window (5 minutes). */
-export const DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS = 300_000;
+/** Default floor of the auth-failure backoff window (kernel `auth.backoffBaseMs`). */
+export const DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS = K.DEFAULT_AUTH_BASE_MS;
+/** Default ceiling of the auth-failure backoff window (kernel `auth.backoffCapMs`). */
+export const DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS = K.DEFAULT_AUTH_CAP_MS;
 /** Default minimum interval between "still rejected" reminder logs. */
 export const DEFAULT_AUTH_FAILURE_REMINDER_MS = 300_000;
 
@@ -36,6 +38,8 @@ export interface AuthBackoffState {
   failures: number;
   /** When the current episode's last error/reminder log was emitted. */
   lastLogAt: number | null;
+  /** The kernel auth machine state of the current episode; `null` = not rejected. */
+  kernel: K.AuthState | null;
 }
 
 export type AuthBackoffEvent =
@@ -50,7 +54,11 @@ export interface AuthBackoffDecision {
   state: AuthBackoffState;
 }
 
-export const INITIAL_AUTH_BACKOFF_STATE: AuthBackoffState = { failures: 0, lastLogAt: null };
+export const INITIAL_AUTH_BACKOFF_STATE: AuthBackoffState = {
+  failures: 0,
+  lastLogAt: null,
+  kernel: null,
+};
 
 /** HTTP statuses classified as an authentication/authorization rejection. */
 export function isAuthRejectionStatus(status: unknown): status is 401 | 403 {
@@ -68,39 +76,85 @@ function norm(n: number, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? Math.min(2_147_483_647, Math.floor(n)) : fallback;
 }
 
-/** Pure decision step. */
+/**
+ * Pure decision step: maps the worker event onto the kernel auth machine and the
+ * kernel's window onto a delay range (jitter is an opt-in on top of the kernel window).
+ */
 export function authBackoffStep(
   state: AuthBackoffState,
   event: AuthBackoffEvent,
   cfg: AuthBackoffConfig
 ): AuthBackoffDecision {
   if (event.type === 'success') {
-    if (state.failures === 0) return { delay: null, logEdge: null, state };
-    return { delay: null, logEdge: 'recover', state: INITIAL_AUTH_BACKOFF_STATE };
+    if (!state.kernel?.isRejected) return { delay: null, logEdge: null, state };
+    const r = K.authStep(state.kernel, 'requestOk', event.now);
+    return {
+      delay: null,
+      logEdge: r.output.logRecovered ? 'recover' : null,
+      state: INITIAL_AUTH_BACKOFF_STATE,
+    };
   }
-  // A floor below 1 ms would make every cap 0 and retry rejected activations in a
+  // A floor below 1 ms would make every window 0 and retry rejected activations in a
   // tight loop; fall back to the default floor instead.
   const rawMin = norm(cfg.minMs, DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS);
   const min = rawMin >= 1 ? rawMin : DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS;
   const max = Math.max(min, norm(cfg.maxMs, DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS));
-  const failures = state.failures + 1;
-  const cap = Math.min(max, min * 2 ** Math.min(failures - 1, 53));
+  const reminderMs = norm(cfg.reminderMs, 0);
+  // `makeAuthBackoff` clamps to the kernel's MAX_POSITIVE_MS (10 min), but the worker
+  // accepts up to 2^31-1 ms. The machine's step function has no such limit, so seed it
+  // with the worker's validated values (defaults and trace limits are unchanged).
+  let kernel = state.kernel ?? {
+    ...K.makeAuthBackoff({ baseMs: min, capMs: max, reminderMs }),
+    baseMs: min,
+    capMs: max,
+    reminderMs,
+  };
+  // While rejected, the kernel's tick decides whether a reminder log is due.
+  // An injected wall clock can move backward; the kernel would read that as a wrap of
+  // its modular clock and fire the reminder at once. Clamp the tick so a rollback
+  // never counts as elapsed time (the rejection still uses the real timestamp).
+  const tickNow = kernel.isRejected && event.now < kernel.lastLogMs ? kernel.lastLogMs : event.now;
+  const tick = K.authStep(kernel, 'tick', tickNow);
+  kernel = tick.state;
+  const r = K.authStep(kernel, 'rejected', event.now);
+  kernel = r.state;
+  const cap = r.output.waitMs;
   const delay =
-    cfg.jitter === 'none'
-      ? { minMs: cap, maxMs: cap }
+    cfg.jitter === 'equal'
+      ? { minMs: Math.floor(cap / 2), maxMs: cap }
       : cfg.jitter === 'full'
         ? { minMs: 0, maxMs: cap }
-        : { minMs: Math.floor(cap / 2), maxMs: cap };
-  let logEdge: AuthLogEdge = null;
-  let lastLogAt = state.lastLogAt;
-  if (state.failures === 0) {
-    logEdge = 'enter';
-    lastLogAt = event.now;
-  } else if (lastLogAt === null || event.now - lastLogAt >= norm(cfg.reminderMs, 0)) {
-    logEdge = 'reminder';
-    lastLogAt = event.now;
-  }
-  return { delay, logEdge, state: { failures, lastLogAt } };
+        : { minMs: cap, maxMs: cap };
+  // The kernel treats a zero reminder interval as disabled; the worker contract is
+  // "remind on every subsequent rejected probe", so the adapter keeps that edge.
+  // This edge is worker-only, so it is recorded in the adapter's `lastLogAt`, never in
+  // kernel state. Guard it against a clock rollback: only remind once the clock has
+  // reached the last logged timestamp.
+  const zeroReminder =
+    reminderMs === 0 &&
+    !r.output.logRejected &&
+    state.kernel?.isRejected === true &&
+    event.now >= (state.lastLogAt ?? kernel.lastLogMs);
+  const logEdge: AuthLogEdge = r.output.logRejected
+    ? 'enter'
+    : tick.output.logReminder || zeroReminder
+      ? 'reminder'
+      : null;
+  return {
+    delay,
+    logEdge,
+    // The kernel streak saturates; keep the diagnostic attempt count exact.
+    state: {
+      failures: state.failures + 1,
+      lastLogAt:
+        r.output.logRejected || tick.output.logReminder
+          ? kernel.lastLogMs
+          : zeroReminder
+            ? event.now
+            : (state.lastLogAt ?? kernel.lastLogMs),
+      kernel,
+    },
+  };
 }
 
 /** Interval at which gated workers re-check the shared state while a probe is in flight. */
@@ -141,7 +195,12 @@ export type AuthAdmission = ({ ok: true } & AuthTicket) | { ok: false; waitMs: n
  */
 export class AuthBackoffGate {
   state: AuthBackoffState = INITIAL_AUTH_BACKOFF_STATE;
-  nextProbeAt = 0;
+  /** Next probe deadline; `-Infinity` = inactive (clocks may start before the epoch). */
+  nextProbeAt = Number.NEGATIVE_INFINITY;
+  /** Shared retry deadline after the owning probe failed transiently (not an auth window). */
+  retryAt = Number.NEGATIVE_INFINITY;
+  /** Length of the current auth window; a probe admission restarts it (kernel `probe`). */
+  private windowMs = 0;
   /** Bumped on every recovery; outcomes admitted in an older epoch are stale. */
   epoch = 0;
   private probeOwner: number | null = null;
@@ -180,7 +239,41 @@ export class AuthBackoffGate {
   admit(now: number): AuthAdmission {
     if (!this.rejected) return { ok: true, probe: false, epoch: this.epoch };
     if (this.probeOwner !== null) return { ok: false, waitMs: PROBE_RECHECK_MS };
-    if (now < this.nextProbeAt) return { ok: false, waitMs: this.nextProbeAt - now };
+    // The separate transient-retry deadline (set when a probe failed transiently) is
+    // not an auth window, so it is checked on its own before the kernel decides.
+    if (now < this.retryAt) return { ok: false, waitMs: this.retryAt - now };
+    const k = this.state.kernel;
+    if (k) {
+      // A clock rollback before the window start would read as a wrap of the kernel's
+      // modular clock and admit at once; hold until the clock catches up instead.
+      if (now < k.windowStartMs) {
+        return { ok: false, waitMs: Math.max(1, k.windowStartMs - now) };
+      }
+      // The kernel `probe` event decides admission and the remaining wait. The window it
+      // checks is the adapter's drawn window, which equals the kernel window unless the
+      // opt-in jitter is set (the kernel has no sampled-interval input).
+      const d = K.authStep({ ...k, windowMs: this.windowMs }, 'probe', now);
+      if (!d.output.probeAllowed) return { ok: false, waitMs: Math.max(1, d.output.waitMs) };
+      // An admitted probe restarts the window at admission (kernel `windowStartMs`).
+      // Without jitter the kernel's returned state is stored unchanged; with jitter the
+      // kernel's own (undrawn) window length is kept so its doubling is unchanged.
+      // Why this state write sits in the adapter, not the kernel: the kernel `probe`
+      // step is pure and returns the next state; storing it is the impure holder's job.
+      // The only adapter-side edits are (a) restoring the undrawn window when the opt-in
+      // jitter is set (the kernel has no sampled-interval input), and (b) `nextProbeAt`
+      // / `retryAt`, which are worker scheduling deadlines, not auth-machine state. The
+      // transient retry deadline is kept out of the kernel on purpose: a transient
+      // outcome must neither reset nor extend the auth window (traces/auth.json).
+      // Without jitter, every kernel field is exactly the kernel's own output.
+      this.state = {
+        ...this.state,
+        kernel: this.windowMs === k.windowMs ? d.state : { ...d.state, windowMs: k.windowMs },
+      };
+      this.nextProbeAt = now + d.output.waitMs;
+    } else {
+      if (now < this.nextProbeAt) return { ok: false, waitMs: this.nextProbeAt - now };
+      this.nextProbeAt = now + this.windowMs;
+    }
     const probeId = this.nextProbeId++;
     this.probeOwner = probeId;
     return { ok: true, probe: true, epoch: this.epoch, probeId };
@@ -213,14 +306,14 @@ export class AuthBackoffGate {
     const owner = this.release(ticket);
     if (ticket.epoch !== this.epoch) {
       return {
-        waitMs: this.rejected ? Math.max(0, this.nextProbeAt - now) : 0,
+        waitMs: this.rejected ? Math.max(0, this.nextProbeAt - now, this.retryAt - now) : 0,
         logEdge: null,
         attempt: this.state.failures,
       };
     }
     if (this.rejected && !owner) {
       return {
-        waitMs: Math.max(0, this.nextProbeAt - now),
+        waitMs: Math.max(0, this.nextProbeAt - now, this.retryAt - now),
         logEdge: null,
         attempt: this.state.failures,
       };
@@ -232,6 +325,8 @@ export class AuthBackoffGate {
     const range = d.delay ?? { minMs: 0, maxMs: 0 };
     const waitMs = Math.round(range.minMs + j * (range.maxMs - range.minMs));
     this.nextProbeAt = now + waitMs;
+    this.retryAt = Number.NEGATIVE_INFINITY;
+    this.windowMs = waitMs;
     return { waitMs, logEdge: d.logEdge, attempt: this.state.failures };
   }
 
@@ -249,7 +344,11 @@ export class AuthBackoffGate {
       this.epoch += 1;
       this.probeOwner = null;
     }
-    if (!this.rejected) this.nextProbeAt = 0;
+    if (!this.rejected) {
+      this.nextProbeAt = Number.NEGATIVE_INFINITY;
+      this.retryAt = Number.NEGATIVE_INFINITY;
+      this.windowMs = 0;
+    }
     return d.logEdge;
   }
 
@@ -262,10 +361,7 @@ export class AuthBackoffGate {
   onOtherOutcome(ticket: AuthTicket, transient?: { now: number; retryInMs: number }): void {
     if (!this.release(ticket)) return;
     if (transient && this.rejected && ticket.epoch === this.epoch) {
-      this.nextProbeAt = Math.max(
-        this.nextProbeAt,
-        transient.now + Math.max(0, transient.retryInMs)
-      );
+      this.retryAt = Math.max(this.retryAt, transient.now + Math.max(0, transient.retryInMs));
     }
   }
 }
@@ -284,11 +380,11 @@ export function authBackoffGateFor(client: object): AuthBackoffGate {
 
 /** Worker config fields governing the auth-failure backoff (shared by both worker kinds). */
 export interface AuthFailureBackoffWorkerConfig {
-  /** Floor (ms) of the client-shared backoff after activation is rejected with 401/403. Default `5000`. */
+  /** Floor (ms) of the client-shared backoff after activation is rejected with 401/403. Default `2000`. */
   authFailureBackoffMinMs?: number;
-  /** Ceiling (ms) of the client-shared auth-failure backoff. Default `300000` (5 minutes). */
+  /** Ceiling (ms) of the client-shared auth-failure backoff. Default `60000` (1 minute). */
   authFailureBackoffMaxMs?: number;
-  /** Jitter applied to the auth-failure backoff window. Default `'equal'`. */
+  /** Jitter applied to the auth-failure backoff window. Default `'none'` (the kernel window as is). */
   authFailureBackoffJitter?: AuthBackoffJitter;
   /** Minimum interval (ms) between "credentials still rejected" reminder logs. Default `300000`. */
   authFailureReminderMs?: number;
@@ -298,7 +394,7 @@ export function resolveAuthBackoffConfig(cfg: AuthFailureBackoffWorkerConfig): A
   return {
     minMs: cfg.authFailureBackoffMinMs ?? DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS,
     maxMs: cfg.authFailureBackoffMaxMs ?? DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS,
-    jitter: cfg.authFailureBackoffJitter ?? 'equal',
+    jitter: cfg.authFailureBackoffJitter ?? 'none',
     reminderMs: cfg.authFailureReminderMs ?? DEFAULT_AUTH_FAILURE_REMINDER_MS,
   };
 }
