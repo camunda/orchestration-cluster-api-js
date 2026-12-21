@@ -7,17 +7,19 @@
  * instead of N, backs off to a much longer ceiling than the transient-error
  * backoff in `pollBackoff.ts`, and logs once per rejected episode.
  *
- * The decision itself is the pure {@link authBackoffStep} function
- * `(state, event, cfg) -> (delay range, logEdge, state')`, kept apart from the
- * worker loop and from `pollBackoff.ts` so it can later be replaced by the
- * contract kernel's `activate.auth-backoff` step. {@link AuthBackoffGate} is the
- * thin, impure per-client holder the workers consult.
+ * The window itself comes from the contract kernel's auth machine
+ * ({@link K.authStep}, decision `activate.auth-backoff`, ported from the Ada
+ * `camunda_contract`): base 2000 ms doubling to 60000 ms, no jitter by default.
+ * {@link authBackoffStep} only maps worker events onto kernel events and kernel
+ * outputs onto a delay range and log edge; it computes no window of its own.
+ * {@link AuthBackoffGate} is the thin, impure per-client holder the workers consult.
  */
+import * as K from './contractKernel';
 
-/** Default floor of the auth-failure backoff window. */
-export const DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS = 5_000;
-/** Default ceiling of the auth-failure backoff window (5 minutes). */
-export const DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS = 300_000;
+/** Default floor of the auth-failure backoff window (kernel `auth.backoffBaseMs`). */
+export const DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS = K.DEFAULT_AUTH_BASE_MS;
+/** Default ceiling of the auth-failure backoff window (kernel `auth.backoffCapMs`). */
+export const DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS = K.DEFAULT_AUTH_CAP_MS;
 /** Default minimum interval between "still rejected" reminder logs. */
 export const DEFAULT_AUTH_FAILURE_REMINDER_MS = 300_000;
 
@@ -36,6 +38,8 @@ export interface AuthBackoffState {
   failures: number;
   /** When the current episode's last error/reminder log was emitted. */
   lastLogAt: number | null;
+  /** The kernel auth machine state of the current episode; `null` = not rejected. */
+  kernel: K.AuthState | null;
 }
 
 export type AuthBackoffEvent =
@@ -50,7 +54,11 @@ export interface AuthBackoffDecision {
   state: AuthBackoffState;
 }
 
-export const INITIAL_AUTH_BACKOFF_STATE: AuthBackoffState = { failures: 0, lastLogAt: null };
+export const INITIAL_AUTH_BACKOFF_STATE: AuthBackoffState = {
+  failures: 0,
+  lastLogAt: null,
+  kernel: null,
+};
 
 /** HTTP statuses classified as an authentication/authorization rejection. */
 export function isAuthRejectionStatus(status: unknown): status is 401 | 403 {
@@ -68,39 +76,54 @@ function norm(n: number, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? Math.min(2_147_483_647, Math.floor(n)) : fallback;
 }
 
-/** Pure decision step. */
+/**
+ * Pure decision step: maps the worker event onto the kernel auth machine and the
+ * kernel's window onto a delay range (jitter is an opt-in on top of the kernel window).
+ */
 export function authBackoffStep(
   state: AuthBackoffState,
   event: AuthBackoffEvent,
   cfg: AuthBackoffConfig
 ): AuthBackoffDecision {
   if (event.type === 'success') {
-    if (state.failures === 0) return { delay: null, logEdge: null, state };
-    return { delay: null, logEdge: 'recover', state: INITIAL_AUTH_BACKOFF_STATE };
+    if (!state.kernel?.isRejected) return { delay: null, logEdge: null, state };
+    const r = K.authStep(state.kernel, 'requestOk', event.now);
+    return {
+      delay: null,
+      logEdge: r.output.logRecovered ? 'recover' : null,
+      state: INITIAL_AUTH_BACKOFF_STATE,
+    };
   }
-  // A floor below 1 ms would make every cap 0 and retry rejected activations in a
+  // A floor below 1 ms would make every window 0 and retry rejected activations in a
   // tight loop; fall back to the default floor instead.
   const rawMin = norm(cfg.minMs, DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS);
   const min = rawMin >= 1 ? rawMin : DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS;
   const max = Math.max(min, norm(cfg.maxMs, DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS));
-  const failures = state.failures + 1;
-  const cap = Math.min(max, min * 2 ** Math.min(failures - 1, 53));
+  let kernel =
+    state.kernel ??
+    K.makeAuthBackoff({ baseMs: min, capMs: max, reminderMs: norm(cfg.reminderMs, 0) });
+  // While rejected, the kernel's tick decides whether a reminder log is due.
+  const tick = K.authStep(kernel, 'tick', event.now);
+  kernel = tick.state;
+  const r = K.authStep(kernel, 'rejected', event.now);
+  kernel = r.state;
+  const cap = r.output.waitMs;
   const delay =
-    cfg.jitter === 'none'
-      ? { minMs: cap, maxMs: cap }
+    cfg.jitter === 'equal'
+      ? { minMs: Math.floor(cap / 2), maxMs: cap }
       : cfg.jitter === 'full'
         ? { minMs: 0, maxMs: cap }
-        : { minMs: Math.floor(cap / 2), maxMs: cap };
-  let logEdge: AuthLogEdge = null;
-  let lastLogAt = state.lastLogAt;
-  if (state.failures === 0) {
-    logEdge = 'enter';
-    lastLogAt = event.now;
-  } else if (lastLogAt === null || event.now - lastLogAt >= norm(cfg.reminderMs, 0)) {
-    logEdge = 'reminder';
-    lastLogAt = event.now;
-  }
-  return { delay, logEdge, state: { failures, lastLogAt } };
+        : { minMs: cap, maxMs: cap };
+  const logEdge: AuthLogEdge = r.output.logRejected
+    ? 'enter'
+    : tick.output.logReminder
+      ? 'reminder'
+      : null;
+  return {
+    delay,
+    logEdge,
+    state: { failures: kernel.streak, lastLogAt: kernel.lastLogMs, kernel },
+  };
 }
 
 /** Interval at which gated workers re-check the shared state while a probe is in flight. */
@@ -284,11 +307,11 @@ export function authBackoffGateFor(client: object): AuthBackoffGate {
 
 /** Worker config fields governing the auth-failure backoff (shared by both worker kinds). */
 export interface AuthFailureBackoffWorkerConfig {
-  /** Floor (ms) of the client-shared backoff after activation is rejected with 401/403. Default `5000`. */
+  /** Floor (ms) of the client-shared backoff after activation is rejected with 401/403. Default `2000`. */
   authFailureBackoffMinMs?: number;
-  /** Ceiling (ms) of the client-shared auth-failure backoff. Default `300000` (5 minutes). */
+  /** Ceiling (ms) of the client-shared auth-failure backoff. Default `60000` (1 minute). */
   authFailureBackoffMaxMs?: number;
-  /** Jitter applied to the auth-failure backoff window. Default `'equal'`. */
+  /** Jitter applied to the auth-failure backoff window. Default `'none'` (the kernel window as is). */
   authFailureBackoffJitter?: AuthBackoffJitter;
   /** Minimum interval (ms) between "credentials still rejected" reminder logs. Default `300000`. */
   authFailureReminderMs?: number;
@@ -298,7 +321,7 @@ export function resolveAuthBackoffConfig(cfg: AuthFailureBackoffWorkerConfig): A
   return {
     minMs: cfg.authFailureBackoffMinMs ?? DEFAULT_AUTH_FAILURE_BACKOFF_MIN_MS,
     maxMs: cfg.authFailureBackoffMaxMs ?? DEFAULT_AUTH_FAILURE_BACKOFF_MAX_MS,
-    jitter: cfg.authFailureBackoffJitter ?? 'equal',
+    jitter: cfg.authFailureBackoffJitter ?? 'none',
     reminderMs: cfg.authFailureReminderMs ?? DEFAULT_AUTH_FAILURE_REMINDER_MS,
   };
 }

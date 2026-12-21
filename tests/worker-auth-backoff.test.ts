@@ -11,6 +11,7 @@ import {
   cancelableProbe,
   INITIAL_AUTH_BACKOFF_STATE,
 } from '../src/runtime/authBackoff';
+import * as K from '../src/runtime/contractKernel';
 
 /**
  * Client-scoped backoff for activations rejected with 401/403
@@ -52,13 +53,36 @@ describe('authBackoffStep (pure decision)', () => {
     expect(authBackoffStep(ok.state, { type: 'success', now: 72_000 }, cfg).logEdge).toBeNull();
   });
 
+  it('every rejected window equals the kernel auth machine window (any base/cap)', () => {
+    for (const [minMs, maxMs] of [
+      [1000, 8000],
+      [2000, 60_000],
+      [3, 7],
+      [1500, 1500],
+      [700, 100_000],
+    ]) {
+      const c = { ...cfg, minMs, maxMs, jitter: 'none' as const };
+      let state = INITIAL_AUTH_BACKOFF_STATE;
+      let k = K.makeAuthBackoff({ baseMs: minMs, capMs: maxMs, reminderMs: c.reminderMs });
+      let now = 0;
+      for (let i = 0; i < 12; i++) {
+        const d = authBackoffStep(state, { type: 'rejected', now, status: 401 }, c);
+        const r = K.authStep(k, 'rejected', now);
+        k = r.state;
+        expect(d.delay).toEqual({ minMs: r.output.waitMs, maxMs: r.output.waitMs });
+        state = d.state;
+        now += r.output.waitMs;
+      }
+    }
+  });
+
   it.each([0, 0.5, -1, Number.NaN])(
     'floor %s falls back to the default so the cap is never 0',
     (minMs) => {
       const ev = { type: 'rejected' as const, now: 0, status: 401 };
       for (const jitter of ['none', 'equal'] as const) {
         const d = authBackoffStep(INITIAL_AUTH_BACKOFF_STATE, ev, { ...cfg, minMs, jitter });
-        expect(d.delay?.maxMs).toBe(5000);
+        expect(d.delay?.maxMs).toBe(2000);
         expect(d.delay?.minMs).toBeGreaterThan(0);
       }
     }
@@ -155,7 +179,7 @@ describe('job workers on one client against a 401 stub', () => {
     vi.restoreAllMocks();
   });
 
-  function setup(statusFor: (call: number) => number) {
+  function setup(statusFor: (call: number) => number, rng: () => number = () => 0) {
     let calls = 0;
     const times: number[] = [];
     const fetchMock = vi.fn(async (input: any) => {
@@ -174,7 +198,7 @@ describe('job workers on one client against a 401 stub', () => {
       config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1 },
       env: {},
       fetch: fetchMock as any,
-      random: { next: () => 0 },
+      random: { next: rng },
       log: { level: 'info', transport },
     });
     return { client, fetchMock, times, logs, calls: () => calls };
@@ -226,6 +250,40 @@ describe('job workers on one client against a 401 stub', () => {
     expect(recovered).toHaveLength(1);
     expect(JSON.stringify(rejected)).not.toMatch(/secret|password/i);
     for (const w of workers) w.stop();
+  });
+
+  it('at defaults, probe gaps follow the kernel auth window (2s doubling to 60s, no jitter)', async () => {
+    // Draw the top of any jitter range so a jittered default would show up.
+    const h = setup(
+      () => 401,
+      () => 1
+    );
+    const [w] = Array.from({ length: 1 }, () =>
+      (h.client as any).createJobWorker({
+        jobType: 'auth-defaults',
+        jobHandler: async () => 'JOB_ACTION_RECEIPT' as const,
+        maxParallelJobs: 1,
+        pollIntervalMs: 100,
+      })
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(200_000);
+    const gaps = h.times.slice(1).map((t, i) => t - h.times[i]);
+    // Expected windows replayed from the kernel itself, not hand-coded.
+    let k = K.makeAuthBackoff();
+    const expected: number[] = [];
+    let now = 0;
+    for (let i = 0; i < gaps.length; i++) {
+      const r = K.authStep(k, 'rejected', now);
+      k = r.state;
+      expected.push(r.output.waitMs);
+      now += r.output.waitMs;
+    }
+    expect(gaps.slice(0, 7)).toEqual(
+      [2000, 4000, 8000, 16000, 32000, 60000, 60000].slice(0, gaps.length)
+    );
+    expect(gaps).toEqual(expected);
+    w.stop();
   });
 
   it('recovery wakes workers sleeping in a long auth window within ~1s', async () => {
