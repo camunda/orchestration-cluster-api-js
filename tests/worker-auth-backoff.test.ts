@@ -501,6 +501,41 @@ describe('job workers on one client against a 401 stub', () => {
     expect({ state: g.state, nextProbeAt: g.nextProbeAt }).toEqual(before);
   });
 
+  // Auth backoff vs transient retries, per transient kind (5xx and network error look
+  // the same to the gate: an outcome reported with a transient retry delay).
+  for (const kind of ['5xx', 'network error'] as const) {
+    it(`a ${kind} during the auth backoff neither resets nor extends it; counters stay independent`, () => {
+      const g = new AuthBackoffGate();
+      g.adopt(cfg);
+      g.onRejected(0, 401, g.admit(0) as any, cfg, () => 0); // window [0, 1000)
+      const kernelBefore = g.state.kernel;
+      // Non-probe transient mid-window: no auth state change at all.
+      g.onOtherOutcome({ ok: true, probe: false, epoch: g.epoch } as any, {
+        now: 300,
+        retryInMs: 50,
+      });
+      expect(g.state.kernel).toEqual(kernelBefore);
+      expect(g.state.failures).toBe(1);
+      expect(g.nextProbeAt).toBe(1000);
+      expect(g.retryAt).toBe(Number.NEGATIVE_INFINITY);
+      expect(g.admit(999)).toEqual({ ok: false, waitMs: 1 }); // not shortened (no reset)
+      // The probe fails transiently: only the separate retry deadline is set; the auth
+      // streak and failure count are untouched (the transient counter lives in the worker).
+      const p = g.admit(1000) as any;
+      g.onOtherOutcome(p, { now: 1010, retryInMs: 200 });
+      expect(g.state.failures).toBe(1);
+      expect(g.state.kernel?.streak).toBe(kernelBefore?.streak);
+      expect(g.retryAt).toBe(1210);
+      // Next 401 doubles from the pre-transient window: neither reset to 1000 nor
+      // advanced twice to 4000 by the transient.
+      const p2 = g.admit(2000) as any;
+      const r = g.onRejected(2000, 401, p2, cfg, () => 0);
+      expect(r.waitMs).toBe(2000);
+      expect(r.attempt).toBe(2);
+      expect(g.retryAt).toBe(Number.NEGATIVE_INFINITY);
+    });
+  }
+
   it('the kernel decides in-window admission; transient deadline and clock rollback are held separately', () => {
     const g = new AuthBackoffGate();
     g.adopt(cfg);

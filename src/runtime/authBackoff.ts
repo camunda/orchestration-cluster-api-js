@@ -257,6 +257,14 @@ export class AuthBackoffGate {
       // An admitted probe restarts the window at admission (kernel `windowStartMs`).
       // Without jitter the kernel's returned state is stored unchanged; with jitter the
       // kernel's own (undrawn) window length is kept so its doubling is unchanged.
+      // Why this state write sits in the adapter, not the kernel: the kernel `probe`
+      // step is pure and returns the next state; storing it is the impure holder's job.
+      // The only adapter-side edits are (a) restoring the undrawn window when the opt-in
+      // jitter is set (the kernel has no sampled-interval input), and (b) `nextProbeAt`
+      // / `retryAt`, which are worker scheduling deadlines, not auth-machine state. The
+      // transient retry deadline is kept out of the kernel on purpose: a transient
+      // outcome must neither reset nor extend the auth window (traces/auth.json).
+      // Without jitter, every kernel field is exactly the kernel's own output.
       this.state = {
         ...this.state,
         kernel: this.windowMs === k.windowMs ? d.state : { ...d.state, windowMs: k.windowMs },
