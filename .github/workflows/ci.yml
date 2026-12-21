@@ -138,7 +138,7 @@ jobs:
 
       - name: Start Integration Stack
         id: start-camunda
-        uses: camunda/sdk-infra/actions/start-camunda@6050b2ffb7d3d8468c118d1ebbd12dbebd104f82 # v1
+        uses: camunda/sdk-infra/actions/start-camunda@c0ec44c298237ae6e772f696dda7987d85024906 # v1
         with:
           stack: ${{ matrix.stack }}
           docker-dir: docker
@@ -183,7 +183,7 @@ jobs:
         run: npm run test:cross-runtime
       - name: Stop Integration Stack
         if: always()
-        uses: camunda/sdk-infra/actions/stop-camunda@6050b2ffb7d3d8468c118d1ebbd12dbebd104f82 # v1
+        uses: camunda/sdk-infra/actions/stop-camunda@c0ec44c298237ae6e772f696dda7987d85024906 # v1
         with:
           stack: ${{ matrix.stack }}
           docker-dir: docker
