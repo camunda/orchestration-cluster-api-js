@@ -5502,7 +5502,7 @@ export type ElementInstanceWaitStateQuerySortRequest = {
     /**
      * The field to sort by.
      */
-    field: 'elementInstanceKey' | 'processInstanceKey' | 'rootProcessInstanceKey' | 'elementId';
+    field: 'elementInstanceKey' | 'processInstanceKey' | 'rootProcessInstanceKey' | 'elementId' | 'startDate';
     order?: SortOrderEnum;
 };
 
@@ -5917,6 +5917,12 @@ export type ElementInstanceWaitStateResult = {
      * Wait-state-specific details, resolved by waitStateType.
      */
     details: WaitStateDetails;
+    /**
+     * The date when the element instance entered this wait state. Can be null for wait
+     * states that were created before this property was introduced.
+     *
+     */
+    startDate: string | null;
 };
 
 /**
@@ -26233,7 +26239,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.2.0
-// specHash=sha256:fb2b1e548fd53976db94d6616e8c5a71f2b14bde7bf4d9421c1e3fb979f4827b
+// specHash=sha256:e8026f067e303c4ebafd5d7bdb802ae17b13ad4fa2c620090e0b2466eae2189b
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}

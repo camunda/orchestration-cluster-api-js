@@ -7952,7 +7952,7 @@ type ElementInstanceWaitStateQueryResult = SearchQueryResponse & {
 
 // @public (undocumented)
 type ElementInstanceWaitStateQuerySortRequest = {
-    field: 'elementInstanceKey' | 'processInstanceKey' | 'rootProcessInstanceKey' | 'elementId';
+    field: 'elementInstanceKey' | 'processInstanceKey' | 'rootProcessInstanceKey' | 'elementId' | 'startDate';
     order?: SortOrderEnum;
 };
 
@@ -7966,6 +7966,7 @@ type ElementInstanceWaitStateResult = {
     tenantId: TenantId;
     bpmnProcessId: string;
     details: WaitStateDetails;
+    startDate: string | null;
 };
 
 // @public

@@ -4103,7 +4103,8 @@ export const zElementInstanceWaitStateResult = /*#__PURE__*/ (() => z.object({
     bpmnProcessId: z.string().register(z.globalRegistry, {
         description: 'The BPMN process ID of the process definition associated to this element instance.'
     }),
-    details: zWaitStateDetails
+    details: zWaitStateDetails,
+    startDate: z.iso.datetime({ offset: true }).nullable()
 }).register(z.globalRegistry, {
     description: 'An element instance waiting state.'
 }))();
@@ -7005,7 +7006,8 @@ export const zElementInstanceWaitStateQuerySortRequest = /*#__PURE__*/ (() => z.
         'elementInstanceKey',
         'processInstanceKey',
         'rootProcessInstanceKey',
-        'elementId'
+        'elementId',
+        'startDate'
     ]).register(z.globalRegistry, {
         description: 'The field to sort by.'
     }),

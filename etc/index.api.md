@@ -8005,7 +8005,7 @@ export type ElementInstanceWaitStateQueryResult = SearchQueryResponse & {
 
 // @public (undocumented)
 export type ElementInstanceWaitStateQuerySortRequest = {
-    field: 'elementInstanceKey' | 'processInstanceKey' | 'rootProcessInstanceKey' | 'elementId';
+    field: 'elementInstanceKey' | 'processInstanceKey' | 'rootProcessInstanceKey' | 'elementId' | 'startDate';
     order?: SortOrderEnum;
 };
 
@@ -8019,6 +8019,7 @@ export type ElementInstanceWaitStateResult = {
     tenantId: TenantId;
     bpmnProcessId: string;
     details: WaitStateDetails;
+    startDate: string | null;
 };
 
 // @public
@@ -19678,7 +19679,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:fb2b1e548fd53976db94d6616e8c5a71f2b14bde7bf4d9421c1e3fb979f4827b";
+export const SPEC_HASH: "sha256:e8026f067e303c4ebafd5d7bdb802ae17b13ad4fa2c620090e0b2466eae2189b";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.ts
 //
