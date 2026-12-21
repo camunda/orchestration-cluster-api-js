@@ -3399,7 +3399,7 @@ export const zJobResultUserTask = /*#__PURE__*/ (() => z.object({
  * Instruction to activate a single BPMN element within an ad‑hoc sub‑process, optionally providing variables scoped to that element.
  */
 export const zJobResultActivateElement = /*#__PURE__*/ (() => z.object({
-    elementId: zElementId.optional(),
+    elementId: zElementId,
     variables: z.record(z.string(), z.unknown()).nullish()
 }).register(z.globalRegistry, {
     description: 'Instruction to activate a single BPMN element within an ad‑hoc sub‑process, optionally providing variables scoped to that element.'
@@ -4103,7 +4103,8 @@ export const zElementInstanceWaitStateResult = /*#__PURE__*/ (() => z.object({
     bpmnProcessId: z.string().register(z.globalRegistry, {
         description: 'The BPMN process ID of the process definition associated to this element instance.'
     }),
-    details: zWaitStateDetails
+    details: zWaitStateDetails,
+    startDate: z.iso.datetime({ offset: true }).nullable()
 }).register(z.globalRegistry, {
     description: 'An element instance waiting state.'
 }))();
@@ -7005,7 +7006,8 @@ export const zElementInstanceWaitStateQuerySortRequest = /*#__PURE__*/ (() => z.
         'elementInstanceKey',
         'processInstanceKey',
         'rootProcessInstanceKey',
-        'elementId'
+        'elementId',
+        'startDate'
     ]).register(z.globalRegistry, {
         description: 'The field to sort by.'
     }),

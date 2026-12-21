@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.2.0",
-  "specHash": "sha256:cfb7ef9b5a5556b9776784cd6c2812de08181618e5f51d42dd9826e80fac8599",
+  "specHash": "sha256:e8026f067e303c4ebafd5d7bdb802ae17b13ad4fa2c620090e0b2466eae2189b",
   "semanticKeys": [
     {
       "name": "AgentDefinitionKey",
@@ -32813,7 +32813,8 @@
             "elementInstanceKey",
             "processInstanceKey",
             "rootProcessInstanceKey",
-            "elementId"
+            "elementId",
+            "startDate"
           ]
         },
         "order": {
@@ -32835,6 +32836,7 @@
         "elementType",
         "processInstanceKey",
         "rootProcessInstanceKey",
+        "startDate",
         "tenantId"
       ],
       "properties": {
@@ -32898,8 +32900,20 @@
               "$ref": "#/components/schemas/WaitStateDetails"
             }
           ]
+        },
+        "startDate": {
+          "description": "The date when the element instance entered this wait state. Can be null for wait\nstates that were created before this property was introduced.\n",
+          "nullable": true,
+          "type": "string",
+          "format": "date-time"
         }
-      }
+      },
+      "x-properties-added-in-version": [
+        {
+          "propertyName": "startDate",
+          "addedInVersion": "8.11"
+        }
+      ]
     },
     "EndCursor": {
       "description": "The end cursor in a search query result set.",
@@ -35959,7 +35973,10 @@
           "description": "Variables for the element.",
           "nullable": true
         }
-      }
+      },
+      "required": [
+        "elementId"
+      ]
     },
     "JobResultAdHocSubProcess": {
       "description": "Job result details for an ad‑hoc sub‑process, including elements to activate and flags indicating completion or cancellation behavior.\n",

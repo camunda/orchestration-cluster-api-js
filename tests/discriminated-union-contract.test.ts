@@ -131,6 +131,22 @@ describe('restored unions still accept valid payloads', () => {
     expect(r.success, JSON.stringify((r as any).error?.issues)).toBe(true);
   });
 
+  it('JobResult accepts an activation with an elementId and no variables', () => {
+    const r = schemas.zJobResult.safeParse({
+      type: 'adHocSubProcess',
+      activateElements: [{ elementId: 'task-a' }],
+    });
+    expect(r.success, JSON.stringify((r as any).error?.issues)).toBe(true);
+  });
+
+  it('JobResult rejects an activation without an elementId', () => {
+    const r = schemas.zJobResult.safeParse({
+      type: 'adHocSubProcess',
+      activateElements: [{ variables: { a: 1 } }],
+    });
+    expect(r.success).toBe(false);
+  });
+
   it('JobResult rejects a userTask result that omits the discriminator', () => {
     expect(schemas.zJobResult.safeParse({ denied: true }).success).toBe(false);
   });
