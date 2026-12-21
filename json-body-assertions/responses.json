@@ -3,7 +3,7 @@
     "sourceRepo": "https://github.com/camunda/camunda",
     "commit": "local",
     "specPath": "zeebe/gateway-protocol/src/main/proto/v2/rest-api.yaml",
-    "specSha256": "3f3fc22ecc33d2c4f6e1f7b6bf41e778c5938f3a5fbff75a1271ad949cdda014"
+    "specSha256": "c4752880de796ea09d445df2bcbd50750d510353e0ffa275d75cf64ecc822b0a"
   },
   "responses": [
     {

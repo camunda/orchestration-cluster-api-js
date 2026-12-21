@@ -12794,7 +12794,7 @@ type JobResult = ({
 
 // @public
 type JobResultActivateElement = {
-    elementId?: ElementId;
+    elementId: ElementId;
     variables?: {
         [key: string]: unknown;
     } | null;

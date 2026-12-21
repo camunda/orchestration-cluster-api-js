@@ -3399,7 +3399,7 @@ export const zJobResultUserTask = /*#__PURE__*/ (() => z.object({
  * Instruction to activate a single BPMN element within an ad‑hoc sub‑process, optionally providing variables scoped to that element.
  */
 export const zJobResultActivateElement = /*#__PURE__*/ (() => z.object({
-    elementId: zElementId.optional(),
+    elementId: zElementId,
     variables: z.record(z.string(), z.unknown()).nullish()
 }).register(z.globalRegistry, {
     description: 'Instruction to activate a single BPMN element within an ad‑hoc sub‑process, optionally providing variables scoped to that element.'

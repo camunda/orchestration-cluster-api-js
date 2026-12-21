@@ -12873,7 +12873,7 @@ export type JobResult = ({
 
 // @public
 export type JobResultActivateElement = {
-    elementId?: ElementId;
+    elementId: ElementId;
     variables?: {
         [key: string]: unknown;
     } | null;
@@ -19678,7 +19678,7 @@ export type SourceElementInstruction = ({
 } & SourceElementInstanceKeyInstruction);
 
 // @public (undocumented)
-export const SPEC_HASH: "sha256:cfb7ef9b5a5556b9776784cd6c2812de08181618e5f51d42dd9826e80fac8599";
+export const SPEC_HASH: "sha256:fb2b1e548fd53976db94d6616e8c5a71f2b14bde7bf4d9421c1e3fb979f4827b";
 
 // Warning: (ae-forgotten-export) The symbol "ServerSentEventsResult" needs to be exported by the entry point index.d.ts
 //
