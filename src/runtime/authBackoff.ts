@@ -110,7 +110,11 @@ export function authBackoffStep(
     reminderMs,
   };
   // While rejected, the kernel's tick decides whether a reminder log is due.
-  const tick = K.authStep(kernel, 'tick', event.now);
+  // An injected wall clock can move backward; the kernel would read that as a wrap of
+  // its modular clock and fire the reminder at once. Clamp the tick so a rollback
+  // never counts as elapsed time (the rejection still uses the real timestamp).
+  const tickNow = kernel.isRejected && event.now < kernel.lastLogMs ? kernel.lastLogMs : event.now;
+  const tick = K.authStep(kernel, 'tick', tickNow);
   kernel = tick.state;
   const r = K.authStep(kernel, 'rejected', event.now);
   kernel = r.state;
@@ -132,7 +136,8 @@ export function authBackoffStep(
   return {
     delay,
     logEdge,
-    state: { failures: kernel.streak, lastLogAt: kernel.lastLogMs, kernel },
+    // The kernel streak saturates; keep the diagnostic attempt count exact.
+    state: { failures: state.failures + 1, lastLogAt: kernel.lastLogMs, kernel },
   };
 }
 

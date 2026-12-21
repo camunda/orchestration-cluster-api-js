@@ -30,6 +30,33 @@ const json = (status: number, body: unknown) =>
 const cfg: AuthBackoffConfig = { minMs: 1000, maxMs: 8000, jitter: 'none', reminderMs: 60_000 };
 
 describe('authBackoffStep (pure decision)', () => {
+  it('does not fire a reminder when the clock moves backward', () => {
+    const c = { ...cfg, reminderMs: 300_000 };
+    const first = authBackoffStep(
+      INITIAL_AUTH_BACKOFF_STATE,
+      { type: 'rejected', now: 1_000_000, status: 401 },
+      c
+    );
+    for (const back of [1, 1_000, 999_999]) {
+      const d = authBackoffStep(
+        first.state,
+        { type: 'rejected', now: 1_000_000 - back, status: 401 },
+        c
+      );
+      expect(d.logEdge).toBeNull();
+    }
+    const due = authBackoffStep(first.state, { type: 'rejected', now: 1_300_000, status: 401 }, c);
+    expect(due.logEdge).toBe('reminder');
+  });
+
+  it('keeps counting attempts past the kernel streak saturation', () => {
+    let state = INITIAL_AUTH_BACKOFF_STATE;
+    for (let i = 0; i < 150; i++) {
+      state = authBackoffStep(state, { type: 'rejected', now: i * 10_000, status: 401 }, cfg).state;
+    }
+    expect(state.failures).toBe(150);
+  });
+
   it('grows to the ceiling, logs enter once then reminders, recovers on success', () => {
     let state = INITIAL_AUTH_BACKOFF_STATE;
     const caps: number[] = [];
