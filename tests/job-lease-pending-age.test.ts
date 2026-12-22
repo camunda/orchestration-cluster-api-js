@@ -121,3 +121,44 @@ describe('JobLeaseRegistry pending invalidation lifetime', () => {
     });
   });
 });
+
+describe('review round 3 (issue #1098)', () => {
+  it('a confirmed-removed key retires despite records without a deadline (default limits)', () => {
+    let now = 0;
+    const reg = new JobLeaseRegistry({ now: () => now });
+    const a = reg.beginActivation('t');
+    reg.register({ jobKey: 'k', type: 't' }, a);
+    reg.endActivation(a, 'ok');
+    reg.endUpdate(reg.beginUpdate('k'), 'unknown');
+    expect(reg.stats().pending).toBe(1);
+    reg.confirmRemoved('k');
+    expect(reg.stats().pending).toBe(0);
+    now += 1;
+  });
+
+  it('a confirmed-removed key still waits for an outstanding activation', () => {
+    const reg = new JobLeaseRegistry({ now: () => 0 });
+    const a = reg.beginActivation('t');
+    reg.endUpdate(reg.beginUpdate('k'), 'unknown');
+    reg.confirmRemoved('k');
+    expect(reg.stats().pending).toBe(1);
+    reg.endActivation(a, 'ok');
+    expect(reg.stats().pending).toBe(0);
+  });
+
+  it('client option jobLeaseMaxPendingAgeMs reaches the registry; invalid values throw', async () => {
+    const { createCamundaClient } = await import('../src');
+    const mk = (v?: number) =>
+      createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'http://a.example.com',
+          CAMUNDA_AUTH_STRATEGY: 'NONE',
+        } as any,
+        env: {},
+        jobLeaseMaxPendingAgeMs: v,
+      }) as any;
+    expect(mk()._leaseRegistry._limits.maxPendingAgeMs).toBe(Number.POSITIVE_INFINITY);
+    expect(mk(5000)._leaseRegistry._limits.maxPendingAgeMs).toBe(5000);
+    for (const bad of [0, -1, Number.NaN]) expect(() => mk(bad)).toThrow(TypeError);
+  });
+});

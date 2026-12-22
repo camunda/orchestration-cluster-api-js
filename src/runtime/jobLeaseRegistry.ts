@@ -736,7 +736,8 @@ export class JobLeaseRegistry {
     const aged = p.settledAtMs !== undefined && now - p.settledAtMs >= this._limits.maxPendingAgeMs;
     if (p.uncertain && !aged) return;
     const header = this._headers.get(key);
-    if (header) {
+    // A confirmed-removed job cannot be affected by the update, whatever its records' deadlines.
+    if (header && !p.removed) {
       for (const r of header.records) {
         if (r.requestSeq <= p.lastSettledSeq) {
           if (r.deadlineMs === undefined ? !aged : r.deadlineMs > now) return;
@@ -930,7 +931,11 @@ export class JobLeaseRegistry {
     // Revisit pending invalidations: time-based retirement (record deadlines, maxPendingAgeMs)
     // has no other trigger, and a stuck entry would keep the overflow barrier up.
     if (this._pending.size > 0) {
-      for (const key of [...this._pending.keys()]) this._tryRetire(key);
+      for (const key of [...this._pending.keys()]) {
+        // Parked keys wait on an outstanding activation; endActivation() revisits them.
+        if (this._retireOnSettle.has(key)) continue;
+        this._tryRetire(key);
+      }
     }
     this._maybeClearOverflow();
     for (const r of [...this._recordOrder]) {

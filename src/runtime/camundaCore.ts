@@ -142,6 +142,15 @@ export interface CamundaOptions {
    */
   jobCommandRetry?: Partial<JobCommandRetryConfig>;
   /**
+   * Maximum age (ms) of a pending lease invalidation that cannot otherwise retire (an
+   * unknown-outcome `updateJob` on a job never confirmed removed). After this long the entry
+   * retires so the registry's `overflow` barrier can clear. **Opt-in; disabled by default**
+   * (`Infinity`). Residual risk when enabled: an unknown-outcome update processed by the
+   * server after the entry aged out can shorten the lease of a later activation that is no
+   * longer retry-fenced. Must be a positive number (or `Infinity`).
+   */
+  jobLeaseMaxPendingAgeMs?: number;
+  /**
    * Retry initiating calls (`createProcessInstance`, `createDeployment`, `publishMessage`,
    * `broadcastSignal`) on HTTP 429/503 with the normal HTTP retry backoff and budget
    * (`CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE`; wins over `config` and the environment).
@@ -406,6 +415,7 @@ export class CamundaCore {
    * @internal
    */
   _leaseRegistry!: JobLeaseRegistry;
+  private _jobLeaseMaxPendingAgeMs: number | undefined;
   private _leaseAddress?: string;
   /** Support logger (Node-only; no-op in browser). */
   protected _supportLogger: SupportLogger = new (class implements SupportLogger {
@@ -526,6 +536,15 @@ export class CamundaCore {
       env: opts.env,
     });
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
+    if (opts.jobLeaseMaxPendingAgeMs !== undefined) {
+      const v = opts.jobLeaseMaxPendingAgeMs;
+      if (typeof v !== 'number' || Number.isNaN(v) || v <= 0) {
+        throw new TypeError(
+          `jobLeaseMaxPendingAgeMs must be a positive number or Infinity, got ${String(v)}`
+        );
+      }
+      this._jobLeaseMaxPendingAgeMs = v;
+    }
     this._resetLeaseRegistryIfAddressChanged();
     // Initialize per-client logger
     this._log = createLogger({
@@ -893,6 +912,10 @@ export class CamundaCore {
     this._leaseAddress = addr;
     this._leaseRegistry = new JobLeaseRegistry({
       now: () => this._clock.now(),
+      limits:
+        this._jobLeaseMaxPendingAgeMs === undefined
+          ? undefined
+          : { maxPendingAgeMs: this._jobLeaseMaxPendingAgeMs },
       // The send-gate watchdog runs on the client's (injectable) clock.
       schedule: (ms, fn) => deadlineScheduler(this._clock)(ms, fn),
       onGateExpired: (jobKey, jobType, reason) =>

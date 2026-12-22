@@ -3896,6 +3896,7 @@ export interface CamundaOptions {
     fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "JobCommandRetryConfig" needs to be exported by the entry point index.d.ts
     jobCommandRetry?: Partial<JobCommandRetryConfig>;
+    jobLeaseMaxPendingAgeMs?: number;
     // (undocumented)
     log?: {
         level?: LogLevel;
@@ -12732,6 +12733,7 @@ interface JobLeaseRegistryLimits {
     maxHeaders: number;
     maxLostTypes: number;
     maxPending: number;
+    maxPendingAgeMs: number;
     maxRecords: number;
     maxRecordsPerKey: number;
     maxTombstones: number;
