@@ -314,7 +314,8 @@ describe('job workers on one client against a 401 stub', () => {
     const logs: Array<{ level: string; args: any[] }> = [];
     const transport = (e: any) => logs.push({ level: e.level, args: e.args });
     const client = createCamundaClient({
-      config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1 },
+      // No transport pool: its real-time reuse yield (#1158) is outside this test's fake clock.
+      config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1, CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 0 },
       env: {},
       fetch: fetchMock as any,
       random: { next: rng },

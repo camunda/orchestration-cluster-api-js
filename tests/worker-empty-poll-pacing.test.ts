@@ -42,7 +42,8 @@ function makeClient(handler: (url: string) => Response) {
     return handler(url);
   });
   const client = createCamundaClient({
-    config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1 },
+    // No transport pool: its real-time reuse yield (#1158) is outside this test's fake clock.
+    config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1, CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 0 },
     env: {},
     fetch: fetchMock as any,
   });
