@@ -188,6 +188,9 @@ describe('activation error backoff is floored at pollIntervalMs', () => {
                 threadPoolSize: 1,
               } as any);
         try {
+          // Threaded workers gate the first poll on pool initialisation; await it
+          // so the timer loop below never races loadWorkerThreads().
+          if (kind === 'ThreadedJobWorker') await (worker as any).ready;
           for (let i = 0; i < 20 && fetchMock.mock.calls.length === 0; i++) {
             await vi.advanceTimersByTimeAsync(0);
           }
