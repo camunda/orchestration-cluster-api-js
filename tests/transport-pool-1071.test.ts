@@ -349,6 +349,25 @@ describe('#1071 review: permit lifetime, send boundary, errors and OAuth', () =>
     expect(pool.snapshot().inFlight).toBe(0);
   });
 
+  it('releases the permit when an unread body fails or aborts after the headers', async () => {
+    for (const err of [new TypeError('socket reset'), new DOMException('aborted', 'AbortError')]) {
+      const pool = new TransportPool({ cap: 1, overflow: 'failFast', maxWaitMs: 0 });
+      let ctl!: ReadableStreamDefaultController<Uint8Array>;
+      const f = pool.wrapFetch(
+        async () =>
+          new Response(new ReadableStream<Uint8Array>({ start: (c) => (ctl = c) }), {
+            status: 200,
+          })
+      );
+      const res = await f('http://example.com/a');
+      expect(pool.snapshot().inFlight).toBe(1);
+      ctl.error(err); // the body is never read
+      await until(() => pool.snapshot().inFlight === 0);
+      expect(res.bodyUsed).toBe(false);
+      await expect(res.text()).rejects.toBeDefined();
+    }
+  });
+
   it('rechecks the send guard after admission: a retry whose lease expired while queued is not sent', async () => {
     const { installSendTracking, setSendGuard, trackSend, wasSignalSent } = await import(
       '../src/runtime/sendTracking'
