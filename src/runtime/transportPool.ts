@@ -289,7 +289,11 @@ export class TransportPool {
     // While the source is being cancelled its socket may still be busy: only the settled
     // cancellation releases the permit, never the closed/read paths racing it.
     let cancelling = false;
+    // One cancellation per body: a later caller (e.g. the collect finalizer racing a pending
+    // body.cancel()) must wait on the first, whose settlement is what frees the socket.
+    let cancellation: Promise<void> | undefined;
     const cancelThenRelease = (reason?: unknown): Promise<void> => {
+      if (cancellation) return cancellation;
       cancelling = true;
       let p: Promise<void>;
       try {
@@ -297,13 +301,14 @@ export class TransportPool {
       } catch (e) {
         p = Promise.reject(e);
       }
-      return p.then(
+      cancellation = p.then(
         () => release(false),
         (e) => {
           release(false);
           throw e;
         }
       );
+      return cancellation;
     };
     reader.closed.then(
       () => {
