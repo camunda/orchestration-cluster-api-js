@@ -44,14 +44,12 @@ const EXPECTED_FILES = [
   'rpc_gate.json',
   'settle.json',
   'slots.json',
+  'transport_pool.json',
 ];
 
 // Reviewed exceptions: vendored trace files with no adapter yet. Each links the issue that
 // tracks porting its machine. Every vendored file is either replayed or listed here.
-const EXEMPT_FILES: Record<string, string> = {
-  'transport_pool.json':
-    'connection pooling is delegated to the platform fetch agent (https://github.com/camunda/orchestration-cluster-api-js/issues/1071)',
-};
+const EXEMPT_FILES: Record<string, string> = {};
 
 /** One machine adapter: build from `initial`, apply an event, project the state. */
 interface Machine<S> {
@@ -593,7 +591,53 @@ function replayDefaultsCase(c: DefaultsCase): void {
   expect(read(env), c.name).toEqual(c.expect.value);
 }
 
+const transportPool: Machine<K.TransportPoolState> = {
+  make: (i) =>
+    i.sizing === 'boundedToPool'
+      ? K.makeBoundedTransportPool({
+          connections: i.connections,
+          streamsPerConnection: i.streamsPerConnection,
+          cap: i.cap,
+          overflow: i.overflow,
+          maxWaitMs: i.maxWaitMs,
+        })
+      : K.makeTransportPool({
+          cap: i.cap,
+          streamsPerConnection: i.streamsPerConnection,
+          overflow: i.overflow,
+          maxWaitMs: i.maxWaitMs,
+        }),
+  apply(s, e) {
+    switch (e.type) {
+      case 'acquire': {
+        const r = K.poolAcquire(s, e.waitedMs);
+        return {
+          state: r.state,
+          output: { admission: r.admission, newConnection: r.newConnection },
+        };
+      }
+      case 'release':
+        return { state: K.poolRelease(s, e.onClosedConnection), output: {} };
+      case 'connectionClosed':
+        return { state: K.poolConnectionClosed(s, e.callsOnConnection), output: {} };
+      case 'timing':
+        return {
+          state: s,
+          output: { ...K.splitTiming(e.admittedAtMs, e.sentAtMs, e.respondedAtMs) },
+        };
+      default:
+        return unknownEvent('transportPool', e.type);
+    }
+  },
+  project: (s) => ({
+    ...s,
+    wireCapacity: K.wireCapacity(s.connections, s.streamsPerConnection),
+    idleStreams: K.idleStreams(s),
+  }),
+};
+
 const MACHINES: Record<string, Machine<any>> = {
+  'transport_pool.json': transportPool,
   'slots.json': slots,
   'backpressure.json': backpressure,
   'rpc_gate.json': rpcGate,

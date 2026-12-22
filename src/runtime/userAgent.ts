@@ -1,3 +1,4 @@
+import { aliasRequest } from './sendTracking';
 import { packageVersion } from './version';
 import { node } from '#platform';
 
@@ -51,7 +52,9 @@ export function withUserAgent(
     if (!init?.headers && typeof Request !== 'undefined' && input instanceof Request) {
       const headers = new Headers(input.headers);
       headers.set(name, value);
-      return fetchImpl(new Request(input, { headers }), init);
+      const copy = new Request(input, { headers });
+      aliasRequest(input, copy);
+      return fetchImpl(copy, init);
     }
     const headers = new Headers(init?.headers);
     headers.set(name, value);

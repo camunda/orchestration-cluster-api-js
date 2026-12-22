@@ -23,6 +23,8 @@ const attemptedSignals = new WeakSet<object>();
 // Caller signals for which some earlier attempt had an unknown outcome (5xx other than 503,
 // or a transport error after send). A later attempt proven not applied does not clear it.
 const uncertainSignals = new WeakSet<object>();
+// Caller signal -> HTTP status of its latest answered attempt (headers received).
+const lastStatus = new WeakMap<object, number>();
 // Caller signal -> a check run immediately before a retry reaches the transport (after every
 // request interceptor, including authentication). A non-undefined result is thrown instead
 // of sending, so a job-command retry cannot cross its lease cutoff while interceptors wait.
@@ -30,6 +32,8 @@ const sendGuards = new WeakMap<object, (resend?: boolean) => Error | undefined>(
 // Requests re-sent inside one attempt by a fetch wrapper (the 401 retry). Their guard runs
 // as for a retry, so they cannot cross the lease cutoff or bypass the activation gate.
 const resendRequests = new WeakSet<object>();
+// Requests answered with a response proving they were not applied (a 401 before its resend).
+const answeredRequests = new WeakSet<object>();
 
 /** Mark `req` as an in-attempt resend of an earlier request. @internal */
 export function markResend(req: unknown): void {
@@ -73,6 +77,56 @@ export function isTransportAbort(err: unknown): boolean {
 
 // Errors a send guard returned. The request they reject never reached the transport.
 const guardRejections = new WeakSet<object>();
+// Request copies made below the tracked fetch (e.g. withUserAgent's header clone) -> the
+// request the tracked fetch was called with, so the send markers and guard follow the copy.
+const requestOrigins = new WeakMap<object, object>();
+
+/**
+ * Record that `copy` is a clone of `original` made on its way to the transport, so the
+ * caller's signal, send guard and send markers keep applying to it.
+ * @internal
+ */
+export function aliasRequest(original: unknown, copy: unknown): void {
+  if (!original || typeof original !== 'object' || !copy || typeof copy !== 'object') return;
+  const root = requestOrigins.get(original) ?? original;
+  requestOrigins.set(copy, root);
+  const sig = requestSignals.get(original);
+  if (sig) requestSignals.set(copy, sig);
+  // A clone of a resend is still a resend: the guard run on the copy (e.g. after pool
+  // admission) must apply the resend rules, not the first-attempt ones.
+  if (resendRequests.has(original)) resendRequests.add(copy);
+}
+
+/**
+ * Mark an error as raised before the request reached the transport by a layer below the
+ * tracked fetch (e.g. transport-pool admission rejected it or it was cancelled while queued):
+ * the tracked fetch then clears the send markers it set for this attempt.
+ * @internal
+ */
+export function markUnsent(err: unknown): void {
+  if (err && typeof err === 'object') {
+    guardRejections.add(err);
+    preSendErrors.add(err);
+  }
+}
+
+/**
+ * Withdraw this attempt's "sent" markers while a layer below the tracked fetch holds the
+ * request back (transport-pool admission). Returns a function that restores them once the
+ * request is actually dispatched. Uncertainty from earlier attempts is kept.
+ * @internal
+ */
+export function deferSend(input: unknown): () => void {
+  if (!input || typeof input !== 'object') return () => {};
+  const root = requestOrigins.get(input) ?? input;
+  const sig = requestSignals.get(input) ?? requestSignals.get(root);
+  const hadRequest = sentRequests.delete(root);
+  const hadSignal = sig ? sentSignals.delete(sig) : false;
+  return () => {
+    if (hadRequest) sentRequests.add(root);
+    if (hadSignal && sig) sentSignals.add(sig);
+  };
+}
 
 function runGuard(callerSignal: object | undefined, input?: unknown): Error | undefined {
   const resend = !!input && typeof input === 'object' && resendRequests.has(input);
@@ -146,6 +200,7 @@ export function inheritRequestSignal(from: unknown, to: unknown): void {
  * @internal
  */
 export function markAnswered(req: unknown): void {
+  if (req && typeof req === 'object') answeredRequests.add(req);
   const s = req && typeof req === 'object' ? requestSignals.get(req) : undefined;
   if (s) sentSignals.delete(s);
 }
@@ -170,6 +225,19 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
     if (guardErr) {
       markPreSend(guardErr);
       return Promise.reject(guardErr);
+    }
+    // An earlier attempt still marked sent was answered (headers arrived, not 429/503) but is
+    // being retried, e.g. its body failed to read: it may have been applied. Keep that as
+    // uncertainty, so withdrawing this attempt's markers while it is queued (deferSend) does
+    // not make a cancel look not-applied.
+    // A 4xx answer (e.g. a 401 retried after a token refresh) was rejected: not uncertain.
+    if (
+      callerSignal &&
+      attemptedSignals.has(callerSignal) &&
+      sentSignals.has(callerSignal) &&
+      (lastStatus.get(callerSignal) ?? 0) < 400
+    ) {
+      uncertainSignals.add(callerSignal);
     }
     if (callerSignal) attemptedSignals.add(callerSignal);
     let signal: object | undefined;
@@ -207,6 +275,7 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
     const s = signal;
     return call().then(
       (res) => {
+        if (res && typeof res.status === 'number') lastStatus.set(s, res.status);
         if (res && (res.status === 429 || res.status === 503)) sentSignals.delete(s);
         else if (res && res.status >= 500) uncertainSignals.add(s);
         return res;
@@ -289,7 +358,12 @@ export function installSendTracking(client: any): void {
       // A transport failure proven pre-send (ECONNREFUSED, ENOTFOUND, ...) never reached the
       // broker, unless an earlier attempt of the same call already had an unknown outcome.
       const sig = requestSignals.get(request);
-      if (!isRequestNotSentError(error) || (sig !== undefined && uncertainSignals.has(sig))) {
+      const earlierUncertain = sig !== undefined && uncertainSignals.has(sig);
+      // The request was answered as not applied (401) and this error was raised before its
+      // resend reached the transport (pool admission, lease guard, refresh failure): no
+      // attempt of this call may have been applied, unless an earlier one was uncertain.
+      const answeredThenUnsent = answeredRequests.has(request) && chainHas(preSendErrors, error);
+      if ((!isRequestNotSentError(error) && !answeredThenUnsent) || earlierUncertain) {
         sentErrors.add(error);
       }
     }

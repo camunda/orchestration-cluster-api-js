@@ -3703,6 +3703,8 @@ interface CamundaConfig {
     httpPool: {
         keepAliveTimeoutMs: number;
         maxConnections: number;
+        overflow?: 'BLOCK' | 'FAIL_FAST';
+        maxWaitMs?: number;
     };
     // (undocumented)
     httpRetry: {
@@ -16249,9 +16251,20 @@ const SCHEMA: {
         readonly default: 45000;
     };
     readonly CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: {
-        readonly desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. 0 or a negative value removes the limit.";
+        readonly desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. It is also the cap on REST calls in flight: the SDK admits at most this many at once, so no call waits in the HTTP library's own queue (see CAMUNDA_SDK_HTTP_POOL_OVERFLOW). 0 or a negative value removes the limit.";
         readonly type: "signedInt";
         readonly default: 100;
+    };
+    readonly CAMUNDA_SDK_HTTP_POOL_OVERFLOW: {
+        readonly type: "enum";
+        readonly choices: readonly ["BLOCK", "FAIL_FAST"];
+        readonly default: "BLOCK";
+        readonly doc: "Node only: what a REST call does when CAMUNDA_SDK_HTTP_MAX_CONNECTIONS calls are already in flight on the client. BLOCK (default): wait in the SDK for a free connection, up to CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS, then fail. FAIL_FAST: fail at once. The call is never queued inside the HTTP library.";
+    };
+    readonly CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS: {
+        readonly type: "int";
+        readonly default: 600000;
+        readonly doc: "Node only: with CAMUNDA_SDK_HTTP_POOL_OVERFLOW=BLOCK, how long (ms) a REST call waits for a free connection before it fails. 0 fails at once, like FAIL_FAST. Capped at 600000.";
     };
     readonly CAMUNDA_TOKEN_AUDIENCE: {
         readonly type: "string";

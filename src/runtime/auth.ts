@@ -10,6 +10,7 @@ import type {
   TelemetryAuthSuccessEvent,
   TelemetryHooks,
 } from './telemetry';
+import { isAdmittedFetch, observeDispatcher, TransportPool } from './transportPool';
 import type { AuthHeadersHookContext } from './unauthorizedRetry';
 import type { CamundaConfig } from './unifiedConfiguration';
 import { userAgentHeaders } from './userAgent';
@@ -59,6 +60,8 @@ export interface AuthTokenCacheEntry {
 class TokenRequestError extends Error {
   code?: string;
   status?: number;
+  /** Set when the failure must not be retried (e.g. transport-pool admission rejected it). */
+  nonRetryable?: true;
   /** Sanitized inner errors of an `AggregateError`. */
   errors?: Array<TokenRequestError | CamundaAuthError>;
   declare cause?: unknown;
@@ -146,6 +149,7 @@ function sanitizeTokenRequestError(
   let inner: unknown[] | undefined;
   let rawCause: unknown;
   let hasCause = false;
+  let nonRetryable = false;
   if (raw) {
     // Every access to a foreign object (including `instanceof`, which runs a Proxy's
     // getPrototypeOf trap) happens inside this try, so a hostile error cannot escape.
@@ -158,6 +162,7 @@ function sanitizeTokenRequestError(
       code = pick(rawCode) ?? (typeof rawCode === 'number' ? String(rawCode) : undefined);
       const st = raw.status ?? raw.statusCode ?? raw.response?.status;
       if (typeof st === 'number' && Number.isInteger(st)) status = st;
+      nonRetryable = raw.nonRetryable === true;
       const rawMessage: unknown = isErr ? raw.message : undefined;
       message = typeof rawMessage === 'string' ? rawMessage : 'non-Error value thrown';
       if (isErr && depth < 3) {
@@ -186,6 +191,7 @@ function sanitizeTokenRequestError(
   if (code !== undefined) code = redact(code);
   if (message.length > 500) message = `${message.slice(0, 500)}…`;
   const out = new TokenRequestError(name, message, code, status);
+  if (nonRetryable) out.nonRetryable = true;
   // Never reuse `own` for nested errors: an inner error is foreign even if it is ours.
   const nested = new WeakSet<object>();
   if (inner) {
@@ -195,6 +201,18 @@ function sanitizeTokenRequestError(
   }
   if (hasCause) out.cause = sanitizeTokenRequestError(rawCause, redact, nested, depth + 1);
   return out;
+}
+
+/** True when the error or a (sanitized) cause is marked non-retryable. */
+function isNonRetryableChain(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (cur.nonRetryable === true) return true;
+    seen.add(cur);
+    cur = cur.cause;
+  }
+  return false;
 }
 
 type HeadersHook = (
@@ -589,7 +607,9 @@ class OAuthManager {
         // Value-based: the secret, the id:secret pair (Basic client auth) and any cached token.
         lastErr = sanitizeTokenRequestError(e, tRedact, own);
         attempt++;
-        if (attempt >= max) break;
+        // A non-retryable failure (FAIL_FAST pool rejection, BLOCK wait expired) stops here:
+        // retrying after a backoff would defeat FAIL_FAST and extend a bounded wait.
+        if (attempt >= max || isNonRetryableChain(lastErr)) break;
         const delay = base * 2 ** (attempt - 1);
         const jitter = delay * 0.2 * (this.random.next() - 0.5); // +/-10%
         const sleep = delay + jitter;
@@ -629,7 +649,7 @@ class OAuthManager {
     }
     throw new CamundaAuthError(
       CamundaAuthErrorCode.TOKEN_FETCH_FAILED,
-      `Failed to fetch token after ${max} attempts: ${lastErr?.message || 'error'}`,
+      `Failed to fetch token after ${attempt} attempt${attempt === 1 ? '' : 's'}: ${lastErr?.message || 'error'}`,
       lastErr
     );
   }
@@ -779,6 +799,8 @@ export interface MtlsMaterial {
 const mtlsMaterials = new WeakMap<object, MtlsMaterial | null>();
 /** One dispatcher per configuration, shared by the REST client, workers and the OAuth manager. */
 const httpDispatchers = new WeakMap<object, object | null>();
+/** The kernel transport pool admitting the calls of each dispatcher (issue #1071). */
+const transportPools = new WeakMap<object, TransportPool>();
 
 /**
  * Returns the configured mTLS / custom-CA material (inline PEM wins over a path), or
@@ -851,6 +873,7 @@ function sameTransportSettings(a: CamundaConfig, b: CamundaConfig): boolean {
   const pb = b.httpPool;
   if (pa?.keepAliveTimeoutMs !== pb?.keepAliveTimeoutMs) return false;
   if (pa?.maxConnections !== pb?.maxConnections) return false;
+  if (pa?.overflow !== pb?.overflow || pa?.maxWaitMs !== pb?.maxWaitMs) return false;
   const ma = a.mtls;
   const mb = b.mtls;
   if (!ma || !mb) return !ma && !mb;
@@ -916,12 +939,26 @@ export function getHttpDispatcher(cfg: CamundaConfig, logger?: Logger): object |
   const pool = cfg.httpPool;
   const keepAlive = pool?.keepAliveTimeoutMs;
   const max = pool?.maxConnections;
+  // The kernel's transport pool admits every call and sizes the connection pool from the
+  // in-flight cap (issue #1071). 0 or negative: no cap, no admission (undici's default pool).
+  const admission =
+    typeof max === 'number' && max > 0
+      ? new TransportPool({
+          cap: max,
+          overflow: pool?.overflow === 'FAIL_FAST' ? 'failFast' : 'block',
+          maxWaitMs: typeof pool?.maxWaitMs === 'number' ? pool.maxWaitMs : 600_000,
+          logger,
+        })
+      : undefined;
   try {
     dispatcher = node.createDispatcher(material ? { ...material } : undefined, {
       keepAliveTimeoutMs: typeof keepAlive === 'number' && keepAlive > 0 ? keepAlive : 45_000,
-      // 0 or negative: no limit (undici's default).
-      connections: typeof max === 'number' && max > 0 ? max : null,
+      connections: admission ? admission.connections : null,
     });
+    if (dispatcher && admission) {
+      transportPools.set(dispatcher, admission);
+      observeDispatcher(admission, dispatcher);
+    }
   } catch (e) {
     if (material) logMtlsFailure(cfg, e, logger);
     else logger?.warn('Failed to create HTTP connection pool – using the default dispatcher');
@@ -1025,8 +1062,11 @@ export function withHttpDispatcher<F extends FetchLike | undefined>(
   const dispatcher = getHttpDispatcher(cfg, logger);
   if (!dispatcher) return base as any;
   const f: FetchLike = base ?? ((i, init) => fetch(i, init));
-  return ((input: RequestInfo, init?: RequestInit) =>
-    f(input, { ...(init || {}), dispatcher } as RequestInit)) as any;
+  const send: FetchLike = (input, init) => f(input, { ...(init || {}), dispatcher } as RequestInit);
+  const admission = transportPools.get(dispatcher);
+  // A caller's fetch usually wraps the platform fetch with this dispatcher, so it has the same
+  // undici socket reuse race: keep the yield for it too (#1158).
+  return (admission ? admission.wrapFetch(send) : send) as any;
 }
 
 export function createAuthFacade(
@@ -1083,7 +1123,11 @@ export function createAuthFacade(
   const fetcher = (input: RequestInfo, init?: RequestInit) =>
     opts?.fetch ? opts.fetch(input, init) : fetch(input, init);
   // Shared pool + mTLS / custom CA: applied as an undici dispatcher (issues #836, #1037).
-  const withAgent = withHttpDispatcher(cfg, fetcher, authLogger);
+  // A client's own fetch already admits each call and applies the dispatcher: wrapping it
+  // again would take a second permit for one token request (deadlock at a cap of 1).
+  const withAgent = isAdmittedFetch(opts?.fetch)
+    ? fetcher
+    : withHttpDispatcher(cfg, fetcher, authLogger);
   const facade: AuthFacade = {
     async getAuthHeaders(context?: AuthHeadersHookContext) {
       const h: Record<string, string> = {};

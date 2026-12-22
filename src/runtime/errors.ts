@@ -51,6 +51,14 @@ export interface AuthSdkError extends Error {
 
 export interface NetworkSdkError extends Error {
   cause?: unknown;
+  /**
+   * Transport-level discriminator, when the failure carried one. `'TRANSPORT_POOL_EXHAUSTED'`:
+   * the REST call was not admitted (CAMUNDA_SDK_HTTP_MAX_CONNECTIONS reached under FAIL_FAST,
+   * or CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS expired); it was not sent.
+   */
+  code?: string;
+  /** `true` when retrying the same call cannot help (e.g. TRANSPORT_POOL_EXHAUSTED). */
+  nonRetryable?: boolean;
   name: 'NetworkSdkError';
 }
 
@@ -244,6 +252,12 @@ function isInvalidRequestMessage(message: unknown): boolean {
   return false;
 }
 
+// Keep a transport-level discriminator (e.g. TRANSPORT_POOL_EXHAUSTED) on the SDK error.
+function copyNetworkCode(target: NetworkSdkError, e: any): void {
+  if (typeof e?.code === 'string') target.code = e.code;
+  if (e?.nonRetryable === true) target.nonRetryable = true;
+}
+
 export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError {
   if (isSdkError(err)) {
     if ((err as any)[DEFERRED_STACK]) captureDeferredStack(err as Error);
@@ -320,12 +334,14 @@ export function normalizeError(err: unknown, ctx?: { opId?: string }): SdkError 
     const nErr = new Error(e.message || 'Network error') as NetworkSdkError;
     nErr.name = 'NetworkSdkError';
     nErr.cause = e;
+    copyNetworkCode(nErr, e);
     if (e.stack) nErr.stack = e.stack;
     return nErr;
   }
   const unk = new Error(e?.message || 'Unknown error') as NetworkSdkError;
   unk.name = 'NetworkSdkError';
   unk.cause = e;
+  copyNetworkCode(unk, e);
   if (e.stack) unk.stack = e.stack;
   return unk;
 }

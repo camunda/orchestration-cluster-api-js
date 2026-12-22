@@ -36,9 +36,20 @@ export const SCHEMA = {
     default: 45000,
   },
   CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: {
-    desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. 0 or a negative value removes the limit.",
+    desc: "Node only: maximum number of HTTP connections per origin in the client's shared undici Agent. Shared by every worker and by token fetches of the client. It is also the cap on REST calls in flight: the SDK admits at most this many at once, so no call waits in the HTTP library's own queue (see CAMUNDA_SDK_HTTP_POOL_OVERFLOW). 0 or a negative value removes the limit.",
     type: 'signedInt',
     default: 100,
+  },
+  CAMUNDA_SDK_HTTP_POOL_OVERFLOW: {
+    type: 'enum',
+    choices: ['BLOCK', 'FAIL_FAST'] as const,
+    default: 'BLOCK',
+    doc: 'Node only: what a REST call does when CAMUNDA_SDK_HTTP_MAX_CONNECTIONS calls are already in flight on the client. BLOCK (default): wait in the SDK for a free connection, up to CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS, then fail. FAIL_FAST: fail at once. The call is never queued inside the HTTP library.',
+  },
+  CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS: {
+    type: 'int',
+    default: 600000,
+    doc: 'Node only: with CAMUNDA_SDK_HTTP_POOL_OVERFLOW=BLOCK, how long (ms) a REST call waits for a free connection before it fails. 0 fails at once, like FAIL_FAST. Capped at 600000.',
   },
   CAMUNDA_TOKEN_AUDIENCE: {
     type: 'string',

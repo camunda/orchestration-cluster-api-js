@@ -98,8 +98,10 @@ const HEAVY = {
   // Builds the full effect client from a Config-resolved configuration (#469).
   './effect layerFromConfig': CLIENT_BUDGET,
   // Resolves every SCHEMA key through Effect `Config`, so it carries the full config
-  // schema table: measured ~11.7 KB on introduction (#469).
-  // Raised to 18 KB for the three initiation limiter keys (#1072): measured 16,986 B.
+  // schema table: measured ~11.7 KB on introduction (#469); ~16.4 KB (16,781 B) once the
+  // transport pool overflow / max-wait keys were added (#1071).
+  // Raised for the three initiation limiter keys (#1072): measured 16,986 B on its own.
+  // 18 KB: both combined (#1071 merged with #1072): measured 17,721 B.
   './effect camundaConfig': 18 * 1024,
   // The operation metadata map (issue #777) is one object literal with an entry
   // per REST operation (~254); it is the payload of `./operations`, so it cannot
@@ -228,8 +230,14 @@ const FN = {
   // send-guard bookkeeping and auth-header normalisation — took it to ~227.1 KB (232,500 B).
   // 230 KB: #1123 merged with #1072 (both 228 KB raises above) took it to ~228.9 KB (234,394 B).
   // 229 KB: both of the above combined (#1098 merged with #1072).
+  // 232 KB: the kernel transport pool machine and its admission adapter, which every REST
+  // call goes through (#1071), took it to ~230.7 KB (236,212 B).
+  // 234 KB: holding the pool permit until the response body ends, the post-admission send
+  // guard recheck and single OAuth admission (#1071 review) took it to ~232.2 KB (237,761 B).
+  // 238 KB: #1071 merged with #1098 and #1072 took it to ~236.3 KB (242,008 B).
   // 232 KB: #1123 merged with #1098 and #1072 took it to ~230.1 KB (235,591 B).
-  coreBudget: 232 * 1024,
+  // 240 KB: #1071 merged with #1123, #1098 and #1072 took it to ~238.5 KB (244,273 B).
+  coreBudget: 240 * 1024,
   opBudget: 96 * 1024,
 };
 

@@ -11,6 +11,7 @@
 //   const instance = await getProcessInstance(core, { processInstanceKey }, { consistency: { waitUpToMs: 0 } });
 //
 // Only the operations you import end up in your bundle.
+
 import { createClient } from '../gen/client/client.gen';
 import type { Client, Config } from '../gen/client/types.gen';
 import {
@@ -71,6 +72,7 @@ import {
 } from './sendTracking';
 import { createSupportLogger, type SupportLogger, writeSupportLogPreamble } from './supportLogger';
 import { withCorrelation as _withCorrelation, getCorrelation, wrapFetch } from './telemetry';
+import { markAdmittedFetch } from './transportPool';
 import { type AuthHeadersHookContext, withUnauthorizedRetry } from './unauthorizedRetry';
 import type { CamundaConfig } from './unifiedConfiguration';
 import { hydrateConfig, wrapSecretOverrides } from './unifiedConfiguration';
@@ -585,7 +587,7 @@ export class CamundaCore {
       });
     }
     // Outermost: snapshot the secrets before telemetry hooks can rotate them (#1013).
-    this._fetch = this.#redaction.captureFetch(this._fetch as any) as any;
+    this._fetch = markAdmittedFetch(this.#redaction.captureFetch(this._fetch as any) as any);
     this._client = createClient({
       baseUrl: this._config.restAddress,
       fetch: this.#withUnauthorizedRetry(trackSend(this._fetch as any)) as any,
@@ -780,7 +782,7 @@ export class CamundaCore {
       });
     }
     // Outermost: snapshot the secrets before telemetry hooks can rotate them (#1013).
-    this._fetch = this.#redaction.captureFetch(this._fetch as any) as any;
+    this._fetch = markAdmittedFetch(this.#redaction.captureFetch(this._fetch as any) as any);
     this._client = createClient({
       baseUrl: this._config.restAddress,
       fetch: this.#withUnauthorizedRetry(trackSend(this._fetch as any)) as any,
@@ -1158,7 +1160,11 @@ export class CamundaCore {
         : defaultClassify);
     let attempts = 0;
     const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
-    const permit = exempt ? undefined : await this._bp.acquire(signal);
+    // Initiating calls are admitted by the kernel transport pool only (issue #1071) and do
+    // not wait on the HTTP gate, as in Ada (#85: only activation takes the gate). Their
+    // 429/503 outcomes still feed the gate through the classifier.
+    const gated = !exempt && !initiating;
+    const permit = gated ? await this._bp.acquire(signal) : undefined;
     // An attempt that failed without an HTTP response after it may have been sent leaves the
     // operation's outcome unknown, even if a later retry is answered (e.g. 400/503): the
     // generic retry executor surfaces only the last error, so record it here.
@@ -1251,7 +1257,7 @@ export class CamundaCore {
       }
       throw normalized;
     } finally {
-      if (!exempt) this._bp.release(permit);
+      if (gated) this._bp.release(permit);
     }
   }
   /**

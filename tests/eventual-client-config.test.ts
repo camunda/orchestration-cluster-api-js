@@ -145,6 +145,8 @@ describe('eventual poll default per surface', () => {
     await vi.advanceTimersByTimeAsync(ms - 1);
     expect(state.calls).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
+    // The transport pool yields one zero-delay turn before reusing a connection (#1158).
+    await vi.advanceTimersByTimeAsync(0);
     expect(state.calls).toBe(2);
     expect((await p).items.length).toBe(1);
   }

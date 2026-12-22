@@ -1611,3 +1611,211 @@ export function linkStep(
     },
   };
 }
+
+// ---------------------------------------------------------------------------------------
+// §12 Transport pool (Ada §16, camunda/orchestration-cluster-api-ada#108)
+//
+// What happens between "the kernel admitted this call" and "the bytes are on the wire". A
+// hidden queue inside the HTTP library (a pool smaller than the admission cap, a new socket
+// per request) is the same fault as an SDK-side create queue: the caller cannot see it.
+//
+// Wire capacity = connections x streamsPerConnection (1 for HTTP/1.1). The pool is either
+// sized from the admission cap (`makeTransportPool`: connections = ceil(cap / streams)) or
+// the cap is bounded to a fixed pool (`makeBoundedTransportPool`: cap = min(cap, wire)).
+// Invariants: inFlight <= cap <= wire capacity; openConnections <= connections; live calls
+// (inFlight - orphanedCalls) never exceed open streams.
+// ---------------------------------------------------------------------------------------
+
+export const MAX_POOL_STREAMS = 1_000; // Pool_Streams'Last
+export const MAX_POOL_CONNECTIONS = 10_000; // Pool_Connections'Last
+export const RECONNECT_COUNT_LAST = 1_000_000_000; // Reconnect_Count'Last
+
+export type TransportPoolSizing = 'fromCap' | 'boundedToPool';
+
+export interface TransportPoolState {
+  readonly connections: number;
+  readonly streamsPerConnection: number;
+  readonly cap: number;
+  readonly overflow: InitiationOverflow;
+  readonly maxWaitMs: number;
+  readonly inFlight: number;
+  readonly openConnections: number;
+  readonly lostConnections: number;
+  readonly orphanedCalls: number;
+  readonly reconnects: number;
+}
+
+export function wireCapacity(connections: number, streams: number): number {
+  return connections * streams;
+}
+
+/** Connections needed to carry `cap` concurrent requests: ceil(cap / streams). */
+export function poolSizeFor(cap: number, streams: number): number {
+  const c = clampInt(cap, 1, MAX_SLOTS);
+  const s = clampInt(streams, 1, MAX_POOL_STREAMS);
+  return Math.ceil(c / s);
+}
+
+function emptyPool(
+  connections: number,
+  streams: number,
+  cap: number,
+  overflow: InitiationOverflow,
+  maxWaitMs: number
+): TransportPoolState {
+  return {
+    connections,
+    streamsPerConnection: streams,
+    cap,
+    overflow,
+    maxWaitMs: clampInt(maxWaitMs, 0, MAX_POSITIVE_MS),
+    inFlight: 0,
+    openConnections: 0,
+    lostConnections: 0,
+    orphanedCalls: 0,
+    reconnects: 0,
+  };
+}
+
+/** Pool sized from the admission cap (the default). */
+export function makeTransportPool(args: {
+  cap: number;
+  streamsPerConnection: number;
+  overflow: InitiationOverflow;
+  maxWaitMs: number;
+}): TransportPoolState {
+  const cap = clampInt(args.cap, 1, MAX_SLOTS);
+  const streams = clampInt(args.streamsPerConnection, 1, MAX_POOL_STREAMS);
+  return emptyPool(poolSizeFor(cap, streams), streams, cap, args.overflow, args.maxWaitMs);
+}
+
+/** Admission bounded to a fixed pool: cap = min(cap, wire capacity). */
+export function makeBoundedTransportPool(args: {
+  connections: number;
+  streamsPerConnection: number;
+  cap: number;
+  overflow: InitiationOverflow;
+  maxWaitMs: number;
+}): TransportPoolState {
+  const connections = clampInt(args.connections, 1, MAX_POOL_CONNECTIONS);
+  const streams = clampInt(args.streamsPerConnection, 1, MAX_POOL_STREAMS);
+  const cap = Math.min(clampInt(args.cap, 1, MAX_SLOTS), wireCapacity(connections, streams));
+  return emptyPool(connections, streams, cap, args.overflow, args.maxWaitMs);
+}
+
+/** Calls in flight on connections that are still open. */
+export function liveInFlight(p: TransportPoolState): number {
+  return p.inFlight - p.orphanedCalls;
+}
+
+/** Free streams on the connections that are open now. */
+export function idleStreams(p: TransportPoolState): number {
+  const open = p.openConnections * p.streamsPerConnection;
+  const live = liveInFlight(p);
+  return open > live ? open - live : 0;
+}
+
+/**
+ * Calls orphaned when one open connection closes: the reported calls, clamped to one
+ * connection's streams and the live calls, but at least the live calls the remaining open
+ * connections cannot carry. Pre: openConnections > 0.
+ */
+export function closedOrphans(p: TransportPoolState, calls: number): number {
+  const live = liveInFlight(p);
+  const reported = Math.min(clampInt(calls, 0, MAX_SLOTS), Math.min(p.streamsPerConnection, live));
+  const remaining = (p.openConnections - 1) * p.streamsPerConnection;
+  return Math.max(reported, live > remaining ? live - remaining : 0);
+}
+
+/**
+ * Ask to put one call on the wire. `waitedMs`: how long it has already waited.
+ * `newConnection`: the adapter opens one more connection for this call; otherwise it
+ * reuses an open one.
+ */
+export function poolAcquire(
+  p: TransportPoolState,
+  waitedMs: number
+): { state: TransportPoolState; admission: InitiationAdmission; newConnection: boolean } {
+  const waited = Math.max(0, Math.trunc(Number.isFinite(waitedMs) ? waitedMs : 0));
+  if (p.overflow === 'block' && waited > 0 && waited >= p.maxWaitMs) {
+    return { state: p, admission: 'rejected', newConnection: false };
+  }
+  if (p.inFlight < p.cap) {
+    if (idleStreams(p) === 0) {
+      // Every open stream is busy and inFlight < cap <= wire capacity: a slot is free.
+      const state =
+        p.lostConnections > 0
+          ? {
+              ...p,
+              openConnections: p.openConnections + 1,
+              lostConnections: p.lostConnections - 1,
+              reconnects: Math.min(p.reconnects + 1, RECONNECT_COUNT_LAST),
+              inFlight: p.inFlight + 1,
+            }
+          : { ...p, openConnections: p.openConnections + 1, inFlight: p.inFlight + 1 };
+      return { state, admission: 'admitted', newConnection: true };
+    }
+    return {
+      state: { ...p, inFlight: p.inFlight + 1 },
+      admission: 'admitted',
+      newConnection: false,
+    };
+  }
+  if (p.overflow === 'block' && waited < p.maxWaitMs) {
+    return { state: p, admission: 'wait', newConnection: false };
+  }
+  return { state: p, admission: 'rejected', newConnection: false };
+}
+
+/**
+ * A call is done (response, error or timeout). Its connection stays open (keep-alive).
+ * `onClosedConnection`: the call's connection closed while it was in flight (it is one of
+ * the orphaned calls), so its release frees no stream. Clamps at 0.
+ */
+export function poolRelease(p: TransportPoolState, onClosedConnection = false): TransportPoolState {
+  if (onClosedConnection && p.orphanedCalls > 0) {
+    return { ...p, orphanedCalls: p.orphanedCalls - 1, inFlight: p.inFlight - 1 };
+  }
+  if (p.inFlight > 0) {
+    return {
+      ...p,
+      inFlight: p.inFlight - 1,
+      orphanedCalls: Math.min(p.orphanedCalls, p.inFlight - 1),
+    };
+  }
+  return p;
+}
+
+/**
+ * An open connection was closed (server, idle timeout or transport error). `calls`: the
+ * calls in flight on it; they stay admitted until released but no longer occupy a live
+ * stream. The next connection opened replaces it and counts as a reconnect. No-op when none
+ * is open.
+ */
+export function poolConnectionClosed(p: TransportPoolState, calls = 0): TransportPoolState {
+  if (p.openConnections === 0) return p;
+  return {
+    ...p,
+    orphanedCalls: p.orphanedCalls + closedOrphans(p, calls),
+    openConnections: p.openConnections - 1,
+    lostConnections: p.lostConnections + 1,
+  };
+}
+
+export interface CallTiming {
+  /** Admission to the request's bytes on the wire. */
+  readonly queuedMs: number;
+  /** Bytes on the wire to the response. */
+  readonly serverMs: number;
+}
+
+/** Same definition in every SDK. Monotonic ms; pre: admittedAt <= sentAt <= respondedAt. */
+export function splitTiming(
+  admittedAtMs: number,
+  sentAtMs: number,
+  respondedAtMs: number
+): CallTiming {
+  const sent = Math.max(sentAtMs, admittedAtMs);
+  const responded = Math.max(respondedAtMs, sent);
+  return { queuedMs: sent - admittedAtMs, serverMs: responded - sent };
+}
