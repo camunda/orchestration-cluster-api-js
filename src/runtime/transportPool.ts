@@ -283,9 +283,9 @@ export class TransportPool {
       return res;
     }
     // The wrapper pulls only on demand, so watch the source independently: a body that
-    // fails or aborts before the caller reads it must still free the permit.
+    // fails, aborts or has already ended before the caller reads it must still free the permit.
     reader.closed.then(
-      () => {},
+      () => release(false),
       (e) => release((e as any)?.name !== 'AbortError')
     );
     const wrapped = new ReadableStream<Uint8Array>(

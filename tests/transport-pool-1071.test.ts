@@ -147,6 +147,26 @@ describe('#1071 transport pool admission', () => {
     await expect(f('http://example.com/b')).rejects.toThrow('fetch failed');
   });
 
+  it('releases the permit for an unread body that has already ended without content-length', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'failFast', maxWaitMs: 0 });
+    const f = pool.wrapFetch(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              c.close();
+            },
+          }),
+          { status: 200 }
+        )
+    );
+    const first = await f('http://example.com/a');
+    expect(first.headers.get('content-length')).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    const second = await f('http://example.com/b');
+    expect(second.status).toBe(200);
+  });
+
   it('reports queuedMs and serverMs for every admitted call', async () => {
     let t = 0;
     const pool = new TransportPool({
