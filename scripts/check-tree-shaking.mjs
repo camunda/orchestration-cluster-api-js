@@ -220,7 +220,9 @@ const FN = {
   // headers, stream retirement) took it to ~223.0 KB (228,381 B).
   // 226 KB: job-lease batch completion (#1087) — background batch-status polling with capped
   // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
-  coreBudget: 226 * 1024,
+  // 228 KB: the initiation limiter config keys (#1072) merged with main's Falcon link config
+  // readers took it to ~226.7 KB (232,124 B).
+  coreBudget: 228 * 1024,
   opBudget: 96 * 1024,
 };
 
