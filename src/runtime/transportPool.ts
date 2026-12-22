@@ -207,8 +207,9 @@ export class TransportPool {
           ({ newConnection } = await this.acquireSlow(signal));
         }
       } catch (e) {
-        markUnsent(e);
-        throw e;
+        const err = perAttemptAbort(e, signal);
+        markUnsent(err);
+        throw err;
       }
       const admittedAt = this.now();
       let released = false;
@@ -232,9 +233,10 @@ export class TransportPool {
             recheckSendGuard(input);
           }
         } catch (e) {
-          markUnsent(e);
+          const err = perAttemptAbort(e, signal);
+          markUnsent(err);
           release(false);
-          throw e;
+          throw err;
         }
         resumeSend();
         const sentAt = this.now();
@@ -284,9 +286,32 @@ export class TransportPool {
     }
     // The wrapper pulls only on demand, so watch the source independently: a body that
     // fails, aborts or has already ended before the caller reads it must still free the permit.
+    // While the source is being cancelled its socket may still be busy: only the settled
+    // cancellation releases the permit, never the closed/read paths racing it.
+    let cancelling = false;
+    const cancelThenRelease = (reason?: unknown): Promise<void> => {
+      cancelling = true;
+      let p: Promise<void>;
+      try {
+        p = Promise.resolve(reader.cancel(reason));
+      } catch (e) {
+        p = Promise.reject(e);
+      }
+      return p.then(
+        () => release(false),
+        (e) => {
+          release(false);
+          throw e;
+        }
+      );
+    };
     reader.closed.then(
-      () => release(false),
-      (e) => release((e as any)?.name !== 'AbortError')
+      () => {
+        if (!cancelling) release(false);
+      },
+      (e) => {
+        if (!cancelling) release((e as any)?.name !== 'AbortError');
+      }
     );
     const wrapped = new ReadableStream<Uint8Array>(
       {
@@ -294,17 +319,16 @@ export class TransportPool {
           try {
             const { done, value } = await reader.read();
             if (done) {
-              release(false);
+              if (!cancelling) release(false);
               c.close();
             } else c.enqueue(value);
           } catch (e) {
-            release((e as any)?.name !== 'AbortError');
+            if (!cancelling) release((e as any)?.name !== 'AbortError');
             c.error(e);
           }
         },
         cancel(reason) {
-          release(false);
-          return reader.cancel(reason);
+          return cancelThenRelease(reason);
         },
       },
       // Pull only when the caller reads: never buffer ahead of the consumer.
@@ -326,12 +350,7 @@ export class TransportPool {
     // Safety net: a caller that drops the response without reading or cancelling its body
     // must not hold the permit forever.
     releaseOnCollect?.register(wrapped, () => {
-      try {
-        reader.cancel().catch(() => {});
-      } catch {
-        /* ignore */
-      }
-      release(false);
+      cancelThenRelease().catch(() => {});
     });
     for (const k of ['url', 'redirected', 'type'] as const) {
       try {
@@ -426,4 +445,17 @@ export function markAdmittedFetch<F>(f: F): F {
 /** True when every call through `f` is already admitted by a transport pool. */
 export function isAdmittedFetch(f: unknown): boolean {
   return !!f && (typeof f === 'function' || typeof f === 'object') && admittedFetches.has(f);
+}
+
+/**
+ * A cancellation raised by the pool for one queued attempt. The caller's `signal.reason` may be
+ * shared with requests already dispatched (one shutdown signal), so it must never be tagged as
+ * unsent: a fresh per-attempt error carries the evidence, with the reason as its cause.
+ */
+function perAttemptAbort(e: unknown, signal: AbortSignal | null | undefined): unknown {
+  if (!signal?.aborted || e !== signal.reason || e === undefined) return e;
+  const name = (e as any)?.name === 'TimeoutError' ? 'TimeoutError' : 'AbortError';
+  const err = new Error((e as any)?.message ?? 'The operation was aborted.', { cause: e });
+  err.name = name;
+  return err;
 }
