@@ -71,7 +71,7 @@ These are settled decisions, mostly from the Falcon review rounds (`tests/falcon
 - **Credentials are bound to the endpoint.** The upgrade request carries the same auth headers as REST calls (Node only; browsers can't set WebSocket headers). If `configure()` changes the endpoint while a connect is pending, credentials are not sent to the new endpoint over the stale socket.
 - **Reconfiguration.** `configure()` re-checks eligibility (`_falconStillEligible`). Under `falcon`, a worker that is no longer eligible is stopped instead of running pushed jobs with stale settings. A change of the resolved tenant scope is not an eligibility change: the worker re-sends `subscribe` with the new tenants on the same socket.
 - **Tenants.** Workers and `openJobStream()` subscriptions send `tenantIds` / `tenantFilter` (options → `CAMUNDA_TENANT_IDS` → default tenant) on every subscribe, so reconnects replay them.
-- **Reconnects.** A dropped socket reconnects with backoff and re-subscribes every type with exactly its outstanding credits.
+- **Reconnects.** A dropped socket reconnects and re-subscribes every type with exactly its outstanding credits. The reconnect loop runs on the contract kernel's link supervisor (`linkStep` in `src/runtime/contractKernel.ts`, Ada `falcon_link.json`): an equal-jitter backoff doubling from 250 ms to a 30 s cap, a logged give-up (`falcon.reconnect: giving up …`) after 6 failed reconnects, then a re-dial every 30 s until the server answers. A link that stays up for 5 s resets the backoff.
 - **Lazy loading.** The Falcon code is loaded with a lazy `import()` only when a worker selects it, and `ws` is an optional peer dependency, so REST-only applications don't ship or load it.
 
 ## What stays on REST

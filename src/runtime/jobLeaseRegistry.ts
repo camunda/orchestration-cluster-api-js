@@ -228,8 +228,14 @@ export class JobLeaseRegistry {
   private _historyOverflow = false;
   /** Highest last-registration `seq` among keys whose history was dropped (tombstone cap). */
   private _droppedHistorySeq = -1;
-  /** Pending keys that could not retire only because an activation attempt was outstanding. */
-  private readonly _retireOnSettle = new Set<string>();
+  /**
+   * Pending keys that could not retire only because an activation attempt was outstanding,
+   * indexed by that blocking attempt: settling an attempt revisits only the keys it held,
+   * not every pending key (once per poll for unrelated types).
+   */
+  private readonly _retireOnSettle = new Map<ActivationAttempt, Set<string>>();
+  /** Reverse index of `_retireOnSettle`: key -> the attempt it waits on. */
+  private readonly _retireBlocker = new Map<string, ActivationAttempt>();
   private readonly _gates = new Set<SendGate>();
   private _gateWaiters: Array<() => void> = [];
   private readonly _schedule: GateScheduler;
@@ -313,6 +319,7 @@ export class JobLeaseRegistry {
     this._lostTypes.clear();
     this._tombstones.clear();
     this._retireOnSettle.clear();
+    this._retireBlocker.clear();
     this._emptyHeaders.clear();
     this._pinnedEmpty.clear();
     for (const g of this._gates) {
@@ -351,9 +358,11 @@ export class JobLeaseRegistry {
     // Pending invalidations without a header (the key was never delivered) are revisited
     // here: nothing else would, and they would hold `maxPending` slots (and the overflow
     // barrier) forever.
-    if (this._retireOnSettle.size > 0) {
-      for (const key of [...this._retireOnSettle]) {
-        this._retireOnSettle.delete(key);
+    const held = this._retireOnSettle.get(a);
+    if (held) {
+      this._retireOnSettle.delete(a);
+      for (const key of held) {
+        if (this._retireBlocker.get(key) === a) this._retireBlocker.delete(key);
         this._tryRetire(key);
       }
     }
@@ -753,14 +762,37 @@ export class JobLeaseRegistry {
       // Open streams are excluded: their deliveries are fenced while outstanding and by the
       // sticky `lost` reason after closure, so they need not hold pending invalidations.
       if (!a.stream && a.seq <= p.lastSettledSeq) {
-        this._retireOnSettle.add(key);
+        this._parkOnAttempt(key, a);
         return;
       }
     }
     this._pending.delete(key);
-    this._retireOnSettle.delete(key);
+    this._unparkKey(key);
     if (this._pinnedEmpty.delete(key)) this._emptyHeaders.add(key);
     this._maybeClearOverflow();
+  }
+
+  private _parkOnAttempt(key: string, a: ActivationAttempt): void {
+    if (this._retireBlocker.get(key) === a) return;
+    this._unparkKey(key);
+    this._retireBlocker.set(key, a);
+    let set = this._retireOnSettle.get(a);
+    if (!set) {
+      set = new Set<string>();
+      this._retireOnSettle.set(a, set);
+    }
+    set.add(key);
+  }
+
+  private _unparkKey(key: string): void {
+    const a = this._retireBlocker.get(key);
+    if (!a) return;
+    this._retireBlocker.delete(key);
+    const set = this._retireOnSettle.get(a);
+    if (set) {
+      set.delete(key);
+      if (set.size === 0) this._retireOnSettle.delete(a);
+    }
   }
 
   // ------------------------------------------------------------------ send gate (rule 9)
