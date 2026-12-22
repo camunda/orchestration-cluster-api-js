@@ -13,6 +13,7 @@
 import { basicCredentialVariants } from './basicCredentials';
 import { redactErrorChain } from './errorChainRedaction';
 import { createRedactor, MIN_REDACT_INPUT, REDACTED } from './secretRedaction';
+import { copyCallTiming } from './transportPool';
 
 export class ProviderRedaction {
   readonly #redactor: () => (t: string) => string;
@@ -329,6 +330,8 @@ export class ProviderRedaction {
   }
   /** Keep the original response's `url`, `redirected` and `type` on the rewrapped one. */
   static #withMeta(out: Response, res: Response): Response {
+    // Transport-pool call timing (queuedMs / serverMs) is keyed on the response object.
+    copyCallTiming(res, out);
     for (const k of ['url', 'redirected', 'type'] as const) {
       try {
         const v = (res as any)[k];

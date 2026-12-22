@@ -43,7 +43,8 @@ export interface TransportPoolOptions {
 }
 
 interface Waiter {
-  wake: () => void;
+  /** `granted`: a freed slot was reserved for this waiter (see wakeNext). */
+  wake: (granted: boolean) => void;
 }
 
 // Yield one macrotask so the HTTP library has marked the socket of a just-finished call idle
@@ -70,6 +71,16 @@ const releaseOnCollect: FinalizationRegistry<() => void> | undefined =
 
 const timings = new WeakMap<object, CallTiming>();
 
+/**
+ * Carry the call timing of `from` onto `to`: a layer that rebuilds the response (provider
+ * redaction) must keep it visible to {@link callTimingOf}.
+ * @internal
+ */
+export function copyCallTiming(from: unknown, to: unknown): void {
+  const t = callTimingOf(from);
+  if (t && to && typeof to === 'object') timings.set(to, t);
+}
+
 /** queuedMs / serverMs of a response the transport pool admitted (undefined otherwise). */
 export function callTimingOf(res: unknown): CallTiming | undefined {
   return res && typeof res === 'object' ? timings.get(res) : undefined;
@@ -78,6 +89,9 @@ export function callTimingOf(res: unknown): CallTiming | undefined {
 export class TransportPool {
   private state: TransportPoolState;
   private waiters: Waiter[] = [];
+  // Slots freed and handed to a woken waiter that has not yet resumed to take them. A newcomer
+  // arriving in the same turn must not overtake it (FIFO across the handoff).
+  private reserved = 0;
   private readonly now: () => number;
   private readonly logger?: Logger;
 
@@ -124,7 +138,7 @@ export class TransportPool {
    * Returns undefined when the call has to wait.
    */
   private acquireNow(): { newConnection: boolean } | undefined {
-    if (this.waiters.length !== 0) return undefined;
+    if (this.waiters.length !== 0 || this.reserved !== 0) return undefined;
     return this.tryAcquire(0);
   }
 
@@ -144,7 +158,9 @@ export class TransportPool {
         const r = this.tryAcquire(Math.max(1, Math.ceil(waited)));
         if (r) return r;
       }
-      await this.waitTurn(remaining, signal);
+      const granted = await this.waitTurn(remaining, signal);
+      // The reservation ends here: the slot is taken (or handed on) below, in this same turn.
+      if (granted) this.reserved--;
       let r: { newConnection: boolean } | undefined;
       try {
         r = this.tryAcquire(Math.floor(elapsed()));
@@ -348,34 +364,38 @@ export class TransportPool {
     return err;
   }
 
-  private waitTurn(timeoutMs: number, signal?: AbortSignal | null): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
+  private waitTurn(timeoutMs: number, signal?: AbortSignal | null): Promise<boolean> {
+    return new Promise<boolean>((resolve, reject) => {
       // maxWaitMs is a liveness bound: it must expire even under a pinned clock.
       const deadline = liveClock.deadline(Math.max(1, Math.ceil(timeoutMs)));
       const done = () => {
         deadline.dispose();
-        deadline.signal.removeEventListener('abort', waiter.wake);
+        deadline.signal.removeEventListener('abort', onDeadline);
         signal?.removeEventListener?.('abort', onAbort);
         this.waiters = this.waiters.filter((w) => w !== waiter);
       };
       const waiter: Waiter = {
-        wake: () => {
+        wake: (granted) => {
           done();
-          resolve();
+          resolve(granted);
         },
       };
+      const onDeadline = () => waiter.wake(false);
       const onAbort = () => {
         done();
         reject(signal?.reason ?? new Error('aborted'));
       };
       this.waiters.push(waiter);
-      deadline.signal.addEventListener('abort', waiter.wake, { once: true });
+      deadline.signal.addEventListener('abort', onDeadline, { once: true });
       signal?.addEventListener?.('abort', onAbort, { once: true });
     });
   }
 
   private wakeNext(): void {
-    if (this.state.inFlight < this.state.cap) this.waiters[0]?.wake();
+    const w = this.waiters[0];
+    if (!w || this.state.inFlight + this.reserved >= this.state.cap) return;
+    this.reserved++;
+    w.wake(true);
   }
 }
 

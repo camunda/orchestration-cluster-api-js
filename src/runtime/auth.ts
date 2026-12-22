@@ -59,6 +59,8 @@ export interface AuthTokenCacheEntry {
 class TokenRequestError extends Error {
   code?: string;
   status?: number;
+  /** Set when the failure must not be retried (e.g. transport-pool admission rejected it). */
+  nonRetryable?: true;
   /** Sanitized inner errors of an `AggregateError`. */
   errors?: Array<TokenRequestError | CamundaAuthError>;
   declare cause?: unknown;
@@ -146,6 +148,7 @@ function sanitizeTokenRequestError(
   let inner: unknown[] | undefined;
   let rawCause: unknown;
   let hasCause = false;
+  let nonRetryable = false;
   if (raw) {
     // Every access to a foreign object (including `instanceof`, which runs a Proxy's
     // getPrototypeOf trap) happens inside this try, so a hostile error cannot escape.
@@ -158,6 +161,7 @@ function sanitizeTokenRequestError(
       code = pick(rawCode) ?? (typeof rawCode === 'number' ? String(rawCode) : undefined);
       const st = raw.status ?? raw.statusCode ?? raw.response?.status;
       if (typeof st === 'number' && Number.isInteger(st)) status = st;
+      nonRetryable = raw.nonRetryable === true;
       const rawMessage: unknown = isErr ? raw.message : undefined;
       message = typeof rawMessage === 'string' ? rawMessage : 'non-Error value thrown';
       if (isErr && depth < 3) {
@@ -186,6 +190,7 @@ function sanitizeTokenRequestError(
   if (code !== undefined) code = redact(code);
   if (message.length > 500) message = `${message.slice(0, 500)}…`;
   const out = new TokenRequestError(name, message, code, status);
+  if (nonRetryable) out.nonRetryable = true;
   // Never reuse `own` for nested errors: an inner error is foreign even if it is ours.
   const nested = new WeakSet<object>();
   if (inner) {
@@ -195,6 +200,18 @@ function sanitizeTokenRequestError(
   }
   if (hasCause) out.cause = sanitizeTokenRequestError(rawCause, redact, nested, depth + 1);
   return out;
+}
+
+/** True when the error or a (sanitized) cause is marked non-retryable. */
+function isNonRetryableChain(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  let cur: any = e;
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    if (cur.nonRetryable === true) return true;
+    seen.add(cur);
+    cur = cur.cause;
+  }
+  return false;
 }
 
 type HeadersHook = (
@@ -588,7 +605,9 @@ class OAuthManager {
         // Value-based: the secret, the id:secret pair (Basic client auth) and any cached token.
         lastErr = sanitizeTokenRequestError(e, tRedact, own);
         attempt++;
-        if (attempt >= max) break;
+        // A non-retryable failure (FAIL_FAST pool rejection, BLOCK wait expired) stops here:
+        // retrying after a backoff would defeat FAIL_FAST and extend a bounded wait.
+        if (attempt >= max || isNonRetryableChain(lastErr)) break;
         const delay = base * 2 ** (attempt - 1);
         const jitter = delay * 0.2 * (this.random.next() - 0.5); // +/-10%
         const sleep = delay + jitter;
@@ -628,7 +647,7 @@ class OAuthManager {
     }
     throw new CamundaAuthError(
       CamundaAuthErrorCode.TOKEN_FETCH_FAILED,
-      `Failed to fetch token after ${max} attempts: ${lastErr?.message || 'error'}`,
+      `Failed to fetch token after ${attempt} attempt${attempt === 1 ? '' : 's'}: ${lastErr?.message || 'error'}`,
       lastErr
     );
   }

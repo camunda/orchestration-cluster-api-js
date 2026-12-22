@@ -23,6 +23,8 @@ const attemptedSignals = new WeakSet<object>();
 // Caller signals for which some earlier attempt had an unknown outcome (5xx other than 503,
 // or a transport error after send). A later attempt proven not applied does not clear it.
 const uncertainSignals = new WeakSet<object>();
+// Caller signal -> HTTP status of its latest answered attempt (headers received).
+const lastStatus = new WeakMap<object, number>();
 // Caller signal -> a check run immediately before a retry reaches the transport (after every
 // request interceptor, including authentication). A non-undefined result is thrown instead
 // of sending, so a job-command retry cannot cross its lease cutoff while interceptors wait.
@@ -178,6 +180,19 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
       markPreSend(guardErr);
       return Promise.reject(guardErr);
     }
+    // An earlier attempt still marked sent was answered (headers arrived, not 429/503) but is
+    // being retried, e.g. its body failed to read: it may have been applied. Keep that as
+    // uncertainty, so withdrawing this attempt's markers while it is queued (deferSend) does
+    // not make a cancel look not-applied.
+    // A 4xx answer (e.g. a 401 retried after a token refresh) was rejected: not uncertain.
+    if (
+      callerSignal &&
+      attemptedSignals.has(callerSignal) &&
+      sentSignals.has(callerSignal) &&
+      (lastStatus.get(callerSignal) ?? 0) < 400
+    ) {
+      uncertainSignals.add(callerSignal);
+    }
     if (callerSignal) attemptedSignals.add(callerSignal);
     let signal: object | undefined;
     if (input && typeof input === 'object') {
@@ -214,6 +229,7 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
     const s = signal;
     return call().then(
       (res) => {
+        if (res && typeof res.status === 'number') lastStatus.set(s, res.status);
         if (res && (res.status === 429 || res.status === 503)) sentSignals.delete(s);
         else if (res && res.status >= 500) uncertainSignals.add(s);
         return res;
