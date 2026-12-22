@@ -142,6 +142,15 @@ export interface CamundaOptions {
    */
   jobCommandRetry?: Partial<JobCommandRetryConfig>;
   /**
+   * Maximum age (ms) of a pending lease invalidation that cannot otherwise retire (an
+   * unknown-outcome `updateJob` on a job never confirmed removed). After this long the entry
+   * retires so the registry's `overflow` barrier can clear. **Opt-in; disabled by default**
+   * (`Infinity`). Residual risk when enabled: an unknown-outcome update processed by the
+   * server after the entry aged out can shorten the lease of a later activation that is no
+   * longer retry-fenced. Must be a positive number (or `Infinity`).
+   */
+  jobLeaseMaxPendingAgeMs?: number;
+  /**
    * Retry initiating calls (`createProcessInstance`, `createDeployment`, `publishMessage`,
    * `broadcastSignal`) on HTTP 429/503 with the normal HTTP retry backoff and budget
    * (`CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE`; wins over `config` and the environment).
@@ -406,6 +415,7 @@ export class CamundaCore {
    * @internal
    */
   _leaseRegistry!: JobLeaseRegistry;
+  private _jobLeaseMaxPendingAgeMs: number | undefined;
   private _leaseAddress?: string;
   /** Support logger (Node-only; no-op in browser). */
   protected _supportLogger: SupportLogger = new (class implements SupportLogger {
@@ -526,6 +536,9 @@ export class CamundaCore {
       env: opts.env,
     });
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
+    this._jobLeaseMaxPendingAgeMs = CamundaCore._validateMaxPendingAgeMs(
+      opts.jobLeaseMaxPendingAgeMs
+    );
     this._resetLeaseRegistryIfAddressChanged();
     // Initialize per-client logger
     this._log = createLogger({
@@ -693,6 +706,8 @@ export class CamundaCore {
     // Normalise secret holders ONCE, before hydration: a foreign holder whose reveal()
     // returns a different value per read must yield the same credential in the active
     // config and in the retained overrides.
+    // Validate before any state is committed, so a rejected value leaves the client unchanged.
+    const maxPendingAgeMs = CamundaCore._validateMaxPendingAgeMs(next.jobLeaseMaxPendingAgeMs);
     const structured = jobCommandRetryOverrides(next);
     const merged = next.config || Object.keys(structured).length > 0;
     const candidate = merged
@@ -718,6 +733,11 @@ export class CamundaCore {
     // Keep the client's one Agent when pool / TLS settings are unchanged (issue #1037). Runs after
     // the logger update so a TLS reread's failure or weak-key warning reaches the new settings.
     carryHttpDispatcher(prevConfig, this._config, this._log);
+    if (maxPendingAgeMs !== undefined) {
+      this._jobLeaseMaxPendingAgeMs = maxPendingAgeMs;
+      // Same address: update the live registry in place, keeping its lease-safety state.
+      this._leaseRegistry?.setMaxPendingAgeMs(maxPendingAgeMs);
+    }
     this._resetLeaseRegistryIfAddressChanged();
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
     this._fetch = withUserAgent(
@@ -885,6 +905,16 @@ export class CamundaCore {
     return _withCorrelation(id, fn);
   }
 
+  private static _validateMaxPendingAgeMs(v: unknown): number | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'number' || Number.isNaN(v) || v <= 0) {
+      throw new TypeError(
+        `jobLeaseMaxPendingAgeMs must be a positive number or Infinity, got ${String(v)}`
+      );
+    }
+    return v;
+  }
+
   /** Reset rule: a new registry only when the normalized cluster address changes. */
   private _resetLeaseRegistryIfAddressChanged(): void {
     const addr = normalizeLeaseAddress(String(this._config.restAddress ?? ''));
@@ -893,6 +923,10 @@ export class CamundaCore {
     this._leaseAddress = addr;
     this._leaseRegistry = new JobLeaseRegistry({
       now: () => this._clock.now(),
+      limits:
+        this._jobLeaseMaxPendingAgeMs === undefined
+          ? undefined
+          : { maxPendingAgeMs: this._jobLeaseMaxPendingAgeMs },
       // The send-gate watchdog runs on the client's (injectable) clock.
       schedule: (ms, fn) => deadlineScheduler(this._clock)(ms, fn),
       onGateExpired: (jobKey, jobType, reason) =>
