@@ -169,7 +169,7 @@ describe('selection', () => {
 
   it('forwards the client clock and random source to the transport', async () => {
     vi.stubGlobal('WebSocket', FakeWebSocket);
-    const clock = { marker: 'clock' } as any;
+    const clock = { marker: 'clock', now: () => 0 } as any;
     const random = { next: () => 0 } as any;
     const client = {
       getConfig: () => ({ restAddress: 'http://nano/v2', falcon: { transport: 'falcon' as any } }),
