@@ -147,7 +147,8 @@ function normalizeExports(exportsField: unknown): Record<string, unknown> {
  * `browser` condition of `#platform` has no `types` of its own, but tsup
  * builds `browser.ts` as its own entry with `browser.d.ts` beside the `.js`,
  * and that surface needs a report too. Handles both flat
- * (`{ types, import, require }`) and nested (`{ types, browser: { import } }`)
+ * (`{ types, import, require }`), per-condition (`{ import: { types, default },
+ * require: { types, default } }`) and nested (`{ types, browser: { import } }`)
  * shapes.
  */
 function findTypesConditions(node: unknown): string[] {

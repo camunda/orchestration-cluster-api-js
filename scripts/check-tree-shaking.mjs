@@ -57,7 +57,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // measured 707,293 B (~690.7 KB).
 // Raised to 696 KB when #1025 merged with #1090: ./effect layerFromConfig
 // measured 708,961 B (~692.3 KB).
-const CLIENT_BUDGET = 696 * 1024;
+// Raised to 700 KB for the job-lease review follow-ups (#1096: narrowed registry
+// rescans, pre-send tracking): ./effect layerFromConfig measured 713,068 B (~696.4 KB).
+const CLIENT_BUDGET = 700 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).
@@ -225,6 +227,9 @@ const FN = {
 };
 
 const require = createRequire(import.meta.url);
+/** Runtime file for an exports condition: a string or a `{ types, default }` object. */
+const runtimeOf = (cond) => (typeof cond === 'string' ? cond : cond.default);
+
 let failed = false;
 const rows = [];
 
@@ -253,7 +258,7 @@ if (!pkg.exports[FN.subpath]) {
 
 for (const [subpath, target] of Object.entries(pkg.exports)) {
   if (subpath === FN.subpath) {
-    const entryFile = join(root, target.import);
+    const entryFile = join(root, runtimeOf(target.import));
     const names = Object.keys(await import(pathToFileURL(entryFile).href)).sort();
     for (const c of FN.coreExports) {
       if (!names.includes(c)) {
@@ -275,14 +280,14 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
     }
     continue;
   }
-  const entryFile = join(root, target.import);
+  const entryFile = join(root, runtimeOf(target.import));
   // Optional peers (e.g. `effect`) must be installed for the entry to load; skip
   // the value-export enumeration gracefully if they are not.
   let names;
   try {
     names = Object.keys(await import(pathToFileURL(entryFile).href));
   } catch {
-    names = Object.keys(require(join(root, target.require)));
+    names = Object.keys(require(join(root, runtimeOf(target.require))));
   }
   for (const name of names.sort()) {
     const key = `${subpath} ${name}`;
@@ -325,7 +330,7 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
 const FALCON_BUDGET = 20 * 1024;
 const FALCON_MARKER = 'jobCredits';
 {
-  const indexFile = join(root, pkg.exports['.'].import);
+  const indexFile = join(root, runtimeOf(pkg.exports['.'].import));
   const r = await build({
     absWorkingDir: root,
     stdin: {
