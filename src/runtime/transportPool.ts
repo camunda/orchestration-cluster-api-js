@@ -113,16 +113,27 @@ export class TransportPool {
    * with a TransportPoolRejection (FAIL_FAST, or BLOCK past maxWaitMs) or the abort reason.
    */
   async acquire(signal?: AbortSignal | null): Promise<{ newConnection: boolean }> {
+    const r = this.acquireNow();
+    if (r) return r;
+    return this.acquireSlow(signal);
+  }
+
+  /**
+   * Synchronous fast path: admits at once when no call is waiting and a slot is free
+   * (FIFO: a newcomer never overtakes a waiter). Rejects (throws) under FAIL_FAST when full.
+   * Returns undefined when the call has to wait.
+   */
+  private acquireNow(): { newConnection: boolean } | undefined {
+    if (this.waiters.length !== 0) return undefined;
+    return this.tryAcquire(0);
+  }
+
+  private async acquireSlow(signal?: AbortSignal | null): Promise<{ newConnection: boolean }> {
     const start = this.now();
     const liveStart = liveClock.now();
     // Elapsed wait: the injected clock, but never less than live time (maxWaitMs is a
     // liveness bound and must hold even when the injected clock is pinned).
     const elapsed = () => Math.max(0, this.now() - start, liveClock.now() - liveStart);
-    // FIFO: a newcomer never overtakes a call already waiting.
-    if (this.waiters.length === 0) {
-      const r = this.tryAcquire(0);
-      if (r) return r;
-    }
     for (;;) {
       if (signal?.aborted) throw signal.reason ?? new Error('aborted');
       const waited = elapsed();
@@ -169,8 +180,16 @@ export class TransportPool {
       // Not sent while it waits for admission: a cancel or rejection here is provably unsent.
       const resumeSend = deferSend(input);
       let newConnection: boolean;
+      // Admitted synchronously when a slot is free: the call reaches fetch in the same turn,
+      // exactly as without the pool (fetch itself honours an already-aborted signal).
+      let waited = false;
       try {
-        ({ newConnection } = await this.acquire(signal));
+        const now = this.acquireNow();
+        if (now) ({ newConnection } = now);
+        else {
+          waited = true;
+          ({ newConnection } = await this.acquireSlow(signal));
+        }
       } catch (e) {
         markUnsent(e);
         throw e;
@@ -183,14 +202,19 @@ export class TransportPool {
         this.release(closed);
       };
       try {
-        if (yieldBeforeReuse && !newConnection) await yieldToLibrary();
+        if (yieldBeforeReuse && !newConnection) {
+          await yieldToLibrary();
+          waited = true;
+        }
         // The dispatch boundary: a job-command retry whose lease expired while queued is
         // stopped here, not sent against a newer activation.
         // A cancel that landed after the waiter woke (or during the reuse yield) is also
         // stopped here: a fetch that ignores its signal must not send a cancelled call.
         try {
-          if (signal?.aborted) throw signal.reason ?? new Error('aborted');
-          recheckSendGuard(input);
+          if (waited) {
+            if (signal?.aborted) throw signal.reason ?? new Error('aborted');
+            recheckSendGuard(input);
+          }
         } catch (e) {
           markUnsent(e);
           release(false);

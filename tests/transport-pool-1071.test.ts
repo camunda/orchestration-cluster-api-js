@@ -457,6 +457,70 @@ describe('#1071 review: permit lifetime, send boundary, errors and OAuth', () =>
     });
   }
 
+  // Token requests take a pool permit. The call that needs a token fetches it (request
+  // interceptor) before it is admitted, and a 401 frees its permit before any refresh, so a
+  // token fetch never waits on a permit held by the call that needs the token.
+  it('BLOCK, cap 1: token fetch, forced refresh and a refresh after an unread 401 never wait on the caller permit', async () => {
+    let tokens = 0;
+    let rejectNext = true;
+    server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        if (req.url?.includes('/token')) {
+          tokens++;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({ access_token: `tok${tokens}`, expires_in: 3600, token_type: 'Bearer' })
+          );
+          return;
+        }
+        if (rejectNext) {
+          rejectNext = false;
+          // A 401 with a body the SDK may not read before it refreshes.
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ title: 'Unauthorized', detail: 'x'.repeat(64 * 1024) }));
+          return;
+        }
+        res.writeHead(204);
+        res.end();
+      });
+    });
+    await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+    // maxWaitMs far above the test timings: a permit wait would show up as a stall.
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: `${base}/v2`,
+        CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+        CAMUNDA_OAUTH_URL: `${base}/token`,
+        CAMUNDA_CLIENT_ID: 'cid',
+        CAMUNDA_CLIENT_SECRET: 'csec',
+        CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 1,
+        CAMUNDA_SDK_HTTP_POOL_OVERFLOW: 'BLOCK',
+        CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS: 60_000,
+        CAMUNDA_SDK_VALIDATION: 'none',
+      } as any,
+    });
+    const within = <T>(p: Promise<T>, what: string) =>
+      Promise.race([
+        p,
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`${what} stalled`)), 5_000)),
+      ]);
+    // 1. The first call fetches the token, then gets a 401 with an unread body.
+    await within(
+      client.completeJob({ jobKey: '2251799813685251' } as any).catch(() => undefined),
+      '401 call'
+    );
+    expect(tokens).toBeGreaterThanOrEqual(1);
+    // 2. A forced refresh after the 401 completes: the 401 permit is not held.
+    const before = tokens;
+    await within(client.forceAuthRefresh(), 'forced refresh');
+    expect(tokens).toBe(before + 1);
+    // 3. The next call uses the pool normally.
+    await within(client.completeJob({ jobKey: '2251799813685252' } as any), 'next call');
+  }, 20_000);
+
   it('FAIL_FAST rejection is a NetworkSdkError carrying the pool code, provably unsent', async () => {
     const { isProvablyUnsent } = await import('../src/runtime/sendTracking');
     const s = await holdingServer();
