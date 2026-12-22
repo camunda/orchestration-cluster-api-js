@@ -419,14 +419,17 @@ export class TransportPool {
 }
 
 /**
- * Hooks the dispatcher's connection events into the pool: a closed connection is a lost
- * connection to the kernel (the next one opened is a counted reconnect).
+ * Hooks the dispatcher's connection events into the pool: a closed connection or a failed
+ * connect attempt is a lost connection to the kernel (the next one opened is a counted reconnect).
  */
 export function observeDispatcher(pool: TransportPool, dispatcher: unknown): void {
   const d = dispatcher as { on?: (ev: string, fn: (...a: any[]) => void) => unknown };
   if (typeof d?.on !== 'function') return;
   try {
     d.on('disconnect', () => pool.connectionClosed(0));
+    // A connect that fails (refused, TLS error) emits 'connectionError' and never
+    // 'disconnect': take back the connection counted on admission, exactly once.
+    d.on('connectionError', () => pool.connectionClosed(0));
   } catch {
     /* never throw */
   }

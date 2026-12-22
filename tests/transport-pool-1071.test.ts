@@ -595,3 +595,43 @@ describe('#1071 review: permit lifetime, send boundary, errors and OAuth', () =>
     await first.catch(() => {});
   });
 });
+
+describe('#1156 a failed connect attempt takes back the counted connection', () => {
+  it('connection refused: openConnections returns to 0 and the next call is a counted reconnect', async () => {
+    const { Agent, fetch: ufetch } = await import('undici');
+    const { observeDispatcher } = await import('../src/runtime/transportPool');
+    // A closed port: listen, take the port, close.
+    const probe = http.createServer();
+    await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r));
+    const closedPort = (probe.address() as AddressInfo).port;
+    await new Promise<void>((r) => probe.close(() => r()));
+
+    const live = http.createServer((_req, res) => res.end('ok'));
+    await new Promise<void>((r) => live.listen(0, '127.0.0.1', r));
+    const livePort = (live.address() as AddressInfo).port;
+
+    const pool = new TransportPool({ cap: 1, overflow: 'failFast', maxWaitMs: 0 });
+    const agent = new Agent({ connections: pool.connections });
+    observeDispatcher(pool, agent);
+    try {
+      expect(await pool.acquire()).toEqual({ newConnection: true });
+      await expect(
+        ufetch(`http://127.0.0.1:${closedPort}/`, { dispatcher: agent })
+      ).rejects.toThrow();
+      pool.release();
+      expect(pool.snapshot().openConnections).toBe(0);
+      expect(pool.snapshot().lostConnections).toBe(1);
+
+      expect(await pool.acquire()).toEqual({ newConnection: true });
+      const res = await ufetch(`http://127.0.0.1:${livePort}/`, { dispatcher: agent });
+      await res.text();
+      pool.release();
+      expect(pool.snapshot().reconnects).toBe(1);
+      expect(pool.snapshot().openConnections).toBe(1);
+    } finally {
+      await agent.close();
+      live.closeAllConnections();
+      await new Promise<void>((r) => live.close(() => r()));
+    }
+  });
+});
