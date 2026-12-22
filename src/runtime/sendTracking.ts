@@ -32,6 +32,8 @@ const sendGuards = new WeakMap<object, (resend?: boolean) => Error | undefined>(
 // Requests re-sent inside one attempt by a fetch wrapper (the 401 retry). Their guard runs
 // as for a retry, so they cannot cross the lease cutoff or bypass the activation gate.
 const resendRequests = new WeakSet<object>();
+// Requests answered with a response proving they were not applied (a 401 before its resend).
+const answeredRequests = new WeakSet<object>();
 
 /** Mark `req` as an in-attempt resend of an earlier request. @internal */
 export function markResend(req: unknown): void {
@@ -198,6 +200,7 @@ export function inheritRequestSignal(from: unknown, to: unknown): void {
  * @internal
  */
 export function markAnswered(req: unknown): void {
+  if (req && typeof req === 'object') answeredRequests.add(req);
   const s = req && typeof req === 'object' ? requestSignals.get(req) : undefined;
   if (s) sentSignals.delete(s);
 }
@@ -355,7 +358,12 @@ export function installSendTracking(client: any): void {
       // A transport failure proven pre-send (ECONNREFUSED, ENOTFOUND, ...) never reached the
       // broker, unless an earlier attempt of the same call already had an unknown outcome.
       const sig = requestSignals.get(request);
-      if (!isRequestNotSentError(error) || (sig !== undefined && uncertainSignals.has(sig))) {
+      const earlierUncertain = sig !== undefined && uncertainSignals.has(sig);
+      // The request was answered as not applied (401) and this error was raised before its
+      // resend reached the transport (pool admission, lease guard, refresh failure): no
+      // attempt of this call may have been applied, unless an earlier one was uncertain.
+      const answeredThenUnsent = answeredRequests.has(request) && chainHas(preSendErrors, error);
+      if ((!isRequestNotSentError(error) && !answeredThenUnsent) || earlierUncertain) {
         sentErrors.add(error);
       }
     }

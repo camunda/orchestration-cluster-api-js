@@ -91,3 +91,68 @@ describe('aliasRequest copies the resend marker', () => {
     expect(wasPreSendError(err)).toBe(true);
   });
 });
+
+describe('a 401 resend rejected before dispatch is provably unsent', () => {
+  async function run(earlierUncertain: boolean) {
+    const { trackSend, isProvablyUnsent, markAnswered } = await import(
+      '../src/runtime/sendTracking'
+    );
+    const { withUnauthorizedRetry, markSdkAuthorized } = await import(
+      '../src/runtime/unauthorizedRetry'
+    );
+    let reqUse: any;
+    let errUse: any;
+    installSendTracking({
+      interceptors: {
+        request: { use: (fn: any) => (reqUse = fn) },
+        error: { use: (fn: any) => (errUse = fn) },
+      },
+    });
+    const ac = new AbortController();
+    const leaseErr = new Error('lease expired');
+    setSendGuard(ac.signal, (resend) => (resend ? leaseErr : undefined));
+    const pool = new TransportPool({ cap: 1, overflow: 'block', maxWaitMs: 10_000 });
+    let calls = 0;
+    const inner = pool.wrapFetch(async () => {
+      calls++;
+      return new Response('{}', { status: earlierUncertain ? 500 : 401 });
+    });
+    const f = withUnauthorizedRetry(trackSend(inner as any), {
+      enabled: () => true,
+      isCurrent: () => true,
+      refresh: async () => ({ Authorization: 'Bearer new' }),
+    });
+    const req = new Request('http://example.com/jobs/1/completion', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer old', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    markSdkAuthorized(req, 'Bearer old');
+    reqUse(req, { signal: ac.signal });
+    let err: any;
+    if (earlierUncertain) {
+      // An earlier 500 left the outcome unknown; then a 401 resend path is rejected.
+      await f(req);
+      markAnswered(req);
+      err = leaseErr;
+    } else {
+      err = await f(req).then(
+        () => undefined,
+        (e) => e
+      );
+    }
+    const out = errUse(err, undefined, req);
+    return { out, calls, isProvablyUnsent };
+  }
+
+  it('rejection of the resend after a 401 leaves the command provably unsent', async () => {
+    const { out, calls, isProvablyUnsent } = await run(false);
+    expect(calls).toBe(1);
+    expect(isProvablyUnsent(out)).toBe(true);
+  });
+
+  it('keeps uncertainty from an earlier attempt', async () => {
+    const { out, isProvablyUnsent } = await run(true);
+    expect(isProvablyUnsent(out)).toBe(false);
+  });
+});
