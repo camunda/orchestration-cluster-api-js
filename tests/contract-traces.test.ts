@@ -442,6 +442,8 @@ interface DefaultsCase {
 /** Ada enum spellings for this SDK's lower-case config enums. */
 const ADA_UNFENCED: Record<string, string> = { off: 'Off', 'within-lease': 'Within_Lease' };
 
+const ADA_OVERFLOW: Record<string, string> = { failFast: 'Fail_Fast', block: 'Block' };
+
 function workerConfigDefaults(): Record<string, any> {
   const client = createCamundaClient({ config: { CAMUNDA_SDK_LOG_LEVEL: 'silent' }, env: {} });
   const w: any = client.createJobWorker({
@@ -476,18 +478,16 @@ const DEFAULT_READERS: Record<string, (env: Record<string, string>) => unknown> 
   'gate.floorBackoffCapMs': () => workerConfigDefaults().bp.backoffMaxMs,
   'initiation.retryBackpressure': (env) =>
     hydrateConfig({ env }).config.initiationRetryBackpressure,
+  'initiation.maxInFlight': (env) => hydrateConfig({ env }).config.initiationLimiter.maxInFlight,
+  'initiation.overflow': (env) =>
+    ADA_OVERFLOW[hydrateConfig({ env }).config.initiationLimiter.overflow],
+  'initiation.maxWaitMs': (env) => hydrateConfig({ env }).config.initiationLimiter.maxWaitMs,
 };
 
 // Reviewed exceptions: Ada keys this SDK has no equivalent for (yet), so no reader. Their cases run
 // as `it.fails`, so a key that starts matching fails the replay until it moves to
 // DEFAULT_READERS. Each links the issue that settles it.
 const DEFAULTS_UNSUPPORTED_KEYS: Record<string, string> = {
-  'initiation.maxInFlight':
-    'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
-  'initiation.overflow':
-    'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
-  'initiation.maxWaitMs':
-    'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
   'falcon.reconnectBaseMs':
     'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
   'falcon.maxFailures':

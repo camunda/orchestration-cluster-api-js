@@ -245,6 +245,21 @@ export const SCHEMA = {
     default: false,
     doc: 'Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.',
   },
+  CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT: {
+    type: 'string',
+    default: '0',
+    doc: 'Maximum concurrent initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal). 0 (default) disables the initiation limiter. Non-numeric or negative values are treated as 0.',
+  },
+  CAMUNDA_SDK_INITIATION_OVERFLOW: {
+    type: 'string',
+    default: 'FAIL_FAST',
+    doc: 'What an initiating call does when CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT is reached: FAIL_FAST (default) or BLOCK (case-insensitive). Any other value is treated as FAIL_FAST.',
+  },
+  CAMUNDA_SDK_INITIATION_MAX_WAIT_MS: {
+    type: 'string',
+    default: '0',
+    doc: 'With CAMUNDA_SDK_INITIATION_OVERFLOW=BLOCK, the longest an initiating call waits for a slot (ms). Default 0. Non-numeric or negative values are treated as 0.',
+  },
   CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: {
     type: 'boolean',
     default: false,

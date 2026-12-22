@@ -57,7 +57,9 @@ const DEFAULT_BUDGET = 8 * 1024;
 // measured 707,293 B (~690.7 KB).
 // Raised to 696 KB when #1025 merged with #1090: ./effect layerFromConfig
 // measured 708,961 B (~692.3 KB).
-const CLIENT_BUDGET = 696 * 1024;
+// Raised to 700 KB for the initiation limiter config keys (#1072): ./effect layerFromConfig
+// measured 713,637 B (~696.9 KB).
+const CLIENT_BUDGET = 700 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
 // measured ~916 KB min (~123 KB gz).
@@ -95,7 +97,8 @@ const HEAVY = {
   './effect layerFromConfig': CLIENT_BUDGET,
   // Resolves every SCHEMA key through Effect `Config`, so it carries the full config
   // schema table: measured ~11.7 KB on introduction (#469).
-  './effect camundaConfig': 16 * 1024,
+  // Raised to 18 KB for the three initiation limiter keys (#1072): measured 16,986 B.
+  './effect camundaConfig': 18 * 1024,
   // The operation metadata map (issue #777) is one object literal with an entry
   // per REST operation (~254); it is the payload of `./operations`, so it cannot
   // shrink below its own size. Measured ~48 KB min on introduction.
