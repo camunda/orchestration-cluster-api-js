@@ -970,7 +970,7 @@ export class JobLeaseRegistry {
     if (this._pending.size > 0) {
       for (const key of [...this._pending.keys()]) {
         // Parked keys wait on an outstanding activation; endActivation() revisits them.
-        if (this._retireOnSettle.has(key)) continue;
+        if (this._retireBlocker.has(key)) continue;
         this._tryRetire(key);
       }
     }
