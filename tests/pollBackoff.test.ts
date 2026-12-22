@@ -178,6 +178,15 @@ describe('nextActivationRetryDelayMs', () => {
     expect(nan).toBeGreaterThanOrEqual(0);
   });
 
+  it('floors the backoff at pollIntervalMs', () => {
+    const rng = () => 0;
+    // Interval above the backoff: the interval wins.
+    expect(nextActivationRetryDelayMs(1, cfg({ pollIntervalMs: 5000 }), rng)).toBe(5000);
+    // Interval below the backoff: the backoff wins.
+    expect(nextActivationRetryDelayMs(1, cfg({ pollIntervalMs: 100 }), rng)).toBe(500);
+    expect(nextActivationRetryDelayMs(6, cfg({ pollIntervalMs: 5000 }), rng)).toBe(15_000);
+  });
+
   it('forwards the injected rng to the backoff computation', () => {
     // rng → ~1 yields the full cap; matches computePollBackoffMs directly.
     const rng = () => 0.999999;

@@ -97,7 +97,8 @@ export interface ActivationRetryDelayConfig {
  *
  * This is the single source of truth shared by {@link JobWorker} and
  * {@link ThreadedJobWorker} so their retry-scheduling behaviour cannot drift.
- * When backoff is disabled (`pollBackoffMinMs <= 0`) it falls back to the normal
+ * The result is never below `pollIntervalMs`: the poll interval floors the
+ * error backoff. When backoff is disabled (`pollBackoffMinMs <= 0`) it falls back to the normal
  * poll interval rather than 0 — a 0ms reschedule would spin an even tighter
  * retry loop than the old behaviour, the opposite of what "disable" should mean.
  *
@@ -111,17 +112,26 @@ export function nextActivationRetryDelayMs(
   cfg: ActivationRetryDelayConfig,
   rng?: () => number
 ): number {
+  // Defensively normalise the poll interval to a non-negative integer —
+  // `pollIntervalMs` is user-provided config that could be fractional/negative/NaN,
+  // any of which would violate this helper's documented contract and (for
+  // NaN/negative) be coerced by setTimeout to a 0ms delay.
+  const interval = Number.isFinite(cfg.pollIntervalMs)
+    ? Math.max(0, Math.round(cfg.pollIntervalMs))
+    : 0;
   if (cfg.pollBackoffMinMs > 0) {
-    return computePollBackoffMs(attempt, {
-      minMs: cfg.pollBackoffMinMs,
-      maxMs: cfg.pollBackoffMaxMs,
-      rng,
-    });
+    // The poll interval is the lower limit of the error backoff (contract: poll
+    // machine, `floor-above-backoff`): a failure never retries sooner than a
+    // normal empty poll would.
+    return Math.max(
+      interval,
+      computePollBackoffMs(attempt, {
+        minMs: cfg.pollBackoffMinMs,
+        maxMs: cfg.pollBackoffMaxMs,
+        rng,
+      })
+    );
   }
-  // Backoff disabled: fall back to the normal poll cadence. Defensively
-  // normalise it to a non-negative integer — `pollIntervalMs` is user-provided
-  // config that could be fractional/negative/NaN, any of which would violate
-  // this helper's documented contract and (for NaN/negative) be coerced by
-  // setTimeout to a 0ms delay, spinning the very tight retry loop we avoid.
-  return Number.isFinite(cfg.pollIntervalMs) ? Math.max(0, Math.round(cfg.pollIntervalMs)) : 0;
+  // Backoff disabled: fall back to the normal poll cadence.
+  return interval;
 }
