@@ -217,7 +217,9 @@ const FN = {
   // headers, stream retirement) took it to ~223.0 KB (228,381 B).
   // 226 KB: job-lease batch completion (#1087) — background batch-status polling with capped
   // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
-  coreBudget: 226 * 1024,
+  // 227 KB: opt-in max age for parked pending lease invalidations (#1098,
+  // `jobLeaseMaxPendingAgeMs`) took it to ~226.6 KB (232,004 B).
+  coreBudget: 227 * 1024,
   opBudget: 96 * 1024,
 };
 

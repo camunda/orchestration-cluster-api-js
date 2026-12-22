@@ -74,7 +74,9 @@ export const DEFAULT_JOB_LEASE_LIMITS: JobLeaseRegistryLimits = {
   maxTombstones: 100_000,
   maxLostTypes: 1_000,
   maxBatches: 1_000,
-  maxPendingAgeMs: Number.POSITIVE_INFINITY,
+  // `Infinity`, not `Number.POSITIVE_INFINITY`: a member access keeps this object (and its
+  // module) in tree-shaken bundles that never use it (scripts/check-tree-shaking.mjs).
+  maxPendingAgeMs: Infinity,
 };
 
 /** One activation of a job, as received by this client. @internal */
