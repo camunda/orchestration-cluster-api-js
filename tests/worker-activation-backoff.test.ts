@@ -187,16 +187,21 @@ describe('activation error backoff is floored at pollIntervalMs', () => {
                 handlerModule: path.join(__dirname, 'fixtures/threaded-handler-complete.js'),
                 threadPoolSize: 1,
               } as any);
-        for (let i = 0; i < 20 && fetchMock.mock.calls.length === 0; i++) {
+        try {
+          for (let i = 0; i < 20 && fetchMock.mock.calls.length === 0; i++) {
+            await vi.advanceTimersByTimeAsync(0);
+          }
           await vi.advanceTimersByTimeAsync(0);
+          expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+          const delays = setTimeoutSpy.mock.calls.map((x) => x[1]);
+          expect(delays).toContain(c.expected);
+          // The unfloored backoff (500) must not be used when the interval is larger.
+          if (c.expected === 5000) expect(delays).not.toContain(500);
+        } finally {
+          await (worker as any).stop?.();
+          // ThreadedJobWorker.stop() leaves the client-owned thread pool alive.
+          await client.stopAllWorkers();
         }
-        await vi.advanceTimersByTimeAsync(0);
-        await (worker as any).stop?.();
-        expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
-        const delays = setTimeoutSpy.mock.calls.map((x) => x[1]);
-        expect(delays).toContain(c.expected);
-        // The unfloored backoff (500) must not be used when the interval is larger.
-        if (c.expected === 5000) expect(delays).not.toContain(500);
       });
     }
   }
