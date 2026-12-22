@@ -3889,6 +3889,7 @@ export interface CamundaOptions {
     fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "JobCommandRetryConfig" needs to be exported by the entry point index.d.cts
     jobCommandRetry?: Partial<JobCommandRetryConfig>;
+    jobLeaseMaxPendingAgeMs?: number;
     // (undocumented)
     log?: {
         level?: LogLevel;
@@ -12804,6 +12805,7 @@ class JobLeaseRegistry {
     register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined;
     release(handle: ActivationHandle | undefined): void;
     sendGateWait(jobType: string | undefined): Promise<void> | undefined;
+    setMaxPendingAgeMs(ms: number): void;
     stats(): {
         records: number;
         headers: number;
@@ -12824,6 +12826,7 @@ interface JobLeaseRegistryLimits {
     maxHeaders: number;
     maxLostTypes: number;
     maxPending: number;
+    maxPendingAgeMs: number;
     maxRecords: number;
     maxRecordsPerKey: number;
     maxTombstones: number;

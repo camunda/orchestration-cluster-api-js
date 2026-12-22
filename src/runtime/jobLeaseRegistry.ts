@@ -47,6 +47,23 @@ export interface JobLeaseRegistryLimits {
   maxLostTypes: number;
   /** Known batch keys tracked before further batches join `batch:overflow`. */
   maxBatches: number;
+  /**
+   * Maximum age (ms, wall clock) of a pending invalidation that cannot otherwise retire: an
+   * `uncertain` entry (unknown-outcome update on a job never confirmed removed) or one guarding
+   * records without a deadline. Once this long has passed since the key's last update settled,
+   * the entry retires, so the `overflow` barrier can clear (issue #1098). The same bound ages
+   * out an unknown-outcome keyless/overflowed update.
+   *
+   * **Opt-in; disabled by default** (`Infinity`). By default an entry retires only when the
+   * job's removal or a drain is confirmed, so a retry is never permitted on a possibly stale
+   * deadline. Residual risk when enabled: the client cannot bound how long the server takes to
+   * process an unknown-outcome `updateJob`, and the server computes the new deadline when it
+   * processes the update. An update delivered or processed after the entry aged out can still
+   * shorten the lease of a later activation, which is then no longer retry-fenced. Activations
+   * requested before the update settled stay fenced. Enable only if a stuck `overflow` barrier
+   * is worse for you than that risk.
+   */
+  maxPendingAgeMs: number;
 }
 
 export const DEFAULT_JOB_LEASE_LIMITS: JobLeaseRegistryLimits = {
@@ -57,6 +74,9 @@ export const DEFAULT_JOB_LEASE_LIMITS: JobLeaseRegistryLimits = {
   maxTombstones: 100_000,
   maxLostTypes: 1_000,
   maxBatches: 1_000,
+  // `Infinity`, not `Number.POSITIVE_INFINITY`: a member access keeps this object (and its
+  // module) in tree-shaken bundles that never use it (scripts/check-tree-shaking.mjs).
+  maxPendingAgeMs: Infinity,
 };
 
 /** One activation of a job, as received by this client. @internal */
@@ -89,6 +109,8 @@ interface PendingInvalidation {
   updatesInFlight: number;
   uncertain: boolean;
   lastSettledSeq: number;
+  /** Wall-clock time the last update for the key settled (any outcome); ages the entry out. */
+  settledAtMs?: number;
   /**
    * A `completeJob` for the key was confirmed: the job is permanently removed, so an update
    * that settles as unknown afterwards (in either acknowledgement order) cannot apply to a
@@ -187,10 +209,15 @@ export function activationOutcome(err: any, provablyUnsent: boolean): AttemptOut
  * @internal
  */
 export class JobLeaseRegistry {
+  /** Change the pending age-out limit in place (client `configure()`), keeping all state. */
+  setMaxPendingAgeMs(ms: number): void {
+    this._limits = { ...this._limits, maxPendingAgeMs: ms };
+  }
+
   private _seq = 0;
   private _generation = 0;
   private _disposed = false;
-  private readonly _limits: JobLeaseRegistryLimits;
+  private _limits: JobLeaseRegistryLimits;
   private readonly _now: () => number;
 
   private readonly _headers = new Map<string, KeyHeader>();
@@ -233,6 +260,8 @@ export class JobLeaseRegistry {
   private _unrecordedInFlight = 0;
   private _unrecordedUnknown = false;
   private _lastUnrecordedSettledSeq = -1;
+  /** Wall-clock time of the last unknown-outcome unrecorded update (ages `_unrecordedUnknown`). */
+  private _unrecordedUnknownAtMs = 0;
 
   /** Barrier reasons (client-wide). */
   private readonly _barrier = new Set<string>();
@@ -474,6 +503,7 @@ export class JobLeaseRegistry {
     };
     if (this._barrier.size > 0) handle.closed = true;
     if (requestSeq <= this._lastUnrecordedSettledSeq) handle.closed = true;
+    this._ageUnrecordedUnknown();
     if (this._unrecordedInFlight > 0 || this._unrecordedUnknown) handle.closed = true;
     this._tryRetire(key);
     const pending = this._pending.get(key);
@@ -626,16 +656,26 @@ export class JobLeaseRegistry {
     }
     if (u.kind === 'unrecorded') {
       this._unrecordedInFlight--;
-      if (outcome === 'unknown') this._unrecordedUnknown = true;
-      else this._lastUnrecordedSettledSeq = seq;
+      if (outcome === 'unknown') {
+        this._unrecordedUnknown = true;
+        this._unrecordedUnknownAtMs = this._now();
+      }
+      // An unknown outcome also advances the watermark: activations requested before it stay
+      // closed after `_unrecordedUnknown` ages out.
+      this._lastUnrecordedSettledSeq = seq;
       this._maybeClearOverflow();
       return;
     }
     const p = u.jobKey !== undefined ? this._pending.get(u.jobKey) : undefined;
     if (!p) return;
     p.updatesInFlight--;
+    p.settledAtMs = this._now();
     if (outcome !== 'unknown') p.lastSettledSeq = seq;
-    else if (!p.removed) p.uncertain = true;
+    else {
+      if (!p.removed) p.uncertain = true;
+      // Activations requested before this settlement stay closed if the entry ages out.
+      p.lastSettledSeq = seq;
+    }
     this._tryRetire(u.jobKey!);
   }
 
@@ -686,23 +726,37 @@ export class JobLeaseRegistry {
   }
 
   private _maybeClearOverflow(): void {
+    this._ageUnrecordedUnknown();
     if (!this._barrier.has('overflow')) return;
     if (this._unrecordedInFlight > 0 || this._unrecordedUnknown) return;
     if (this._pending.size >= Math.floor(this._limits.maxPending * 0.9)) return;
     this._barrier.delete('overflow');
   }
 
+  /** Bounded lifetime of an unknown unrecorded (keyless / overflowed) update (issue #1098). */
+  private _ageUnrecordedUnknown(): void {
+    if (!this._unrecordedUnknown) return;
+    if (this._now() - this._unrecordedUnknownAtMs >= this._limits.maxPendingAgeMs) {
+      this._unrecordedUnknown = false;
+    }
+  }
+
   /** Retire a pending invalidation once nothing it guards can still be affected. */
   private _tryRetire(key: string): void {
     const p = this._pending.get(key);
     if (!p) return;
-    if (p.updatesInFlight > 0 || p.uncertain) return;
-    const header = this._headers.get(key);
+    if (p.updatesInFlight > 0) return;
     const now = this._now();
-    if (header) {
+    // Bounded lifetime (issue #1098): after maxPendingAgeMs since the last settlement, an
+    // unknown-outcome update and records without a deadline no longer hold the entry.
+    const aged = p.settledAtMs !== undefined && now - p.settledAtMs >= this._limits.maxPendingAgeMs;
+    if (p.uncertain && !aged) return;
+    const header = this._headers.get(key);
+    // A confirmed-removed job cannot be affected by the update, whatever its records' deadlines.
+    if (header && !p.removed) {
       for (const r of header.records) {
         if (r.requestSeq <= p.lastSettledSeq) {
-          if (r.deadlineMs === undefined || r.deadlineMs > now) return;
+          if (r.deadlineMs === undefined ? !aged : r.deadlineMs > now) return;
         }
       }
     }
@@ -913,6 +967,16 @@ export class JobLeaseRegistry {
       return;
     }
     this._lastSweepAt = now;
+    // Revisit pending invalidations: time-based retirement (record deadlines, maxPendingAgeMs)
+    // has no other trigger, and a stuck entry would keep the overflow barrier up.
+    if (this._pending.size > 0) {
+      for (const key of [...this._pending.keys()]) {
+        // Parked keys wait on an outstanding activation; endActivation() revisits them.
+        if (this._retireBlocker.has(key)) continue;
+        this._tryRetire(key);
+      }
+    }
+    this._maybeClearOverflow();
     for (const r of [...this._recordOrder]) {
       if (r.deadlineMs !== undefined && r.deadlineMs <= now) {
         const h = this._headers.get(r.jobKey);

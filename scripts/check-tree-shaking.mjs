@@ -220,12 +220,16 @@ const FN = {
   // headers, stream retirement) took it to ~223.0 KB (228,381 B).
   // 226 KB: job-lease batch completion (#1087) — background batch-status polling with capped
   // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
+  // 227 KB: opt-in max age for parked pending lease invalidations (#1098,
+  // `jobLeaseMaxPendingAgeMs`) took it to ~226.6 KB (232,004 B).
   // 228 KB: the initiation limiter config keys (#1072) merged with main's Falcon link config
   // readers took it to ~226.7 KB (232,124 B).
   // 228 KB: fencing 401 resends with SDK-injected credentials (#1123) — retained-body bounds,
   // send-guard bookkeeping and auth-header normalisation — took it to ~227.1 KB (232,500 B).
   // 230 KB: #1123 merged with #1072 (both 228 KB raises above) took it to ~228.9 KB (234,394 B).
-  coreBudget: 230 * 1024,
+  // 229 KB: both of the above combined (#1098 merged with #1072).
+  // 232 KB: #1123 merged with #1098 and #1072 took it to ~230.1 KB (235,591 B).
+  coreBudget: 232 * 1024,
   opBudget: 96 * 1024,
 };
 
