@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JobLeaseRegistry } from '../src/runtime/jobLeaseRegistry';
 import { executeJobCommandWithRetry } from '../src/runtime/retry';
-import { markPreSend } from '../src/runtime/sendTracking';
+import {
+  installSendTracking,
+  markPreSend,
+  setSendGuard,
+  trackSend,
+  wasPreSendError,
+} from '../src/runtime/sendTracking';
 
 /**
  * Issue #1096 (deferred from the review of PR #1088).
@@ -92,4 +98,41 @@ describe('a cancellation that sent nothing does not raise the lost fence', () =>
       expect(reg.sendGateWait('a')).toBeUndefined();
     });
   }
+});
+
+describe('the tracked fetch marks every rejection it raises before transport as pre-send', () => {
+  function trackedClient() {
+    let reqInterceptor: any;
+    installSendTracking({ interceptors: { request: { use: (f: any) => (reqInterceptor = f) } } });
+    return (request: object, signal: AbortSignal) => reqInterceptor(request, { signal });
+  }
+
+  it('a retry cancelled before reaching the transport (e.g. during an async interceptor)', async () => {
+    const register = trackedClient();
+    const ctrl = new AbortController();
+    const transport = vi.fn(async () => {
+      throw Object.assign(new Error('Service Unavailable'), { status: 503 });
+    });
+    const fetch = trackSend(transport as any);
+    const first = register({}, ctrl.signal);
+    await expect(fetch(first as any)).rejects.toBeDefined();
+    ctrl.abort();
+    const retry = register({}, ctrl.signal);
+    const err = await fetch(retry as any).catch((e) => e);
+    expect(err.name).toBe('AbortError');
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(wasPreSendError(err)).toBe(true);
+  });
+
+  it('a send-guard rejection', async () => {
+    const register = trackedClient();
+    const ctrl = new AbortController();
+    const guardErr = new Error('cutoff');
+    setSendGuard(ctrl.signal, () => guardErr);
+    const transport = vi.fn();
+    const err = await trackSend(transport as any)(register({}, ctrl.signal) as any).catch((e) => e);
+    expect(err).toBe(guardErr);
+    expect(transport).not.toHaveBeenCalled();
+    expect(wasPreSendError(err)).toBe(true);
+  });
 });
