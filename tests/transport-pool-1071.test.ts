@@ -1,0 +1,262 @@
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createCamundaClient } from '../src';
+import { callTimingOf, TransportPool } from '../src/runtime/transportPool';
+
+/**
+ * Issue #1071: every REST call is admitted through the kernel transport pool
+ * (contractKernel.ts §11). Admitted calls never exceed the cap the HTTP pool is sized for,
+ * a call over the cap fails fast or waits in the SDK (BLOCK, bounded by maxWaitMs), and each
+ * admitted call reports queuedMs / serverMs.
+ */
+
+interface Deferred {
+  resolve: (r: Response) => void;
+  reject: (e: unknown) => void;
+}
+
+/** A fetch whose calls stay in flight until the test settles them. */
+function heldFetch() {
+  const pending: Deferred[] = [];
+  let inFlight = 0;
+  let peak = 0;
+  const fetch = (_i: RequestInfo, _init?: RequestInit) =>
+    new Promise<Response>((resolve, reject) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      pending.push({
+        resolve: (r) => {
+          inFlight--;
+          resolve(r);
+        },
+        reject: (e) => {
+          inFlight--;
+          reject(e);
+        },
+      });
+    });
+  return { fetch, pending, peak: () => peak, inFlight: () => inFlight };
+}
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const until = async (cond: () => boolean, timeoutMs = 5_000) => {
+  const start = Date.now();
+  while (!cond()) {
+    if (Date.now() - start > timeoutMs) throw new Error('condition not met in time');
+    await tick(1);
+  }
+};
+const ok = () => new Response('{}', { status: 200 });
+
+describe('#1071 transport pool admission', () => {
+  it('FAIL_FAST: a call over the cap fails at once and never reaches the HTTP library', async () => {
+    const pool = new TransportPool({ cap: 2, overflow: 'failFast', maxWaitMs: 0 });
+    const h = heldFetch();
+    const f = pool.wrapFetch(h.fetch);
+    const a = f('http://example.com/a');
+    const b = f('http://example.com/b');
+    await until(() => h.pending.length === 2);
+    await expect(f('http://example.com/c')).rejects.toMatchObject({
+      code: 'TRANSPORT_POOL_EXHAUSTED',
+      nonRetryable: true,
+    });
+    expect(h.pending.length).toBe(2);
+    for (const p of h.pending) p.resolve(ok());
+    await Promise.all([a, b]);
+    expect(pool.snapshot().inFlight).toBe(0);
+  });
+
+  it('BLOCK: a call over the cap waits in the SDK and is sent when a call completes', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'block', maxWaitMs: 5_000 });
+    const h = heldFetch();
+    const f = pool.wrapFetch(h.fetch);
+    const a = f('http://example.com/a');
+    await until(() => h.pending.length === 1);
+    const b = f('http://example.com/b');
+    await tick(20);
+    expect(h.pending.length).toBe(1); // b waits in the kernel, not in the HTTP library
+    h.pending[0].resolve(ok());
+    await a;
+    await until(() => h.pending.length === 2);
+    h.pending[1].resolve(ok());
+    await b;
+    expect(h.peak()).toBe(1);
+  });
+
+  it('BLOCK: a waiting call is rejected after maxWaitMs', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'block', maxWaitMs: 30 });
+    const h = heldFetch();
+    const f = pool.wrapFetch(h.fetch);
+    const a = f('http://example.com/a');
+    await until(() => h.pending.length === 1);
+    const started = Date.now();
+    await expect(f('http://example.com/b')).rejects.toMatchObject({
+      code: 'TRANSPORT_POOL_EXHAUSTED',
+    });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(25);
+    h.pending[0].resolve(ok());
+    await a;
+  });
+
+  it('BLOCK: an aborted waiting call leaves the queue', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'block', maxWaitMs: 5_000 });
+    const h = heldFetch();
+    const f = pool.wrapFetch(h.fetch);
+    const a = f('http://example.com/a');
+    await until(() => h.pending.length === 1);
+    const ac = new AbortController();
+    const b = f('http://example.com/b', { signal: ac.signal });
+    await tick(5);
+    ac.abort(new Error('caller gave up'));
+    await expect(b).rejects.toThrow('caller gave up');
+    h.pending[0].resolve(ok());
+    await a;
+    expect(pool.snapshot().inFlight).toBe(0);
+  });
+
+  it('never has more calls in the HTTP library than the cap, under any overflow mode', async () => {
+    for (const overflow of ['block', 'failFast'] as const) {
+      const pool = new TransportPool({ cap: 4, overflow, maxWaitMs: 5_000 });
+      let inFlight = 0;
+      let peak = 0;
+      const f = pool.wrapFetch(async () => {
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await tick(Math.floor(Math.random() * 5));
+        inFlight--;
+        return ok();
+      });
+      const results = await Promise.allSettled(
+        Array.from({ length: 40 }, (_, i) => f(`http://example.com/${i}`))
+      );
+      expect(peak, overflow).toBeLessThanOrEqual(4);
+      if (overflow === 'block') expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
+      expect(pool.snapshot().inFlight, overflow).toBe(0);
+    }
+  });
+
+  it('releases the call when the HTTP library throws', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'failFast', maxWaitMs: 0 });
+    const f = pool.wrapFetch(async () => {
+      throw new TypeError('fetch failed');
+    });
+    await expect(f('http://example.com/a')).rejects.toThrow('fetch failed');
+    expect(pool.snapshot().inFlight).toBe(0);
+    await expect(f('http://example.com/b')).rejects.toThrow('fetch failed');
+  });
+
+  it('reports queuedMs and serverMs for every admitted call', async () => {
+    let t = 0;
+    const pool = new TransportPool({
+      cap: 1,
+      overflow: 'failFast',
+      maxWaitMs: 0,
+      now: () => t,
+    });
+    const f = pool.wrapFetch(async () => {
+      t += 40;
+      return ok();
+    });
+    const res = await f('http://example.com/a');
+    expect(callTimingOf(res)).toEqual({ queuedMs: 0, serverMs: 40 });
+  });
+
+  it('opens a new connection only when every open one is busy, and counts reconnects', async () => {
+    const pool = new TransportPool({ cap: 2, overflow: 'failFast', maxWaitMs: 0 });
+    expect(await pool.acquire()).toEqual({ newConnection: true });
+    pool.release();
+    expect(await pool.acquire()).toEqual({ newConnection: false });
+    pool.release();
+    pool.connectionClosed();
+    expect(await pool.acquire()).toEqual({ newConnection: true });
+    expect(pool.snapshot().reconnects).toBe(1);
+    pool.release();
+  });
+});
+
+describe('#1071 client calls go through the transport pool', () => {
+  let server: http.Server | undefined;
+  afterEach(async () => {
+    server?.closeAllConnections();
+    await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+    server = undefined;
+  });
+
+  async function start(delayMs: number) {
+    let inFlight = 0;
+    let peak = 0;
+    let sockets = 0;
+    server = http.createServer((req, res) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      req.resume();
+      req.on('end', () =>
+        setTimeout(() => {
+          inFlight--;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              processDefinitionId: 'p',
+              processDefinitionKey: '2251799813685249',
+              processDefinitionVersion: 1,
+              processInstanceKey: '2251799813685250',
+              tenantId: '<default>',
+              variables: {},
+              tags: [],
+            })
+          );
+        }, delayMs)
+      );
+    });
+    server.keepAliveTimeout = 60_000;
+    server.on('connection', () => sockets++);
+    await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    return {
+      url: `http://127.0.0.1:${port}/v2`,
+      peak: () => peak,
+      sockets: () => sockets,
+    };
+  }
+
+  it('initiating calls above the cap wait in the SDK: server in-flight and connections stay within the cap', async () => {
+    const h = await start(20);
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: h.url,
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 4,
+        CAMUNDA_SDK_VALIDATION: 'none',
+      } as any,
+    });
+    const results = await Promise.allSettled(
+      Array.from({ length: 24 }, () =>
+        client.createProcessInstance({ processDefinitionId: 'p' } as any)
+      )
+    );
+    expect(results.filter((r) => r.status === 'rejected')).toEqual([]);
+    expect(h.peak()).toBeLessThanOrEqual(4);
+    expect(h.sockets()).toBeLessThanOrEqual(4);
+  });
+
+  it('FAIL_FAST raises the calls over the cap', async () => {
+    const h = await start(50);
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: h.url,
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 2,
+        CAMUNDA_SDK_HTTP_POOL_OVERFLOW: 'FAIL_FAST',
+        CAMUNDA_SDK_VALIDATION: 'none',
+      } as any,
+    });
+    const results = await Promise.allSettled(
+      Array.from({ length: 5 }, () =>
+        client.createProcessInstance({ processDefinitionId: 'p' } as any)
+      )
+    );
+    expect(results.filter((r) => r.status === 'fulfilled').length).toBe(2);
+    expect(h.peak()).toBeLessThanOrEqual(2);
+  });
+});

@@ -94,8 +94,9 @@ const HEAVY = {
   // Builds the full effect client from a Config-resolved configuration (#469).
   './effect layerFromConfig': CLIENT_BUDGET,
   // Resolves every SCHEMA key through Effect `Config`, so it carries the full config
-  // schema table: measured ~11.7 KB on introduction (#469).
-  './effect camundaConfig': 16 * 1024,
+  // schema table: measured ~11.7 KB on introduction (#469); ~16.4 KB (16,781 B) once the
+  // transport pool overflow / max-wait keys were added (#1071).
+  './effect camundaConfig': 17 * 1024,
   // The operation metadata map (issue #777) is one object literal with an entry
   // per REST operation (~254); it is the payload of `./operations`, so it cannot
   // shrink below its own size. Measured ~48 KB min on introduction.
@@ -215,7 +216,9 @@ const FN = {
   // headers, stream retirement) took it to ~223.0 KB (228,381 B).
   // 226 KB: job-lease batch completion (#1087) — background batch-status polling with capped
   // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
-  coreBudget: 226 * 1024,
+  // 232 KB: the kernel transport pool machine and its admission adapter, which every REST
+  // call goes through (#1071), took it to ~230.7 KB (236,212 B).
+  coreBudget: 232 * 1024,
   opBudget: 96 * 1024,
 };
 

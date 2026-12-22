@@ -10,6 +10,7 @@ import type {
   TelemetryAuthSuccessEvent,
   TelemetryHooks,
 } from './telemetry';
+import { observeDispatcher, TransportPool } from './transportPool';
 import type { CamundaConfig } from './unifiedConfiguration';
 import { userAgentHeaders } from './userAgent';
 import { node } from '#platform';
@@ -775,6 +776,8 @@ export interface MtlsMaterial {
 const mtlsMaterials = new WeakMap<object, MtlsMaterial | null>();
 /** One dispatcher per configuration, shared by the REST client, workers and the OAuth manager. */
 const httpDispatchers = new WeakMap<object, object | null>();
+/** The kernel transport pool admitting the calls of each dispatcher (issue #1071). */
+const transportPools = new WeakMap<object, TransportPool>();
 
 /**
  * Returns the configured mTLS / custom-CA material (inline PEM wins over a path), or
@@ -847,6 +850,7 @@ function sameTransportSettings(a: CamundaConfig, b: CamundaConfig): boolean {
   const pb = b.httpPool;
   if (pa?.keepAliveTimeoutMs !== pb?.keepAliveTimeoutMs) return false;
   if (pa?.maxConnections !== pb?.maxConnections) return false;
+  if (pa?.overflow !== pb?.overflow || pa?.maxWaitMs !== pb?.maxWaitMs) return false;
   const ma = a.mtls;
   const mb = b.mtls;
   if (!ma || !mb) return !ma && !mb;
@@ -912,12 +916,26 @@ export function getHttpDispatcher(cfg: CamundaConfig, logger?: Logger): object |
   const pool = cfg.httpPool;
   const keepAlive = pool?.keepAliveTimeoutMs;
   const max = pool?.maxConnections;
+  // The kernel's transport pool admits every call and sizes the connection pool from the
+  // in-flight cap (issue #1071). 0 or negative: no cap, no admission (undici's default pool).
+  const admission =
+    typeof max === 'number' && max > 0
+      ? new TransportPool({
+          cap: max,
+          overflow: pool?.overflow === 'FAIL_FAST' ? 'failFast' : 'block',
+          maxWaitMs: typeof pool?.maxWaitMs === 'number' ? pool.maxWaitMs : 600_000,
+          logger,
+        })
+      : undefined;
   try {
     dispatcher = node.createDispatcher(material ? { ...material } : undefined, {
       keepAliveTimeoutMs: typeof keepAlive === 'number' && keepAlive > 0 ? keepAlive : 45_000,
-      // 0 or negative: no limit (undici's default).
-      connections: typeof max === 'number' && max > 0 ? max : null,
+      connections: admission ? admission.connections : null,
     });
+    if (dispatcher && admission) {
+      transportPools.set(dispatcher, admission);
+      observeDispatcher(admission, dispatcher);
+    }
   } catch (e) {
     if (material) logMtlsFailure(cfg, e, logger);
     else logger?.warn('Failed to create HTTP connection pool – using the default dispatcher');
@@ -1021,8 +1039,11 @@ export function withHttpDispatcher<F extends FetchLike | undefined>(
   const dispatcher = getHttpDispatcher(cfg, logger);
   if (!dispatcher) return base as any;
   const f: FetchLike = base ?? ((i, init) => fetch(i, init));
-  return ((input: RequestInfo, init?: RequestInit) =>
-    f(input, { ...(init || {}), dispatcher } as RequestInit)) as any;
+  const send: FetchLike = (input, init) => f(input, { ...(init || {}), dispatcher } as RequestInit);
+  const admission = transportPools.get(dispatcher);
+  // Only the platform fetch has the undici socket reuse race the yield covers; a caller's own
+  // fetch is called without an extra turn.
+  return (admission ? admission.wrapFetch(send, { yieldBeforeReuse: !base }) : send) as any;
 }
 
 export function createAuthFacade(

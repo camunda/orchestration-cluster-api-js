@@ -1089,7 +1089,11 @@ export class CamundaCore {
         : defaultClassify);
     let attempts = 0;
     const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
-    const permit = exempt ? undefined : await this._bp.acquire(signal);
+    // Initiating calls are admitted by the kernel transport pool only (issue #1071) and do
+    // not wait on the HTTP gate, as in Ada (#85: only activation takes the gate). Their
+    // 429/503 outcomes still feed the gate through the classifier.
+    const gated = !exempt && !initiating;
+    const permit = gated ? await this._bp.acquire(signal) : undefined;
     // An attempt that failed without an HTTP response after it may have been sent leaves the
     // operation's outcome unknown, even if a later retry is answered (e.g. 400/503): the
     // generic retry executor surfaces only the last error, so record it here.
@@ -1182,7 +1186,7 @@ export class CamundaCore {
       }
       throw normalized;
     } finally {
-      if (!exempt) this._bp.release(permit);
+      if (gated) this._bp.release(permit);
     }
   }
   /**

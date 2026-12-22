@@ -92,15 +92,24 @@ describe('#1037 shared connection pool', () => {
     expect(hydrateConfig({ env: {} }).config.httpPool).toEqual({
       keepAliveTimeoutMs: 45_000,
       maxConnections: 100,
+      overflow: 'BLOCK',
+      maxWaitMs: 600_000,
     });
     expect(
       hydrateConfig({
         env: {
           CAMUNDA_SDK_HTTP_KEEP_ALIVE_TIMEOUT_MS: '1000',
           CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: '7',
+          CAMUNDA_SDK_HTTP_POOL_OVERFLOW: 'FAIL_FAST',
+          CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS: '250',
         },
       }).config.httpPool
-    ).toEqual({ keepAliveTimeoutMs: 1000, maxConnections: 7 });
+    ).toEqual({
+      keepAliveTimeoutMs: 1000,
+      maxConnections: 7,
+      overflow: 'FAIL_FAST',
+      maxWaitMs: 250,
+    });
   });
 
   it('N workers on one client stay within the connection limit and reuse sockets across poll cycles', async () => {

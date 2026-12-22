@@ -34,5 +34,5 @@ Cases that fail for a tracked reason are on its reviewed `KNOWN_FAILURES` list a
 constructed job worker, the client's HTTP gate) through an adapter that maps each Ada key onto
 this SDK's config schema. Ada keys this SDK does not support, and single cases where it
 deliberately diverges, are reviewed exceptions in the adapter, each linked to its issue.
-Trace files with no adapter yet (`falcon_link.json`, `transport_pool.json`) are listed in
-`EXEMPT_FILES` with their tracking issues.
+Trace files with no adapter yet (`falcon_link.json`) are listed in `EXEMPT_FILES` with their
+tracking issues.
