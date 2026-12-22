@@ -536,15 +536,9 @@ export class CamundaCore {
       env: opts.env,
     });
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
-    if (opts.jobLeaseMaxPendingAgeMs !== undefined) {
-      const v = opts.jobLeaseMaxPendingAgeMs;
-      if (typeof v !== 'number' || Number.isNaN(v) || v <= 0) {
-        throw new TypeError(
-          `jobLeaseMaxPendingAgeMs must be a positive number or Infinity, got ${String(v)}`
-        );
-      }
-      this._jobLeaseMaxPendingAgeMs = v;
-    }
+    this._jobLeaseMaxPendingAgeMs = CamundaCore._validateMaxPendingAgeMs(
+      opts.jobLeaseMaxPendingAgeMs
+    );
     this._resetLeaseRegistryIfAddressChanged();
     // Initialize per-client logger
     this._log = createLogger({
@@ -712,6 +706,8 @@ export class CamundaCore {
     // Normalise secret holders ONCE, before hydration: a foreign holder whose reveal()
     // returns a different value per read must yield the same credential in the active
     // config and in the retained overrides.
+    // Validate before any state is committed, so a rejected value leaves the client unchanged.
+    const maxPendingAgeMs = CamundaCore._validateMaxPendingAgeMs(next.jobLeaseMaxPendingAgeMs);
     const structured = jobCommandRetryOverrides(next);
     const merged = next.config || Object.keys(structured).length > 0;
     const candidate = merged
@@ -737,6 +733,11 @@ export class CamundaCore {
     // Keep the client's one Agent when pool / TLS settings are unchanged (issue #1037). Runs after
     // the logger update so a TLS reread's failure or weak-key warning reaches the new settings.
     carryHttpDispatcher(prevConfig, this._config, this._log);
+    if (maxPendingAgeMs !== undefined) {
+      this._jobLeaseMaxPendingAgeMs = maxPendingAgeMs;
+      // Same address: update the live registry in place, keeping its lease-safety state.
+      this._leaseRegistry?.setMaxPendingAgeMs(maxPendingAgeMs);
+    }
     this._resetLeaseRegistryIfAddressChanged();
     // Always wrap from the base fetch to avoid accumulating closure layers on repeated configure() calls.
     this._fetch = withUserAgent(
@@ -902,6 +903,16 @@ export class CamundaCore {
   // Run a function with a correlation ID (manual propagation phase 1)
   withCorrelation<T>(id: string, fn: () => Promise<T> | T): Promise<T> {
     return _withCorrelation(id, fn);
+  }
+
+  private static _validateMaxPendingAgeMs(v: unknown): number | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'number' || Number.isNaN(v) || v <= 0) {
+      throw new TypeError(
+        `jobLeaseMaxPendingAgeMs must be a positive number or Infinity, got ${String(v)}`
+      );
+    }
+    return v;
   }
 
   /** Reset rule: a new registry only when the normalized cluster address changes. */

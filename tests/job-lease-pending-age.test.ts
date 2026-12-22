@@ -161,4 +161,36 @@ describe('review round 3 (issue #1098)', () => {
     expect(mk(5000)._leaseRegistry._limits.maxPendingAgeMs).toBe(5000);
     for (const bad of [0, -1, Number.NaN]) expect(() => mk(bad)).toThrow(TypeError);
   });
+
+  it('configure() validates and applies jobLeaseMaxPendingAgeMs, keeping registry state', async () => {
+    const { createCamundaClient } = await import('../src');
+    const base = { CAMUNDA_REST_ADDRESS: 'http://a.example.com', CAMUNDA_AUTH_STRATEGY: 'NONE' };
+    const c = createCamundaClient({
+      config: base as any,
+      env: {},
+      jobLeaseMaxPendingAgeMs: 5000,
+    }) as any;
+    const reg = c._leaseRegistry;
+    c.configure({ jobLeaseMaxPendingAgeMs: Number.POSITIVE_INFINITY });
+    expect(c._leaseRegistry).toBe(reg);
+    expect(c._leaseRegistry._limits.maxPendingAgeMs).toBe(Number.POSITIVE_INFINITY);
+    c.configure({ jobLeaseMaxPendingAgeMs: 7000 });
+    expect(c._leaseRegistry._limits.maxPendingAgeMs).toBe(7000);
+    // Omitted leaves the current limit; an address change carries it to the new registry.
+    c.configure({ config: { CAMUNDA_REST_ADDRESS: 'http://b.example.com' } as any, env: {} });
+    expect(c._leaseRegistry).not.toBe(reg);
+    expect(c._leaseRegistry._limits.maxPendingAgeMs).toBe(7000);
+    // Invalid values throw and change nothing (validated before any state is committed).
+    for (const bad of [0, -1, Number.NaN]) {
+      expect(() =>
+        c.configure({
+          config: { CAMUNDA_REST_ADDRESS: 'http://c.example.com' } as any,
+          env: {},
+          jobLeaseMaxPendingAgeMs: bad,
+        })
+      ).toThrow(TypeError);
+    }
+    expect(c._config.restAddress).toContain('b.example.com');
+    expect(c._leaseRegistry._limits.maxPendingAgeMs).toBe(7000);
+  });
 });

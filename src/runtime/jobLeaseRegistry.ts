@@ -207,10 +207,15 @@ export function activationOutcome(err: any, provablyUnsent: boolean): AttemptOut
  * @internal
  */
 export class JobLeaseRegistry {
+  /** Change the pending age-out limit in place (client `configure()`), keeping all state. */
+  setMaxPendingAgeMs(ms: number): void {
+    this._limits = { ...this._limits, maxPendingAgeMs: ms };
+  }
+
   private _seq = 0;
   private _generation = 0;
   private _disposed = false;
-  private readonly _limits: JobLeaseRegistryLimits;
+  private _limits: JobLeaseRegistryLimits;
   private readonly _now: () => number;
 
   private readonly _headers = new Map<string, KeyHeader>();
