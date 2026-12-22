@@ -22,7 +22,7 @@ import {
   type TransportPoolState,
 } from './contractKernel';
 import type { Logger } from './logger';
-import { markPreSend } from './sendTracking';
+import { deferSend, markUnsent, recheckSendGuard } from './sendTracking';
 
 type FetchLike = (input: RequestInfo, init?: RequestInit) => Promise<Response>;
 
@@ -59,6 +59,11 @@ const yieldToLibrary = (): Promise<void> =>
       : // biome-ignore lint/plugin: one event-loop turn for the HTTP library, not a cadence or wait
         setTimeout(r, 0)
   );
+
+const releaseOnCollect: FinalizationRegistry<(closed: boolean) => void> | undefined =
+  typeof FinalizationRegistry === 'function'
+    ? new FinalizationRegistry((release) => release(false))
+    : undefined;
 
 const timings = new WeakMap<object, CallTiming>();
 
@@ -143,18 +148,24 @@ export class TransportPool {
     this.wakeNext();
   }
 
-  /** Wraps a fetch so every call is admitted here and released when its response arrives. */
+  /**
+   * Wraps a fetch so every call is admitted here. The permit is held until the response body
+   * has been read to its end, cancelled or failed (the socket is busy until then), or until the
+   * call fails; a response without a body releases it when the headers arrive.
+   */
   wrapFetch(f: FetchLike, opts: { yieldBeforeReuse?: boolean } = {}): FetchLike {
     const yieldBeforeReuse = opts.yieldBeforeReuse !== false;
     return async (input, init) => {
       const signal =
         init?.signal ??
         (typeof Request !== 'undefined' && input instanceof Request ? input.signal : undefined);
+      // Not sent while it waits for admission: a cancel or rejection here is provably unsent.
+      const resumeSend = deferSend(input);
       let newConnection: boolean;
       try {
         ({ newConnection } = await this.acquire(signal));
       } catch (e) {
-        markPreSend(e);
+        markUnsent(e);
         throw e;
       }
       const admittedAt = this.now();
@@ -166,28 +177,107 @@ export class TransportPool {
       };
       try {
         if (yieldBeforeReuse && !newConnection) await yieldToLibrary();
+        // The dispatch boundary: a job-command retry whose lease expired while queued is
+        // stopped here, not sent against a newer activation.
+        try {
+          recheckSendGuard(input);
+        } catch (e) {
+          markUnsent(e);
+          release(false);
+          throw e;
+        }
+        resumeSend();
         const sentAt = this.now();
         const res = await f(input, init);
         const timing = splitTiming(admittedAt, sentAt, this.now());
-        try {
-          if (res && typeof res === 'object') timings.set(res, timing);
-        } catch {
-          /* ignore */
-        }
         this.logger?.trace?.(
           `transport: queuedMs=${Math.round(timing.queuedMs)} serverMs=${Math.round(timing.serverMs)}`
         );
-        release(false);
-        return res;
+        const out = this.holdUntilBodyDone(res, release);
+        try {
+          if (out && typeof out === 'object') timings.set(out, timing);
+        } catch {
+          /* ignore */
+        }
+        return out;
       } catch (e) {
         // A transport error (not a caller abort) may have lost the call's connection.
         const aborted = !!signal?.aborted || (e as any)?.name === 'AbortError';
         release(!aborted);
         throw e;
-      } finally {
-        release(false);
       }
     };
+  }
+
+  /**
+   * Returns a response whose body releases the permit when it ends, errors or is cancelled.
+   * The body is streamed through unchanged (never buffered).
+   */
+  private holdUntilBodyDone(res: Response, release: (closed: boolean) => void): Response {
+    const body = (res as any)?.body as ReadableStream<Uint8Array> | null | undefined;
+    if (
+      !body ||
+      typeof (body as any).getReader !== 'function' ||
+      typeof Response === 'undefined' ||
+      // An empty body frees the socket with the headers; callers commonly never read it.
+      res.headers?.get?.('content-length') === '0'
+    ) {
+      release(false);
+      return res;
+    }
+    let reader: ReadableStreamDefaultReader<Uint8Array>;
+    try {
+      reader = body.getReader();
+    } catch {
+      release(false);
+      return res;
+    }
+    const wrapped = new ReadableStream<Uint8Array>(
+      {
+        async pull(c) {
+          try {
+            const { done, value } = await reader.read();
+            if (done) {
+              release(false);
+              c.close();
+            } else c.enqueue(value);
+          } catch (e) {
+            release((e as any)?.name !== 'AbortError');
+            c.error(e);
+          }
+        },
+        cancel(reason) {
+          release(false);
+          return reader.cancel(reason);
+        },
+      },
+      // Pull only when the caller reads: never buffer ahead of the consumer.
+      { highWaterMark: 0 }
+    );
+    let out: Response;
+    try {
+      out = new Response(wrapped, {
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+      });
+    } catch {
+      // A status Response cannot be constructed with (e.g. 101): keep the original, release.
+      reader.releaseLock();
+      release(false);
+      return res;
+    }
+    // Safety net: a caller that drops the response without reading or cancelling its body
+    // must not hold the permit forever.
+    releaseOnCollect?.register(out, release);
+    for (const k of ['url', 'redirected', 'type'] as const) {
+      try {
+        Object.defineProperty(out, k, { value: (res as any)[k], configurable: true });
+      } catch {
+        /* ignore */
+      }
+    }
+    return out;
   }
 
   private tryAcquire(waitedMs: number): { newConnection: boolean } | undefined {
@@ -254,4 +344,19 @@ export function observeDispatcher(pool: TransportPool, dispatcher: unknown): voi
   } catch {
     /* never throw */
   }
+}
+
+// Fetches whose every call is already admitted through a transport pool (and carries the
+// client's dispatcher). A second admission on top would hold two permits for one call.
+const admittedFetches = new WeakSet<object>();
+
+/** Record that every call through `f` is already admitted (see withHttpDispatcher). */
+export function markAdmittedFetch<F>(f: F): F {
+  if (f && (typeof f === 'function' || typeof f === 'object')) admittedFetches.add(f as object);
+  return f;
+}
+
+/** True when every call through `f` is already admitted by a transport pool. */
+export function isAdmittedFetch(f: unknown): boolean {
+  return !!f && (typeof f === 'function' || typeof f === 'object') && admittedFetches.has(f);
 }

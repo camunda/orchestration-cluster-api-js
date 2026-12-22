@@ -47,7 +47,8 @@ const until = async (cond: () => boolean, timeoutMs = 5_000) => {
     await tick(1);
   }
 };
-const ok = () => new Response('{}', { status: 200 });
+// No body: these tests settle calls without reading a body (a body holds the permit until read).
+const ok = () => new Response(null, { status: 200 });
 
 describe('#1071 transport pool admission', () => {
   it('FAIL_FAST: a call over the cap fails at once and never reaches the HTTP library', async () => {
@@ -258,5 +259,195 @@ describe('#1071 client calls go through the transport pool', () => {
     );
     expect(results.filter((r) => r.status === 'fulfilled').length).toBe(2);
     expect(h.peak()).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('#1071 review: permit lifetime, send boundary, errors and OAuth', () => {
+  let server: http.Server | undefined;
+  afterEach(async () => {
+    server?.closeAllConnections();
+    await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+    server = undefined;
+  });
+
+  it('holds the permit until a delayed body is read, then releases it', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'failFast', maxWaitMs: 0 });
+    let push!: (c: ReadableStreamDefaultController<Uint8Array>) => void;
+    const ctl = new Promise<ReadableStreamDefaultController<Uint8Array>>((r) => (push = r));
+    const f = pool.wrapFetch(
+      async () =>
+        new Response(new ReadableStream<Uint8Array>({ start: (c) => push(c) }), { status: 200 })
+    );
+    const res = await f('http://example.com/a');
+    // Headers arrived, body still streaming: the socket is busy, so the permit is held.
+    expect(pool.snapshot().inFlight).toBe(1);
+    await expect(f('http://example.com/b')).rejects.toMatchObject({
+      code: 'TRANSPORT_POOL_EXHAUSTED',
+    });
+    const c = await ctl;
+    c.enqueue(new TextEncoder().encode('{"a":1}'));
+    c.close();
+    expect(await res.json()).toEqual({ a: 1 });
+    expect(pool.snapshot().inFlight).toBe(0);
+  });
+
+  it('releases the permit when the body is cancelled or errors', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'failFast', maxWaitMs: 0 });
+    let ctl!: ReadableStreamDefaultController<Uint8Array>;
+    const f = pool.wrapFetch(
+      async () =>
+        new Response(new ReadableStream<Uint8Array>({ start: (c) => (ctl = c) }), { status: 200 })
+    );
+    const r1 = await f('http://example.com/a');
+    await r1.body?.cancel();
+    expect(pool.snapshot().inFlight).toBe(0);
+    const r2 = await f('http://example.com/b');
+    const read = r2.text();
+    ctl.error(new TypeError('socket reset'));
+    await expect(read).rejects.toThrow('socket reset');
+    expect(pool.snapshot().inFlight).toBe(0);
+  });
+
+  it('rechecks the send guard after admission: a retry whose lease expired while queued is not sent', async () => {
+    const { installSendTracking, setSendGuard, trackSend, wasSignalSent } = await import(
+      '../src/runtime/sendTracking'
+    );
+    const { withUserAgent } = await import('../src/runtime/userAgent');
+    let reqInterceptor!: (r: unknown, o: unknown) => unknown;
+    installSendTracking({
+      interceptors: {
+        request: { use: (fn: any) => (reqInterceptor = fn) },
+        error: { use: () => {} },
+      },
+    });
+    const pool = new TransportPool({ cap: 1, overflow: 'block', maxWaitMs: 5_000 });
+    const h = heldFetch();
+    const sent: string[] = [];
+    const f = trackSend(
+      withUserAgent(
+        pool.wrapFetch((i, init) => {
+          sent.push(i instanceof Request ? i.url : String(i));
+          return h.fetch(i, init);
+        }) as any,
+        () => undefined
+      ) as any
+    );
+    const a = f('http://example.com/a');
+    await until(() => h.pending.length === 1);
+    const ac = new AbortController();
+    const req = new Request('http://example.com/retry', { method: 'POST', body: '{}' });
+    reqInterceptor(req, { signal: ac.signal });
+    let expired = false;
+    const guardErr = new Error('lease expired');
+    setSendGuard(ac.signal, () => (expired ? guardErr : undefined));
+    const b = f(req);
+    await tick(5);
+    // Queued, not sent: a cancel now is not outcome-unknown.
+    expect(wasSignalSent(ac.signal)).toBe(false);
+    expired = true;
+    h.pending[0].resolve(ok());
+    await a;
+    await expect(b).rejects.toBe(guardErr);
+    expect(sent).toEqual(['http://example.com/a']);
+    expect(wasSignalSent(ac.signal)).toBe(false);
+    expect(pool.snapshot().inFlight).toBe(0);
+  });
+
+  async function holdingServer() {
+    const held: http.ServerResponse[] = [];
+    server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        if (req.url?.includes('/token')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ access_token: 'tok', expires_in: 3600, token_type: 'Bearer' }));
+          return;
+        }
+        if (req.url?.includes('process-instances')) {
+          held.push(res);
+          return;
+        }
+        res.writeHead(204);
+        res.end();
+      });
+    });
+    await new Promise<void>((r) => server?.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    return { base: `http://127.0.0.1:${port}`, held };
+  }
+
+  for (const overflow of ['BLOCK', 'FAIL_FAST'] as const) {
+    it(`OAuth with a one-connection cap authenticates (${overflow}), also after configure()`, async () => {
+      const s = await holdingServer();
+      const config = {
+        CAMUNDA_REST_ADDRESS: `${s.base}/v2`,
+        CAMUNDA_AUTH_STRATEGY: 'OAUTH',
+        CAMUNDA_OAUTH_URL: `${s.base}/token`,
+        CAMUNDA_CLIENT_ID: 'cid',
+        CAMUNDA_CLIENT_SECRET: 'csec',
+        CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 1,
+        CAMUNDA_SDK_HTTP_POOL_OVERFLOW: overflow,
+        CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS: 2_000,
+        CAMUNDA_SDK_VALIDATION: 'none',
+      } as any;
+      const client = createCamundaClient({ config });
+      await client.completeJob({ jobKey: '2251799813685251' } as any);
+      client.configure({ config: { ...config } });
+      await client.completeJob({ jobKey: '2251799813685252' } as any);
+    });
+  }
+
+  it('FAIL_FAST rejection is a NetworkSdkError carrying the pool code, provably unsent', async () => {
+    const { isProvablyUnsent } = await import('../src/runtime/sendTracking');
+    const s = await holdingServer();
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: `${s.base}/v2`,
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 1,
+        CAMUNDA_SDK_HTTP_POOL_OVERFLOW: 'FAIL_FAST',
+        CAMUNDA_SDK_VALIDATION: 'none',
+      } as any,
+    });
+    const first = client.createProcessInstance({ processDefinitionId: 'p' } as any);
+    first.catch(() => {});
+    await until(() => s.held.length === 1);
+    const e: any = await client.completeJob({ jobKey: '2251799813685251' } as any).catch((x) => x);
+    expect(e).toMatchObject({
+      name: 'NetworkSdkError',
+      code: 'TRANSPORT_POOL_EXHAUSTED',
+      nonRetryable: true,
+    });
+    expect(e.outcomeUnknown).not.toBe(true);
+    expect(isProvablyUnsent(e)).toBe(true);
+    s.held[0].writeHead(500);
+    s.held[0].end();
+    await first.catch(() => {});
+  });
+
+  it('cancelling a job command queued for admission is not outcome-unknown', async () => {
+    const s = await holdingServer();
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: `${s.base}/v2`,
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 1,
+        CAMUNDA_SDK_HTTP_POOL_OVERFLOW: 'BLOCK',
+        CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS: 5_000,
+        CAMUNDA_SDK_VALIDATION: 'none',
+      } as any,
+    });
+    const first = client.createProcessInstance({ processDefinitionId: 'p' } as any);
+    first.catch(() => {});
+    await until(() => s.held.length === 1);
+    const p = client.completeJob({ jobKey: '2251799813685251' } as any);
+    await tick(20);
+    p.cancel();
+    const e: any = await p.catch((x) => x);
+    expect(e?.name).toBe('CancelSdkError');
+    expect(e?.outcomeUnknown).not.toBe(true);
+    s.held[0].writeHead(500);
+    s.held[0].end();
+    await first.catch(() => {});
   });
 });

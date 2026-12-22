@@ -10,7 +10,7 @@ import type {
   TelemetryAuthSuccessEvent,
   TelemetryHooks,
 } from './telemetry';
-import { observeDispatcher, TransportPool } from './transportPool';
+import { isAdmittedFetch, observeDispatcher, TransportPool } from './transportPool';
 import type { CamundaConfig } from './unifiedConfiguration';
 import { userAgentHeaders } from './userAgent';
 import { node } from '#platform';
@@ -1100,7 +1100,11 @@ export function createAuthFacade(
   const fetcher = (input: RequestInfo, init?: RequestInit) =>
     opts?.fetch ? opts.fetch(input, init) : fetch(input, init);
   // Shared pool + mTLS / custom CA: applied as an undici dispatcher (issues #836, #1037).
-  const withAgent = withHttpDispatcher(cfg, fetcher, authLogger);
+  // A client's own fetch already admits each call and applies the dispatcher: wrapping it
+  // again would take a second permit for one token request (deadlock at a cap of 1).
+  const withAgent = isAdmittedFetch(opts?.fetch)
+    ? fetcher
+    : withHttpDispatcher(cfg, fetcher, authLogger);
   const facade: AuthFacade = {
     async getAuthHeaders() {
       const h: Record<string, string> = {};

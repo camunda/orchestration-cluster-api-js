@@ -14123,8 +14123,10 @@ export type ModifyProcessInstanceVariableInstruction = {
 interface NetworkSdkError extends Error {
     // (undocumented)
     cause?: unknown;
+    code?: string;
     // (undocumented)
     name: 'NetworkSdkError';
+    nonRetryable?: boolean;
 }
 
 // @public

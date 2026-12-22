@@ -65,6 +65,53 @@ export function isTransportAbort(err: unknown): boolean {
 
 // Errors a send guard returned. The request they reject never reached the transport.
 const guardRejections = new WeakSet<object>();
+// Request copies made below the tracked fetch (e.g. withUserAgent's header clone) -> the
+// request the tracked fetch was called with, so the send markers and guard follow the copy.
+const requestOrigins = new WeakMap<object, object>();
+
+/**
+ * Record that `copy` is a clone of `original` made on its way to the transport, so the
+ * caller's signal, send guard and send markers keep applying to it.
+ * @internal
+ */
+export function aliasRequest(original: unknown, copy: unknown): void {
+  if (!original || typeof original !== 'object' || !copy || typeof copy !== 'object') return;
+  const root = requestOrigins.get(original) ?? original;
+  requestOrigins.set(copy, root);
+  const sig = requestSignals.get(original);
+  if (sig) requestSignals.set(copy, sig);
+}
+
+/**
+ * Mark an error as raised before the request reached the transport by a layer below the
+ * tracked fetch (e.g. transport-pool admission rejected it or it was cancelled while queued):
+ * the tracked fetch then clears the send markers it set for this attempt.
+ * @internal
+ */
+export function markUnsent(err: unknown): void {
+  if (err && typeof err === 'object') {
+    guardRejections.add(err);
+    preSendErrors.add(err);
+  }
+}
+
+/**
+ * Withdraw this attempt's "sent" markers while a layer below the tracked fetch holds the
+ * request back (transport-pool admission). Returns a function that restores them once the
+ * request is actually dispatched. Uncertainty from earlier attempts is kept.
+ * @internal
+ */
+export function deferSend(input: unknown): () => void {
+  if (!input || typeof input !== 'object') return () => {};
+  const root = requestOrigins.get(input) ?? input;
+  const sig = requestSignals.get(input) ?? requestSignals.get(root);
+  const hadRequest = sentRequests.delete(root);
+  const hadSignal = sig ? sentSignals.delete(sig) : false;
+  return () => {
+    if (hadRequest) sentRequests.add(root);
+    if (hadSignal && sig) sentSignals.add(sig);
+  };
+}
 
 function runGuard(callerSignal: object | undefined): Error | undefined {
   const err = callerSignal ? sendGuards.get(callerSignal)?.() : undefined;

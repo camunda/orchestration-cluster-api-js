@@ -218,7 +218,9 @@ const FN = {
   // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
   // 232 KB: the kernel transport pool machine and its admission adapter, which every REST
   // call goes through (#1071), took it to ~230.7 KB (236,212 B).
-  coreBudget: 232 * 1024,
+  // 234 KB: holding the pool permit until the response body ends, the post-admission send
+  // guard recheck and single OAuth admission (#1071 review) took it to ~232.2 KB (237,761 B).
+  coreBudget: 234 * 1024,
   opBudget: 96 * 1024,
 };
 
