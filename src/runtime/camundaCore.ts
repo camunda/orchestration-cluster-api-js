@@ -575,7 +575,7 @@ export class CamundaCore {
     this._fetch = this.#redaction.captureFetch(this._fetch as any) as any;
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: trackSend(this.#withUnauthorizedRetry(this._fetch as any)) as any,
+      fetch: this.#withUnauthorizedRetry(trackSend(this._fetch as any)) as any,
       throwOnError: opts.throwOnError !== false,
       // Carry exact-address mode through to the path-level-servers resolver injected into
       // sdk.gen.ts (issue #573), so it never strips a user-supplied /v2 suffix. Not part of
@@ -763,7 +763,7 @@ export class CamundaCore {
     this._fetch = this.#redaction.captureFetch(this._fetch as any) as any;
     this._client = createClient({
       baseUrl: this._config.restAddress,
-      fetch: trackSend(this.#withUnauthorizedRetry(this._fetch as any)) as any,
+      fetch: this.#withUnauthorizedRetry(trackSend(this._fetch as any)) as any,
       throwOnError: next.throwOnError !== false,
       // See createClient() above: carry exact-address mode to the sdk.gen.ts resolver.
       restAddressExact: this._config.restAddressExact,
@@ -859,21 +859,27 @@ export class CamundaCore {
   }
 
   #withUnauthorizedRetry(f: any) {
-    return withUnauthorizedRetry(
-      f,
-      () =>
+    // Bound to the fetch chain of the client being built: configure() replaces `_fetch`, so a
+    // request of the superseded client is refused instead of receiving the new credentials.
+    const own = this._fetch;
+    return withUnauthorizedRetry(f, {
+      enabled: () =>
         !this.#authProvider &&
         this._config.auth.strategy !== 'NONE' &&
         !!this._auth?.hasHeadersHooks?.(),
-      async (ctx) => {
-        try {
-          return await this._auth.getAuthHeaders(ctx);
-        } catch (e) {
-          throw this.#redaction.redactError(e);
-        }
-      },
-      (req, hdrs) => this.#redaction.recordRequest(req, hdrs)
-    );
+      isCurrent: () => this._fetch === own,
+      refresh: (ctx, sentAuthorization) =>
+        // Keep the rejected attempt's credential redacted while the hooks run: a hook that
+        // rejects with it in its error must not leak it.
+        this.#redaction.holdDuring({ Authorization: sentAuthorization }, async () => {
+          try {
+            return await this._auth.getAuthHeaders(ctx);
+          } catch (e) {
+            throw this.#redaction.redactError(e);
+          }
+        }),
+      onRetryRequest: (req, hdrs) => this.#redaction.recordRequest(req, hdrs),
+    });
   }
 
   /** @internal ValidationManager is internal; tests may reach via (client as any)._validation */

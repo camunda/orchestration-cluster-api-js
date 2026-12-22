@@ -110,6 +110,17 @@ export function wasSignalSent(signal: unknown): boolean {
   );
 }
 
+/**
+ * Associate `to` with the caller signal of `from`, so a request rebuilt and re-sent by a fetch
+ * wrapper (e.g. the 401 retry) is guarded and tracked like the original.
+ * @internal
+ */
+export function inheritRequestSignal(from: unknown, to: unknown): void {
+  if (!from || typeof from !== 'object' || !to || typeof to !== 'object') return;
+  const s = requestSignals.get(from);
+  if (s) requestSignals.set(to, s);
+}
+
 /** Wrap fetch so every request object it is called with is recorded as sent. */
 export function trackSend(fetchImpl: FetchLike): FetchLike {
   return (input, init) => {

@@ -84,3 +84,109 @@ describe('#1123: retry once with refreshed onAuthHeaders headers after a 401', (
     expect(sent.length).toBe(1);
   });
 });
+
+describe('#1123: retry safeguards', () => {
+  it('cancels the 401 body when the refresh fails', async () => {
+    let cancelled = false;
+    const fetch = async () => {
+      const body = new ReadableStream({
+        pull() {},
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return new Response(body, { status: 401 });
+    };
+    const client: any = createCamundaClient({
+      fetch: fetch as any,
+      config: {
+        CAMUNDA_REST_ADDRESS: 'https://api.test',
+        CAMUNDA_AUTH_STRATEGY: 'BEARER',
+        CAMUNDA_BEARER_TOKEN: 'tok',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: '1',
+      } as any,
+    });
+    client.onAuthHeaders((h: Record<string, string>, ctx?: { reason: string }) => {
+      if (ctx) throw new Error('refresh failed');
+      return h;
+    });
+    await client.getTopology().catch(() => undefined);
+    expect(cancelled).toBe(true);
+  });
+
+  it('redacts the rejected credential in a failing refresh error', async () => {
+    const { client } = setup(() => 401);
+    client.onAuthHeaders((h: Record<string, string>, ctx?: { reason: string }) => {
+      if (ctx) throw new Error('rejected Bearer hook-override-secret-value');
+      return { ...h, Authorization: 'Bearer hook-override-secret-value' };
+    });
+    const err: any = await client.getTopology().catch((e: unknown) => e);
+    const text = `${err?.message} ${JSON.stringify(err)} ${String(err?.cause?.message ?? '')}`;
+    expect(text).not.toContain('hook-override-secret-value');
+  });
+
+  it('never sends the new configuration credentials to the old endpoint', async () => {
+    const sent: { url: string; auth: string }[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      sent.push({ url: req.url, auth: req.headers.get('authorization') ?? '' });
+      if (sent.length === 1) await gate;
+      return new Response('{}', { status: 401 });
+    };
+    const client: any = createCamundaClient({
+      fetch: fetch as any,
+      config: {
+        CAMUNDA_REST_ADDRESS: 'https://old.test',
+        CAMUNDA_AUTH_STRATEGY: 'BEARER',
+        CAMUNDA_BEARER_TOKEN: 'old-token',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: '1',
+      } as any,
+    });
+    client.onAuthHeaders((h: Record<string, string>) => h);
+    const p = client.getTopology().catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 20));
+    client.configure({
+      fetch: fetch as any,
+      config: {
+        CAMUNDA_REST_ADDRESS: 'https://new.test',
+        CAMUNDA_AUTH_STRATEGY: 'BEARER',
+        CAMUNDA_BEARER_TOKEN: 'new-token',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: '1',
+      } as any,
+    });
+    release();
+    await p;
+    expect(
+      sent.filter((s) => s.url.startsWith('https://old.test') && s.auth.includes('new-token'))
+    ).toEqual([]);
+  });
+
+  it('runs the caller-signal checks on the retry (a cancelled caller is not re-sent)', async () => {
+    let n = 0;
+    let p: any;
+    const fetch = async () => {
+      n++;
+      return new Response('{}', { status: 401 });
+    };
+    const client: any = createCamundaClient({
+      fetch: fetch as any,
+      config: {
+        CAMUNDA_REST_ADDRESS: 'https://api.test',
+        CAMUNDA_AUTH_STRATEGY: 'BEARER',
+        CAMUNDA_BEARER_TOKEN: 'tok',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: '1',
+      } as any,
+    });
+    client.onAuthHeaders((h: Record<string, string>, ctx?: { reason: string }) => {
+      if (ctx) p.cancel();
+      return h;
+    });
+    p = client.getTopology();
+    await p.catch(() => undefined);
+    expect(n).toBe(1);
+  });
+});
