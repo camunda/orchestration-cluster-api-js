@@ -139,6 +139,17 @@ export function inheritRequestSignal(from: unknown, to: unknown): void {
   if (s) requestSignals.set(to, s);
 }
 
+/**
+ * Record that `req` was answered with a response proving it was not applied (e.g. a 401), so a
+ * cancel while a fetch wrapper awaits (the 401 refresh) is not reported as outcome-unknown.
+ * Uncertainty left by an earlier attempt of the same call is kept.
+ * @internal
+ */
+export function markAnswered(req: unknown): void {
+  const s = req && typeof req === 'object' ? requestSignals.get(req) : undefined;
+  if (s) sentSignals.delete(s);
+}
+
 /** Wrap fetch so every request object it is called with is recorded as sent. */
 export function trackSend(fetchImpl: FetchLike): FetchLike {
   return (input, init) => {

@@ -1,5 +1,5 @@
 import { discardResponseBody } from './auth';
-import { inheritRequestSignal, markPreSend, markResend } from './sendTracking';
+import { inheritRequestSignal, markAnswered, markPreSend, markResend } from './sendTracking';
 
 /**
  * Requests whose Authorization header was injected by the SDK's auth interceptor (mapped to
@@ -120,6 +120,8 @@ export function withUnauthorizedRetry(
       release(spare);
       return res;
     }
+    // A 401 proves this attempt was not applied: a cancel while refreshing is not outcome-unknown.
+    markAnswered(input);
     // From here on every exit except the resend releases the spare body.
     let used = false;
     try {
