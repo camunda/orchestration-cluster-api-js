@@ -176,11 +176,17 @@ describe('#1123: a first-attempt 401 resend is fenced like a retry', () => {
         timeout: 10_000,
         worker: 'w',
       });
-      await (command === 'fail'
+      const err: any = await (command === 'fail'
         ? jobs[0].fail({ errorMessage: 'x' })
         : jobs[0].error({ errorCode: 'E' })
-      ).catch(() => undefined);
+      ).then(
+        () => undefined,
+        (e: unknown) => e
+      );
       expect(commandSends).toEqual(['Bearer old']);
+      // The only transmitted attempt was answered 401 (not applied): the outcome is known.
+      expect(err).toBeDefined();
+      expect(err.outcomeUnknown).toBeUndefined();
     });
   }
 });

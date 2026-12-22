@@ -77,7 +77,13 @@ const guardRejections = new WeakSet<object>();
 function runGuard(callerSignal: object | undefined, input?: unknown): Error | undefined {
   const resend = !!input && typeof input === 'object' && resendRequests.has(input);
   const err = callerSignal ? sendGuards.get(callerSignal)?.(resend) : undefined;
-  if (err && typeof err === 'object') guardRejections.add(err);
+  if (err && typeof err === 'object') {
+    guardRejections.add(err);
+    // The guarded request never reached the transport, so the guard error is not evidence
+    // that this request was applied. Uncertainty from an earlier attempt is kept by the
+    // retry loop (earlierAttemptMayHaveApplied / uncertainSignals), not by this error.
+    preSendErrors.add(err);
+  }
   return err;
 }
 
