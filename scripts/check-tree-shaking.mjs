@@ -220,6 +220,9 @@ const FN = {
 };
 
 const require = createRequire(import.meta.url);
+/** Runtime file for an exports condition: a string or a `{ types, default }` object. */
+const runtimeOf = (cond) => (typeof cond === 'string' ? cond : cond.default);
+
 let failed = false;
 const rows = [];
 
@@ -248,7 +251,7 @@ if (!pkg.exports[FN.subpath]) {
 
 for (const [subpath, target] of Object.entries(pkg.exports)) {
   if (subpath === FN.subpath) {
-    const entryFile = join(root, target.import);
+    const entryFile = join(root, runtimeOf(target.import));
     const names = Object.keys(await import(pathToFileURL(entryFile).href)).sort();
     for (const c of FN.coreExports) {
       if (!names.includes(c)) {
@@ -270,14 +273,14 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
     }
     continue;
   }
-  const entryFile = join(root, target.import);
+  const entryFile = join(root, runtimeOf(target.import));
   // Optional peers (e.g. `effect`) must be installed for the entry to load; skip
   // the value-export enumeration gracefully if they are not.
   let names;
   try {
     names = Object.keys(await import(pathToFileURL(entryFile).href));
   } catch {
-    names = Object.keys(require(join(root, target.require)));
+    names = Object.keys(require(join(root, runtimeOf(target.require))));
   }
   for (const name of names.sort()) {
     const key = `${subpath} ${name}`;
@@ -320,7 +323,7 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
 const FALCON_BUDGET = 20 * 1024;
 const FALCON_MARKER = 'jobCredits';
 {
-  const indexFile = join(root, pkg.exports['.'].import);
+  const indexFile = join(root, runtimeOf(pkg.exports['.'].import));
   const r = await build({
     absWorkingDir: root,
     stdin: {

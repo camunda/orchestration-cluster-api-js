@@ -17,7 +17,9 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 let failed = false;
 for (const [subpath, target] of Object.entries(pkg.exports)) {
   for (const format of ['import', 'require']) {
-    const entry = join(root, target[format]);
+    const cond = target[format];
+    // Conditions are `{ types, default }` objects (per-condition typings, #1116).
+    const entry = join(root, typeof cond === 'string' ? cond : cond.default);
     try {
       await build({
         absWorkingDir: root,
