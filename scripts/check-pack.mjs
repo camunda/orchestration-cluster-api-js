@@ -149,16 +149,13 @@ console.log('import ok: ' + specs.length + ' entries; shared class identity acro
   if (run('publint', [join(root, 'node_modules/publint/src/cli.js'), tarball, '--level', 'error']))
     ok('publint: no errors');
   // The `node16` profile skips node10 resolution (subpath exports need node16+ /
-  // bundler resolution). `false-esm` is the pre-existing shared `types` condition
-  // that serves the .d.ts to require() — tracked in #1116.
+  // bundler resolution).
   if (
     run('attw', [
       join(root, 'node_modules/@arethetypeswrong/cli/dist/index.js'),
       tarball,
       '--profile',
       'node16',
-      '--ignore-rules',
-      'false-esm',
       '--format',
       'table-flipped',
     ])

@@ -461,7 +461,8 @@ function typeEntries(pkgDir: string): Map<string, string> {
       types =
         typeof t.types === 'string'
           ? t.types
-          : typeof (t.import as Record<string, unknown>)?.types === 'string'
+          : // Per-condition typings (`{ import: { types }, require: { types } }`): the ESM one.
+            typeof (t.import as Record<string, unknown>)?.types === 'string'
             ? ((t.import as Record<string, unknown>).types as string)
             : undefined;
     }
