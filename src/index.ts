@@ -117,6 +117,7 @@ export {
   VariableScopeCollisionError,
   variableNamesFromSchema,
 } from './runtime/typedVariables';
+export type { AuthHeadersHookContext } from './runtime/unauthorizedRetry';
 // Runtime types used in public signatures
 export type { AuthStrategy, CamundaConfig, ValidationMode } from './runtime/unifiedConfiguration';
 // eventualPoll unified with result mode; no separate export

@@ -226,13 +226,18 @@ const FN = {
   // `jobLeaseMaxPendingAgeMs`) took it to ~226.6 KB (232,004 B).
   // 228 KB: the initiation limiter config keys (#1072) merged with main's Falcon link config
   // readers took it to ~226.7 KB (232,124 B).
+  // 228 KB: fencing 401 resends with SDK-injected credentials (#1123) — retained-body bounds,
+  // send-guard bookkeeping and auth-header normalisation — took it to ~227.1 KB (232,500 B).
+  // 230 KB: #1123 merged with #1072 (both 228 KB raises above) took it to ~228.9 KB (234,394 B).
   // 229 KB: both of the above combined (#1098 merged with #1072).
   // 232 KB: the kernel transport pool machine and its admission adapter, which every REST
   // call goes through (#1071), took it to ~230.7 KB (236,212 B).
   // 234 KB: holding the pool permit until the response body ends, the post-admission send
   // guard recheck and single OAuth admission (#1071 review) took it to ~232.2 KB (237,761 B).
   // 238 KB: #1071 merged with #1098 and #1072 took it to ~236.3 KB (242,008 B).
-  coreBudget: 238 * 1024,
+  // 232 KB: #1123 merged with #1098 and #1072 took it to ~230.1 KB (235,591 B).
+  // 240 KB: #1071 merged with #1123, #1098 and #1072 took it to ~238.5 KB (244,273 B).
+  coreBudget: 240 * 1024,
   opBudget: 96 * 1024,
 };
 

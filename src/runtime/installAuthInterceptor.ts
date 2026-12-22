@@ -1,5 +1,6 @@
 import type { Client } from '../gen/client/types.gen';
 import { markPreSend } from './sendTracking';
+import { markSdkAuthorized } from './unauthorizedRetry';
 
 /**
  * Installs a request interceptor on the provided client that injects the Authorization
@@ -89,7 +90,10 @@ export function installAuthInterceptor(
         // Record the credential this request actually carries (it may differ from the
         // current one if a refresh landed while header hooks were pending), so the fetch
         // boundary redacts exactly what was sent (#1013).
-        onCustomRequest?.(out, { Authorization: auth });
+        // Headers.set trims surrounding whitespace: record the value actually installed.
+        const sent = out.headers.get('Authorization') ?? auth;
+        onCustomRequest?.(out, { Authorization: sent });
+        markSdkAuthorized(out, sent);
         return out;
       }
     } catch {
