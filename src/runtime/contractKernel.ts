@@ -1819,3 +1819,42 @@ export function splitTiming(
   const responded = Math.max(respondedAtMs, sent);
   return { queuedMs: sent - admittedAtMs, serverMs: responded - sent };
 }
+
+/** What a call rejected by `poolAcquire` is: a terminal job command or a user's request. */
+export type PoolCallKind = 'jobCommand' | 'ordinary';
+
+/**
+ * Decision for a call that `poolAcquire` answered `rejected` (never sent; Ada
+ * `Pool_Rejection_Step`, camunda/orchestration-cluster-api-ada#124, decision row
+ * `transport.pool-rejected-command`).
+ *
+ * `jobCommand` (complete / fail / throw error): retry after `retryDelayMs(attempt)` while
+ * `nowMs + delayMs < deadlineMs` (the job's lease deadline on the `nowMs` clock; 0 = unknown),
+ * else give up `exhausted`. `ordinary`: the rejection is final (`terminal`). Jitter stays in
+ * the adapter.
+ */
+export function poolRejectionStep(args: {
+  kind: PoolCallKind;
+  attempt: number;
+  nowMs: number;
+  deadlineMs: number;
+  baseMs: number;
+  maxDelayMs: number;
+}): RetryDecision {
+  const attempt = clampInt(args.attempt, 1, MAX_ATTEMPTS);
+  const now = Math.max(0, Math.trunc(Number.isFinite(args.nowMs) ? args.nowMs : 0));
+  const deadline = Math.max(0, Math.trunc(Number.isFinite(args.deadlineMs) ? args.deadlineMs : 0));
+  const delay = retryDelayMs(attempt, args.baseMs, args.maxDelayMs);
+  if (args.kind === 'ordinary') {
+    return { action: 'giveUp', reason: 'terminal', delayMs: 0, nextAttempt: attempt };
+  }
+  if (deadline > now && delay < deadline - now) {
+    return {
+      action: 'retry',
+      reason: 'none',
+      delayMs: delay,
+      nextAttempt: Math.min(attempt + 1, MAX_ATTEMPTS),
+    };
+  }
+  return { action: 'giveUp', reason: 'exhausted', delayMs: 0, nextAttempt: attempt };
+}

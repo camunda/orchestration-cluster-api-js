@@ -2,6 +2,7 @@
 // Allows pluggable strategy via CamundaClient.configure in future.
 import { type Clock, liveClock } from './clock';
 import {
+  poolRejectionStep as contractPoolRejectionStep,
   step as contractStep,
   MAX_ATTEMPTS,
   MAX_POSITIVE_MS,
@@ -597,6 +598,15 @@ export function classifyJobCommandError(err: any): JobCommandErrorClass {
   return 'other';
 }
 
+/** True when the error (or a wrapped cause) is a local transport-pool rejection (never sent). */
+function isTransportPoolRejection(err: unknown): boolean {
+  let cur: any = err;
+  for (let i = 0; cur && typeof cur === 'object' && i < 8; cur = cur.cause, i++) {
+    if (cur.code === 'TRANSPORT_POOL_EXHAUSTED') return true;
+  }
+  return false;
+}
+
 function deadlineMs(d: number | string | null | undefined): number | undefined {
   if (typeof d === 'number' && Number.isFinite(d)) return d;
   if (typeof d === 'string' && d.trim() !== '') {
@@ -734,6 +744,7 @@ export async function executeJobCommandWithRetry<T>(
     | undefined;
   let gateUnknown = false;
   let anyUnknown = false;
+  let poolRejections = 0;
   let lastError: any;
   // A not-applied attempt already sent over another transport is attempt 1: it goes through
   // the same retry decision and backoff as any failed attempt (attempt limit, retry: false).
@@ -831,6 +842,49 @@ export async function executeJobCommandWithRetry<T>(
             attempts: attempt,
             outcomeUnknown: anyUnknown || cls === 'unknown' ? true : undefined,
           });
+        }
+        // Rejected by the local transport pool: never sent. The kernel's Pool_Rejection_Step
+        // retries it while the retry would be sent before the job's lease deadline (Ada #124,
+        // `transport.pool-rejected-command`), so a pending activation long poll holding the
+        // pool cannot make a finished handler's command fail unsent. It does not spend the
+        // HTTP retry budget: no attempt reached the broker.
+        if (isTransportPoolRejection(e)) {
+          poolRejections++;
+          const now = clock.now();
+          const poolDecision = contractPoolRejectionStep({
+            kind: 'jobCommand',
+            attempt: Math.min(poolRejections, MAX_ATTEMPTS),
+            nowMs: Math.max(0, Math.floor(now)),
+            // 0 = unknown: the kernel gives up at once.
+            deadlineMs: deadline === undefined ? 0 : Math.max(0, Math.floor(deadline)),
+            baseMs: Math.max(1, policy.baseDelayMs),
+            maxDelayMs: Math.max(1, policy.maxDelayMs),
+          });
+          if (poolDecision.action !== 'retry') {
+            throw tagJobCommandError(e, {
+              operationId: exec.opId,
+              attempts: attempt,
+              outcomeUnknown: anyUnknown ? true : undefined,
+              retriesExhausted: poolRejections > 1 ? true : undefined,
+            });
+          }
+          // Full jitter under the kernel delay: the retry still starts before the deadline.
+          const delay = Math.floor(rand() * poolDecision.delayMs);
+          opts.logger?.debug(() => [
+            'job.command.retry.poolRejected',
+            { jobKey, operation: exec.opId, attempt: poolRejections, delayMs: delay },
+          ]);
+          await clock.sleep(delay);
+          if (exec.signal?.aborted || retryFenceBroken()) {
+            throw tagJobCommandError(e, {
+              operationId: exec.opId,
+              attempts: attempt,
+              outcomeUnknown: anyUnknown ? true : undefined,
+            });
+          }
+          // An unsent attempt does not count against the attempt budget.
+          attempt--;
+          continue;
         }
         // The retry decision is the contract kernel's Step (one decision, no second status
         // table). The adapter supplies the clock-derived `withinCutoff` and draws the jitter.
