@@ -215,7 +215,9 @@ const FN = {
   // headers, stream retirement) took it to ~223.0 KB (228,381 B).
   // 226 KB: job-lease batch completion (#1087) — background batch-status polling with capped
   // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
-  coreBudget: 226 * 1024,
+  // 228 KB: fencing 401 resends with SDK-injected credentials (#1123) — retained-body bounds,
+  // send-guard bookkeeping and auth-header normalisation — took it to ~227.1 KB (232,500 B).
+  coreBudget: 228 * 1024,
   opBudget: 96 * 1024,
 };
 
