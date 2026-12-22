@@ -280,6 +280,23 @@ describe('#1071 client calls go through the transport pool', () => {
     expect(results.filter((r) => r.status === 'fulfilled').length).toBe(2);
     expect(h.peak()).toBeLessThanOrEqual(2);
   });
+
+  it('#1158 sequential calls through a wrapping fetch reuse one connection', async () => {
+    const h = await start(0);
+    const client = createCamundaClient({
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
+      config: {
+        CAMUNDA_REST_ADDRESS: h.url,
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_HTTP_MAX_CONNECTIONS: 4,
+        CAMUNDA_SDK_VALIDATION: 'none',
+      } as any,
+    } as any);
+    for (let i = 0; i < 5; i++) {
+      await client.createProcessInstance({ processDefinitionId: 'p' } as any);
+    }
+    expect(h.sockets()).toBe(1);
+  });
 });
 
 describe('#1071 review: permit lifetime, send boundary, errors and OAuth', () => {

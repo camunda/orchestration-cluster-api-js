@@ -1064,9 +1064,9 @@ export function withHttpDispatcher<F extends FetchLike | undefined>(
   const f: FetchLike = base ?? ((i, init) => fetch(i, init));
   const send: FetchLike = (input, init) => f(input, { ...(init || {}), dispatcher } as RequestInit);
   const admission = transportPools.get(dispatcher);
-  // Only the platform fetch has the undici socket reuse race the yield covers; a caller's own
-  // fetch is called without an extra turn.
-  return (admission ? admission.wrapFetch(send, { yieldBeforeReuse: !base }) : send) as any;
+  // A caller's fetch usually wraps the platform fetch with this dispatcher, so it has the same
+  // undici socket reuse race: keep the yield for it too (#1158).
+  return (admission ? admission.wrapFetch(send) : send) as any;
 }
 
 export function createAuthFacade(
