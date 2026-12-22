@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { linkStep, makeFalconLink } from '../src/runtime/contractKernel';
-import { FALCON_LINK_DEFAULTS, falconLinkWaitMs } from '../src/runtime/falcon/transport';
+import {
+  FALCON_LINK_DEFAULTS,
+  FalconTransport,
+  falconLinkWaitMs,
+} from '../src/runtime/falcon/transport';
+import { FakeWebSocket } from './falcon-fake-ws';
 
 /**
  * Falcon reconnect backoff runs on the contract kernel's link supervisor
@@ -58,5 +63,54 @@ describe('falcon reconnect backoff', () => {
     expect(out.output.logGiveUp).toBe(true);
     expect(l.phase).toBe('restOnly');
     expect(linkStep(l, 'tick', now + 30_000).output.action).toBe('dial');
+  });
+});
+
+/**
+ * Handshake success and link loss reach the kernel in delivery order: a socket that closes right
+ * after its `welcome` (before the connect continuation runs) must leave the link down, so the
+ * transport redials instead of spinning on a closed socket. Covers the initial connect, a
+ * reconnect, and a loss while the reconnect loop is still active.
+ */
+describe('falcon close right after welcome redials', () => {
+  afterEach(() => FakeWebSocket.reset());
+
+  const mk = () =>
+    new FalconTransport({
+      url: 'ws://nano/falcon',
+      WebSocket: FakeWebSocket as any,
+      random: { next: () => 0 },
+    });
+
+  it('on the initial connection', async () => {
+    const t = mk();
+    const p = t.connect();
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome', submissionCredits: 1 });
+    ws.close();
+    await p;
+    expect((t as any).link.phase).not.toBe('up');
+    const ws2 = await FakeWebSocket.next();
+    ws2.serverSend({ type: 'welcome', submissionCredits: 1 });
+    await vi.waitFor(() => expect(t.isOpen).toBe(true));
+    expect((t as any).link.phase).toBe('up');
+    t.close();
+  });
+
+  it('on a reconnect, while the reconnect loop is active', async () => {
+    const t = mk();
+    const p = t.connect();
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome', submissionCredits: 1 });
+    await p;
+    ws.close();
+    const ws2 = await FakeWebSocket.next();
+    ws2.serverSend({ type: 'welcome', submissionCredits: 1 });
+    ws2.close();
+    const ws3 = await FakeWebSocket.next();
+    ws3.serverSend({ type: 'welcome', submissionCredits: 1 });
+    await vi.waitFor(() => expect(t.isOpen).toBe(true));
+    expect((t as any).link.phase).toBe('up');
+    t.close();
   });
 });

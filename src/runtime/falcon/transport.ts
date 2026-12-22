@@ -359,11 +359,12 @@ export class FalconTransport {
       if (!this.open) throw new Error(`falcon not connected (closed or unavailable): ${this.url}`);
       return;
     }
-    const p = this.openSocket();
+    // The success event is applied synchronously on `welcome`, so a close delivered right after
+    // it is applied after it (delivery order), never before.
+    const p = this.openSocket('probeOk');
     this.connectPromise = p;
     try {
       await p;
-      this.linkEvent('probeOk');
     } catch (e) {
       if (this.connectPromise === p) this.connectPromise = null;
       throw e;
@@ -404,7 +405,7 @@ export class FalconTransport {
     return new WS(this.url);
   }
 
-  private openSocket(): Promise<void> {
+  private openSocket(onWelcome?: LinkEvent): Promise<void> {
     let myCancel: ((e: unknown) => void) | undefined;
     return new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -415,6 +416,7 @@ export class FalconTransport {
         connectTimer = undefined;
       };
       const settleResolve = () => {
+        if (!reachedWelcome && onWelcome) this.linkEvent(onWelcome);
         reachedWelcome = true;
         clearConnectTimer();
         if (!settled) {
@@ -530,11 +532,14 @@ export class FalconTransport {
   }
 
   private beginReconnect(): void {
-    if (this.reconnecting || this.closed) return;
-    this.reconnecting = true;
+    if (this.closed) return;
     // A link that stayed up for minUpMs proved stable: its backoff starts over.
     this.linkEvent('tick');
+    // Recorded even while a reconnect loop is active: a socket that closes right after its
+    // `welcome` must leave the kernel down so the running loop redials.
     this.linkEvent('linkLost');
+    if (this.reconnecting) return;
+    this.reconnecting = true;
     let settleShared!: () => void;
     this.connectPromise = new Promise<void>((res) => {
       settleShared = res;
@@ -572,8 +577,7 @@ export class FalconTransport {
         if (!(await this.waitForDial(ctl.signal))) break;
         const probing = this.link.phase === 'probing';
         try {
-          await this.openSocket();
-          this.linkEvent(probing ? 'probeOk' : 'reconnectOk');
+          await this.openSocket(probing ? 'probeOk' : 'reconnectOk');
         } catch {
           // Engine still down: back off and retry, or give up and re-probe later.
           const out = this.linkEvent(probing ? 'probeRejected' : 'reconnectFailed');
