@@ -12713,6 +12713,7 @@ class JobLeaseRegistry {
     register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined;
     release(handle: ActivationHandle | undefined): void;
     sendGateWait(jobType: string | undefined): Promise<void> | undefined;
+    setMaxPendingAgeMs(ms: number): void;
     stats(): {
         records: number;
         headers: number;
