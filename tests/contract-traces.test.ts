@@ -625,6 +625,20 @@ const transportPool: Machine<K.TransportPoolState> = {
           state: s,
           output: { ...K.splitTiming(e.admittedAtMs, e.sentAtMs, e.respondedAtMs) },
         };
+      case 'rejectionStep':
+        return {
+          state: s,
+          output: {
+            ...K.poolRejectionStep({
+              kind: e.kind,
+              attempt: e.attempt,
+              nowMs: e.nowMs,
+              deadlineMs: e.deadlineMs,
+              baseMs: e.baseMs,
+              maxDelayMs: e.maxDelayMs,
+            }),
+          },
+        };
       default:
         return unknownEvent('transportPool', e.type);
     }
