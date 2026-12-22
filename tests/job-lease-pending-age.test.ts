@@ -69,4 +69,55 @@ describe('JobLeaseRegistry pending invalidation lifetime', () => {
     reg.endActivation(b, 'ok');
     expect(reg.isRetryFenced(h)).toBe(true);
   });
+
+  // Both activation orderings relative to an unknown-outcome update, with age-out off (default)
+  // and on. Off: the fence is kept forever until removal/drain. On: only activations requested
+  // after the age-out become retryable.
+  describe.each([
+    ['off (default)', undefined, true],
+    ['on', AGE, false],
+  ] as const)('age-out %s', (_name, maxPendingAgeMs, fencedAfter) => {
+    function mk() {
+      let now = 0;
+      const reg = new JobLeaseRegistry({
+        now: () => now,
+        limits: maxPendingAgeMs === undefined ? {} : { maxPendingAgeMs },
+      });
+      return { reg, advance: (ms: number) => (now += ms) };
+    }
+
+    it('activation requested before the unknown update stays fenced', () => {
+      const { reg, advance } = mk();
+      const a = reg.beginActivation('t');
+      reg.endUpdate(reg.beginUpdate('k'), 'unknown');
+      advance(AGE * 100);
+      reg.sweepNow();
+      const h = reg.register({ jobKey: 'k', type: 't', deadline: AGE * 1000 }, a);
+      reg.endActivation(a, 'ok');
+      expect(reg.isRetryFenced(h)).toBe(true);
+    });
+
+    it('activation requested after the bound is fenced only when age-out is off', () => {
+      const { reg, advance } = mk();
+      reg.endUpdate(reg.beginUpdate('k'), 'unknown');
+      advance(AGE * 100);
+      reg.sweepNow();
+      expect(reg.stats().pending).toBe(fencedAfter ? 1 : 0);
+      const b = reg.beginActivation('t');
+      const h = reg.register({ jobKey: 'k', type: 't', deadline: AGE * 1000 }, b);
+      reg.endActivation(b, 'ok');
+      expect(reg.isRetryFenced(h)).toBe(fencedAfter);
+    });
+
+    it('unknown keyless update keeps the overflow barrier only when age-out is off', () => {
+      const { reg, advance } = mk();
+      reg.endUpdate(reg.beginUpdate(undefined), 'unknown');
+      advance(AGE * 100);
+      reg.sweepNow();
+      const b = reg.beginActivation('t');
+      const h = reg.register({ jobKey: 'z', type: 't', deadline: AGE * 1000 }, b);
+      reg.endActivation(b, 'ok');
+      expect(reg.isRetryFenced(h)).toBe(fencedAfter);
+    });
+  });
 });

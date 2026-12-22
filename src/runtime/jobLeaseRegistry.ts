@@ -51,7 +51,17 @@ export interface JobLeaseRegistryLimits {
    * Maximum age (ms, wall clock) of a pending invalidation that cannot otherwise retire: an
    * `uncertain` entry (unknown-outcome update on a job never confirmed removed) or one guarding
    * records without a deadline. Once this long has passed since the key's last update settled,
-   * the entry retires, so the `overflow` barrier can clear (issue #1098).
+   * the entry retires, so the `overflow` barrier can clear (issue #1098). The same bound ages
+   * out an unknown-outcome keyless/overflowed update.
+   *
+   * **Opt-in; disabled by default** (`Infinity`). By default an entry retires only when the
+   * job's removal or a drain is confirmed, so a retry is never permitted on a possibly stale
+   * deadline. Residual risk when enabled: the client cannot bound how long the server takes to
+   * process an unknown-outcome `updateJob`, and the server computes the new deadline when it
+   * processes the update. An update delivered or processed after the entry aged out can still
+   * shorten the lease of a later activation, which is then no longer retry-fenced. Activations
+   * requested before the update settled stay fenced. Enable only if a stuck `overflow` barrier
+   * is worse for you than that risk.
    */
   maxPendingAgeMs: number;
 }
@@ -64,7 +74,7 @@ export const DEFAULT_JOB_LEASE_LIMITS: JobLeaseRegistryLimits = {
   maxTombstones: 100_000,
   maxLostTypes: 1_000,
   maxBatches: 1_000,
-  maxPendingAgeMs: 3_600_000,
+  maxPendingAgeMs: Number.POSITIVE_INFINITY,
 };
 
 /** One activation of a job, as received by this client. @internal */
