@@ -26,7 +26,15 @@ const uncertainSignals = new WeakSet<object>();
 // Caller signal -> a check run immediately before a retry reaches the transport (after every
 // request interceptor, including authentication). A non-undefined result is thrown instead
 // of sending, so a job-command retry cannot cross its lease cutoff while interceptors wait.
-const sendGuards = new WeakMap<object, () => Error | undefined>();
+const sendGuards = new WeakMap<object, (resend?: boolean) => Error | undefined>();
+// Requests re-sent inside one attempt by a fetch wrapper (the 401 retry). Their guard runs
+// as for a retry, so they cannot cross the lease cutoff or bypass the activation gate.
+const resendRequests = new WeakSet<object>();
+
+/** Mark `req` as an in-attempt resend of an earlier request. @internal */
+export function markResend(req: unknown): void {
+  if (req && typeof req === 'object') resendRequests.add(req);
+}
 // Errors raised before the request could reach the transport (e.g. a failed credential
 // lookup in the auth interceptor). A status they carry is not an HTTP answer to this request.
 const preSendErrors = new WeakSet<object>();
@@ -66,9 +74,16 @@ export function isTransportAbort(err: unknown): boolean {
 // Errors a send guard returned. The request they reject never reached the transport.
 const guardRejections = new WeakSet<object>();
 
-function runGuard(callerSignal: object | undefined): Error | undefined {
-  const err = callerSignal ? sendGuards.get(callerSignal)?.() : undefined;
-  if (err && typeof err === 'object') guardRejections.add(err);
+function runGuard(callerSignal: object | undefined, input?: unknown): Error | undefined {
+  const resend = !!input && typeof input === 'object' && resendRequests.has(input);
+  const err = callerSignal ? sendGuards.get(callerSignal)?.(resend) : undefined;
+  if (err && typeof err === 'object') {
+    guardRejections.add(err);
+    // The guarded request never reached the transport, so the guard error is not evidence
+    // that this request was applied. Uncertainty from an earlier attempt is kept by the
+    // retry loop (earlierAttemptMayHaveApplied / uncertainSignals), not by this error.
+    preSendErrors.add(err);
+  }
   return err;
 }
 
@@ -81,7 +96,7 @@ function runGuard(callerSignal: object | undefined): Error | undefined {
  */
 export function recheckSendGuard(input: unknown): void {
   const callerSignal = input && typeof input === 'object' ? requestSignals.get(input) : undefined;
-  const err = runGuard(callerSignal);
+  const err = runGuard(callerSignal, input);
   if (err) throw err;
 }
 
@@ -91,7 +106,10 @@ export function recheckSendGuard(input: unknown): void {
  * instead of sending; the request is not marked sent.
  * @internal
  */
-export function setSendGuard(signal: unknown, guard: (() => Error | undefined) | undefined): void {
+export function setSendGuard(
+  signal: unknown,
+  guard: ((resend?: boolean) => Error | undefined) | undefined
+): void {
   if (!signal || typeof signal !== 'object') return;
   if (guard) sendGuards.set(signal, guard);
   else sendGuards.delete(signal);
@@ -110,6 +128,28 @@ export function wasSignalSent(signal: unknown): boolean {
   );
 }
 
+/**
+ * Associate `to` with the caller signal of `from`, so a request rebuilt and re-sent by a fetch
+ * wrapper (e.g. the 401 retry) is guarded and tracked like the original.
+ * @internal
+ */
+export function inheritRequestSignal(from: unknown, to: unknown): void {
+  if (!from || typeof from !== 'object' || !to || typeof to !== 'object') return;
+  const s = requestSignals.get(from);
+  if (s) requestSignals.set(to, s);
+}
+
+/**
+ * Record that `req` was answered with a response proving it was not applied (e.g. a 401), so a
+ * cancel while a fetch wrapper awaits (the 401 refresh) is not reported as outcome-unknown.
+ * Uncertainty left by an earlier attempt of the same call is kept.
+ * @internal
+ */
+export function markAnswered(req: unknown): void {
+  const s = req && typeof req === 'object' ? requestSignals.get(req) : undefined;
+  if (s) sentSignals.delete(s);
+}
+
 /** Wrap fetch so every request object it is called with is recorded as sent. */
 export function trackSend(fetchImpl: FetchLike): FetchLike {
   return (input, init) => {
@@ -126,7 +166,7 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
       markPreSend(abortErr);
       return Promise.reject(abortErr);
     }
-    const guardErr = runGuard(callerSignal);
+    const guardErr = runGuard(callerSignal, input);
     if (guardErr) {
       markPreSend(guardErr);
       return Promise.reject(guardErr);

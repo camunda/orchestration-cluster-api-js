@@ -10,6 +10,7 @@ import type {
   TelemetryAuthSuccessEvent,
   TelemetryHooks,
 } from './telemetry';
+import type { AuthHeadersHookContext } from './unauthorizedRetry';
 import type { CamundaConfig } from './unifiedConfiguration';
 import { userAgentHeaders } from './userAgent';
 import { node } from '#platform';
@@ -197,7 +198,8 @@ function sanitizeTokenRequestError(
 }
 
 type HeadersHook = (
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  context?: AuthHeadersHookContext
 ) => Promise<Record<string, string>> | Record<string, string>;
 
 /** Internal singleflight & state */
@@ -656,8 +658,10 @@ class BasicAuthManager {
 }
 
 export interface AuthFacade {
-  getAuthHeaders(): Promise<Record<string, string>>;
+  getAuthHeaders(context?: AuthHeadersHookContext): Promise<Record<string, string>>;
   forceRefresh(): Promise<string | undefined>;
+  /** Whether any `onAuthHeaders` hook is registered. */
+  hasHeadersHooks?(): boolean;
   clearCache(opts?: { disk?: boolean; memory?: boolean }): void;
   registerHeadersHook(h: HeadersHook): void;
   /** test-only helper */
@@ -1081,14 +1085,14 @@ export function createAuthFacade(
   // Shared pool + mTLS / custom CA: applied as an undici dispatcher (issues #836, #1037).
   const withAgent = withHttpDispatcher(cfg, fetcher, authLogger);
   const facade: AuthFacade = {
-    async getAuthHeaders() {
+    async getAuthHeaders(context?: AuthHeadersHookContext) {
       const h: Record<string, string> = {};
       if (oauth) h.Authorization = `Bearer ${await oauth.getToken(withAgent)}`;
       else if (basic) h.Authorization = basic.getHeader();
       else if (bearerHeader) h.Authorization = bearerHeader;
       let acc = h;
       for (const hook of hooks) {
-        acc = await hook(acc);
+        acc = context ? await hook(acc, context) : await hook(acc);
       }
       return acc;
     },
@@ -1101,6 +1105,9 @@ export function createAuthFacade(
     },
     registerHeadersHook(h) {
       hooks.push(h);
+    },
+    hasHeadersHooks() {
+      return hooks.length > 0;
     },
     debug__setTokenExpiry(epochMs: number) {
       // biome-ignore lint/complexity/useLiteralKeys: bracket notation bypasses TS private access check

@@ -744,9 +744,10 @@ export async function executeJobCommandWithRetry<T>(
   const cutoffMarker = Symbol('lease-cutoff');
   const unfencedUnknownGate = () => anyUnknown && !fenced && exec.opId !== 'completeJob';
   if (exec.signal) {
-    setSendGuard(exec.signal, () => {
+    setSendGuard(exec.signal, (resend) => {
+      // An in-attempt resend (the 401 retry) is a retry for fencing purposes.
       if (
-        attempt > 1 &&
+        (attempt > 1 || resend === true) &&
         (exec.signal?.aborted ||
           retryFenceBroken() ||
           // The gate's watchdog expired (e.g. while authentication delayed the send): polling
@@ -757,6 +758,12 @@ export async function executeJobCommandWithRetry<T>(
         const err: any = new Error('Job-command retry stopped at the lease cutoff');
         err[cutoffMarker] = true;
         return err;
+      }
+      // Hold the activation send gate for a resend exactly as for an outer retry.
+      if (resend === true && !gateSettle && !fenced && exec.opId !== 'completeJob' && exec.lease) {
+        gateSettle = exec.lease.armSendGate?.(
+          deadline === undefined ? undefined : deadline - (marginValid ? margin : 0)
+        );
       }
       return undefined;
     });

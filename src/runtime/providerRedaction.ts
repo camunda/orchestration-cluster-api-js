@@ -74,6 +74,16 @@ export class ProviderRedaction {
       this.#providerSecrets = merged.slice(0, ProviderRedaction.#PROVIDER_SECRET_WINDOW);
     }
   }
+  /** Pins the values of `hdrs` while `fn` runs, so errors it raises are redacted with them. */
+  async holdDuring<T>(hdrs: Record<string, string>, fn: () => Promise<T>): Promise<T> {
+    const values = ProviderRedaction.#providerValues(hdrs);
+    this.#acquirePins(values);
+    try {
+      return await fn();
+    } finally {
+      this.#releasePins(values);
+    }
+  }
   /**
    * Header values the auth provider returned recently: a bounded window of the most recent
    * distinct values (raw and HTTP-whitespace-trimmed, since `Headers.set()` trims), so values
