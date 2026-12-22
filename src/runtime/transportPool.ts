@@ -60,9 +60,12 @@ const yieldToLibrary = (): Promise<void> =>
         setTimeout(r, 0)
   );
 
-const releaseOnCollect: FinalizationRegistry<(closed: boolean) => void> | undefined =
+// Keyed on the wrapped body stream, not the Response: a retained reader, a clone (tee) or an
+// in-progress read keeps the stream reachable, so the permit is held while the body is in use.
+// An abandoned body cancels the underlying transport before its capacity is released.
+const releaseOnCollect: FinalizationRegistry<() => void> | undefined =
   typeof FinalizationRegistry === 'function'
-    ? new FinalizationRegistry((release) => release(false))
+    ? new FinalizationRegistry((abandon) => abandon())
     : undefined;
 
 const timings = new WeakMap<object, CallTiming>();
@@ -111,6 +114,10 @@ export class TransportPool {
    */
   async acquire(signal?: AbortSignal | null): Promise<{ newConnection: boolean }> {
     const start = this.now();
+    const liveStart = liveClock.now();
+    // Elapsed wait: the injected clock, but never less than live time (maxWaitMs is a
+    // liveness bound and must hold even when the injected clock is pinned).
+    const elapsed = () => Math.max(0, this.now() - start, liveClock.now() - liveStart);
     // FIFO: a newcomer never overtakes a call already waiting.
     if (this.waiters.length === 0) {
       const r = this.tryAcquire(0);
@@ -118,7 +125,7 @@ export class TransportPool {
     }
     for (;;) {
       if (signal?.aborted) throw signal.reason ?? new Error('aborted');
-      const waited = Math.max(0, this.now() - start);
+      const waited = elapsed();
       const remaining = this.state.maxWaitMs - waited;
       if (this.state.overflow !== 'block' || remaining <= 0) {
         // Ask the kernel: it answers rejected (or admits, when a slot is free and the
@@ -129,7 +136,7 @@ export class TransportPool {
       await this.waitTurn(remaining, signal);
       let r: { newConnection: boolean } | undefined;
       try {
-        r = this.tryAcquire(Math.floor(Math.max(0, this.now() - start)));
+        r = this.tryAcquire(Math.floor(elapsed()));
       } catch (e) {
         // Rejected past the deadline: hand a freed slot on to the next waiter.
         this.wakeNext();
@@ -179,7 +186,10 @@ export class TransportPool {
         if (yieldBeforeReuse && !newConnection) await yieldToLibrary();
         // The dispatch boundary: a job-command retry whose lease expired while queued is
         // stopped here, not sent against a newer activation.
+        // A cancel that landed after the waiter woke (or during the reuse yield) is also
+        // stopped here: a fetch that ignores its signal must not send a cancelled call.
         try {
+          if (signal?.aborted) throw signal.reason ?? new Error('aborted');
           recheckSendGuard(input);
         } catch (e) {
           markUnsent(e);
@@ -269,7 +279,14 @@ export class TransportPool {
     }
     // Safety net: a caller that drops the response without reading or cancelling its body
     // must not hold the permit forever.
-    releaseOnCollect?.register(out, release);
+    releaseOnCollect?.register(wrapped, () => {
+      try {
+        reader.cancel().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+      release(false);
+    });
     for (const k of ['url', 'redirected', 'type'] as const) {
       try {
         Object.defineProperty(out, k, { value: (res as any)[k], configurable: true });

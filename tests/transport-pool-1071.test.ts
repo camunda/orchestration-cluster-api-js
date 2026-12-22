@@ -291,6 +291,47 @@ describe('#1071 review: permit lifetime, send boundary, errors and OAuth', () =>
     expect(pool.snapshot().inFlight).toBe(0);
   });
 
+  it('BLOCK wait expires under a pinned injected clock (live elapsed time is enforced)', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'block', maxWaitMs: 30, now: () => 0 });
+    const h = heldFetch();
+    const f = pool.wrapFetch(h.fetch);
+    const a = f('http://example.com/a');
+    await until(() => h.pending.length === 1);
+    await expect(f('http://example.com/b')).rejects.toMatchObject({
+      code: 'TRANSPORT_POOL_EXHAUSTED',
+    });
+    h.pending[0].resolve(ok());
+    await a;
+  });
+
+  it('a call cancelled after its waiter wakes is not sent, even by a fetch that ignores abort', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'block', maxWaitMs: 5_000 });
+    const h = heldFetch();
+    const f = pool.wrapFetch(h.fetch);
+    const a = f('http://example.com/a');
+    await until(() => h.pending.length === 1);
+    const ac = new AbortController();
+    const b = f('http://example.com/b', { signal: ac.signal });
+    await tick(5);
+    h.pending[0].resolve(ok());
+    await a; // b's waiter is woken; abort lands during the reuse yield
+    ac.abort(new Error('cancelled late'));
+    await expect(b).rejects.toThrow('cancelled late');
+    expect(h.pending.length).toBe(1);
+    expect(pool.snapshot().inFlight).toBe(0);
+  });
+
+  it('keeps the permit while a clone of the body is unread', async () => {
+    const pool = new TransportPool({ cap: 1, overflow: 'failFast', maxWaitMs: 0 });
+    const f = pool.wrapFetch(async () => new Response('{"a":1}', { status: 200 }));
+    const res = await f('http://example.com/a');
+    const clone = res.clone();
+    expect(pool.snapshot().inFlight).toBe(1);
+    expect(await clone.json()).toEqual({ a: 1 });
+    expect(await res.json()).toEqual({ a: 1 });
+    expect(pool.snapshot().inFlight).toBe(0);
+  });
+
   it('releases the permit when the body is cancelled or errors', async () => {
     const pool = new TransportPool({ cap: 1, overflow: 'failFast', maxWaitMs: 0 });
     let ctl!: ReadableStreamDefaultController<Uint8Array>;
