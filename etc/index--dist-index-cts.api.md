@@ -2546,7 +2546,8 @@ interface AuthFacade {
     // (undocumented)
     forceRefresh(): Promise<string | undefined>;
     // (undocumented)
-    getAuthHeaders(): Promise<Record<string, string>>;
+    getAuthHeaders(context?: AuthHeadersHookContext): Promise<Record<string, string>>;
+    hasHeadersHooks?(): boolean;
     // Warning: (ae-forgotten-export) The symbol "HeadersHook" needs to be exported by the entry point index.d.cts
     //
     // (undocumented)
@@ -2560,6 +2561,11 @@ interface AuthFailureBackoffWorkerConfig {
     authFailureBackoffMaxMs?: number;
     authFailureBackoffMinMs?: number;
     authFailureReminderMs?: number;
+}
+
+// @public
+export interface AuthHeadersHookContext {
+    reason: 'unauthorized';
 }
 
 // @public (undocumented)
@@ -3841,8 +3847,7 @@ class CamundaCore {
     // (undocumented)
     protected _log: Logger;
     logger(scope?: string): Logger;
-    // (undocumented)
-    onAuthHeaders(h: (headers: Record<string, string>) => Record<string, string> | Promise<Record<string, string>>): void;
+    onAuthHeaders(h: (headers: Record<string, string>, context?: AuthHeadersHookContext) => Record<string, string> | Promise<Record<string, string>>): void;
     protected _outputRedactor(): (text: string) => string;
     get random(): RandomSource;
     // (undocumented)
@@ -12221,7 +12226,7 @@ export type GroupUserSearchResult = SearchQueryResponse & {
 export type HandlerClock = Pick<Clock, 'now' | 'sleep'>;
 
 // @public (undocumented)
-type HeadersHook = (headers: Record<string, string>) => Promise<Record<string, string>> | Record<string, string>;
+type HeadersHook = (headers: Record<string, string>, context?: AuthHeadersHookContext) => Promise<Record<string, string>> | Record<string, string>;
 
 // @public
 export type HistoryBackupInfo = {

@@ -479,9 +479,11 @@ describe('#1013: telemetry and header-hook rotation', () => {
             { status: 200, headers: { 'content-type': 'application/json' } }
           );
         }
-        sent = req.headers.get('authorization') ?? '';
-        if (failure === 'network error') throw new TypeError(`fetch failed ${sent}`);
-        return new Response(JSON.stringify({ title: 'Unauthorized', status: 401, detail: sent }), {
+        const auth = req.headers.get('authorization') ?? '';
+        // The first attempt's credential (a 401 retries once with refreshed headers, #1123).
+        sent ||= auth;
+        if (failure === 'network error') throw new TypeError(`fetch failed ${auth}`);
+        return new Response(JSON.stringify({ title: 'Unauthorized', status: 401, detail: auth }), {
           status: 401,
           headers: { 'content-type': 'application/problem+json' },
         });
