@@ -2,6 +2,8 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
+import type { Clock } from '../src/runtime/clock';
+import { executeJobCommandWithRetry } from '../src/runtime/retry';
 
 /**
  * Issue #1154 (Ada contract camunda/orchestration-cluster-api-ada#124, decision row
@@ -109,11 +111,9 @@ describe('#1154 job commands rejected by a full transport pool', () => {
       const hog = c.createProcessInstance({ processDefinitionId: 'p' } as any);
       hog.catch(() => {});
       await until(() => s.held.length === 1);
-      const start = Date.now();
-      const e: any = await send(c, command, start + 150).catch((x: unknown) => x);
+      const e: any = await send(c, command, Date.now() + 150).catch((x: unknown) => x);
       expect(e).toMatchObject({ code: 'TRANSPORT_POOL_EXHAUSTED' });
       expect(e.outcomeUnknown).not.toBe(true);
-      expect(Date.now() - start).toBeLessThan(150 + 100);
       expect(s.seen.some((u) => PATH[command].test(u))).toBe(false);
       s.held[0].writeHead(500);
       s.held[0].end();
@@ -149,5 +149,107 @@ describe('#1154 job commands rejected by a full transport pool', () => {
     s.held[0].writeHead(500);
     s.held[0].end();
     await hog.catch(() => {});
+  });
+});
+
+describe('#1154 pool-admission retry decisions (injected clock)', () => {
+  const poolError = () =>
+    Object.assign(new Error('pool full'), { code: 'TRANSPORT_POOL_EXHAUSTED' });
+  const policy = { maxAttempts: 3, baseDelayMs: 10, maxDelayMs: 40 };
+  function fakeClock(start = 1_000_000) {
+    let now = start;
+    const sleeps: number[] = [];
+    const clock: Clock = {
+      now: () => now,
+      sleep: (ms, signal) => {
+        sleeps.push(ms);
+        if (signal?.aborted) return Promise.reject(signal.reason);
+        now += ms;
+        return Promise.resolve();
+      },
+      deadline: () => ({ signal: new AbortController().signal, dispose: () => {} }),
+    };
+    return { clock, sleeps, advance: (ms: number) => (now += ms) };
+  }
+  const random = { next: () => 0.5 };
+  const exec = (deadline: number, signal?: AbortSignal) => ({
+    opId: 'completeJob',
+    body: { jobKey: '1' },
+    signal,
+    settings: { unfencedFailAndError: false, leaseMarginMs: 0 } as any,
+    deadline,
+  });
+
+  it('gives up once the next retry would cross the deadline, without real time', async () => {
+    const { clock } = fakeClock();
+    let sends = 0;
+    const e: any = await executeJobCommandWithRetry(
+      async () => {
+        sends++;
+        throw poolError();
+      },
+      exec(clock.now() + 150),
+      policy,
+      { clock, random }
+    ).catch((x) => x);
+    expect(e).toMatchObject({ code: 'TRANSPORT_POOL_EXHAUSTED' });
+    expect(sends).toBeGreaterThan(1);
+    expect(clock.now()).toBeLessThanOrEqual(1_000_000 + 150);
+  });
+
+  it('retry disabled: a pool rejection is reported at once', async () => {
+    const { clock, sleeps } = fakeClock();
+    let sends = 0;
+    const e: any = await executeJobCommandWithRetry(
+      async () => {
+        sends++;
+        throw poolError();
+      },
+      exec(clock.now() + 30_000),
+      { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 },
+      { clock, random, retryDisabled: true }
+    ).catch((x) => x);
+    expect(e).toMatchObject({ code: 'TRANSPORT_POOL_EXHAUSTED' });
+    expect(sends).toBe(1);
+    expect(sleeps).toHaveLength(0);
+  });
+
+  it('notifies onRetry once per scheduled pool-admission retry', async () => {
+    const { clock } = fakeClock();
+    let sends = 0;
+    const retries: Array<{ reason: string }> = [];
+    await executeJobCommandWithRetry(
+      async () => {
+        if (++sends < 3) throw poolError();
+        return 'ok';
+      },
+      exec(clock.now() + 30_000),
+      policy,
+      { clock, random, onRetry: (i) => retries.push(i) }
+    );
+    expect(retries).toHaveLength(2);
+    expect(retries.every((r) => r.reason === 'pool-rejected')).toBe(true);
+  });
+
+  it('a cancel during the pool backoff aborts the sleep', async () => {
+    const ac = new AbortController();
+    let passedSignal: AbortSignal | undefined;
+    const { clock } = fakeClock();
+    const sleep = clock.sleep;
+    clock.sleep = (ms, signal) => {
+      passedSignal = signal;
+      ac.abort();
+      return sleep(ms, signal);
+    };
+    const e: any = await executeJobCommandWithRetry(
+      async () => {
+        throw poolError();
+      },
+      exec(clock.now() + 30_000, ac.signal),
+      policy,
+      { clock, random }
+    ).catch((x) => x);
+    expect(passedSignal).toBe(ac.signal);
+    expect(e).toMatchObject({ code: 'TRANSPORT_POOL_EXHAUSTED' });
   });
 });

@@ -237,7 +237,9 @@ const FN = {
   // 238 KB: #1071 merged with #1098 and #1072 took it to ~236.3 KB (242,008 B).
   // 232 KB: #1123 merged with #1098 and #1072 took it to ~230.1 KB (235,591 B).
   // 240 KB: #1071 merged with #1123, #1098 and #1072 took it to ~238.5 KB (244,273 B).
-  coreBudget: 240 * 1024,
+  // 242 KB: the pool-rejected job-command retry (#1154), with its retry-disabled, onRetry and
+  // abortable-backoff handling, took it to ~240.1 KB (245,859 B).
+  coreBudget: 242 * 1024,
   opBudget: 96 * 1024,
 };
 

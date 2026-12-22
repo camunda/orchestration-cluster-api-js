@@ -682,6 +682,8 @@ export async function executeJobCommandWithRetry<T>(
     onRetryable?: (reason: string) => void;
     /** Called once per scheduled retry, with the attempt that failed and the delay before the next. */
     onRetry?: (info: { attempt: number; nextDelayMs: number; reason: string }) => void;
+    /** The caller disabled retries (`retry: false`): no retry of any kind, pool rejections included. */
+    retryDisabled?: boolean;
   } = {}
 ): Promise<T | undefined> {
   const clock = opts.clock ?? liveClock;
@@ -861,16 +863,19 @@ export async function executeJobCommandWithRetry<T>(
           poolRejections++;
           poolRetryPending = true;
           const now = clock.now();
-          const poolDecision = contractPoolRejectionStep({
-            kind: 'jobCommand',
-            attempt: Math.min(poolRejections, MAX_ATTEMPTS),
-            nowMs: Math.max(0, Math.floor(now)),
-            // 0 = unknown: the kernel gives up at once.
-            deadlineMs: deadline === undefined ? 0 : Math.max(0, Math.floor(deadline)),
-            // Capped by the configured maximum: the kernel raises maxDelayMs to at least baseMs.
-            baseMs: Math.max(1, Math.min(policy.baseDelayMs, policy.maxDelayMs)),
-            maxDelayMs: Math.max(1, policy.maxDelayMs),
-          });
+          // `retry: false` disables this retry too.
+          const poolDecision = opts.retryDisabled
+            ? { action: 'giveUp', delayMs: 0 }
+            : contractPoolRejectionStep({
+                kind: 'jobCommand',
+                attempt: Math.min(poolRejections, MAX_ATTEMPTS),
+                nowMs: Math.max(0, Math.floor(now)),
+                // 0 = unknown: the kernel gives up at once.
+                deadlineMs: deadline === undefined ? 0 : Math.max(0, Math.floor(deadline)),
+                // Capped by the configured maximum: the kernel raises maxDelayMs to at least baseMs.
+                baseMs: Math.max(1, Math.min(policy.baseDelayMs, policy.maxDelayMs)),
+                maxDelayMs: Math.max(1, policy.maxDelayMs),
+              });
           if (poolDecision.action !== 'retry') {
             throw tagJobCommandError(e, {
               operationId: exec.opId,
@@ -885,7 +890,9 @@ export async function executeJobCommandWithRetry<T>(
             'job.command.retry.poolRejected',
             { jobKey, operation: exec.opId, attempt: poolRejections, delayMs: delay },
           ]);
-          await clock.sleep(delay);
+          opts.onRetry?.({ attempt, nextDelayMs: delay, reason: 'pool-rejected' });
+          // Abortable: a cancel during the backoff releases the timer (and the send gate) at once.
+          await clock.sleep(delay, exec.signal).catch(() => {});
           if (exec.signal?.aborted || retryFenceBroken() || poolDeadlinePassed()) {
             throw tagJobCommandError(e, {
               operationId: exec.opId,
