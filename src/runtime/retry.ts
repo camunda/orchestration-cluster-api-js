@@ -10,7 +10,13 @@ import {
 } from './contractKernel';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
-import { isTransportAbort, setSendGuard, wasPreSendError, wasSendAttempted } from './sendTracking';
+import {
+  isProvablyUnsent,
+  isTransportAbort,
+  setSendGuard,
+  wasPreSendError,
+  wasSendAttempted,
+} from './sendTracking';
 
 export interface RetryContext {
   attempt: number; // 1-based
@@ -575,6 +581,15 @@ export const DEFAULT_JOB_COMMAND_RETRY: JobCommandRetryConfig = {
 /** Error class of a failed job-command attempt. */
 export type JobCommandErrorClass = 'not-applied' | 'unknown' | 'not-found' | 'other';
 
+/**
+ * True when a failed attempt provably never reached the transport (raised before send, or a
+ * transport error proving no connection, with no send recorded). Positive evidence only.
+ * @internal
+ */
+export function wasAbortedBeforeSend(e: unknown): boolean {
+  return wasPreSendError(e) || (isProvablyUnsent(e) && isRequestNotSentError(e));
+}
+
 export function classifyJobCommandError(err: any): JobCommandErrorClass {
   if (jobCommandHttpClassifier(err).retryable) return 'not-applied';
   if (statusOf(err) === 404) return 'not-found';
@@ -787,8 +802,9 @@ export async function executeJobCommandWithRetry<T>(
           !hitCutoff(e) &&
           (isJobCommandOutcomeUnknown(e) ||
             classifyJobCommandError(e) === 'unknown' ||
-            // A cancelled attempt's outcome is equally unknown (design 3.3 rule 9).
-            exec.signal?.aborted === true)
+            // A cancelled attempt's outcome is equally unknown (design 3.3 rule 9), unless
+            // it was cancelled before it reached the transport: it sent nothing.
+            (exec.signal?.aborted === true && !wasAbortedBeforeSend(e)))
         ) {
           gateUnknown = true;
         }
