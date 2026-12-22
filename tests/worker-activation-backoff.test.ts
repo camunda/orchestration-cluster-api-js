@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import { createCamundaClient } from '../src';
 
 /**
@@ -135,4 +136,68 @@ describe('job worker activation backoff', () => {
     expect(afterStartGate.every((d) => d === 5)).toBe(true);
     expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
+});
+
+// The poll interval is the lower limit of the activation error backoff
+// (contract: poll machine, case `floor-above-backoff`). Both workers share
+// nextActivationRetryDelayMs, but each is exercised end to end here so a
+// worker that stops using the shared helper is caught too.
+describe('activation error backoff is floored at pollIntervalMs', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const kinds = ['JobWorker', 'ThreadedJobWorker'] as const;
+  const cases = [
+    // interval above the backoff: first retry waits the full interval.
+    { name: 'interval above backoff', pollIntervalMs: 5000, expected: 5000 },
+    // interval below the backoff: backoff (attempt 1, rng 0 → 500) wins.
+    { name: 'interval below backoff', pollIntervalMs: 100, expected: 500 },
+  ];
+
+  for (const kind of kinds) {
+    for (const c of cases) {
+      it(`${kind}: ${c.name}`, async () => {
+        const fetchMock = vi.fn(async () => new Response('unavailable', { status: 503 }));
+        const client = createCamundaClient({
+          config: { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1 },
+          env: {},
+          fetch: fetchMock as any,
+          random: { next: () => 0 },
+        });
+        const setTimeoutSpy = vi.spyOn(global, 'setTimeout');
+        const common = {
+          jobType: `floor-${kind}`,
+          maxParallelJobs: 1,
+          jobTimeoutMs: 1000,
+          pollIntervalMs: c.pollIntervalMs,
+          pollBackoffMinMs: 1000,
+          pollBackoffMaxMs: 30_000,
+        };
+        const worker =
+          kind === 'JobWorker'
+            ? client.createJobWorker({
+                ...common,
+                jobHandler: async () => 'JOB_ACTION_RECEIPT' as const,
+              })
+            : client.createThreadedJobWorker({
+                ...common,
+                handlerModule: path.join(__dirname, 'fixtures/threaded-handler-complete.js'),
+                threadPoolSize: 1,
+              } as any);
+        for (let i = 0; i < 20 && fetchMock.mock.calls.length === 0; i++) {
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        await vi.advanceTimersByTimeAsync(0);
+        await (worker as any).stop?.();
+        expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+        const delays = setTimeoutSpy.mock.calls.map((x) => x[1]);
+        expect(delays).toContain(c.expected);
+        // The unfloored backoff (500) must not be used when the interval is larger.
+        if (c.expected === 5000) expect(delays).not.toContain(500);
+      });
+    }
+  }
 });
