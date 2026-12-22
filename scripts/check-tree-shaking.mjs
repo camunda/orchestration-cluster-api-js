@@ -59,6 +59,8 @@ const DEFAULT_BUDGET = 8 * 1024;
 // measured 708,961 B (~692.3 KB).
 // Raised to 700 KB for the job-lease review follow-ups (#1096: narrowed registry
 // rescans, pre-send tracking): ./effect layerFromConfig measured 713,068 B (~696.4 KB).
+// Raised to 700 KB for the initiation limiter config keys (#1072): ./effect layerFromConfig
+// measured 713,637 B (~696.9 KB).
 const CLIENT_BUDGET = 700 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
@@ -98,7 +100,9 @@ const HEAVY = {
   // Resolves every SCHEMA key through Effect `Config`, so it carries the full config
   // schema table: measured ~11.7 KB on introduction (#469); ~16.4 KB (16,781 B) once the
   // transport pool overflow / max-wait keys were added (#1071).
-  './effect camundaConfig': 17 * 1024,
+  // Raised for the three initiation limiter keys (#1072): measured 16,986 B on its own.
+  // 18 KB: both combined (#1071 merged with #1072): measured 17,721 B.
+  './effect camundaConfig': 18 * 1024,
   // The operation metadata map (issue #777) is one object literal with an entry
   // per REST operation (~254); it is the payload of `./operations`, so it cannot
   // shrink below its own size. Measured ~48 KB min on introduction.
@@ -218,11 +222,17 @@ const FN = {
   // headers, stream retirement) took it to ~223.0 KB (228,381 B).
   // 226 KB: job-lease batch completion (#1087) — background batch-status polling with capped
   // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
+  // 227 KB: opt-in max age for parked pending lease invalidations (#1098,
+  // `jobLeaseMaxPendingAgeMs`) took it to ~226.6 KB (232,004 B).
+  // 228 KB: the initiation limiter config keys (#1072) merged with main's Falcon link config
+  // readers took it to ~226.7 KB (232,124 B).
+  // 229 KB: both of the above combined (#1098 merged with #1072).
   // 232 KB: the kernel transport pool machine and its admission adapter, which every REST
   // call goes through (#1071), took it to ~230.7 KB (236,212 B).
   // 234 KB: holding the pool permit until the response body ends, the post-admission send
   // guard recheck and single OAuth admission (#1071 review) took it to ~232.2 KB (237,761 B).
-  coreBudget: 234 * 1024,
+  // 238 KB: #1071 merged with #1098 and #1072 took it to ~236.3 KB (242,008 B).
+  coreBudget: 238 * 1024,
   opBudget: 96 * 1024,
 };
 

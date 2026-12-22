@@ -92,6 +92,11 @@ export interface CamundaConfig {
    */
   initiationRetryBackpressure: boolean;
   /**
+   * Initiation limiter knobs (CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT / _OVERFLOW / _MAX_WAIT_MS).
+   * maxInFlight 0 (default) disables the limiter; invalid values fall back to the defaults.
+   */
+  initiationLimiter: { maxInFlight: number; overflow: 'failFast' | 'block'; maxWaitMs: number };
+  /**
    * Retry non-idempotent creates after an unknown outcome (CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME,
    * default false: no retry, OutcomeUnknownSdkError).
    */
@@ -837,6 +842,14 @@ export function hydrateConfig(options: HydrateOptions = {}): HydratedConfigurati
       maxWaitMs: reqInt('CAMUNDA_SDK_HTTP_POOL_MAX_WAIT_MS'),
     },
     initiationRetryBackpressure: reqBool('CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE'),
+    initiationLimiter: {
+      maxInFlight: lenientNonNegInt(rawMap.CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT),
+      overflow:
+        rawMap.CAMUNDA_SDK_INITIATION_OVERFLOW?.trim().toUpperCase() === 'BLOCK'
+          ? 'block'
+          : 'failFast',
+      maxWaitMs: lenientNonNegInt(rawMap.CAMUNDA_SDK_INITIATION_MAX_WAIT_MS),
+    },
     retryUnknownOutcome: reqBool('CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME'),
     jobCommandRetry: {
       unfencedFailAndError:
@@ -1081,4 +1094,11 @@ export function getConfig(): HydratedConfiguration | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Parse a non-negative integer; anything else (blank, non-numeric, negative) is 0. */
+function lenientNonNegInt(v: string | undefined): number {
+  if (v === undefined || !/^\s*\d+\s*$/.test(v)) return 0;
+  const n = Number.parseInt(v, 10);
+  return Number.isSafeInteger(n) ? n : 0;
 }

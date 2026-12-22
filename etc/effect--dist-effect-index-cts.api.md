@@ -4026,6 +4026,11 @@ interface CamundaConfig_2 {
         baseDelayMs: number;
         maxDelayMs: number;
     };
+    initiationLimiter: {
+        maxInFlight: number;
+        overflow: 'failFast' | 'block';
+        maxWaitMs: number;
+    };
     initiationRetryBackpressure: boolean;
     jobCommandRetry: {
         unfencedFailAndError: 'off' | 'within-lease';
@@ -4290,6 +4295,7 @@ interface CamundaOptions {
     fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
     // Warning: (ae-forgotten-export) The symbol "JobCommandRetryConfig" needs to be exported by the entry point index.d.cts
     jobCommandRetry?: Partial<JobCommandRetryConfig>;
+    jobLeaseMaxPendingAgeMs?: number;
     // (undocumented)
     log?: {
         level?: LogLevel;
@@ -12828,6 +12834,7 @@ class JobLeaseRegistry {
     register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined;
     release(handle: ActivationHandle | undefined): void;
     sendGateWait(jobType: string | undefined): Promise<void> | undefined;
+    setMaxPendingAgeMs(ms: number): void;
     stats(): {
         records: number;
         headers: number;
@@ -12848,6 +12855,7 @@ interface JobLeaseRegistryLimits {
     maxHeaders: number;
     maxLostTypes: number;
     maxPending: number;
+    maxPendingAgeMs: number;
     maxRecords: number;
     maxRecordsPerKey: number;
     maxTombstones: number;
@@ -16547,6 +16555,21 @@ const SCHEMA: {
         readonly type: "boolean";
         readonly default: false;
         readonly doc: "Retry initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal) on HTTP 429/503 using the CAMUNDA_SDK_HTTP_RETRY_* backoff and budget. Default false: they are sent once and raise a BackpressureSdkError. The retryInitiationBackpressure client option overrides this.";
+    };
+    readonly CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT: {
+        readonly type: "string";
+        readonly default: "0";
+        readonly doc: "Maximum concurrent initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal). 0 (default) disables the initiation limiter. Non-numeric or negative values are treated as 0. Configuration only: the SDK does not enforce this setting yet.";
+    };
+    readonly CAMUNDA_SDK_INITIATION_OVERFLOW: {
+        readonly type: "string";
+        readonly default: "FAIL_FAST";
+        readonly doc: "What an initiating call does when CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT is reached: FAIL_FAST (default) or BLOCK (case-insensitive). Any other value is treated as FAIL_FAST. Configuration only: the SDK does not enforce this setting yet.";
+    };
+    readonly CAMUNDA_SDK_INITIATION_MAX_WAIT_MS: {
+        readonly type: "string";
+        readonly default: "0";
+        readonly doc: "With CAMUNDA_SDK_INITIATION_OVERFLOW=BLOCK, the longest an initiating call waits for a slot (ms). Default 0. Non-numeric or negative values are treated as 0. Configuration only: the SDK does not enforce this setting yet.";
     };
     readonly CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: {
         readonly type: "boolean";
