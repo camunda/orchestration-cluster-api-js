@@ -161,7 +161,7 @@ describe('#1123: retry safeguards', () => {
     release();
     await p;
     expect(
-      sent.filter((s) => s.url.startsWith('https://old.test') && s.auth.includes('new-token'))
+      sent.filter((s) => new URL(s.url).host === 'old.test' && s.auth.includes('new-token'))
     ).toEqual([]);
   });
 
