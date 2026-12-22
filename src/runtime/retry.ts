@@ -2,6 +2,7 @@
 // Allows pluggable strategy via CamundaClient.configure in future.
 import { type Clock, liveClock } from './clock';
 import {
+  poolRejectionStep as contractPoolRejectionStep,
   step as contractStep,
   MAX_ATTEMPTS,
   MAX_POSITIVE_MS,
@@ -597,6 +598,15 @@ export function classifyJobCommandError(err: any): JobCommandErrorClass {
   return 'other';
 }
 
+/** True when the error (or a wrapped cause) is a local transport-pool rejection (never sent). */
+function isTransportPoolRejection(err: unknown): boolean {
+  let cur: any = err;
+  for (let i = 0; cur && typeof cur === 'object' && i < 8; cur = cur.cause, i++) {
+    if (cur.code === 'TRANSPORT_POOL_EXHAUSTED') return true;
+  }
+  return false;
+}
+
 function deadlineMs(d: number | string | null | undefined): number | undefined {
   if (typeof d === 'number' && Number.isFinite(d)) return d;
   if (typeof d === 'string' && d.trim() !== '') {
@@ -672,6 +682,8 @@ export async function executeJobCommandWithRetry<T>(
     onRetryable?: (reason: string) => void;
     /** Called once per scheduled retry, with the attempt that failed and the delay before the next. */
     onRetry?: (info: { attempt: number; nextDelayMs: number; reason: string }) => void;
+    /** The caller disabled retries (`retry: false`): no retry of any kind, pool rejections included. */
+    retryDisabled?: boolean;
   } = {}
 ): Promise<T | undefined> {
   const clock = opts.clock ?? liveClock;
@@ -734,6 +746,15 @@ export async function executeJobCommandWithRetry<T>(
     | undefined;
   let gateUnknown = false;
   let anyUnknown = false;
+  let poolRejections = 0;
+  // True while the next send is a retry of a pool-rejected (never sent) attempt. Such a retry
+  // must start before the job's deadline for every command (Ada #124), including the ones the
+  // ordinary fence exempts (completeJob, lease-token commands).
+  let poolRetryPending = false;
+  const poolDeadlinePassed = (): boolean =>
+    poolRetryPending && (deadline === undefined || clock.now() >= deadline);
+  // Retry state for fencing, separate from the HTTP attempt budget: a pool retry is a retry.
+  const isRetry = (): boolean => attempt > 1 || poolRejections > 0;
   let lastError: any;
   // A not-applied attempt already sent over another transport is attempt 1: it goes through
   // the same retry decision and backoff as any failed attempt (attempt limit, retry: false).
@@ -747,8 +768,9 @@ export async function executeJobCommandWithRetry<T>(
     setSendGuard(exec.signal, (resend) => {
       // An in-attempt resend (the 401 retry) is a retry for fencing purposes.
       if (
-        (attempt > 1 || resend === true) &&
+        (isRetry() || resend === true) &&
         (exec.signal?.aborted ||
+          poolDeadlinePassed() ||
           retryFenceBroken() ||
           // The gate's watchdog expired (e.g. while authentication delayed the send): polling
           // has resumed and may re-activate the job, so this retry must not be sent.
@@ -789,7 +811,7 @@ export async function executeJobCommandWithRetry<T>(
         // One gate per command: it stays up across later retries and backoffs, and settles
         // when the command finishes (unknown if any gated attempt had an unknown outcome).
         if (
-          attempt > 1 &&
+          isRetry() &&
           !gateSettle &&
           !fenced &&
           exec.opId !== 'completeJob' &&
@@ -832,6 +854,57 @@ export async function executeJobCommandWithRetry<T>(
             outcomeUnknown: anyUnknown || cls === 'unknown' ? true : undefined,
           });
         }
+        // Rejected by the local transport pool: never sent. The kernel's Pool_Rejection_Step
+        // retries it while the retry would be sent before the job's lease deadline (Ada #124,
+        // `transport.pool-rejected-command`), so a pending activation long poll holding the
+        // pool cannot make a finished handler's command fail unsent. It does not spend the
+        // HTTP retry budget: no attempt reached the broker.
+        if (isTransportPoolRejection(e)) {
+          poolRejections++;
+          poolRetryPending = true;
+          const now = clock.now();
+          // `retry: false` disables this retry too.
+          const poolDecision = opts.retryDisabled
+            ? { action: 'giveUp', delayMs: 0 }
+            : contractPoolRejectionStep({
+                kind: 'jobCommand',
+                attempt: Math.min(poolRejections, MAX_ATTEMPTS),
+                nowMs: Math.max(0, Math.floor(now)),
+                // 0 = unknown: the kernel gives up at once.
+                deadlineMs: deadline === undefined ? 0 : Math.max(0, Math.floor(deadline)),
+                // Capped by the configured maximum: the kernel raises maxDelayMs to at least baseMs.
+                baseMs: Math.max(1, Math.min(policy.baseDelayMs, policy.maxDelayMs)),
+                maxDelayMs: Math.max(1, policy.maxDelayMs),
+              });
+          if (poolDecision.action !== 'retry') {
+            throw tagJobCommandError(e, {
+              operationId: exec.opId,
+              attempts: attempt,
+              outcomeUnknown: anyUnknown ? true : undefined,
+              retriesExhausted: poolRejections > 1 ? true : undefined,
+            });
+          }
+          // Full jitter under the kernel delay: the retry still starts before the deadline.
+          const delay = Math.floor(rand() * poolDecision.delayMs);
+          opts.logger?.debug(() => [
+            'job.command.retry.poolRejected',
+            { jobKey, operation: exec.opId, attempt: poolRejections, delayMs: delay },
+          ]);
+          opts.onRetry?.({ attempt, nextDelayMs: delay, reason: 'pool-rejected' });
+          // Abortable: a cancel during the backoff releases the timer (and the send gate) at once.
+          await clock.sleep(delay, exec.signal).catch(() => {});
+          if (exec.signal?.aborted || retryFenceBroken() || poolDeadlinePassed()) {
+            throw tagJobCommandError(e, {
+              operationId: exec.opId,
+              attempts: attempt,
+              outcomeUnknown: anyUnknown ? true : undefined,
+            });
+          }
+          // An unsent attempt does not count against the attempt budget.
+          attempt--;
+          continue;
+        }
+        poolRetryPending = false;
         // The retry decision is the contract kernel's Step (one decision, no second status
         // table). The adapter supplies the clock-derived `withinCutoff` and draws the jitter.
         const kAttempt = Math.min(attempt, MAX_ATTEMPTS - 1);

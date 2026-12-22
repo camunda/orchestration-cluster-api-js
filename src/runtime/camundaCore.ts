@@ -1359,6 +1359,7 @@ export class CamundaCore {
             if (/backpressure|http-429/.test(reason)) this._bp.recordBackpressure();
           },
           onRetry: (info) => this._emitHttpRetry(opId, info),
+          retryDisabled: retryOverride === false,
         }
       );
       this._bp.recordHealthyHint();
