@@ -59,6 +59,8 @@ const DEFAULT_BUDGET = 8 * 1024;
 // measured 708,961 B (~692.3 KB).
 // Raised to 700 KB for the job-lease review follow-ups (#1096: narrowed registry
 // rescans, pre-send tracking): ./effect layerFromConfig measured 713,068 B (~696.4 KB).
+// Raised to 700 KB for the initiation limiter config keys (#1072): ./effect layerFromConfig
+// measured 713,637 B (~696.9 KB).
 const CLIENT_BUDGET = 700 * 1024;
 // Raised to 1152 KB by #967: the metadata now carries every component schema
 // (camunda-schema-bundler 2.8.0, metadata schemaVersion 2.2.0) plus parameter docs;
@@ -97,7 +99,8 @@ const HEAVY = {
   './effect layerFromConfig': CLIENT_BUDGET,
   // Resolves every SCHEMA key through Effect `Config`, so it carries the full config
   // schema table: measured ~11.7 KB on introduction (#469).
-  './effect camundaConfig': 16 * 1024,
+  // Raised to 18 KB for the three initiation limiter keys (#1072): measured 16,986 B.
+  './effect camundaConfig': 18 * 1024,
   // The operation metadata map (issue #777) is one object literal with an entry
   // per REST operation (~254); it is the payload of `./operations`, so it cannot
   // shrink below its own size. Measured ~48 KB min on introduction.
@@ -217,9 +220,12 @@ const FN = {
   // headers, stream retirement) took it to ~223.0 KB (228,381 B).
   // 226 KB: job-lease batch completion (#1087) — background batch-status polling with capped
   // backoff that lowers a completed batch's barrier — took it to ~224.6 KB (229,977 B).
+  // 228 KB: the initiation limiter config keys (#1072) merged with main's Falcon link config
+  // readers took it to ~226.7 KB (232,124 B).
   // 228 KB: fencing 401 resends with SDK-injected credentials (#1123) — retained-body bounds,
   // send-guard bookkeeping and auth-header normalisation — took it to ~227.1 KB (232,500 B).
-  coreBudget: 228 * 1024,
+  // 230 KB: #1123 merged with #1072 (both 228 KB raises above) took it to ~228.9 KB (234,394 B).
+  coreBudget: 230 * 1024,
   opBudget: 96 * 1024,
 };
 
