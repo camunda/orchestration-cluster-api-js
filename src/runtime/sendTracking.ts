@@ -90,6 +90,9 @@ export function aliasRequest(original: unknown, copy: unknown): void {
   requestOrigins.set(copy, root);
   const sig = requestSignals.get(original);
   if (sig) requestSignals.set(copy, sig);
+  // A clone of a resend is still a resend: the guard run on the copy (e.g. after pool
+  // admission) must apply the resend rules, not the first-attempt ones.
+  if (resendRequests.has(original)) resendRequests.add(copy);
 }
 
 /**
