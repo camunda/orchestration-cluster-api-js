@@ -1,4 +1,17 @@
+import { discardResponseBody } from './auth';
 import { inheritRequestSignal, markPreSend } from './sendTracking';
+
+/**
+ * Requests whose Authorization header was injected by the SDK's auth interceptor (mapped to
+ * the injected value). Only these qualify for the 401 retry: a caller-supplied Authorization
+ * header selects its own identity and must never be replaced by the hook's credential.
+ */
+const sdkAuthorized = new WeakMap<object, string>();
+
+/** Record that the SDK injected `auth` into `request`. @internal */
+export function markSdkAuthorized(request: object, auth: string): void {
+  sdkAuthorized.set(request, auth);
+}
 
 type FetchLike = (input: any, init?: any) => Promise<Response>;
 
@@ -32,12 +45,16 @@ export interface UnauthorizedRetryOptions {
   onRetryRequest?: (request: Request, headers: Record<string, string>) => void;
 }
 
-async function discard(res: Response): Promise<void> {
-  try {
-    await res.body?.cancel();
-  } catch {
-    /* ignore */
-  }
+// Bounded: an unread clone held elsewhere must never hang the retry or the error path.
+const discard = (res: Response): Promise<void> => discardResponseBody(res);
+
+/** A body-less stand-in for a released 401, keeping its status and headers. */
+function bodiless(res: Response): Response {
+  return new Response(null, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
 }
 
 function refused(): Error {
@@ -63,7 +80,8 @@ export function withUnauthorizedRetry(
       return fetchImpl(input, init);
     }
     const sentAuth = input.headers.get('Authorization');
-    if (!sentAuth) return fetchImpl(input, init);
+    // Only credentials the SDK injected itself: never replace a caller-supplied header.
+    if (!sentAuth || sdkAuthorized.get(input) !== sentAuth) return fetchImpl(input, init);
     // Keep a re-sendable copy: the first attempt consumes the body.
     let spare: Request;
     try {
@@ -78,26 +96,28 @@ export function withUnauthorizedRetry(
       await discard(res);
       throw refused();
     }
+    // Release the rejected body before refreshing: a refresh that needs a pooled connection
+    // (e.g. a token renewal on the same origin) must not wait for this one.
+    const rejected = bodiless(res);
+    await discard(res);
     let hdrs: Record<string, string>;
     try {
       hdrs = await opts.refresh({ reason: 'unauthorized' }, sentAuth);
     } catch (e) {
-      // Release the rejected response: an unread body would hold its connection.
-      await discard(res);
+      // The server answered this request (401) and nothing was re-sent: not an unknown outcome.
+      markPreSend(e);
       throw e;
     }
     const auth = hdrs?.Authorization;
-    if (typeof auth !== 'string' || !auth) return res;
+    if (typeof auth !== 'string' || !auth) return rejected;
     let retry: Request;
     try {
       const h = new Headers(spare.headers);
       h.set('Authorization', auth);
       retry = new Request(spare, { headers: h });
     } catch {
-      return res;
+      return rejected;
     }
-    // Release the rejected response before sending again.
-    await discard(res);
     // The client may have been replaced while the refresh was pending.
     if (!opts.isCurrent()) throw refused();
     // Carry the caller's signal over, so cancellation, the lease-cutoff send guard and

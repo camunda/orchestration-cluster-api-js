@@ -190,3 +190,69 @@ describe('#1123: retry safeguards', () => {
     expect(n).toBe(1);
   });
 });
+
+describe('#1123: retry scope and failure semantics', () => {
+  it('never replaces a caller-supplied Authorization header', async () => {
+    const { client, sent } = setup(() => 401);
+    client.onAuthHeaders((h: Record<string, string>, ctx?: { reason: string }) =>
+      ctx ? { ...h, Authorization: 'Bearer fresh' } : h
+    );
+    await client
+      .getTopology({ headers: { Authorization: 'Bearer caller' } } as any)
+      .catch(() => undefined);
+    expect(sent.map((s) => s.auth)).not.toContain('Bearer fresh');
+  });
+
+  it('a failing refresh after a create 401 is not an unknown outcome', async () => {
+    const { client, sent } = setup(() => 401);
+    client.onAuthHeaders((h: Record<string, string>, ctx?: { reason: string }) => {
+      if (ctx) throw new Error('refresh failed');
+      return h;
+    });
+    const err: any = await client
+      .createProcessInstance({ processDefinitionId: 'p' } as any)
+      .catch((e: unknown) => e);
+    expect(sent.length).toBe(1);
+    expect(err?.name).not.toBe('OutcomeUnknownSdkError');
+    expect(String(err?.constructor?.name)).not.toMatch(/OutcomeUnknown/);
+  });
+
+  it('releases the 401 body before the refresh runs', async () => {
+    let cancelled = false;
+    let cancelledBeforeRefresh: boolean | undefined;
+    const fetch = async (input: any) => {
+      const req = input as Request;
+      if (req.headers.get('authorization') === 'Bearer fresh') {
+        return new Response(JSON.stringify({ brokers: [], clusterSize: 1 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      const body = new ReadableStream({
+        pull() {},
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return new Response(body, { status: 401 });
+    };
+    const client: any = createCamundaClient({
+      fetch: fetch as any,
+      config: {
+        CAMUNDA_REST_ADDRESS: 'https://api.test',
+        CAMUNDA_AUTH_STRATEGY: 'BEARER',
+        CAMUNDA_BEARER_TOKEN: 'tok',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: '1',
+      } as any,
+    });
+    client.onAuthHeaders((h: Record<string, string>, ctx?: { reason: string }) => {
+      if (ctx) {
+        cancelledBeforeRefresh = cancelled;
+        return { ...h, Authorization: 'Bearer fresh' };
+      }
+      return h;
+    });
+    await client.getTopology();
+    expect(cancelledBeforeRefresh).toBe(true);
+  });
+});
