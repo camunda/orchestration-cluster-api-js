@@ -57,6 +57,8 @@ const DEFAULT_BUDGET = 8 * 1024;
 // measured 707,293 B (~690.7 KB).
 // Raised to 696 KB when #1025 merged with #1090: ./effect layerFromConfig
 // measured 708,961 B (~692.3 KB).
+// Raised to 700 KB for the job-lease review follow-ups (#1096: narrowed registry
+// rescans, pre-send tracking): ./effect layerFromConfig measured 713,068 B (~696.4 KB).
 // Raised to 700 KB for the initiation limiter config keys (#1072): ./effect layerFromConfig
 // measured 713,637 B (~696.9 KB).
 const CLIENT_BUDGET = 700 * 1024;

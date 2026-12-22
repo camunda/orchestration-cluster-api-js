@@ -122,10 +122,15 @@ export function trackSend(fetchImpl: FetchLike): FetchLike {
     if (callerSignal?.aborted && attemptedSignals.has(callerSignal)) {
       const abortErr = new Error('The operation was aborted.');
       abortErr.name = 'AbortError';
+      // Never handed to the transport: record it so a cancelled retry is not fenced as unknown.
+      markPreSend(abortErr);
       return Promise.reject(abortErr);
     }
     const guardErr = runGuard(callerSignal);
-    if (guardErr) return Promise.reject(guardErr);
+    if (guardErr) {
+      markPreSend(guardErr);
+      return Promise.reject(guardErr);
+    }
     if (callerSignal) attemptedSignals.add(callerSignal);
     let signal: object | undefined;
     if (input && typeof input === 'object') {

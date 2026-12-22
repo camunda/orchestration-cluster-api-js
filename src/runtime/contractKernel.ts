@@ -1347,3 +1347,267 @@ export function initiationStep(args: {
     retryUnknownOutcome: args.retryUnknownOutcome,
   });
 }
+
+// ---------------------------------------------------------------------------------------
+// §11 Falcon adapter kernel (`falconLink`, Ada §15)
+//
+// Frame → kernel event mapping (`mapFrame`), in-flight commands on a lost link
+// (`settleOnLinkLoss`, `restResendSafe`) and the link lifecycle (`linkStep`):
+//
+//   probing      --probeOk--------------> up            (useFalcon)
+//   probing      --probeRejected--------> restOnly      (useRest; re-probe after reprobeMs)
+//   probing      --probeUnsupported-----> restOnly      (useRest; never re-probe)
+//   up           --linkLost-------------> lost          (failInFlight; wait [waitMin, waitMax])
+//   up           --tick (>= minUpMs)----> up            (link proved stable: reset backoff)
+//   lost         --tick (>= waitMinMs)--> reconnecting  (dial)
+//   reconnecting --reconnectOk----------> up            (useFalcon)
+//   reconnecting --reconnectFailed------> lost          (next backoff), or after maxFailures
+//                                         restOnly      (useRest, logGiveUp)
+//   restOnly     --tick (>= reprobeMs)--> probing       (dial; only if supported and reprobeMs > 0)
+// ---------------------------------------------------------------------------------------
+
+/** Falcon link defaults (decision falcon.reconnect-backoff). */
+export const DEFAULT_LINK_BASE_MS = 250;
+export const DEFAULT_LINK_CAP_MS = 30_000;
+export const DEFAULT_LINK_MAX_FAILURES = 6;
+export const DEFAULT_LINK_REPROBE_MS = 30_000;
+export const DEFAULT_LINK_MIN_UP_MS = 5_000;
+const LINK_FAILURES_LAST = 100; // Link_Failures'Last
+
+export type FalconFrame =
+  'commandResult' | 'createResult' | 'activationResponse' | 'activationError' | 'protocolError';
+
+export interface FrameRoute {
+  class: SignalClass;
+  /** The frame drives a settle event (`settle`). */
+  hasSettle: boolean;
+  settle: SettleEvent | null;
+  /** Resend the command over REST (the engine proved it was not applied). */
+  fallback: boolean;
+  /** The status the routed outcome carries. */
+  status: number;
+  /** The frame ends the link (`linkStep` `linkLost`). */
+  loseLink: boolean;
+}
+
+export function mapFrame(frame: FalconFrame, status: number): FrameRoute {
+  const r = (
+    cls: SignalClass,
+    settle: SettleEvent | null,
+    extra: Partial<FrameRoute> = {}
+  ): FrameRoute => ({
+    class: cls,
+    hasSettle: settle !== null,
+    settle,
+    fallback: false,
+    status,
+    loseLink: false,
+    ...extra,
+  });
+  switch (frame) {
+    case 'commandResult':
+      if (status >= 200 && status <= 299) return r('exempt', 'ackOk');
+      if (isBackpressureStatus(status)) return r('exempt', 'ackNotApplied', { fallback: true });
+      if (status >= 400 && status <= 499) return r('exempt', 'ackRejected');
+      return r('exempt', 'errorAfterSend');
+    case 'createResult':
+      return r('initiation', null);
+    case 'activationResponse':
+      return r('activation', null, { status: 200 });
+    case 'activationError':
+      return r('activation', null);
+    case 'protocolError':
+      return r('exempt', null, { loseLink: true });
+  }
+}
+
+/** A command still in flight when the link drops: `fallbackToRest`. */
+export function settleOnLinkLoss(c: CommandSettle): {
+  state: CommandSettle;
+  output: SettleOutput;
+} {
+  return settleStep(c, 'fallbackToRest');
+}
+
+/**
+ * May a command whose Falcon outcome is unknown be resent over REST after a lost link?
+ * Only complete / fail carrying a job key: a duplicate is then rejected by the engine.
+ */
+export function restResendSafe(kind: SettleKind, hasJobKey: boolean): boolean {
+  return hasJobKey && (kind === 'complete' || kind === 'fail');
+}
+
+export type LinkPhase = 'probing' | 'up' | 'lost' | 'reconnecting' | 'restOnly';
+export type LinkEvent =
+  | 'probeOk'
+  | 'probeRejected'
+  | 'probeUnsupported'
+  | 'linkLost'
+  | 'reconnectOk'
+  | 'reconnectFailed'
+  | 'tick';
+export type LinkAction = 'none' | 'dial' | 'useFalcon' | 'useRest';
+
+export interface FalconLinkState {
+  readonly phase: LinkPhase;
+  readonly baseMs: number;
+  readonly capMs: number;
+  readonly maxFailures: number;
+  readonly reprobeMs: number;
+  readonly minUpMs: number;
+  /** The server speaks Falcon (false after `probeUnsupported`: never re-probe). */
+  readonly supported: boolean;
+  readonly failures: number;
+  readonly backoffMs: number;
+  readonly waitMinMs: number;
+  readonly waitMaxMs: number;
+  readonly sinceMs: number;
+}
+
+export interface LinkOutput {
+  action: LinkAction;
+  /** Fail every command in flight on the lost link (`settleOnLinkLoss`). */
+  failInFlight: boolean;
+  /** The next timed transition is due after a draw in [waitMinMs, waitMaxMs]. */
+  waitMinMs: number;
+  waitMaxMs: number;
+  /** The link gave up after maxFailures: log it once. */
+  logGiveUp: boolean;
+  ignored: boolean;
+}
+
+export function makeFalconLink(
+  opts: {
+    baseMs?: number;
+    capMs?: number;
+    maxFailures?: number;
+    reprobeMs?: number;
+    minUpMs?: number;
+    nowMs?: number;
+  } = {}
+): FalconLinkState {
+  const baseMs = clampInt(opts.baseMs ?? DEFAULT_LINK_BASE_MS, 1, MAX_POSITIVE_MS);
+  return {
+    phase: 'probing',
+    baseMs,
+    capMs: Math.max(baseMs, clampInt(opts.capMs ?? DEFAULT_LINK_CAP_MS, 1, MAX_POSITIVE_MS)),
+    maxFailures: clampInt(opts.maxFailures ?? DEFAULT_LINK_MAX_FAILURES, 1, LINK_FAILURES_LAST),
+    reprobeMs: clampInt(opts.reprobeMs ?? DEFAULT_LINK_REPROBE_MS, 0, MAX_POSITIVE_MS),
+    minUpMs: clampInt(opts.minUpMs ?? DEFAULT_LINK_MIN_UP_MS, 0, MAX_POSITIVE_MS),
+    supported: true,
+    failures: 0,
+    backoffMs: 0,
+    waitMinMs: 0,
+    waitMaxMs: 0,
+    sinceMs: toGateMs(opts.nowMs ?? 0),
+  };
+}
+
+/** The link carries traffic over Falcon. */
+export function usesFalcon(l: FalconLinkState): boolean {
+  return l.phase === 'up';
+}
+
+/** Doubling reconnect backoff: `baseMs` first, then twice the last, capped at `capMs`. */
+function nextLinkBackoff(l: FalconLinkState): number {
+  return l.backoffMs === 0 ? l.baseMs : Math.min(l.capMs, l.backoffMs * 2);
+}
+
+export function linkStep(
+  l: FalconLinkState,
+  event: LinkEvent,
+  nowMs: number
+): { state: FalconLinkState; output: LinkOutput } {
+  const now = toGateMs(nowMs);
+  const elapsed = elapsedMs(now, l.sinceMs);
+  let s = l;
+  let action: LinkAction = 'none';
+  let lose = false;
+  let giveUp = false;
+  let changed = true;
+  const lostWith = (backoff: number, failures: number): FalconLinkState => ({
+    ...l,
+    phase: 'lost',
+    failures,
+    backoffMs: backoff,
+    waitMinMs: jitterMin(backoff),
+    waitMaxMs: backoff,
+    sinceMs: now,
+  });
+  switch (l.phase) {
+    case 'probing':
+      if (event === 'probeOk') {
+        s = { ...l, phase: 'up', waitMinMs: 0, waitMaxMs: 0, sinceMs: now };
+        action = 'useFalcon';
+      } else if (event === 'probeRejected' || event === 'probeUnsupported') {
+        const again = event === 'probeRejected';
+        const w = again ? l.reprobeMs : 0;
+        s = {
+          ...l,
+          phase: 'restOnly',
+          supported: again,
+          failures: 0,
+          backoffMs: 0,
+          waitMinMs: w,
+          waitMaxMs: w,
+          sinceMs: now,
+        };
+        action = 'useRest';
+      } else changed = false;
+      break;
+    case 'up':
+      if (event === 'linkLost') {
+        s = lostWith(nextLinkBackoff(l), l.failures);
+        lose = true;
+      } else if (event === 'tick' && elapsed >= l.minUpMs) {
+        s = { ...l, failures: 0, backoffMs: 0 };
+      } else changed = false;
+      break;
+    case 'lost':
+      if (event === 'tick' && elapsed >= l.waitMinMs) {
+        s = { ...l, phase: 'reconnecting', waitMinMs: 0, waitMaxMs: 0, sinceMs: now };
+        action = 'dial';
+      } else changed = false;
+      break;
+    case 'reconnecting':
+      if (event === 'reconnectOk') {
+        s = { ...l, phase: 'up', sinceMs: now };
+        action = 'useFalcon';
+      } else if (event === 'reconnectFailed') {
+        if (l.failures + 1 >= l.maxFailures) {
+          const w = l.supported ? l.reprobeMs : 0;
+          s = {
+            ...l,
+            phase: 'restOnly',
+            failures: 0,
+            backoffMs: 0,
+            waitMinMs: w,
+            waitMaxMs: w,
+            sinceMs: now,
+          };
+          action = 'useRest';
+          giveUp = true;
+        } else {
+          s = lostWith(nextLinkBackoff(l), l.failures + 1);
+        }
+      } else changed = false;
+      break;
+    case 'restOnly':
+      if (event === 'tick' && l.supported && l.reprobeMs > 0 && elapsed >= l.reprobeMs) {
+        s = { ...l, phase: 'probing', waitMinMs: 0, waitMaxMs: 0, sinceMs: now };
+        action = 'dial';
+      } else changed = false;
+      break;
+  }
+  return {
+    state: s,
+    output: {
+      action,
+      failInFlight: lose,
+      waitMinMs: s.waitMinMs,
+      waitMaxMs: s.waitMaxMs,
+      logGiveUp: giveUp,
+      ignored: !changed,
+    },
+  };
+}
