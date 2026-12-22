@@ -288,8 +288,13 @@ Rules:
    retries left (or a back-off) lets the job be re-activated, and a `fail` with
    `retries: 0` raises a recoverable incident (`jobs.yaml`; `incidents.yaml`), after which
    restoring retries and resolving the incident reopens the same key while an unknown
-   update may still apply. `uncertain` is otherwise cleared only by `configure()` to a different address (reset rule) or disposal; otherwise the entry stays until the pending-map cap, which
-   raises the barrier (rule 6). A closed handle still works for fenced commands and
+   update may still apply. `uncertain` is otherwise cleared by `configure()` to a different address (reset rule) or disposal.
+   **Bounded lifetime (issue #1098):** an entry that cannot otherwise retire (an `uncertain`
+   update, or records with no deadline) retires once `maxPendingAgeMs` (default 1 hour) has
+   passed since the key's last update settled; an unknown keyless/overflowed update ages out
+   the same way. The settlement `seq` still closes every activation requested before it. Without
+   this bound, such entries filled the pending-map cap and kept the `overflow` barrier (rule 6)
+   up until a reset. A closed handle still works for fenced commands and
    for the first unfenced attempt; only retries after an unknown outcome are refused.
 4. A failed `updateJob` (proven not applied: 4xx before the change, or 429/503) still
    leaves the watermark in place. We cannot always distinguish "not applied" from "unknown",
