@@ -11,6 +11,20 @@
 //
 // Ported from @nanobpm/nano-sdk (https://github.com/jwulf/nano-sdk-js).
 import { type Clock, liveClock } from '../clock';
+import {
+  DEFAULT_LINK_BASE_MS,
+  DEFAULT_LINK_CAP_MS,
+  DEFAULT_LINK_MAX_FAILURES,
+  DEFAULT_LINK_MIN_UP_MS,
+  DEFAULT_LINK_REPROBE_MS,
+  elapsedMs,
+  type FalconLinkState,
+  type LinkEvent,
+  type LinkOutput,
+  linkStep,
+  makeFalconLink,
+  toGateMs,
+} from '../contractKernel';
 import { liveRandom, type RandomSource } from '../random';
 import {
   ConnectTimeoutError,
@@ -215,21 +229,24 @@ const transportTls = new WeakMap<object, NonNullable<FalconTransportOptions['tls
  */
 const transportSockets = new WeakMap<object, WebSocket>();
 
-/** Minimum pause before a Falcon reconnect after a lost link (parity with the Ada kernel). */
-export const FALCON_RECONNECT_FLOOR_MS = 250;
-/** Maximum Falcon reconnect delay. */
-export const FALCON_RECONNECT_MAX_MS = 2000;
-
 /**
- * Equal-jitter exponential backoff for Falcon reconnects: with
- * `cap = min(MAX, 2 * FLOOR * 2^attempt)`, the delay is uniform in `[cap/2, cap)`.
- * Attempt 0 waits 250-500 ms, so no reconnect is ever scheduled sooner than the floor,
- * which avoids a reconnect storm when many workers lose the link at once.
+ * Falcon link supervisor defaults (Ada decision `falcon.reconnect-backoff`): a lost link
+ * reconnects after an equal-jitter backoff doubling from 250 ms to a 30 s cap, gives up after
+ * 6 failed reconnects, re-probes every 30 s after giving up, and resets the backoff once a link
+ * has stayed up for 5 s. The transport's reconnect loop runs on {@link linkStep}.
  */
-export function falconReconnectDelayMs(attempt: number, random: RandomSource): number {
-  const cap = Math.min(FALCON_RECONNECT_MAX_MS, 2 * FALCON_RECONNECT_FLOOR_MS * 2 ** attempt);
-  const half = cap / 2;
-  return Math.max(FALCON_RECONNECT_FLOOR_MS, Math.floor(half + random.next() * half));
+export const FALCON_LINK_DEFAULTS = {
+  baseMs: DEFAULT_LINK_BASE_MS,
+  capMs: DEFAULT_LINK_CAP_MS,
+  maxFailures: DEFAULT_LINK_MAX_FAILURES,
+  reprobeMs: DEFAULT_LINK_REPROBE_MS,
+  minUpMs: DEFAULT_LINK_MIN_UP_MS,
+} as const;
+
+/** A draw in the kernel's wait window `[minMs, maxMs]`. */
+export function falconLinkWaitMs(minMs: number, maxMs: number, random: RandomSource): number {
+  if (maxMs <= minMs) return minMs;
+  return Math.min(maxMs, minMs + Math.floor(random.next() * (maxMs - minMs + 1)));
 }
 
 export class FalconTransport {
@@ -258,6 +275,8 @@ export class FalconTransport {
   /** Activations delivered on this socket whose handler or terminal commands have not settled. */
   private holds = 0;
   private reconnecting = false;
+  /** Link supervisor state (contract kernel `falconLink`). */
+  private link: FalconLinkState;
   /** Aborts the reconnect backoff sleep on close(). */
   private reconnectAbort: AbortController | null = null;
   /** Rejects the in-flight connection attempt (and disposes its deadline); used by close(). */
@@ -287,6 +306,14 @@ export class FalconTransport {
         ? opts.submitTimeoutMs
         : undefined;
     this.connectTimeoutOpt = opts.connectTimeoutMs;
+    this.link = makeFalconLink({ ...FALCON_LINK_DEFAULTS, nowMs: this.clock.now() });
+  }
+
+  /** Feed one event to the link kernel at `nowMs` (default: the clock). */
+  private linkEvent(event: LinkEvent, nowMs: number = this.clock.now()): LinkOutput {
+    const r = linkStep(this.link, event, nowMs);
+    this.link = r.state;
+    return r.output;
   }
 
   /** The handshake bound for this (re)connect attempt; undefined waits indefinitely. */
@@ -336,6 +363,7 @@ export class FalconTransport {
     this.connectPromise = p;
     try {
       await p;
+      this.linkEvent('probeOk');
     } catch (e) {
       if (this.connectPromise === p) this.connectPromise = null;
       throw e;
@@ -504,6 +532,9 @@ export class FalconTransport {
   private beginReconnect(): void {
     if (this.reconnecting || this.closed) return;
     this.reconnecting = true;
+    // A link that stayed up for minUpMs proved stable: its backoff starts over.
+    this.linkEvent('tick');
+    this.linkEvent('linkLost');
     let settleShared!: () => void;
     this.connectPromise = new Promise<void>((res) => {
       settleShared = res;
@@ -511,23 +542,49 @@ export class FalconTransport {
     void this.reconnectLoop(settleShared);
   }
 
+  /**
+   * Wait out the link kernel's current window, then tick it until it dials. The tick time is
+   * at least the time slept, so a clock whose `now()` does not follow `sleep()` still advances.
+   * Returns false when close() aborted the wait or the link will never dial again.
+   */
+  private async waitForDial(signal: AbortSignal): Promise<boolean> {
+    for (;;) {
+      const l = this.link;
+      if (l.phase === 'restOnly' && (!l.supported || l.reprobeMs === 0)) return false;
+      const waitMs = falconLinkWaitMs(l.waitMinMs, l.waitMaxMs, this.random);
+      try {
+        await this.clock.sleep(waitMs, signal);
+      } catch {
+        return false; // close() aborted the backoff
+      }
+      if (this.closed || this.open || this.retiring) return false;
+      const now = toGateMs(this.clock.now());
+      const tickAt = elapsedMs(now, l.sinceMs) >= waitMs ? now : l.sinceMs + waitMs;
+      if (this.linkEvent('tick', tickAt).action === 'dial') return true;
+    }
+  }
+
   private async reconnectLoop(settleShared: () => void): Promise<void> {
-    let attempt = 0;
     const ctl = new AbortController();
     this.reconnectAbort = ctl;
     try {
       while (!this.closed && !this.open && !this.retiring) {
-        try {
-          await this.clock.sleep(this.backoffDelayMs(attempt), ctl.signal);
-        } catch {
-          break; // close() aborted the backoff
-        }
-        attempt += 1;
-        if (this.closed || this.open || this.retiring) break;
+        if (!(await this.waitForDial(ctl.signal))) break;
+        const probing = this.link.phase === 'probing';
         try {
           await this.openSocket();
+          this.linkEvent(probing ? 'probeOk' : 'reconnectOk');
         } catch {
-          // Engine still down: back off and retry.
+          // Engine still down: back off and retry, or give up and re-probe later.
+          const out = this.linkEvent(probing ? 'probeRejected' : 'reconnectFailed');
+          if (out.logGiveUp) {
+            this.warn(
+              `falcon.reconnect: giving up after ${this.link.maxFailures} failed reconnects to ${this.url}; ` +
+                (this.link.reprobeMs > 0
+                  ? `re-probing every ${this.link.reprobeMs} ms`
+                  : 'not re-probing')
+            );
+          }
         }
       }
     } finally {
@@ -536,10 +593,6 @@ export class FalconTransport {
     this.reconnecting = false;
     if (!this.open) this.connectPromise = null;
     settleShared();
-  }
-
-  private backoffDelayMs(attempt: number): number {
-    return falconReconnectDelayMs(attempt, this.random);
   }
 
   private handle(f: Json, resolveConnect: () => void): void {

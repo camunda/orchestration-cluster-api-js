@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createCamundaClient } from '../src';
 import * as K from '../src/runtime/contractKernel';
-import { ACK_TIMEOUT_MS, FALCON_RECONNECT_MAX_MS } from '../src/runtime/falcon/transport';
+import { ACK_TIMEOUT_MS, FALCON_LINK_DEFAULTS } from '../src/runtime/falcon/transport';
 import { hydrateConfig } from '../src/runtime/unifiedConfiguration';
 
 interface TraceStep {
@@ -34,6 +34,7 @@ const EXPECTED_FILES = [
   'auth.json',
   'backpressure.json',
   'defaults.json',
+  'falcon_link.json',
   'handler.json',
   'http_gate.json',
   'initiation.json',
@@ -48,8 +49,6 @@ const EXPECTED_FILES = [
 // Reviewed exceptions: vendored trace files with no adapter yet. Each links the issue that
 // tracks porting its machine. Every vendored file is either replayed or listed here.
 const EXEMPT_FILES: Record<string, string> = {
-  'falcon_link.json':
-    'no kernel port of the Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
   'transport_pool.json':
     'connection pooling is delegated to the platform fetch agent (https://github.com/camunda/orchestration-cluster-api-js/issues/1071)',
 };
@@ -425,6 +424,72 @@ const initiation: Machine<InitiationState> = {
   project: (s) => ({ ...s.limiter, activationGate: K.gateSnapshot(s.activationGate) }),
 };
 
+const LINK_EVENTS = new Set<string>([
+  'probeOk',
+  'probeRejected',
+  'probeUnsupported',
+  'linkLost',
+  'reconnectOk',
+  'reconnectFailed',
+  'tick',
+]);
+
+/** The trace names the exempt route `nowhere`; this kernel calls it `none`. */
+const ADA_ROUTE: Record<K.SignalRoute, string> = {
+  httpGate: 'httpGate',
+  caller: 'caller',
+  none: 'nowhere',
+};
+
+const falconLink: Machine<K.FalconLinkState> = {
+  make: (i) =>
+    K.makeFalconLink({
+      baseMs: i.baseMs,
+      capMs: i.capMs,
+      maxFailures: i.maxFailures,
+      reprobeMs: i.reprobeMs,
+      minUpMs: i.minUpMs,
+      nowMs: i.nowMs,
+    }),
+  apply(s, e) {
+    if (LINK_EVENTS.has(e.type)) return K.linkStep(s, e.type as K.LinkEvent, e.nowMs);
+    switch (e.type) {
+      case 'mapFrame': {
+        const r = K.mapFrame(e.frame, e.status);
+        return { state: s, output: { ...r, route: ADA_ROUTE[K.routeOf(r.class)] } };
+      }
+      case 'settleOnLinkLoss': {
+        // A Falcon command in phase pending or sent when the link drops.
+        let c = K.makeCommandSettle('falcon', 5_000);
+        if (e.commandPhase === 'sent') c = K.settleStep(c, 'send').state;
+        const r = K.settleOnLinkLoss(c);
+        return {
+          state: s,
+          output: {
+            phase: r.state.phase,
+            transport: r.state.transport,
+            releaseSlot: r.output.releaseSlot,
+            countCompleted: r.output.countCompleted,
+            restResendSafe: K.restResendSafe(e.kind, e.hasJobKey),
+          },
+        };
+      }
+      default:
+        return unknownEvent('falconLink', e.type);
+    }
+  },
+  project: (s) => ({
+    phase: s.phase,
+    supported: s.supported,
+    failures: s.failures,
+    backoffMs: s.backoffMs,
+    waitMinMs: s.waitMinMs,
+    waitMaxMs: s.waitMaxMs,
+    sinceMs: s.sinceMs,
+    usesFalcon: K.usesFalcon(s),
+  }),
+};
+
 // ---------------------------------------------------------------------------------------
 // defaults.json — Ada's SDK defaults contract (spec/defaults.json) replayed against this
 // SDK's real configuration: the hydrated client config, a constructed job worker and the
@@ -467,7 +532,11 @@ const DEFAULT_READERS: Record<string, (env: Record<string, string>) => unknown> 
   'worker.maxJobsActive': () => workerConfigDefaults().maxParallelJobs,
   'auth.backoffBaseMs': () => workerConfigDefaults().authCfg.minMs,
   'auth.backoffCapMs': () => workerConfigDefaults().authCfg.maxMs,
-  'falcon.reconnectCapMs': () => FALCON_RECONNECT_MAX_MS,
+  'falcon.reconnectBaseMs': () => FALCON_LINK_DEFAULTS.baseMs,
+  'falcon.reconnectCapMs': () => FALCON_LINK_DEFAULTS.capMs,
+  'falcon.maxFailures': () => FALCON_LINK_DEFAULTS.maxFailures,
+  'falcon.reprobeMs': () => FALCON_LINK_DEFAULTS.reprobeMs,
+  'falcon.minUpMs': () => FALCON_LINK_DEFAULTS.minUpMs,
   'call.maxAttempts': (env) => hydrateConfig({ env }).config.httpRetry.maxAttempts,
   'call.retryBaseMs': (env) => hydrateConfig({ env }).config.httpRetry.baseDelayMs,
   'call.retryMaxMs': (env) => hydrateConfig({ env }).config.httpRetry.maxDelayMs,
@@ -488,14 +557,6 @@ const DEFAULTS_UNSUPPORTED_KEYS: Record<string, string> = {
     'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
   'initiation.maxWaitMs':
     'initiation limiter not configurable (https://github.com/camunda/orchestration-cluster-api-js/issues/1072)',
-  'falcon.reconnectBaseMs':
-    'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
-  'falcon.maxFailures':
-    'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
-  'falcon.reprobeMs':
-    'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
-  'falcon.minUpMs':
-    'no Falcon link supervisor (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
 };
 
 // Reviewed exceptions: Ada keys this SDK reads (they have a DEFAULT_READERS entry) but whose
@@ -504,8 +565,6 @@ const DEFAULTS_UNSUPPORTED_KEYS: Record<string, string> = {
 const DEFAULTS_VALUE_MISMATCHES: Record<string, string> = {
   'worker.maxJobsActive':
     'maxParallelJobs (default 10) is the nearest knob (https://github.com/camunda/orchestration-cluster-api-js/issues/1074)',
-  'falcon.reconnectCapMs':
-    'reconnect backoff caps at 2000 ms (https://github.com/camunda/orchestration-cluster-api-js/issues/1070)',
 };
 
 // Reviewed exceptions for single cases of a supported key: deliberate, permanent divergence.
@@ -547,6 +606,7 @@ const MACHINES: Record<string, Machine<any>> = {
   'poll.json': poll,
   'auth.json': auth,
   'initiation.json': initiation,
+  'falcon_link.json': falconLink,
 };
 
 function normalizeExpectedState(file: string, st: Record<string, any>): Record<string, any> {
