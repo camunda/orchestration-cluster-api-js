@@ -4009,7 +4009,7 @@ export const zElementInstanceResult = /*#__PURE__*/ (() => z.object({
         'SEND_TASK',
         'UNKNOWN'
     ]).register(z.globalRegistry, {
-        description: 'Type of element as defined set of values.'
+        description: 'Type of element as defined set of values. `SEQUENCE_FLOW` is deprecated and is never returned, because sequence flows are not element instances. Use `GET /v2/process-instances/{processInstanceKey}/sequence-flows` to get sequence flows.'
     }),
     state: zElementInstanceStateEnum,
     hasIncident: z.boolean().register(z.globalRegistry, {
@@ -9433,7 +9433,7 @@ export const zElementInstanceFilterFields = /*#__PURE__*/ (() => z.object({
         'SEND_TASK',
         'UNKNOWN'
     ]).register(z.globalRegistry, {
-        description: 'Type of element as defined set of values.'
+        description: 'Type of element as defined set of values. `SEQUENCE_FLOW` is deprecated and is never returned, because sequence flows are not element instances. Use `GET /v2/process-instances/{processInstanceKey}/sequence-flows` to get sequence flows.'
     }).optional(),
     elementId: zElementIdFilterProperty.optional(),
     elementName: zStringFilterProperty.optional(),
