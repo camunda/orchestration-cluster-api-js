@@ -2581,7 +2581,7 @@ export type BatchOperationItemResponse = {
  */
 export type DecisionInstanceDeletionBatchOperationRequest = {
     /**
-     * The decision instance filter.
+     * The decision instance filter. At least one property must be set.
      * A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
      * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
      * rather than being silently ignored.
@@ -2598,7 +2598,7 @@ export type DecisionInstanceDeletionBatchOperationRequest = {
  */
 export type ProcessInstanceCancellationBatchOperationRequest = {
     /**
-     * The process instance filter.
+     * The process instance filter. At least one property must be set.
      * A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
      * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
      * rather than being silently ignored.
@@ -2617,7 +2617,7 @@ export type ProcessInstanceCancellationBatchOperationRequest = {
  */
 export type ProcessInstanceIncidentResolutionBatchOperationRequest = {
     /**
-     * The process instance filter.
+     * The process instance filter. At least one property must be set.
      * A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
      * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
      * rather than being silently ignored.
@@ -2636,7 +2636,7 @@ export type ProcessInstanceIncidentResolutionBatchOperationRequest = {
  */
 export type ProcessInstanceDeletionBatchOperationRequest = {
     /**
-     * The process instance filter.
+     * The process instance filter. At least one property must be set.
      * A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
      * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
      * rather than being silently ignored.
@@ -2652,7 +2652,7 @@ export type ProcessInstanceDeletionBatchOperationRequest = {
 
 export type ProcessInstanceMigrationBatchOperationRequest = {
     /**
-     * The process instance filter.
+     * The process instance filter. At least one property must be set.
      * A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
      * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
      * rather than being silently ignored.
@@ -2692,7 +2692,7 @@ export type ProcessInstanceMigrationBatchOperationPlan = {
  */
 export type ProcessInstanceModificationBatchOperationRequest = {
     /**
-     * The process instance filter.
+     * The process instance filter. At least one property must be set.
      * A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
      * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
      * rather than being silently ignored.
@@ -2733,7 +2733,7 @@ export type ProcessInstanceModificationMoveBatchOperationInstruction = {
  */
 export type ProcessInstanceSuspensionBatchOperationRequest = {
     /**
-     * The process instance filter.
+     * The process instance filter. At least one property must be set.
      * A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
      * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
      * rather than being silently ignored.
@@ -2752,7 +2752,7 @@ export type ProcessInstanceSuspensionBatchOperationRequest = {
  */
 export type ProcessInstanceResumptionBatchOperationRequest = {
     /**
-     * The process instance filter.
+     * The process instance filter. At least one property must be set.
      * A property whose `$in` or `$notIn` list contains `null`, or that has no usable value
      * at all (for example, `{"$in": []}`), is rejected with a `400 Bad Request` error
      * rather than being silently ignored.
@@ -26239,7 +26239,7 @@ export type GetVariableResponse = GetVariableResponses[keyof GetVariableResponse
 
 // branding-plugin generated
 // schemaVersion=2.2.0
-// specHash=sha256:507357b472bf0baa1c2f95d2708d79cbfba61571e52d5b85e1e88cbf96695736
+// specHash=sha256:220ec9cf380405bc1f7279cc09a8e7f398134def20601a9b75262ba6f69def85
 
 export function assertConstraint(value: string, label: string, c: { pattern?: string; minLength?: number; maxLength?: number }) {
   if (c.pattern && !(new RegExp(c.pattern, 'u').test(value))) throw new Error(`[31mInvalid pattern for ${label}: '${value}'.[0m Needs to match: ${JSON.stringify(c)}
