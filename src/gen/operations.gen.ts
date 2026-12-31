@@ -2755,7 +2755,7 @@ export function broadcastSignal(core: CamundaCore, arg: any, options?: Operation
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'broadcastSignal', exempt: false, retryOverride: options?.retry });
+    return rt._invokeWithRetry(() => call(), { opId: 'broadcastSignal', exempt: false, retryOverride: options?.retry, signal });
   });
 }
 
@@ -3653,7 +3653,7 @@ export function createDeployment(core: CamundaCore, arg: any, options?: Operatio
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'createDeployment', exempt: false, retryOverride: options?.retry });
+    return rt._invokeWithRetry(() => call(), { opId: 'createDeployment', exempt: false, retryOverride: options?.retry, signal });
   });
 }
 
@@ -4397,7 +4397,7 @@ export function createProcessInstance(core: CamundaCore, arg: any, options?: Ope
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'createProcessInstance', exempt: false, retryOverride: options?.retry });
+    return rt._invokeWithRetry(() => call(), { opId: 'createProcessInstance', exempt: false, retryOverride: options?.retry, signal });
   });
 }
 
@@ -12002,7 +12002,7 @@ export function publishMessage(core: CamundaCore, arg: any, options?: OperationO
         throw e;
       }
     };
-    return rt._invokeWithRetry(() => call(), { opId: 'publishMessage', exempt: false, retryOverride: options?.retry });
+    return rt._invokeWithRetry(() => call(), { opId: 'publishMessage', exempt: false, retryOverride: options?.retry, signal });
   });
 }
 
