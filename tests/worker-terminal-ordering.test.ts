@@ -148,3 +148,37 @@ describe('send evidence survives error normalization', () => {
     expect(isProvablyUnsent(wrap(new TypeError('fetch failed')))).toBe(true);
   });
 });
+
+describe('threaded job.fail(): the kernel retry default is set before either delivery path', () => {
+  const recorder = () => {
+    const sent: any[] = [];
+    const client: any = new Proxy(
+      {},
+      { get: (_t, m: string) => async (body: any) => void sent.push({ m, ...body }) }
+    );
+    return { sent, client };
+  };
+
+  it.each([
+    [{ errorMessage: 'x' }, 2],
+    [{ errorMessage: 'x', retries: 7 }, 7],
+    [{ errorMessage: 'x', retries: 0 }, 0],
+    [{ errorMessage: 'x', retries: -1 }, -1],
+  ])('%o sends retries %i, reported or flushed', async (reason, retries) => {
+    const { sent, client } = recorder();
+    const job = createJobProxy({ ...jobData, retries: 3 }, client);
+    job.retries = 99; // the default comes from the activation, not the handler-mutable job
+    await job.fail(reason);
+    expect(job._terminalActions[0].args[0].retries).toBe(retries);
+    await createOrderedClient(job, client).completeJob({ jobKey: jobData.jobKey });
+    expect(sent.map((s) => s.m)).toEqual(['failJob', 'completeJob']);
+    expect(sent[0].retries).toBe(retries);
+  });
+
+  it('a direct client.failJob() is sent as the handler wrote it', async () => {
+    const { sent, client } = recorder();
+    const job = createJobProxy({ ...jobData, retries: 3 }, client);
+    await createOrderedClient(job, client).failJob({ jobKey: jobData.jobKey, errorMessage: 'x' });
+    expect(sent[0]).not.toHaveProperty('retries');
+  });
+});

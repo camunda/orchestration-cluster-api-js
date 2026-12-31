@@ -24,7 +24,6 @@ import {
   runTerminalAction,
   terminalActionsSettled,
   terminalCommandSent,
-  withFailRetries,
 } from './jobActions';
 import { type JobFailureOptions, jobFailureOptionsOf } from './jobFailure';
 import { leaseHandleOf } from './jobLeaseRegistry';
@@ -624,13 +623,7 @@ export class ThreadedJobWorker {
             const fn = (this._client as any)[method];
             // Job commands get the job's lease deadline and this worker's retry override.
             const callArgs = isJobCommandOperation(method)
-              ? [
-                  // job.fail() in the thread leaves an omitted retry count to the kernel.
-                  method === 'failJob'
-                    ? withFailRetries((args?.[0] ?? {}) as { retries?: unknown }, raw)
-                    : args?.[0],
-                  jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
-                ]
+              ? [args?.[0], jobCommandCallOptions(raw, this._cfg.jobCommandRetry)]
               : args;
             this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
             const outcome = await runTerminalAction(

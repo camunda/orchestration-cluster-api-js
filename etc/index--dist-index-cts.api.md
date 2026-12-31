@@ -3850,6 +3850,7 @@ class CamundaCore {
             input?: any;
             signal?: AbortSignal;
         };
+        signal?: AbortSignal;
     }): Promise<T>;
     // @internal
     _leaseRegistry: JobLeaseRegistry;

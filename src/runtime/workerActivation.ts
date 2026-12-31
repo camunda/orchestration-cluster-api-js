@@ -35,8 +35,8 @@ import {
   reserveSlots,
   type SlotState,
   shouldRepoll,
-  usesBackpressureGate,
 } from './contractKernel';
+import { backpressureStatusOf } from './retry';
 
 /** Healthy activations per AIMD recovery step (contract default). */
 export const ACTIVATION_RECOVERY_WINDOW = 16;
@@ -58,11 +58,6 @@ export interface WorkerActivationOptions {
  */
 export function workerActivationObserveOnly(_client: unknown): boolean {
   return true;
-}
-
-function statusOf(err: any): number | undefined {
-  const s = err?.status ?? err?.response?.status;
-  return typeof s === 'number' ? s : undefined;
 }
 
 export class WorkerActivation {
@@ -135,7 +130,7 @@ export class WorkerActivation {
    * job command (complete, fail, throw) is always admitted, however loaded the broker is.
    */
   admits(rpc: RpcKind, outstanding = 0): boolean {
-    return !usesBackpressureGate(rpc) || admitsRpc(this._aimd, rpc, outstanding);
+    return admitsRpc(this._aimd, rpc, outstanding);
   }
 
   /** Enough slots are free to poll again (`max(1, capacity / 4)`), and the worker is running. */
@@ -198,8 +193,7 @@ export class WorkerActivation {
 
   /** An activation failed. Only a 429/503 backpressure signal feeds the AIMD. */
   onActivationError(err: unknown): void {
-    const status = statusOf(err);
-    if (status !== undefined && isBackpressureStatus(status)) {
+    if (isBackpressureStatus(backpressureStatusOf(err))) {
       this._aimd = onBackpressure(this._aimd);
     }
   }

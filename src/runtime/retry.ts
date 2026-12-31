@@ -196,6 +196,7 @@ export function isInitiatingOperation(opId: string | undefined): boolean {
 
 /** True when an error is an HTTP 429 or 503 response (backpressure for initiating calls). */
 export function isInitiationBackpressureStatus(err: any): boolean {
+  if (wasPreSendError(err)) return false;
   const s = err?.status ?? err?.response?.status;
   return s === 429 || s === 503;
 }
@@ -238,8 +239,11 @@ function isResourceExhausted500(err: any): boolean {
 /**
  * The status a failed attempt reports to the backpressure gate: its HTTP status, with a
  * RESOURCE_EXHAUSTED 500 presented as the 429 it stands for, or 0 when nothing was answered.
+ * A status on an error raised before the send (e.g. a 503 from the token endpoint) is not the
+ * broker's answer, so it reports 0 too.
  */
 export function backpressureStatusOf(err: any): number {
+  if (wasPreSendError(err)) return 0;
   return isResourceExhausted500(err) ? 429 : (statusOf(err) ?? 0);
 }
 
@@ -266,6 +270,8 @@ export async function executeInitiationWithRetry<T>(
     policy: HttpRetryPolicy;
     retryBackpressure: boolean;
     retryUnknownOutcome: boolean;
+    /** Ends the backoff between attempts when the caller cancels. */
+    signal?: AbortSignal;
     /** Called with the HTTP status of every attempt (0: no response). */
     onOutcome?: (status: number) => void;
     logger?: Logger;
@@ -321,7 +327,7 @@ export async function executeInitiationWithRetry<T>(
       } catch {
         /* swallow logging errors */
       }
-      await clock.sleep(delay);
+      await clock.sleep(delay, opts.signal);
     }
   }
 }
@@ -578,6 +584,8 @@ export function isJobCommandOutcomeUnknown(err: any): boolean {
   ) {
     return false;
   }
+  // Sent over another transport (Falcon) and never answered: no HTTP send was recorded.
+  if (err.outcomeUnknown === true) return true;
   // A failure before the request reached fetch (body serialization, request interceptors)
   // was certainly not applied; only failures after send may have been.
   if (!wasSendAttempted(err)) return false;

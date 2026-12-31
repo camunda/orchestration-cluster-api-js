@@ -6,7 +6,6 @@ import {
   countsAsCompleted,
   decideHandler,
   expireLease,
-  failRetries,
   type LeaseStatus,
   makeCommandSettle,
   mayRetry,
@@ -20,6 +19,7 @@ import {
   settle as settleLease,
   settleStep,
 } from './contractKernel';
+import { askedRetriesOf, jobRetriesOf, withFailRetries } from './failRetries';
 import type { JobCompletionOptions, JobFailureOptions } from './jobFailure';
 import { JOB_LEASE_HANDLE, leaseHandleOf } from './jobLeaseRegistry';
 import { JobActionReceipt } from './jobWorker';
@@ -156,32 +156,6 @@ export interface JobFailureConfiguration {
    * Optional variable update for the job
    */
   variables?: { [key: string]: any };
-}
-
-/** The activation's retries as the kernel takes them (absent counts as the last one). */
-function jobRetriesOf(raw: { retries?: unknown }): number {
-  return typeof raw.retries === 'number' && Number.isFinite(raw.retries) ? raw.retries : 0;
-}
-
-/** Retries a failure asks for; -1 (the kernel's "not asked") when it names none. */
-function askedRetriesOf(retries: unknown): number {
-  return typeof retries === 'number' && Number.isFinite(retries) ? retries : -1;
-}
-
-/**
- * A handler's own `fail` with the retry count filled in by the kernel: the count it asked
- * for, else the activation's retries minus one. A count that is not a whole number ≥ 0 is
- * left as it is, so request validation (or the broker) rejects it rather than the SDK
- * quietly sending another one.
- * @internal
- */
-export function withFailRetries<T extends { retries?: unknown }>(
-  body: T,
-  raw: { retries?: unknown }
-): T {
-  const asked = body?.retries;
-  if (asked !== undefined && !(Number.isSafeInteger(asked) && (asked as number) >= 0)) return body;
-  return { ...body, retries: failRetries(askedRetriesOf(body?.retries), jobRetriesOf(raw)) };
 }
 
 /**

@@ -345,6 +345,8 @@ export interface OperationRuntime {
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
       /** Lease-tracked operations: the operation input. */
       lease?: { input?: any; signal?: AbortSignal };
+      /** Initiating operations: the caller's cancellation, which ends a queued or backing-off call. */
+      signal?: AbortSignal;
     }
   ): Promise<T>;
 }
@@ -413,7 +415,7 @@ export class CamundaCore {
   protected _validation: ValidationManager = new ValidationManager({ req: 'none', res: 'none' });
   protected _log: Logger = createLogger();
   protected _bp: BackpressureManager;
-  private _initiationLimiter: InitiationLimiter;
+  private readonly _initiationLimiter: InitiationLimiter;
   /** User telemetry hooks (`CamundaOptions.telemetry.hooks`), for HTTP retry events. */
   protected _telemetryHooks?: import('./telemetry').TelemetryHooks;
   protected _clock: Clock;
@@ -732,16 +734,8 @@ export class CamundaCore {
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
     const prevConfig = this._config;
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
-    // Unchanged limits keep the limiter, and with it the count of calls in flight.
-    const limits = this._config.initiationLimiter;
-    const current = this._initiationLimiter.config;
-    if (
-      limits.maxInFlight !== current.maxInFlight ||
-      limits.overflow !== current.overflow ||
-      limits.maxWaitMs !== current.maxWaitMs
-    ) {
-      this._initiationLimiter = new InitiationLimiter(limits, this._clock);
-    }
+    // In place: calls in flight stay counted against the new limits.
+    this._initiationLimiter.configure(this._config.initiationLimiter);
     if (next.fetch) this._baseFetch = next.fetch;
     if (next.authProvider) this.#setProvider(next.authProvider);
     if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;
@@ -1145,6 +1139,8 @@ export class CamundaCore {
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
       /** Lease-tracked operations: the operation input (see jobLeaseRegistry.ts). */
       lease?: { input?: any; signal?: AbortSignal };
+      /** Initiating operations: the caller's cancellation, which ends a queued or backing-off call. */
+      signal?: AbortSignal;
     }
   ): Promise<T> {
     const { opId, classify, retryOverride } = opts;
@@ -1160,7 +1156,9 @@ export class CamundaCore {
         : retryOverride
           ? { ...this._config.httpRetry, ...retryOverride }
           : this._config.httpRetry;
-    if (isInitiatingOperation(opId)) return this._invokeInitiating(op, opId, policy);
+    if (isInitiatingOperation(opId)) {
+      return this._invokeInitiating(op, opId, policy, opts.signal);
+    }
     // The kernel routes by call class: only calls whose outcomes reach the HTTP gate take a
     // permit from it.
     const signalClass: SignalClass = opts.exempt ? 'exempt' : 'activation';
@@ -1207,11 +1205,11 @@ export class CamundaCore {
   private async _invokeInitiating<T>(
     op: () => Promise<T>,
     opId: string,
-    policy: HttpRetryPolicy
+    policy: HttpRetryPolicy,
+    signal?: AbortSignal
   ): Promise<T> {
-    // A later configure() may replace the limiter: release into the one that admitted the call.
     const limiter = this._initiationLimiter;
-    if (!(await limiter.acquire())) {
+    if (!(await limiter.acquire(signal))) {
       const { cap, overflow, maxWaitMs } = limiter.snapshot();
       const waited = overflow === 'block' ? ` and no slot freed within ${maxWaitMs} ms` : '';
       const err = new Error(
@@ -1228,6 +1226,7 @@ export class CamundaCore {
       return await executeInitiationWithRetry(op, {
         opId,
         policy,
+        signal,
         retryBackpressure: this._config.initiationRetryBackpressure === true,
         retryUnknownOutcome: this._config.retryUnknownOutcome === true,
         // Routed to the caller: the kernel leaves the gate unchanged for this class.

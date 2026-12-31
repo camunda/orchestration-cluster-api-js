@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createCamundaClient } from '../src';
 import { FalconTransport, falconCommandClient } from '../src/runtime/falcon/transport';
 import { FakeWebSocket } from './falcon-fake-ws';
 
@@ -59,6 +60,58 @@ describe('a command in flight when the link drops', () => {
       if (!safe) expect(outcome).toMatchObject({ outcomeUnknown: true });
     }
   );
+});
+
+describe('link loss through the real REST retry executor', () => {
+  const run = async (op: string, req: Record<string, unknown>, status = 204) => {
+    const t = new FalconTransport({ url: 'ws://nano/falcon', WebSocket: FakeWebSocket as any });
+    open.push(t);
+    const p = t.connect();
+    const ws = await FakeWebSocket.next();
+    ws.serverSend({ type: 'welcome' });
+    await p;
+    const fetch = vi.fn(async () => new Response(null, { status }));
+    const client = createCamundaClient({
+      config: {
+        CAMUNDA_REST_ADDRESS: 'http://nano',
+        CAMUNDA_AUTH_STRATEGY: 'NONE',
+        CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: 'true',
+        CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 3,
+        CAMUNDA_SDK_HTTP_RETRY_BASE_DELAY_MS: 1,
+        CAMUNDA_SDK_HTTP_RETRY_MAX_DELAY_MS: 2,
+      } as any,
+      fetch: fetch as any,
+    });
+    const before = ws.sent.length;
+    const result = (falconCommandClient(client, t) as any)[op](req).then(
+      () => 'resolved',
+      (e: unknown) => e
+    );
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(before));
+    ws.close();
+    return { outcome: await result, fetch };
+  };
+
+  it.each([
+    ['completeJob', { jobKey: '1', variables: {} }],
+    ['completeJob', { jobKey: '1', variables: {}, jobLeaseToken: 'L' }],
+    ['failJob', { jobKey: '1', retries: 1, jobLeaseToken: 'L' }],
+  ])('%s %o is re-sent over REST', async (op, req) => {
+    const { outcome, fetch } = await run(op, req);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe('resolved');
+  });
+
+  it('a 404 to the resend means the first send landed', async () => {
+    const { outcome } = await run('completeJob', { jobKey: '1', variables: {} }, 404);
+    expect(outcome).toBe('resolved');
+  });
+
+  it('an unfenced failJob stays under the lease rule: not re-sent, outcome unknown', async () => {
+    const { outcome, fetch } = await run('failJob', { jobKey: '1', retries: 1 });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ outcomeUnknown: true });
+  });
 });
 
 describe('frame mapping', () => {
