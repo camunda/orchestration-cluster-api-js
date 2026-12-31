@@ -12,22 +12,36 @@
 // Ported from @nanobpm/nano-sdk (https://github.com/jwulf/nano-sdk-js).
 import { type Clock, liveClock } from '../clock';
 import {
+  type CommandSettle,
+  countsAsCompleted,
   DEFAULT_LINK_BASE_MS,
   DEFAULT_LINK_CAP_MS,
   DEFAULT_LINK_MAX_FAILURES,
   DEFAULT_LINK_MIN_UP_MS,
   DEFAULT_LINK_REPROBE_MS,
   elapsedMs,
+  type FalconFrame,
   type FalconLinkState,
+  type FrameRoute,
   type LinkEvent,
   type LinkOutput,
   linkStep,
+  makeCommandSettle,
   makeFalconLink,
+  mapFrame,
+  mayRetry,
+  maySend,
+  restResendSafe,
+  type SettleKind,
+  type SignalClass,
+  settleOnLinkLoss,
+  settleStep,
   toGateMs,
 } from '../contractKernel';
 import { liveRandom, type RandomSource } from '../random';
 import {
   ConnectTimeoutError,
+  FalconLinkLostError,
   FalconUnavailableError,
   MalformedFrameError,
   SubmissionTimeoutError,
@@ -47,7 +61,7 @@ export function encodeFrame(frame: Json): string {
 
 /**
  * Decode an inbound Falcon frame. Returns `null` for anything that is not a JSON
- * object with a string `type` — such frames are dropped, never guessed at.
+ * object with a string `type`: a protocol error, never guessed at.
  */
 export function decodeFrame(data: unknown): Json | null {
   let parsed: unknown;
@@ -192,9 +206,13 @@ export interface FalconTransportOptions {
   clock?: Clock;
   /** Jitter source for the reconnect backoff (default: the live random source). */
   random?: RandomSource;
+  /** Receives each frame's outcome with its call class, for the client's gate to route. */
+  onOutcome?: (cls: SignalClass, status: number) => void;
 }
 
 interface Pending {
+  /** What its `commandResult` answers. */
+  frame: 'commandResult' | 'createResult';
   resolve: (v: { status: number; body: unknown }) => void;
   reject: (e: unknown) => void;
 }
@@ -286,6 +304,9 @@ export class FalconTransport {
   private readonly headers?: () => Promise<Record<string, string>>;
   private readonly wsImpl?: WebSocketImpl;
   private readonly warn: (msg: string) => void;
+  private readonly onOutcome?: (cls: SignalClass, status: number) => void;
+  /** Runs the current socket's close handling now (a protocol error ends the link). */
+  private linkDown: (() => void) | null = null;
   private readonly clock: Clock;
   private readonly random: RandomSource;
   /** Server-granted submission-credit window (seeded by `welcome`). */
@@ -296,6 +317,7 @@ export class FalconTransport {
     this.url = opts.url;
     this.headers = opts.headers;
     this.wsImpl = opts.WebSocket;
+    this.onOutcome = opts.onOutcome;
     // Not an instance property: util.inspect(client, { depth: null }) must never print the key.
     if (opts.tls) transportTls.set(this, opts.tls);
     this.warn = opts.warn ?? (() => {});
@@ -336,10 +358,36 @@ export class FalconTransport {
   private frameCorr(frameType: string, f: Json): number | null {
     const c = f.corr;
     if (typeof c !== 'number' || !Number.isInteger(c) || c <= 0) {
-      this.warn(`dropping malformed Falcon '${frameType}' frame: missing/invalid 'corr'`);
+      this.protocolError(`malformed '${frameType}' frame: missing/invalid 'corr'`);
       return null;
     }
     return c;
+  }
+
+  /** Route one inbound frame through the kernel and report its outcome to the client's gate. */
+  private routeFrame(frame: FalconFrame, status: number): FrameRoute {
+    const route = mapFrame(frame, status);
+    // A superseded socket's outcomes say nothing about the endpoint now in use.
+    if (!route.loseLink && !this.retiring) this.onOutcome?.(route.class, route.status);
+    return route;
+  }
+
+  /**
+   * A frame that cannot be trusted: the kernel ends the link. Everything in flight on it is
+   * failed at once, without waiting for the peer to finish the close handshake.
+   */
+  private protocolError(detail: string): void {
+    if (!this.routeFrame('protocolError', 0).loseLink) return;
+    this.warn(`falcon: closing the link after a protocol error: ${detail}`);
+    const ws = this.ws;
+    const down = this.linkDown;
+    this.linkDown = null;
+    down?.();
+    try {
+      ws?.close(4400, 'protocol error');
+    } catch {
+      /* ignore */
+    }
   }
 
   private send(frame: Json): boolean {
@@ -477,7 +525,10 @@ export class FalconTransport {
           ws.onmessage = (ev: MessageEvent) => {
             if (this.ws !== ws) return;
             const f = decodeFrame(ev.data);
-            if (!f) return;
+            if (!f) {
+              this.protocolError('undecodable frame');
+              return;
+            }
             try {
               this.handle(f, settleResolve);
             } catch (e) {
@@ -501,20 +552,23 @@ export class FalconTransport {
             if (this.ws !== ws) return;
             if (!this.open) settleReject(connectFailure(this.url, ev));
           };
-          ws.onclose = () => {
+          const onDown = () => {
             if (this.ws !== ws) {
               settleReject(new Error(`falcon closed before ready: ${this.url}`));
               return;
             }
+            // Once per socket: a late close event of this one must not disturb its successor.
+            this.ws = null;
+            this.linkDown = null;
             this.open = false;
             this.credits = 0;
             const waiters = this.creditWaiters;
             this.creditWaiters = [];
             for (const w of waiters) w.fail(new Error('falcon closed'));
             this.stopHeartbeat();
-            for (const p of this.pending.values()) p.reject(new Error('falcon closed'));
+            for (const p of this.pending.values()) p.reject(new FalconLinkLostError());
             this.pending.clear();
-            for (const a of this.awaits.values()) a.reject(new Error('falcon closed'));
+            for (const a of this.awaits.values()) a.reject(new FalconLinkLostError());
             this.awaits.clear();
             settleReject(new Error(`falcon closed before ready: ${this.url}`));
             // Only an established connection that drops starts the reconnect loop.
@@ -524,6 +578,8 @@ export class FalconTransport {
               else this.beginReconnect();
             }
           };
+          this.linkDown = onDown;
+          ws.onclose = onDown;
         })
         .catch((e) => settleReject(e));
     }).finally(() => {
@@ -623,9 +679,10 @@ export class FalconTransport {
         const job = f.job as JobFrame | undefined;
         const missing = malformedJobField(job);
         if (missing || !job) {
-          this.warn(`dropping malformed Falcon 'job' frame: missing '${missing}'`);
+          this.protocolError(`malformed 'job' frame: missing '${missing}'`);
           break;
         }
+        this.routeFrame('activationResponse', 200);
         const sub = this.subs.get(job.type);
         if (sub) sub.onJob(job);
         break;
@@ -639,8 +696,10 @@ export class FalconTransport {
         this.closeIfRetiredIdle();
         if (typeof f.status !== 'number' || !Number.isFinite(f.status)) {
           p.reject(new MalformedFrameError('commandResult', "missing numeric 'status'", f));
+          this.protocolError("malformed 'commandResult' frame: missing numeric 'status'");
           break;
         }
+        this.routeFrame(p.frame, f.status);
         p.resolve({ status: f.status, body: f.body });
         break;
       }
@@ -656,6 +715,7 @@ export class FalconTransport {
           cb.reject(
             new MalformedFrameError('instanceCompleted', "missing 'processInstanceKey'", f)
           );
+          this.protocolError("malformed 'instanceCompleted' frame: missing 'processInstanceKey'");
           break;
         }
         cb.resolve({
@@ -769,7 +829,7 @@ export class FalconTransport {
     let result: { status: number; body: unknown };
     try {
       result = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
-        this.pending.set(corr, { resolve, reject });
+        this.pending.set(corr, { frame: 'createResult', resolve, reject });
         let sent: boolean;
         try {
           sent = this.send({
@@ -942,6 +1002,7 @@ export class FalconTransport {
     let deadline: { dispose: () => void } | undefined;
     const ack = new Promise<{ status: number; body: unknown }>((resolve, reject) => {
       this.pending.set(corr, {
+        frame: 'commandResult',
         resolve: (v) => {
           deadline?.dispose();
           resolve(v);
@@ -1314,6 +1375,17 @@ const JOB_COMMAND_PRIOR_ATTEMPT = Symbol.for(
   '@camunda8/orchestration-cluster-api/jobCommandPriorAttempt'
 );
 
+/** Same key as `JOB_COMMAND_NO_ACK_PROBE` in ../retry (Symbol.for: no import into this lazy chunk). */
+const JOB_COMMAND_NO_ACK_PROBE = Symbol.for(
+  '@camunda8/orchestration-cluster-api/jobCommandNoAckProbe'
+);
+
+const SETTLE_KIND = {
+  completeJob: 'complete',
+  failJob: 'fail',
+  throwJobError: 'throw',
+} as const satisfies Record<string, SettleKind>;
+
 /** Same key as `JOB_LEASE_HANDLE` in ../jobLeaseRegistry (Symbol.for: no import into this lazy chunk). */
 const JOB_LEASE_HANDLE = Symbol.for('@camunda8/orchestration-cluster-api/jobLeaseHandle');
 
@@ -1348,10 +1420,15 @@ function withPriorAttempt(opts: any, prior: unknown): any {
  * - 2xx: the command resolves.
  * - 429 / 503 (backpressure: not applied): the command is re-sent over REST,
  *   where the client's job-command retry policy applies.
- * - any other 5xx (500, 502, 504, ...): rejects with that status and
+ * - any other 4xx: rejects with that status (404, 409, ...).
+ * - anything else (500, 502, 504, ...): rejects with that status and
  *   `outcomeUnknown: true` (the command may have been applied; never resent).
- * - any other status: rejects with that status (404, 409, ...).
- * - link lost or no ack within 30s: rejects with `outcomeUnknown: true`.
+ * - no ack within 30s: rejects with `outcomeUnknown: true`.
+ * - link lost: rejects with `outcomeUnknown: true`. With `retryUnknownOutcome` on, a
+ *   complete or fail (`restResendSafe`) is re-sent over REST instead; its first outcome stays
+ *   unknown, so it is never counted as a confirmed completion.
+ *
+ * The contract kernel decides each case (`mapFrame`, `settleStep`, `settleOnLinkLoss`).
  *
  * Every other member is the client's own.
  */
@@ -1428,10 +1505,19 @@ export function falconCommandClient<C extends object>(
   const settle = async (
     operationId: 'completeJob' | 'failJob' | 'throwJobError',
     jobKey: string,
-    ack: Promise<{ status: number; body: unknown }>,
+    /** Absent when nothing was written: the frame cannot carry the command, or the link is down. */
+    ack: Promise<{ status: number; body: unknown }> | null | undefined | false,
     viaRest: (prior?: unknown) => Promise<unknown>,
     opts?: any
   ): Promise<unknown> => {
+    let cmd: CommandSettle = makeCommandSettle('falcon', ACK_TIMEOUT_MS);
+    // Never written: the kernel moves the pending command to REST.
+    if (!ack) {
+      cmd = settleOnLinkLoss(cmd).state;
+      if (!maySend(cmd)) throw new Error(`${operationId}: the command may not be sent`);
+      return viaRest();
+    }
+    cmd = settleStep(cmd, 'send').state;
     // The registry the command was issued under, read before awaiting the acknowledgement:
     // a reconfigure while it is pending must not settle bookkeeping in the new registry.
     // A handle-less command on an adapter whose endpoint moved went to the OLD cluster: the
@@ -1444,7 +1530,7 @@ export function falconCommandClient<C extends object>(
     try {
       res = await ack;
     } catch (e) {
-      throw new FalconJobCommandError(
+      const unknown = new FalconJobCommandError(
         `${operationId}: outcome unknown (${(e as Error)?.message ?? String(e)})`,
         undefined,
         true,
@@ -1452,12 +1538,27 @@ export function falconCommandClient<C extends object>(
         operationId,
         jobKey
       );
+      // No ack in time is final. A lost link may be followed by one REST resend, opted into.
+      const linkLost = e instanceof FalconLinkLostError || e instanceof MalformedFrameError;
+      if (
+        !linkLost ||
+        settleOnLinkLoss(cmd).state.phase !== 'unknown' ||
+        rest.getConfig?.()?.retryUnknownOutcome !== true ||
+        !restResendSafe(SETTLE_KIND[operationId], jobKey !== '')
+      ) {
+        throw unknown;
+      }
+      const result = await viaRest(unknown);
+      opts?.jobCommandRetry?.[JOB_COMMAND_NO_ACK_PROBE]?.();
+      return result;
     }
-    if (res.status >= 200 && res.status < 300) {
+    const route = mapFrame('commandResult', res.status);
+    if (route.settle) cmd = settleStep(cmd, route.settle).state;
+    if (countsAsCompleted(cmd)) {
       settleLease(operationId, jobKey, issuingHandle, issuingRegistry);
       return undefined;
     }
-    if (res.status === 429 || res.status === 503) {
+    if (route.fallback && mayRetry(cmd)) {
       // The Falcon send was the first attempt (not applied): the REST resend is a retry, so
       // the lease fence and the stale-deadline guard apply to it, including at its send.
       return viaRest(
@@ -1471,10 +1572,10 @@ export function falconCommandClient<C extends object>(
         )
       );
     }
-    // Any other 5xx (502, 504 "peer request timed out", ...) means the command may have
+    // An unknown phase (502, 504 "peer request timed out", ...) means the command may have
     // been applied: the outcome is unknown, so it is never resent and the worker sends no
     // follow-up failJob (issue #727, rule 2).
-    const unknown = res.status >= 500 ? true : undefined;
+    const unknown = cmd.phase === 'unknown' ? true : undefined;
     throw new FalconJobCommandError(
       unknown
         ? `${operationId}: outcome unknown (status ${res.status})`
@@ -1540,7 +1641,7 @@ export function falconCommandClient<C extends object>(
             businessId: businessId ?? undefined,
           })
         );
-      return ack ? settle('completeJob', String(jobKey), ack, viaRest, opts) : viaRest();
+      return settle('completeJob', String(jobKey ?? ''), ack, viaRest, opts);
     },
     failJob: (req, callerOpts) => {
       const opts = snapshotOpts(callerOpts);
@@ -1560,7 +1661,7 @@ export function falconCommandClient<C extends object>(
             variables: vars,
           })
         );
-      return ack ? settle('failJob', String(jobKey), ack, viaRest, opts) : viaRest();
+      return settle('failJob', String(jobKey ?? ''), ack, viaRest, opts);
     },
     throwJobError: (req, callerOpts) => {
       const opts = snapshotOpts(callerOpts);
@@ -1578,7 +1679,7 @@ export function falconCommandClient<C extends object>(
             variables: vars,
           })
         );
-      return ack ? settle('throwJobError', String(jobKey), ack, viaRest, opts) : viaRest();
+      return settle('throwJobError', String(jobKey ?? ''), ack, viaRest, opts);
     },
     // Other job actions on this socket's jobs (cancelWorkflow, modifyJobTimeout, modifyRetries)
     // also address keys that belong to the bound server.

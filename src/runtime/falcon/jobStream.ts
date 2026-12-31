@@ -375,6 +375,8 @@ async function openJobStreamInner(
     tls,
     clock: client.clock,
     random: client.random,
+    // Pushed jobs count as activations on the client's gate, as over REST.
+    onOutcome: (cls, status) => (client as any)._bp?.recordOutcome?.(cls, status),
   });
   const onAbort = () => transport.close();
   signal.addEventListener('abort', onAbort, { once: true });

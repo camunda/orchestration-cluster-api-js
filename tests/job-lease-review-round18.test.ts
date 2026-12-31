@@ -22,12 +22,12 @@ describe('retained tombstone does not hide later dropped history', () => {
     // A newer request delivers K while every header slot is held: capped (dropped history).
     const m = reg.beginActivation('A');
     const capped = reg.register(job('K'), m)!;
-    expect(capped.closed).toBe(true);
+    expect(capped.lease).toBe('lost');
     reg.endActivation(m, 'ok');
     // A slot frees; the late request now delivers K. It overlaps the dropped activation.
     reg.release(hold[0]);
     const h = reg.register(job('K'), late)!;
     reg.endActivation(late, 'ok');
-    expect(h.closed).toBe(true);
+    expect(h.lease).toBe('lost');
   });
 });

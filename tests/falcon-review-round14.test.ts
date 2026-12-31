@@ -20,7 +20,7 @@ describe('slot release tolerates credit-write failures', () => {
       },
     };
     w._falconSub = {};
-    w._stopped = false;
+    expect(w.stopped).toBe(false);
     expect(() => w._releaseSlot()).not.toThrow();
     w._falcon = null;
     w._falconSub = null;

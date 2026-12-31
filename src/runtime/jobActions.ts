@@ -3,14 +3,24 @@ import type { ActivateJobsResponses, JobResult, ThrowJobErrorData } from '../gen
 import type { HandlerClock } from './clock';
 import {
   type CommandSettle,
+  countsAsCompleted,
+  decideHandler,
+  expireLease,
+  failRetries,
+  type LeaseStatus,
   makeCommandSettle,
+  mayRetry,
   maySend,
+  maySettle,
+  type RpcKind,
   type SettleEvent,
+  type SettleKind,
   type SettleOutput,
   type SettleTransport,
+  settle as settleLease,
   settleStep,
 } from './contractKernel';
-import type { JobCompletionOptions } from './jobFailure';
+import type { JobCompletionOptions, JobFailureOptions } from './jobFailure';
 import { JOB_LEASE_HANDLE, leaseHandleOf } from './jobLeaseRegistry';
 import { JobActionReceipt } from './jobWorker';
 import {
@@ -148,6 +158,60 @@ export interface JobFailureConfiguration {
   variables?: { [key: string]: any };
 }
 
+/** The activation's retries as the kernel takes them (absent counts as the last one). */
+function jobRetriesOf(raw: { retries?: unknown }): number {
+  return typeof raw.retries === 'number' && Number.isFinite(raw.retries) ? raw.retries : 0;
+}
+
+/** Retries a failure asks for; -1 (the kernel's "not asked") when it names none. */
+function askedRetriesOf(retries: unknown): number {
+  return typeof retries === 'number' && Number.isFinite(retries) ? retries : -1;
+}
+
+/**
+ * A handler's own `fail` with the retry count filled in by the kernel: the count it asked
+ * for, else the activation's retries minus one. A count that is not a whole number ≥ 0 is
+ * left as it is, so request validation (or the broker) rejects it rather than the SDK
+ * quietly sending another one.
+ * @internal
+ */
+export function withFailRetries<T extends { retries?: unknown }>(
+  body: T,
+  raw: { retries?: unknown }
+): T {
+  const asked = body?.retries;
+  if (asked !== undefined && !(Number.isSafeInteger(asked) && (asked as number) >= 0)) return body;
+  return { ...body, retries: failRetries(askedRetriesOf(body?.retries), jobRetriesOf(raw)) };
+}
+
+/**
+ * The automatic failJob body after a handler error: the error's failure options, if any,
+ * with the kernel's default (`retries - 1`) when it sets no `retries`. Only `jobKey` and
+ * `jobLeaseToken` (the runtime's own fields) are injected.
+ * @internal
+ */
+export function autoFailBody(
+  raw: { jobKey: any; retries?: unknown; jobLeaseToken?: any },
+  errorMessage: string,
+  options?: JobFailureOptions
+) {
+  const decision = decideHandler({
+    // Failure options carried by the error are the handler's own fail settlement.
+    outcome: options ? 'returned' : 'raised',
+    kind: 'fail',
+    jobRetries: jobRetriesOf(raw),
+    askedRetries: askedRetriesOf(options?.retries),
+  });
+  return {
+    ...(options ?? {}),
+    jobKey: raw.jobKey,
+    errorMessage,
+    retries: decision.retries,
+    // Fence the failure against a superseded activation when leased.
+    ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
+  };
+}
+
 /** A terminal job action sent for an activation (by the handler or automatically). */
 export type TerminalJobCommand = 'complete' | 'fail' | 'error' | 'cancelWorkflow';
 
@@ -171,7 +235,11 @@ export type TerminalState = 'idle' | 'terminal-sent' | 'settled';
  * attempt is removed only when it provably never left the client.
  */
 interface TerminalLedger {
-  state: TerminalState;
+  /**
+   * The kernel lease of this activation: `settled` once a command is confirmed, `lost` once
+   * one may have been applied or the job is gone. Only a `held` lease takes a command.
+   */
+  lease: LeaseStatus;
   attempts: Array<{ command: TerminalJobCommand }>;
   /** Settles when every terminal action issued so far has settled. Never rejects. */
   tail: Promise<void>;
@@ -182,7 +250,7 @@ const terminalLedgers = new WeakMap<object, TerminalLedger>();
 function ledgerOf(job: object): TerminalLedger {
   let l = terminalLedgers.get(job);
   if (!l) {
-    l = { state: 'idle', attempts: [], tail: Promise.resolve() };
+    l = { lease: 'held', attempts: [], tail: Promise.resolve() };
     terminalLedgers.set(job, l);
   }
   return l;
@@ -190,7 +258,10 @@ function ledgerOf(job: object): TerminalLedger {
 
 /** The activation's terminal state (`idle` when nothing was issued). */
 export function terminalState(job: object): TerminalState {
-  return terminalLedgers.get(job)?.state ?? 'idle';
+  const l = terminalLedgers.get(job);
+  if (!l) return 'idle';
+  if (!maySettle(l.lease)) return 'settled';
+  return l.attempts.length > 0 ? 'terminal-sent' : 'idle';
 }
 
 /** The terminal command already sent for this activation, if any (outcome known or not). */
@@ -254,6 +325,33 @@ export function trackCommandSettle(
   settleTrackers.set(job, { cmd: makeCommandSettle(transport), onOutput });
 }
 
+/** The job-command RPC a terminal action sends (`cancelWorkflow` is not a job command). */
+const RPC_OF: Partial<Record<TerminalJobCommand, RpcKind & SettleKind>> = {
+  complete: 'complete',
+  fail: 'fail',
+  error: 'throw',
+};
+
+const commandAdmission = new WeakMap<object, (rpc: RpcKind) => boolean>();
+
+/**
+ * Admit this activation's job commands through its worker's kernel RPC gate (`admitsRpc`),
+ * the one that admits the worker's activations.
+ */
+export function bindCommandAdmission(job: object, admits: (rpc: RpcKind) => boolean): void {
+  commandAdmission.set(job, admits);
+}
+
+/** The activation's settle machine; an activation no worker tracks gets its own. */
+function trackerOf(job: object): SettleTracker {
+  let t = settleTrackers.get(job);
+  if (!t) {
+    t = { cmd: makeCommandSettle('rest'), onOutput: () => {} };
+    settleTrackers.set(job, t);
+  }
+  return t;
+}
+
 function feedSettle(job: object, event: SettleEvent, command?: TerminalJobCommand): void {
   const t = settleTrackers.get(job);
   if (!t) return;
@@ -271,7 +369,7 @@ export function finishCommandSettle(job: object): void {
   feedSettle(job, 'abandon');
 }
 
-/** Current kernel settle state for this activation (undefined when not tracked). */
+/** Current kernel settle state for this activation (undefined before it is tracked). */
 export function commandSettleOf(job: object): CommandSettle | undefined {
   return settleTrackers.get(job)?.cmd;
 }
@@ -312,27 +410,33 @@ export function runTerminalAction(
 ): Promise<'sent' | 'skipped'> {
   const ledger = ledgerOf(job);
   const run = ledger.tail.then(async (): Promise<'sent' | 'skipped'> => {
-    if (ledger.state === 'settled') return 'skipped';
-    if (opts.automatic && ledger.state !== 'idle') return 'skipped';
-    // The settle kernel already reached a final phase (e.g. abandoned once the handler ended
-    // and its slot was released): no further command may reach the broker.
-    const tracked = settleTrackers.get(job);
-    if (tracked && !maySend(tracked.cmd)) return 'skipped';
+    const rpc = RPC_OF[command];
+    // The worker's automatic failJob follows no command at all; a handler's own command may
+    // follow one that was definitively rejected (the lease is still held).
+    const held = maySettle(ledger.lease);
+    const decision = decideHandler({
+      outcome: opts.automatic ? 'raised' : 'returned',
+      kind: rpc ?? 'complete',
+      ledgerTerminal: opts.automatic ? terminalState(job) !== 'idle' : !held,
+    });
+    if (decision.command === 'none') return 'skipped';
+    // A final settle phase (e.g. abandoned once the handler ended and its slot was released)
+    // takes no further command. After an attempt, only one proven not applied may be followed.
+    const { cmd } = trackerOf(job);
+    if (!(cmd.attempted ? mayRetry(cmd) : maySend(cmd))) return 'skipped';
+    if (rpc && !(commandAdmission.get(job)?.(rpc) ?? true)) return 'skipped';
     const attempt = { command };
     ledger.attempts.push(attempt);
-    const before = ledger.state;
-    ledger.state = 'terminal-sent';
     feedSettle(job, 'send', command);
     noAckJobs.delete(job);
     try {
       await send();
     } catch (e) {
       feedSettle(job, settleEventForError(e), command);
-      if (mayHaveApplied(e)) ledger.state = 'settled';
+      if (mayHaveApplied(e)) ledger.lease = expireLease(ledger.lease);
       else if (isProvablyUnsent(e)) {
         const i = ledger.attempts.indexOf(attempt);
         if (i >= 0) ledger.attempts.splice(i, 1);
-        ledger.state = before;
       }
       throw e;
     }
@@ -341,7 +445,10 @@ export function runTerminalAction(
     const noAck = noAckJobs.has(job);
     noAckJobs.delete(job);
     feedSettle(job, noAck ? 'ackRejected' : 'ackOk', command);
-    ledger.state = 'settled';
+    // Only a confirmed command settles the lease; one answered without an ack lost it.
+    ledger.lease = countsAsCompleted(trackerOf(job).cmd)
+      ? settleLease(ledger.lease, rpc ?? 'complete').state
+      : expireLease(ledger.lease);
     return 'sent';
   });
   ledger.tail = run.then(
@@ -403,6 +510,7 @@ export function enrichActivatedJob(
     jobKey: raw.jobKey,
     processInstanceKey: raw.processInstanceKey,
     jobLeaseToken: raw.jobLeaseToken,
+    retries: raw.retries,
   });
   let acknowledged = false;
   const ack = () => {
@@ -450,7 +558,7 @@ export function enrichActivatedJob(
     try {
       const request = snapshotRequest(
         {
-          ...reason,
+          ...withFailRetries(reason, id),
           jobKey: id.jobKey,
           ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
         },

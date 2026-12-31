@@ -193,7 +193,7 @@ describe('a thrown JobFailureError carries every spec failure property', () => {
   });
 
   it('a plain Error still fails with retries - 1', async () => {
-    const { autoFailBody } = await import('../src/runtime/jobFailure');
+    const { autoFailBody } = await import('../src/runtime/jobActions');
     expect(autoFailBody({ jobKey: '1', retries: 3 }, 'x')).toEqual({
       jobKey: '1',
       errorMessage: 'x',

@@ -22,6 +22,17 @@ export class MalformedFrameError extends Error {
 }
 
 /**
+ * A frame was still unanswered when its link dropped: its outcome is unknown.
+ * @internal
+ */
+export class FalconLinkLostError extends Error {
+  constructor() {
+    super('falcon closed');
+    this.name = 'FalconLinkLostError';
+  }
+}
+
+/**
  * Thrown when a Falcon create is not granted a submission credit within the
  * configured timeout. On Falcon, admission backpressure is expressed by the
  * server withholding submission credits, so treat this as "the server is

@@ -68,30 +68,3 @@ export function withJobFailureOptions<E extends object>(err: E, options: unknown
   }
   return err;
 }
-
-/**
- * The automatic failJob body after a handler error: the error's failure options, if any,
- * with the default `retries - 1` when it sets no `retries`. Only `jobKey` and
- * `jobLeaseToken` (the runtime's own fields) are injected.
- * @internal
- */
-export function autoFailBody(
-  raw: { jobKey: any; retries?: unknown; jobLeaseToken?: any },
-  errorMessage: string,
-  options?: JobFailureOptions
-) {
-  const retries = raw.retries;
-  return {
-    ...(options ?? {}),
-    jobKey: raw.jobKey,
-    errorMessage,
-    retries:
-      typeof options?.retries === 'number'
-        ? options.retries
-        : typeof retries === 'number'
-          ? Math.max(0, retries - 1)
-          : 0,
-    // Fence the failure against a superseded activation when leased.
-    ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
-  };
-}

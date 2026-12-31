@@ -1,6 +1,6 @@
 // Adaptive semaphore-based global backpressure controller.
-// Escalates on broker backpressure signals, throttles initiating operations.
-// Exempt operations (e.g., job completion/failure) bypass acquire.
+// Escalates on broker backpressure signals and throttles the calls the kernel routes to the
+// HTTP gate. Initiating calls (initiationLimiter.ts) and exempt ones (e.g. job commands) bypass it.
 //
 // This is the language adapter for the contract kernel's HTTP permit gate
 // (src/runtime/contractKernel.ts, `Http_Gate_State` in camunda/orchestration-cluster-api-ada).
@@ -15,13 +15,14 @@ import {
   gateFloorBackoff,
   type HttpGateParams,
   type HttpGateState,
+  isBackpressureStatus,
   MAX_GATE_DURATION_MS,
   MAX_SLOTS,
   makeCappedHttpGate,
   makeHttpGate,
-  onHttpBackpressure,
-  onHttpHealthy,
   releasePermit,
+  routeOutcome,
+  type SignalClass,
   toGateMs,
 } from './contractKernel';
 import type { Logger } from './logger';
@@ -174,7 +175,7 @@ export class BackpressureManager {
     return this.cfg.enabled !== false && !this.observeOnly;
   }
 
-  /** True when the gate currently caps initiating calls. */
+  /** True when the gate currently caps calls. */
   private capped(): boolean {
     return this.isEnabled() && !this.gate.unlimited;
   }
@@ -330,38 +331,48 @@ export class BackpressureManager {
     return { counted: false, generation: this.gate.generation };
   }
 
-  recordBackpressure() {
+  /**
+   * Feed one call outcome to the gate. The kernel routes it (`routeOutcome`): only the
+   * `activation` class moves the gate; initiating and exempt calls never do.
+   */
+  recordOutcome(cls: SignalClass, status: number) {
     if (!this.cfg.enabled && !this.observeOnly) return;
-    const prevSeverity = this.gate.severity;
-    const prevMax = this.capped() ? this.gate.permitsMax : null;
-    this.gate = onHttpBackpressure(this.gate, toGateMs(this.now()));
-    if (this.capped() && this.gate.permitsMax !== prevMax) {
-      this.log('permits.scale', { max: this.gate.permitsMax });
+    const prev = this.gate;
+    const prevMax = this.capped() ? prev.permitsMax : null;
+    const hadBackoff = this.floorBackoff().maxMs > 0;
+    const next = routeOutcome(prev, cls, status, toGateMs(this.now()));
+    if (next === prev) return;
+    this.gate = next;
+    if (isBackpressureStatus(status)) {
+      if (this.capped() && next.permitsMax !== prevMax) {
+        this.log('permits.scale', { max: next.permitsMax });
+      }
+      const backoff = this.floorBackoff();
+      if (backoff.maxMs > 0) this.log('backoff.escalate', { delayMs: backoff.maxMs });
+      if (next.severity !== prev.severity) {
+        this.log('severity', { severity: next.severity }, prev.severity);
+      }
+      return;
     }
-    const backoff = this.floorBackoff();
-    if (backoff.maxMs > 0) this.log('backoff.escalate', { delayMs: backoff.maxMs });
-    if (this.gate.severity !== prevSeverity)
-      this.log('severity', { severity: this.gate.severity }, prevSeverity);
-  }
-
-  recordHealthyHint() {
-    // Called after a successful call with no backpressure classification
-    if (!this.cfg.enabled && !this.observeOnly) return;
     // A success resets the kernel's consecutive count, which clears the floor backoff.
-    if (this.floorBackoff().maxMs > 0) this.log('backoff.clear', { reason: 'healthy-hint' });
-    const prevSeverity = this.gate.severity;
-    const prevUnlimited = this.gate.unlimited;
-    const prevMax = this.gate.permitsMax;
-    // Passive recovery check piggy-backed
-    this.gate = onHttpHealthy(this.gate, toGateMs(this.now()));
-    if (this.gate.severity !== prevSeverity) {
-      this.log('severity', { severity: this.gate.severity }, prevSeverity);
+    if (hadBackoff) this.log('backoff.clear', { reason: 'healthy-hint' });
+    if (next.severity !== prev.severity) {
+      this.log('severity', { severity: next.severity }, prev.severity);
     }
-    if (!prevUnlimited && this.gate.unlimited) {
-      this.log('permits.unlimited', { reason: 'sustained-healthy' }, this.gate.severity);
-    } else if (this.gate.permitsMax !== prevMax) {
-      this.log('permits.recover', { max: this.gate.permitsMax }, this.gate.severity);
+    if (!prev.unlimited && next.unlimited) {
+      this.log('permits.unlimited', { reason: 'sustained-healthy' }, next.severity);
+    } else if (next.permitsMax !== prev.permitsMax) {
+      this.log('permits.recover', { max: next.permitsMax }, next.severity);
     }
     this.wakeWaiters();
+  }
+
+  recordBackpressure() {
+    this.recordOutcome('activation', 429);
+  }
+
+  /** Called after a successful call with no backpressure classification. */
+  recordHealthyHint() {
+    this.recordOutcome('activation', 200);
   }
 }

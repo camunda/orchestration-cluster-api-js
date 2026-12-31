@@ -36,6 +36,8 @@ export interface GracefulStopDeps {
   /** Mark the worker stopped and cancel any scheduled poll. Runs before anything is awaited. */
   haltPolling: () => void;
   activeJobs: () => number;
+  /** The kernel's drain rule: the worker is stopped and no activated job is left. */
+  drained: () => boolean;
   /** Terminal commands / automatic failJobs still settling after their slot was released. */
   backgroundSettlements?: () => number;
   inFlightActivation: () => InFlightActivation;
@@ -79,12 +81,12 @@ export async function stopWorkerGracefully(
 
   // Background settlements (a terminal command still in flight after its slot was released,
   // or the automatic failJob that may follow it) count as undrained work too.
-  const undrained = () => deps.activeJobs() + (deps.backgroundSettlements?.() ?? 0);
-  while (undrained() > 0 && liveClock.now() - start < waitUpToMs) {
+  const undrained = () => !deps.drained() || (deps.backgroundSettlements?.() ?? 0) > 0;
+  while (undrained() && liveClock.now() - start < waitUpToMs) {
     await liveClock.sleep(checkIntervalMs);
   }
 
-  const timedOut = undrained() > 0;
+  const timedOut = undrained();
   if (timedOut) {
     const pending = deps.inFlightActivation();
     if (pending?.cancel) {

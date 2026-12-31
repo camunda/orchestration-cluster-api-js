@@ -97,7 +97,7 @@ describe('ThreadedJobWorker stop with queued jobs', () => {
       if (how === 'stop') {
         worker.stop();
       } else {
-        worker._stopped = true;
+        worker._activation.stop();
         worker._hardStopped = true;
         worker._drainQueue();
       }

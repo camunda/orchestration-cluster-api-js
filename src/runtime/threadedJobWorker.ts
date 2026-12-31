@@ -14,23 +14,23 @@ import {
   resolveAuthBackoffConfig,
 } from './authBackoff';
 import { TERMINAL_COMMAND } from './clientProxy';
+import { decideHandler } from './contractKernel';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
+  autoFailBody,
+  bindCommandAdmission,
   type EnrichedActivatedJob,
   jobCommandCallOptions,
   runTerminalAction,
   terminalActionsSettled,
   terminalCommandSent,
+  withFailRetries,
 } from './jobActions';
-import { autoFailBody, type JobFailureOptions, jobFailureOptionsOf } from './jobFailure';
+import { type JobFailureOptions, jobFailureOptionsOf } from './jobFailure';
 import { leaseHandleOf } from './jobLeaseRegistry';
 import type { JobActionReceipt } from './jobWorker';
 import { classifyJobCommandFailure, logJobCommandFailure } from './jobWorker';
-import {
-  DEFAULT_POLL_BACKOFF_MAX_MS,
-  DEFAULT_POLL_BACKOFF_MIN_MS,
-  nextActivationRetryDelayMs,
-} from './pollBackoff';
+import { DEFAULT_POLL_BACKOFF_MAX_MS, DEFAULT_POLL_BACKOFF_MIN_MS, PollPacer } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { isProvablyUnsent } from './sendTracking';
 import type { ThreadPool } from './threadPool';
@@ -208,13 +208,12 @@ export class ThreadedJobWorker {
   private _waitingForCapacity = false;
   /** Commands / failJobs still settling after their permit was released (awaited by stopGracefully). */
   private readonly _backgroundSettlements = new Set<Promise<unknown>>();
-  private _stopped = false;
   /** Set by stop() (not stopGracefully): queued jobs are dropped instead of dispatched. */
   private _hardStopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null;
-  /** Consecutive failed activation requests; drives the retry backoff, reset on success. */
-  private _consecutiveActivationErrors = 0;
+  /** Kernel-backed poll pacing: empty polls, error backoff and its reset (see pollBackoff.ts). */
+  private _pacer: PollPacer;
   /** Client-shared 401/403 state: one probe per window across all of the client's workers. */
   private _authGate: AuthBackoffGate;
   private _authCfg: AuthBackoffConfig;
@@ -252,6 +251,7 @@ export class ThreadedJobWorker {
       capacity: this._maxParallelJobs,
       observeOnly: workerActivationObserveOnly(client),
     });
+    this._pacer = new PollPacer(this._cfg, () => this._client.random.next());
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
     this._name = cfg.workerName || `threaded-worker-${cfg.jobType}-${++_workerCounter}`;
     this._log = this._client.logger().scope(`worker:${this._name}`);
@@ -284,6 +284,10 @@ export class ThreadedJobWorker {
   }
   get stopped() {
     return this._stopped;
+  }
+  /** The kernel slot machine holds the stopped flag; the worker keeps no copy. */
+  private get _stopped(): boolean {
+    return this._activation.stopped;
   }
   /** Number of threads in the shared pool. */
   get poolSize() {
@@ -335,7 +339,7 @@ export class ThreadedJobWorker {
   }
 
   stop() {
-    this._stopped = true;
+    this._activation.stop();
     this._hardStopped = true;
     this._pollWait?.abort();
     this._pollWait = null;
@@ -377,11 +381,12 @@ export class ThreadedJobWorker {
     const result = await stopWorkerGracefully(
       {
         haltPolling: () => {
-          this._stopped = true;
+          this._activation.stop();
           this._pollWait?.abort();
           this._pollWait = null;
         },
         activeJobs: () => this._activation.inFlight,
+        drained: () => this._activation.drained,
         backgroundSettlements: () => this._backgroundSettlements.size,
         inFlightActivation: () => this._inFlightActivation,
         log: this._log,
@@ -559,6 +564,7 @@ export class ThreadedJobWorker {
     onDispatchFailure: (err: unknown) => void
   ): void {
     const jobData = this._serializeJob(raw);
+    bindCommandAdmission(raw, (rpc) => this._activation.admits(rpc, this._activation.inFlight));
 
     this._log.trace(() => [
       'dispatch.send',
@@ -618,7 +624,13 @@ export class ThreadedJobWorker {
             const fn = (this._client as any)[method];
             // Job commands get the job's lease deadline and this worker's retry override.
             const callArgs = isJobCommandOperation(method)
-              ? [args?.[0], jobCommandCallOptions(raw, this._cfg.jobCommandRetry)]
+              ? [
+                  // job.fail() in the thread leaves an omitted retry count to the kernel.
+                  method === 'failJob'
+                    ? withFailRetries((args?.[0] ?? {}) as { retries?: unknown }, raw)
+                    : args?.[0],
+                  jobCommandCallOptions(raw, this._cfg.jobCommandRetry),
+                ]
               : args;
             this._log.trace(() => ['dispatch.completion.fire', { jobKey: raw.jobKey, method }]);
             const outcome = await runTerminalAction(
@@ -672,8 +684,8 @@ export class ThreadedJobWorker {
         // A job command the handler awaited through the client proxy failed with an
         // unknown outcome or a 404: do not follow it up with failJob (same rule as JobWorker).
         const cmd = classifyJobCommandFailure(err, raw.jobKey);
-        if (cmd) {
-          logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+        if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, err);
+        if (decideHandler({ outcome: cmd ? 'commandError' : 'raised' }).command === 'none') {
           settleComplete();
           return;
         }
@@ -758,6 +770,7 @@ export class ThreadedJobWorker {
     const isProbe = ticket.probe;
     this._log.debug(() => ['activation.request', { batchSize, authProbe: isProbe }]);
     let result: ActivatedJobResult[] = [];
+    let nextPollMs = 0;
     try {
       // A probe after a 401/403 first forces a credential refresh (OAuth re-fetches its
       // token; static strategies are a no-op), so a rotated credential is picked up.
@@ -769,9 +782,6 @@ export class ThreadedJobWorker {
         : this._client.activateJobs(body);
       const activation = await this._inFlightActivation;
       this._inFlightActivation = null;
-      // A successful poll (jobs or an empty long-poll) proves connectivity —
-      // clear the failure streak so the next error starts backoff from the floor.
-      this._consecutiveActivationErrors = 0;
       logAuthEdge(
         this._log,
         this._authGate.onSuccess(this._client.clock.now(), this._authCfg, ticket),
@@ -779,6 +789,7 @@ export class ThreadedJobWorker {
       );
       this._activation.onActivationSuccess();
       result = activation?.jobs || [];
+      nextPollMs = this._pacer.onActivated(result.length);
       this._log.debug(() => ['activation.response', { jobs: result.length }]);
     } catch (e) {
       this._inFlightActivation = null;
@@ -832,38 +843,36 @@ export class ThreadedJobWorker {
           'activation.auth.retry',
           { attempt: r.attempt, retryInMs: r.waitMs },
         ]);
-        this._scheduleNext(boundedAuthWait(r.waitMs));
+        this._scheduleNext(Math.max(this._pacer.onError(status), boundedAuthWait(r.waitMs)));
         return;
       }
-      this._consecutiveActivationErrors += 1;
       // A 429/503 that survived the HTTP retries feeds the activation AIMD (observe-only
       // under the LEGACY profile).
       this._activation.onActivationError(e);
-      // nextActivationRetryDelayMs is the single source of truth shared with
-      // JobWorker so the two implementations cannot drift. When backoff is
-      // disabled (pollBackoffMinMs <= 0) it falls back to the normal poll interval
-      // rather than 0, which would spin an even tighter retry loop than the old
-      // behaviour — the opposite of what "disable" should mean.
-      const delayMs = nextActivationRetryDelayMs(this._consecutiveActivationErrors, this._cfg, () =>
-        this._client.random.next()
-      );
+      const delayMs = this._pacer.onError(status);
       // A probe that failed transiently sets a shared retry deadline before freeing
       // the slot, so other workers cannot probe at once and bypass this backoff.
       this._authGate.onOtherOutcome(ticket, { now: this._client.clock.now(), retryInMs: delayMs });
       this._log.error('activation.error', e);
       this._log.debug(() => [
         'activation.retry',
-        { attempt: this._consecutiveActivationErrors, retryInMs: delayMs },
+        { attempt: this._pacer.streak, retryInMs: delayMs },
       ]);
       this._scheduleNext(delayMs);
       return;
     }
     if (!result || result.length === 0) {
-      this._scheduleNext(this._cfg.pollIntervalMs);
+      this._scheduleNext(nextPollMs);
+      return;
+    }
+    if (this._stopped) {
+      // Stopped while the activation was in flight: the kernel reserves nothing, so these jobs
+      // hold no slot to release. They time out on the broker and are re-activated.
+      this._log.debug(() => ['activation.afterStop', { jobs: result.length }]);
       return;
     }
     this._activation.reserve(result.length);
-    this._scheduleNext(0);
+    this._scheduleNext(nextPollMs);
     for (const raw of result) {
       this._handleJob(raw as ActivatedJobResult & Partial<EnrichedActivatedJob>);
     }
@@ -955,8 +964,8 @@ export class ThreadedJobWorker {
   }
 
   /**
-   * Free one activation slot through the kernel. When the worker was full and now has room
-   * (kernel `wakePoller`), cut the capacity wait short and poll now instead of waiting out
+   * Free one activation slot through the kernel. When enough slots are now free to
+   * poll again (kernel `shouldRepoll`), cut the capacity wait short and poll now instead of waiting out
    * `pollIntervalMs`.
    */
   private _releaseSlot() {

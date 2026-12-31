@@ -257,7 +257,6 @@ interface ActivationAttempt {
 
 // @internal
 interface ActivationHandle {
-    closed: boolean;
     // (undocumented)
     readonly deadlineMs: number | undefined;
     // (undocumented)
@@ -266,6 +265,8 @@ interface ActivationHandle {
     readonly jobKey: string;
     // (undocumented)
     readonly jobType: string | undefined;
+    // Warning: (ae-forgotten-export) The symbol "LeaseStatus" needs to be exported by the entry point index.d.ts
+    lease: LeaseStatus;
     readonly receivedSeq: number;
     // Warning: (ae-forgotten-export) The symbol "JobLeaseRegistry" needs to be exported by the entry point index.d.ts
     //
@@ -2748,8 +2749,9 @@ class BackpressureManager {
     isEnabled(): boolean;
     // (undocumented)
     recordBackpressure(): void;
-    // (undocumented)
     recordHealthyHint(): void;
+    // Warning: (ae-forgotten-export) The symbol "SignalClass" needs to be exported by the entry point index.d.ts
+    recordOutcome(cls: SignalClass, status: number): void;
     release(permit?: HttpPermit): void;
 }
 
@@ -12725,7 +12727,8 @@ class JobLeaseRegistry {
         close: () => void;
     };
     register(job: object, via: ActivationAttempt | undefined): ActivationHandle | undefined;
-    release(handle: ActivationHandle | undefined): void;
+    // Warning: (ae-forgotten-export) The symbol "SettleKind" needs to be exported by the entry point index.d.ts
+    release(handle: ActivationHandle | undefined, kind?: SettleKind): void;
     sendGateWait(jobType: string | undefined): Promise<void> | undefined;
     setMaxPendingAgeMs(ms: number): void;
     stats(): {
@@ -13121,6 +13124,9 @@ type JobWorkerStatisticsQuery = {
 type JobWorkerStatisticsQueryResult = SearchQueryResponse & {
     items: Array<JobWorkerStatisticsItem>;
 };
+
+// @public (undocumented)
+type LeaseStatus = 'held' | 'lost' | 'settled';
 
 // @public
 type LicenseResponse = {
@@ -16505,17 +16511,17 @@ const SCHEMA: {
     readonly CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT: {
         readonly type: "string";
         readonly default: "0";
-        readonly doc: "Maximum concurrent initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal). 0 (default) disables the initiation limiter. Non-numeric or negative values are treated as 0. Configuration only: the SDK does not enforce this setting yet.";
+        readonly doc: "Maximum concurrent initiating calls (createProcessInstance, createDeployment, publishMessage, broadcastSignal). 0 (default) disables the initiation limiter. A call over the limit raises a BackpressureSdkError without being sent (see CAMUNDA_SDK_INITIATION_OVERFLOW). Non-numeric or negative values are treated as 0.";
     };
     readonly CAMUNDA_SDK_INITIATION_OVERFLOW: {
         readonly type: "string";
         readonly default: "FAIL_FAST";
-        readonly doc: "What an initiating call does when CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT is reached: FAIL_FAST (default) or BLOCK (case-insensitive). Any other value is treated as FAIL_FAST. Configuration only: the SDK does not enforce this setting yet.";
+        readonly doc: "What an initiating call does when CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT is reached: FAIL_FAST (default) or BLOCK (case-insensitive). Any other value is treated as FAIL_FAST.";
     };
     readonly CAMUNDA_SDK_INITIATION_MAX_WAIT_MS: {
         readonly type: "string";
         readonly default: "0";
-        readonly doc: "With CAMUNDA_SDK_INITIATION_OVERFLOW=BLOCK, the longest an initiating call waits for a slot (ms). Default 0. Non-numeric or negative values are treated as 0. Configuration only: the SDK does not enforce this setting yet.";
+        readonly doc: "With CAMUNDA_SDK_INITIATION_OVERFLOW=BLOCK, the longest an initiating call waits for a slot (ms) before it raises a BackpressureSdkError. Default 0. Non-numeric or negative values are treated as 0.";
     };
     readonly CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME: {
         readonly type: "boolean";
@@ -19594,6 +19600,9 @@ type ServerSentEventsResult<TData = unknown, TReturn = void, TNext = unknown> = 
 };
 
 // @public (undocumented)
+type SettleKind = 'complete' | 'fail' | 'throw';
+
+// @public (undocumented)
 type SetVariableRequest = {
     variables: {
         [key: string]: unknown;
@@ -19616,6 +19625,9 @@ type SignalBroadcastResult = {
     tenantId: TenantId;
     signalKey: SignalKey;
 };
+
+// @public (undocumented)
+type SignalClass = 'activation' | 'initiation' | 'exempt';
 
 // @public
 type SignalKey = CamundaKey<'SignalKey'>;

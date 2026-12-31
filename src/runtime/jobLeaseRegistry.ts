@@ -14,6 +14,13 @@
  */
 
 import { type Clock, liveClock } from './clock';
+import {
+  expireLease,
+  type LeaseStatus,
+  maySettle,
+  type SettleKind,
+  settle as settleLease,
+} from './contractKernel';
 
 /**
  * Key of the activation handle: set on every activated job object received through the client
@@ -90,8 +97,12 @@ export interface ActivationHandle {
   readonly requestSeq: number;
   /** `seq` at receipt. */
   readonly receivedSeq: number;
-  /** Closed at registration (pending invalidation, barrier, overlap) or later (overlap). */
-  closed: boolean;
+  /**
+   * Kernel lease status. `lost` at registration (pending invalidation, barrier, overlap) or
+   * later (overlap, deadline passed, evicted); `settled` once its terminal command is
+   * confirmed. Only a `held` lease may be settled by an unfenced retry (kernel `maySettle`).
+   */
+  lease: LeaseStatus;
 }
 
 interface KeyHeader {
@@ -438,7 +449,7 @@ export class JobLeaseRegistry {
         deadlineMs: parseDeadline((job as any).deadline),
         requestSeq: via?.seq ?? -1,
         receivedSeq: -1,
-        closed: true,
+        lease: expireLease('held'),
       };
       this._attach(job, fencedHandle);
       return fencedHandle;
@@ -466,7 +477,7 @@ export class JobLeaseRegistry {
             deadlineMs: parseDeadline((job as any).deadline),
             requestSeq,
             receivedSeq,
-            closed: true,
+            lease: expireLease('held'),
           };
           this._attach(job, capped);
           return capped;
@@ -499,25 +510,27 @@ export class JobLeaseRegistry {
       deadlineMs: parseDeadline((job as any).deadline),
       requestSeq,
       receivedSeq,
-      closed,
+      lease: closed ? expireLease('held') : 'held',
     };
-    if (this._barrier.size > 0) handle.closed = true;
-    if (requestSeq <= this._lastUnrecordedSettledSeq) handle.closed = true;
+    if (this._barrier.size > 0) handle.lease = expireLease(handle.lease);
+    if (requestSeq <= this._lastUnrecordedSettledSeq) handle.lease = expireLease(handle.lease);
     this._ageUnrecordedUnknown();
-    if (this._unrecordedInFlight > 0 || this._unrecordedUnknown) handle.closed = true;
+    if (this._unrecordedInFlight > 0 || this._unrecordedUnknown)
+      handle.lease = expireLease(handle.lease);
     this._tryRetire(key);
     const pending = this._pending.get(key);
     if (pending) {
-      if (pending.updatesInFlight > 0 || pending.uncertain) handle.closed = true;
-      if (requestSeq <= pending.lastSettledSeq) handle.closed = true;
+      if (pending.updatesInFlight > 0 || pending.uncertain)
+        handle.lease = expireLease(handle.lease);
+      if (requestSeq <= pending.lastSettledSeq) handle.lease = expireLease(handle.lease);
     }
     // Rule 7: overlapping activation requests delivering the same key are ambiguous in order.
     const last = header.last;
     if (last && requestSeq < last.receivedSeq) {
-      handle.closed = true;
-      last.handle.closed = true;
+      handle.lease = expireLease(handle.lease);
+      last.handle.lease = expireLease(last.handle.lease);
     }
-    if (via === undefined) handle.closed = true;
+    if (via === undefined) handle.lease = expireLease(handle.lease);
     header.generation = generation;
     header.activationCount++;
     header.last = { requestSeq, receivedSeq, handle };
@@ -566,12 +579,15 @@ export class JobLeaseRegistry {
   }
 
   private _evictRecord(handle: ActivationHandle, header: KeyHeader): void {
-    if (this._removeRecord(handle, header)) header.evicted = true;
+    if (!this._removeRecord(handle, header)) return;
+    handle.lease = expireLease(handle.lease);
+    header.evicted = true;
   }
 
-  /** The activation settled (terminal command confirmed) or was dropped. */
-  release(handle: ActivationHandle | undefined): void {
+  /** The activation settled: its terminal command (`kind`) was confirmed. */
+  release(handle: ActivationHandle | undefined, kind: SettleKind = 'complete'): void {
     if (!handle || handle.registry !== this || this._disposed) return;
+    handle.lease = settleLease(handle.lease, kind).state;
     const header = this._headers.get(handle.jobKey);
     if (header) this._removeRecord(handle, header);
     this._sweep();
@@ -838,7 +854,7 @@ export class JobLeaseRegistry {
     if (this._disposed || key === undefined)
       return Object.assign(() => {}, { expired: () => false });
     const g: SendGate = { jobKey: key, jobType, done: false };
-    const settle = (outcome: 'known' | 'unknown' | 'expired') => {
+    const closeGate = (outcome: 'known' | 'unknown' | 'expired') => {
       if (g.done) return;
       g.done = true;
       g.cancelTimer?.();
@@ -864,11 +880,11 @@ export class JobLeaseRegistry {
     let expired = false;
     g.cancelTimer = this._schedule(due, () => {
       if (!g.done) expired = true;
-      settle('expired');
+      closeGate('expired');
     });
     // `expired()`: the watchdog lifted the gate, so activations may run again; the command
     // must not send any further retry (its send guard checks this).
-    return Object.assign((outcome: 'known' | 'unknown') => settle(outcome), {
+    return Object.assign((outcome: 'known' | 'unknown') => closeGate(outcome), {
       expired: () => expired,
     });
   }
@@ -908,7 +924,7 @@ export class JobLeaseRegistry {
     const reg = handle.registry;
     if (reg._disposed) return true;
     reg._sweep();
-    if (handle.closed) return true;
+    if (!maySettle(handle.lease)) return true;
     // Rule 6: requested before a batch's reason was lowered → closed permanently.
     if (handle.requestSeq < reg._batchLoweredSeq) return true;
     const header = reg._headers.get(handle.jobKey);

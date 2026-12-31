@@ -6,11 +6,7 @@
 //   with the HTTP retry backoff and budget; a spent budget still raises BackpressureSdkError.
 import { describe, expect, it, vi } from 'vitest';
 import { createCamundaClient, isBackpressureSdkError } from '../src';
-import {
-  defaultHttpClassifier,
-  INITIATING_OPERATIONS,
-  initiationClassifier,
-} from '../src/runtime/retry';
+import { executeInitiationWithRetry, INITIATING_OPERATIONS } from '../src/runtime/retry';
 
 const problem = (status: number, title = 'RESOURCE_EXHAUSTED') =>
   new Response(JSON.stringify({ title, status, detail: 'busy' }), {
@@ -87,8 +83,9 @@ describe('initiating calls on 429/503', () => {
           (e) => e
         );
         expect(fetch).toHaveBeenCalledTimes(1);
-        // Fail-fast still feeds the overload signal to the shared backpressure gate.
-        expect(c.getBackpressureState().severity).not.toBe('healthy');
+        // The kernel routes creates away from the HTTP gate: their 429/503 never throttles
+        // activations or other calls (Ada `routeOutcome`).
+        expect(c.getBackpressureState().severity).toBe('healthy');
         expect(isBackpressureSdkError(err)).toBe(true);
         expect(err.name).toBe('BackpressureSdkError');
         expect(err.status).toBe(status);
@@ -120,15 +117,15 @@ describe('initiating calls on 429/503', () => {
     });
   }
 
-  // The retry executor skips the classifier on the final/only attempt: the gate must still
-  // see the overload signal (single attempt via config, per-call retry: false, spent budget).
+  // The same routing holds on the final/only attempt (single attempt via config, per-call
+  // retry: false, spent budget).
   for (const status of [429, 503]) {
     for (const [label, extra, callOpts] of [
       ['maxAttempts=1', { CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 1 }, undefined],
       ['retry: false', {}, { retry: false }],
       ['opt-in budget spent', { CAMUNDA_SDK_INITIATION_RETRY_BACKPRESSURE: true }, undefined],
     ] as const) {
-      it(`${status} on the only/final attempt (${label}) is recorded as backpressure`, async () => {
+      it(`${status} on the only/final attempt (${label}) is raised and leaves the HTTP gate alone`, async () => {
         const fetch = sequence([() => problem(status)]);
         const c = client(fetch, extra as any);
         const err: any = await c
@@ -138,7 +135,7 @@ describe('initiating calls on 429/503', () => {
             (e: any) => e
           );
         expect(isBackpressureSdkError(err)).toBe(true);
-        expect(c.getBackpressureState().severity).not.toBe('healthy');
+        expect(c.getBackpressureState().severity).toBe('healthy');
       });
     }
   }
@@ -182,25 +179,32 @@ describe('initiating calls on 429/503', () => {
 
 // Decision cases from Ada spec/traces/initiation.json (`step` events, at
 // https://github.com/camunda/orchestration-cluster-api-ada/commit/73f2d5999358bc5237595f630a50d010be9f26b4).
-describe('initiationClassifier — Ada initiation decision cases', () => {
-  const err = (status: number) => ({ status });
-  it('default (retryBackpressure=false): 429/503 give up', () => {
-    const c = initiationClassifier(defaultHttpClassifier, false);
-    expect(c(err(429)).retryable).toBe(false);
-    expect(c(err(503)).retryable).toBe(false);
-  });
-  it('opt-in (retryBackpressure=true): 429/503 retry', () => {
-    const c = initiationClassifier(defaultHttpClassifier, true);
-    expect(c(err(429)).retryable).toBe(true);
-    expect(c(err(503)).retryable).toBe(true);
-  });
-  it('other statuses follow the base classifier', () => {
-    for (const flag of [false, true]) {
-      const c = initiationClassifier(defaultHttpClassifier, flag);
-      expect(c(err(400)).retryable).toBe(false);
-      expect(c(err(500))).toEqual(defaultHttpClassifier(err(500)));
-    }
-  });
+describe('executeInitiationWithRetry: Ada initiation decision cases', () => {
+  /** Attempts made when every answer is `status`. */
+  const attempts = async (status: number, retryBackpressure: boolean) => {
+    const op = vi.fn(async () => {
+      throw Object.assign(new Error(String(status)), { status });
+    });
+    await executeInitiationWithRetry(op, {
+      opId: 'publishMessage',
+      policy: { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 1 },
+      retryBackpressure,
+      retryUnknownOutcome: false,
+    }).catch(() => undefined);
+    return op.mock.calls.length;
+  };
+  for (const status of [429, 503]) {
+    it(`${status}: gives up by default, retried with the opt-in`, async () => {
+      expect(await attempts(status, false)).toBe(1);
+      expect(await attempts(status, true)).toBe(3);
+    });
+  }
+  for (const status of [400, 404, 500, 502, 504]) {
+    it(`${status}: never retried by the backpressure opt-in`, async () => {
+      expect(await attempts(status, false)).toBe(1);
+      expect(await attempts(status, true)).toBe(1);
+    });
+  }
 });
 
 // A network failure after the request may have been sent leaves a non-idempotent initiating

@@ -64,8 +64,10 @@ async function runActivations(opts: {
     pollBackoffMinMs: 1,
     pollBackoffMaxMs: 1,
   });
+  // Every activation 503 also reaches the HTTP gate, whose floor backoff spaces the polls, so
+  // the loop is bounded by polls seen and not by a fixed stretch of time.
   for (let i = 0; i < ROUNDS * 20 && requested.length < ROUNDS; i++) {
-    await vi.advanceTimersByTimeAsync(5);
+    await vi.advanceTimersByTimeAsync(500);
   }
   worker.stop();
   expect(requested.length).toBeGreaterThanOrEqual(ROUNDS);
@@ -126,8 +128,12 @@ describe('WorkerActivation preserves configured capacity beyond the kernel slot 
       expect(w.nextBatchSize()).toBe(capacity);
       expect(w.reserve(capacity + 5)).toBe(capacity);
       expect(w.nextBatchSize()).toBe(0);
+      // Re-poll only once a quarter of the capacity is free (kernel `shouldRepoll`).
+      const quarter = Math.trunc(capacity / 4);
+      expect(w.release(quarter - 1)).toBe(false);
+      expect(w.nextBatchSize()).toBe(0);
       expect(w.release(1)).toBe(true);
-      expect(w.nextBatchSize()).toBe(1);
+      expect(w.nextBatchSize()).toBe(quarter);
       expect(w.release(capacity * 2)).toBe(false);
       expect(w.inFlight).toBe(0);
     });
