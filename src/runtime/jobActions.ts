@@ -19,7 +19,7 @@ import {
   settle as settleLease,
   settleStep,
 } from './contractKernel';
-import { askedRetriesOf, jobRetriesOf, withFailRetries } from './failRetries';
+import { withFailRetries } from './failRetries';
 import type { JobCompletionOptions, JobFailureOptions } from './jobFailure';
 import { JOB_LEASE_HANDLE, leaseHandleOf } from './jobLeaseRegistry';
 import { JobActionReceipt } from './jobWorker';
@@ -169,18 +169,11 @@ export function autoFailBody(
   errorMessage: string,
   options?: JobFailureOptions
 ) {
-  const decision = decideHandler({
-    // Failure options carried by the error are the handler's own fail settlement.
-    outcome: options ? 'returned' : 'raised',
-    kind: 'fail',
-    jobRetries: jobRetriesOf(raw),
-    askedRetries: askedRetriesOf(options?.retries),
-  });
   return {
-    ...(options ?? {}),
+    // Same rule as `job.fail()`: an explicit count is sent as given, valid or not.
+    ...withFailRetries<{ retries?: number }>(options ?? {}, raw),
     jobKey: raw.jobKey,
     errorMessage,
-    retries: decision.retries,
     // Fence the failure against a superseded activation when leased.
     ...(raw.jobLeaseToken != null ? { jobLeaseToken: raw.jobLeaseToken } : {}),
   };

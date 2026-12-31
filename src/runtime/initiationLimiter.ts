@@ -77,8 +77,9 @@ export class InitiationLimiter {
     const start = this.clock.now();
     const liveStart = liveClock.now();
     // The wait is a liveness bound: it must expire even when the injected clock is pinned.
-    const waited = () =>
-      Math.max(1, Math.floor(Math.max(this.clock.now() - start, liveClock.now() - liveStart)));
+    const elapsed = () => Math.max(this.clock.now() - start, liveClock.now() - liveStart);
+    // Whole milliseconds really waited: a slot freed before the deadline still admits.
+    const waited = () => Math.max(0, Math.floor(elapsed()));
     return new Promise<boolean>((resolve, reject) => {
       let deadline: ReturnType<Clock['deadline']> | undefined;
       const leave = () => {
@@ -98,8 +99,7 @@ export class InitiationLimiter {
         },
         arm: () => {
           deadline?.dispose();
-          const elapsed = Math.max(this.clock.now() - start, liveClock.now() - liveStart);
-          deadline = liveClock.deadline(Math.max(0, this.state.maxWaitMs - elapsed));
+          deadline = liveClock.deadline(Math.max(0, this.state.maxWaitMs - elapsed()));
           deadline.signal.addEventListener('abort', () => {
             // Expired: the kernel rejects at `maxWaitMs`, even if a slot is free.
             waiter.settle(this.ask(Math.max(waited(), this.state.maxWaitMs)) === 'admitted');

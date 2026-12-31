@@ -691,14 +691,16 @@ export class FalconTransport {
         const corr = this.frameCorr('commandResult', f);
         if (corr === null) break;
         const p = this.pending.get(corr);
-        if (!p) break;
         this.pending.delete(corr);
-        this.closeIfRetiredIdle();
+        // Checked before an unmatched (late) result is ignored: the frame is untrustworthy
+        // whether or not anything still waits for it.
         if (typeof f.status !== 'number' || !Number.isFinite(f.status)) {
-          p.reject(new MalformedFrameError('commandResult', "missing numeric 'status'", f));
+          p?.reject(new MalformedFrameError('commandResult', "missing numeric 'status'", f));
           this.protocolError("malformed 'commandResult' frame: missing numeric 'status'");
           break;
         }
+        if (!p) break;
+        this.closeIfRetiredIdle();
         this.routeFrame(p.frame, f.status);
         p.resolve({ status: f.status, body: f.body });
         break;
@@ -707,18 +709,17 @@ export class FalconTransport {
         const corr = this.frameCorr('instanceCompleted', f);
         if (corr === null) break;
         const cb = this.awaits.get(corr);
-        if (!cb) break;
         this.awaits.delete(corr);
         const rawKey = f.processInstanceKey;
         const key = typeof rawKey === 'number' ? String(rawKey) : rawKey;
         if (typeof key !== 'string' || key.length === 0) {
-          cb.reject(
+          cb?.reject(
             new MalformedFrameError('instanceCompleted', "missing 'processInstanceKey'", f)
           );
           this.protocolError("malformed 'instanceCompleted' frame: missing 'processInstanceKey'");
           break;
         }
-        cb.resolve({
+        cb?.resolve({
           processCompleted: Boolean(f.processCompleted),
           variables: f.variables ?? {},
           processInstanceKey: key,
@@ -726,7 +727,12 @@ export class FalconTransport {
         break;
       }
       case 'submissionCredits': {
-        this.credits += Number(f.n ?? 0);
+        const n = Number(f.n ?? Number.NaN);
+        if (!Number.isFinite(n)) {
+          this.protocolError("malformed 'submissionCredits' frame: missing numeric 'n'");
+          break;
+        }
+        this.credits += n;
         this.releaseCreditWaiters();
         break;
       }
@@ -1548,7 +1554,17 @@ export function falconCommandClient<C extends object>(
       ) {
         throw unknown;
       }
-      const result = await viaRest(unknown);
+      let result: unknown;
+      try {
+        result = await viaRest(unknown);
+      } catch (restError) {
+        // However the resend failed (e.g. refused because the endpoint changed), the first
+        // send may still have landed: its uncertainty outlives the handoff.
+        if ((restError as any)?.outcomeUnknown === true) throw restError;
+        unknown.message += `; REST resend failed: ${(restError as Error)?.message ?? String(restError)}`;
+        unknown.cause = restError;
+        throw unknown;
+      }
       opts?.jobCommandRetry?.[JOB_COMMAND_NO_ACK_PROBE]?.();
       return result;
     }

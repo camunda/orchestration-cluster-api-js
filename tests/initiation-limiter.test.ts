@@ -44,6 +44,19 @@ describe('InitiationLimiter', () => {
     expect(order).toEqual(['a:true', 'b:true']);
   });
 
+  it.each([1, 2, 100])('BLOCK admits a slot freed before the %i ms deadline', async (maxWaitMs) => {
+    vi.useFakeTimers();
+    const l = new InitiationLimiter(
+      { maxInFlight: 1, overflow: 'block', maxWaitMs },
+      createLiveClock()
+    );
+    await l.acquire();
+    const waiting = l.acquire();
+    await vi.advanceTimersByTimeAsync(maxWaitMs - 1);
+    l.release();
+    expect(await waiting).toBe(true);
+  });
+
   it('BLOCK rejects a waiter whose wait expired and frees nothing it did not hold', async () => {
     vi.useFakeTimers();
     const l = limiter(1, 'block', 100);

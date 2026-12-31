@@ -13,10 +13,10 @@ export function askedRetriesOf(retries: unknown): number {
 }
 
 /**
- * A handler's own `fail` with the retry count filled in by the kernel: the count it asked
- * for, else the activation's retries minus one. A count that is not a whole number ≥ 0 is
- * left as it is, so request validation (or the broker) rejects it rather than the SDK
- * quietly sending another one.
+ * A handler's own `fail` (or the options of the error it threw) with the retry count filled
+ * in by the kernel: the count it asked for, else (omitted or null) the activation's retries
+ * minus one. A count that is not a whole number ≥ 0 is left as it is, so request validation
+ * (or the broker) rejects it rather than the SDK quietly sending another one.
  * @internal
  */
 export function withFailRetries<T extends { retries?: unknown }>(
@@ -24,6 +24,6 @@ export function withFailRetries<T extends { retries?: unknown }>(
   raw: { retries?: unknown }
 ): T {
   const asked = body?.retries;
-  if (asked !== undefined && !(Number.isSafeInteger(asked) && (asked as number) >= 0)) return body;
+  if (asked != null && !(Number.isSafeInteger(asked) && (asked as number) >= 0)) return body;
   return { ...body, retries: failRetries(askedRetriesOf(body?.retries), jobRetriesOf(raw)) };
 }

@@ -114,7 +114,66 @@ describe('link loss through the real REST retry executor', () => {
   });
 });
 
+describe("a REST resend that fails keeps the first send's unknown outcome", () => {
+  it.each([
+    ['completeJob', { jobKey: '1', variables: {} }],
+    ['failJob', { jobKey: '1', retries: 1 }],
+  ])('%s: the endpoint changed while the command was pending', async (op, req) => {
+    const { ws, rest, client } = await setup(true);
+    const before = ws.sent.length;
+    const result = client[op](req).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(before));
+    rest.getConfig = () => ({ restAddress: 'http://other', retryUnknownOutcome: true });
+    ws.close();
+    const err = await result;
+    expect(err).toMatchObject({ outcomeUnknown: true, operationId: op, jobKey: '1' });
+    expect(err.message).toMatch(/endpoint changed/);
+    expect(rest[op]).not.toHaveBeenCalled();
+  });
+
+  it.each(['rejects', 'throws'])('the REST call %s before sending', async (how) => {
+    const { ws, rest, client } = await setup(true);
+    const cause = new Error('invalid request');
+    rest.completeJob = vi.fn(() => {
+      if (how === 'throws') throw cause;
+      return Promise.reject(cause);
+    });
+    const before = ws.sent.length;
+    const result = client.completeJob({ jobKey: '1', variables: {} }).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(before));
+    ws.close();
+    expect(await result).toMatchObject({ outcomeUnknown: true, cause });
+  });
+});
+
 describe('frame mapping', () => {
+  // Required fields are checked whether or not anything still waits for the frame.
+  it.each([
+    ['commandResult without a status', { type: 'commandResult', corr: 999 }],
+    ['instanceCompleted without a key', { type: 'instanceCompleted', corr: 999 }],
+    ['submissionCredits without a count', { type: 'submissionCredits' }],
+    ['submissionCredits with a bad count', { type: 'submissionCredits', n: 'x' }],
+  ])('%s closes the link and fails what is pending', async (_label, frame) => {
+    const { ws, client } = await setup(false);
+    const before = ws.sent.length;
+    const pending = client.completeJob({ jobKey: '1', variables: {} }).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(before));
+    const closed = vi.spyOn(ws, 'close');
+    ws.serverSend(frame);
+    expect(closed).toHaveBeenCalled();
+    expect(await pending).toMatchObject({ outcomeUnknown: true });
+  });
+
+  it.each([
+    { type: 'commandResult', corr: 999, status: 204 },
+    { type: 'instanceCompleted', corr: 999, processInstanceKey: '5' },
+  ])('a complete late frame is ignored: %o', async (frame) => {
+    const { ws } = await setup(false);
+    const closed = vi.spyOn(ws, 'close');
+    ws.serverSend(frame);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['undecodable data', '{nope'],
     ['a job without a jobKey', JSON.stringify({ type: 'job', job: { type: 'pay' } })],
