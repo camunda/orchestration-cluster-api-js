@@ -267,6 +267,11 @@ export function falconLinkWaitMs(minMs: number, maxMs: number, random: RandomSou
   return Math.min(maxMs, minMs + Math.floor(random.next() * (maxMs - minMs + 1)));
 }
 
+/** A credit count from the wire: a non-negative safe integer, never coerced. */
+function isCreditCount(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+}
+
 export class FalconTransport {
   readonly url: string;
   private get ws(): WebSocket | null {
@@ -658,8 +663,13 @@ export class FalconTransport {
   private handle(f: Json, resolveConnect: () => void): void {
     switch (f.type) {
       case 'welcome': {
+        const credits = f.submissionCredits ?? 0;
+        if (!isCreditCount(credits)) {
+          this.protocolError("malformed 'welcome' frame: invalid 'submissionCredits'");
+          break;
+        }
         this.open = true;
-        this.credits = Number(f.submissionCredits ?? 0);
+        this.credits = credits;
         const hb = Number(f.heartbeatMs ?? 0);
         this.stopHeartbeat();
         // Server-supplied: clamp so a broken or hostile server cannot make us spin or
@@ -727,12 +737,11 @@ export class FalconTransport {
         break;
       }
       case 'submissionCredits': {
-        const n = Number(f.n ?? Number.NaN);
-        if (!Number.isFinite(n)) {
-          this.protocolError("malformed 'submissionCredits' frame: missing numeric 'n'");
+        if (!isCreditCount(f.n)) {
+          this.protocolError("malformed 'submissionCredits' frame: missing/invalid 'n'");
           break;
         }
-        this.credits += n;
+        this.credits += f.n;
         this.releaseCreditWaiters();
         break;
       }

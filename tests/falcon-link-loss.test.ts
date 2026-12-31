@@ -153,6 +153,11 @@ describe('frame mapping', () => {
     ['instanceCompleted without a key', { type: 'instanceCompleted', corr: 999 }],
     ['submissionCredits without a count', { type: 'submissionCredits' }],
     ['submissionCredits with a bad count', { type: 'submissionCredits', n: 'x' }],
+    ['submissionCredits with a fractional count', { type: 'submissionCredits', n: 1.5 }],
+    ['submissionCredits with a negative count', { type: 'submissionCredits', n: -1 }],
+    ['submissionCredits with a numeric string', { type: 'submissionCredits', n: '5' }],
+    ['submissionCredits with a boolean count', { type: 'submissionCredits', n: true }],
+    ['submissionCredits with an array count', { type: 'submissionCredits', n: [] }],
   ])('%s closes the link and fails what is pending', async (_label, frame) => {
     const { ws, client } = await setup(false);
     const before = ws.sent.length;
@@ -163,6 +168,45 @@ describe('frame mapping', () => {
     expect(closed).toHaveBeenCalled();
     expect(await pending).toMatchObject({ outcomeUnknown: true });
   });
+
+  it('submissionCredits with a count of 0 keeps the link open', async () => {
+    const { t, ws } = await setup(false);
+    const closed = vi.spyOn(ws, 'close');
+    ws.serverSend({ type: 'submissionCredits', n: 0 });
+    expect(closed).not.toHaveBeenCalled();
+    expect(t.isOpen).toBe(true);
+  });
+
+  it.each(['x', 1.5, -1, '5'])(
+    'a welcome with submissionCredits %j closes the socket and rejects connect()',
+    async (submissionCredits) => {
+      const t = new FalconTransport({ url: 'ws://nano/falcon', WebSocket: FakeWebSocket as any });
+      open.push(t);
+      const outcome = t.connect().then(
+        () => 'connected',
+        (e: unknown) => e
+      );
+      const ws = await FakeWebSocket.next();
+      const closed = vi.spyOn(ws, 'close');
+      ws.serverSend({ type: 'welcome', submissionCredits });
+      expect(closed).toHaveBeenCalled();
+      expect(t.isOpen).toBe(false);
+      expect(await outcome).toBeInstanceOf(Error);
+    }
+  );
+
+  it.each([{ type: 'welcome' }, { type: 'welcome', submissionCredits: null }])(
+    'a welcome without submissionCredits still connects: %o',
+    async (welcome) => {
+      const t = new FalconTransport({ url: 'ws://nano/falcon', WebSocket: FakeWebSocket as any });
+      open.push(t);
+      const connected = t.connect();
+      const ws = await FakeWebSocket.next();
+      ws.serverSend(welcome);
+      await connected;
+      expect(t.isOpen).toBe(true);
+    }
+  );
 
   it.each([
     { type: 'commandResult', corr: 999, status: 204 },
