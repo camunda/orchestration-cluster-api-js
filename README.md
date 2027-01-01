@@ -1022,6 +1022,26 @@ client.createJobWorker({
 
 A value of `0` (the default) means no delay.
 
+### Multi-tenant Workers
+
+A worker activates jobs for a tenant set resolved in this order:
+
+1. `tenantIds` on the worker config (when non-empty);
+2. `[CAMUNDA_DEFAULT_TENANT_ID]`.
+
+Set `tenantFilter: 'ASSIGNED'` to activate for the tenants assigned to the authenticated principal instead; no `tenantIds` are sent then. The same `tenantIds` / `tenantFilter` options exist on `createThreadedJobWorker` and the Effect worker.
+
+<!-- snippet-source: examples/readme.ts | regions: ReadmeJobWorkerTenants -->
+
+```ts
+client.createJobWorker({
+  jobType: 'process-order',
+  // Activate jobs for these tenants. Overrides CAMUNDA_DEFAULT_TENANT_ID.
+  tenantIds: ['tenant-a', 'tenant-b'],
+  jobHandler: async (job) => job.complete(),
+});
+```
+
 ### Heritable Worker Defaults
 
 When running many workers with the same base configuration, you can set global defaults via environment variables (or equivalent keys in `CamundaOptions.config`). These apply to every worker created by the client (both `createJobWorker` and `createThreadedJobWorker`) unless the individual worker config explicitly overrides them.

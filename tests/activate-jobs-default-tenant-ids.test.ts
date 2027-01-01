@@ -228,4 +228,39 @@ describe('default tenantIds (plural) injection — issue #170', () => {
     expect(captured).toBeDefined();
     expect(captured?.tenantIds).toEqual(['<default>']);
   });
+
+  it.each([
+    ['ASSIGNED', undefined],
+    ['PROVIDED', ['tenant-alpha']],
+  ] as const)(
+    'activateJobs with tenantFilter %s sends tenantIds %j when omitted',
+    async (tenantFilter, expected) => {
+      const bodies: Record<string, unknown>[] = [];
+      const fetchMock = async (input: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(await new Request(input, init).json());
+        return new Response(JSON.stringify({ jobs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      };
+      const client = createCamundaClient({
+        config: {
+          CAMUNDA_REST_ADDRESS: 'http://localhost:8080',
+          CAMUNDA_DEFAULT_TENANT_ID: 'tenant-alpha',
+        },
+        fetch: fetchMock as typeof fetch,
+      });
+
+      await client.activateJobs({
+        type: 'demo-task',
+        timeout: 30_000,
+        maxJobsToActivate: 1,
+        tenantFilter,
+      });
+
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0].tenantFilter).toBe(tenantFilter);
+      expect(bodies[0].tenantIds).toEqual(expected);
+    }
+  );
 });

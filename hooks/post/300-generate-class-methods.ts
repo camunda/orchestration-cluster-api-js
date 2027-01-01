@@ -387,8 +387,9 @@ export type ${o.opId}Consistency = {
         // Inject [defaultTenantId] when caller omits tenantIds (or passes empty array).
         // Only inject when a default tenant is configured — otherwise leave the field
         // absent so downstream behavior matches "no default" semantics. See issue #170.
+        // With tenantFilter ASSIGNED the server ignores tenantIds, so leave them alone (#647).
         methods.push(
-          '      if (envelope.body && this._config.defaultTenantId !== undefined && this._config.defaultTenantId !== null && (!Array.isArray(envelope.body.tenantIds) || envelope.body.tenantIds.length === 0)) {'
+          "      if (envelope.body && envelope.body.tenantFilter !== 'ASSIGNED' && this._config.defaultTenantId !== undefined && this._config.defaultTenantId !== null && (!Array.isArray(envelope.body.tenantIds) || envelope.body.tenantIds.length === 0)) {"
         );
         methods.push(
           '        envelope.body = { ...envelope.body, tenantIds: [this._config.defaultTenantId] };'
