@@ -22,16 +22,21 @@ import {
   admitsRpc,
   type BackpressureState,
   isBackpressureStatus,
+  isDrained,
   MAX_SLOTS,
   makeBackpressure,
   makeSlotState,
+  markStopped,
   onBackpressure,
   onHealthy,
+  type RpcKind,
   releaseSlots,
   requestedBatchSize,
   reserveSlots,
   type SlotState,
+  shouldRepoll,
 } from './contractKernel';
+import { backpressureStatusOf } from './retry';
 
 /** Healthy activations per AIMD recovery step (contract default). */
 export const ACTIVATION_RECOVERY_WINDOW = 16;
@@ -53,11 +58,6 @@ export interface WorkerActivationOptions {
  */
 export function workerActivationObserveOnly(_client: unknown): boolean {
   return true;
-}
-
-function statusOf(err: any): number | undefined {
-  const s = err?.status ?? err?.response?.status;
-  return typeof s === 'number' ? s : undefined;
 }
 
 export class WorkerActivation {
@@ -109,13 +109,47 @@ export class WorkerActivation {
   }
 
   /**
-   * How many jobs the next activation may request: 0 means do not poll now (full, stopped,
-   * or not admitted). `outstanding` is the number of activation requests already in flight.
+   * The worker stops: no further slot is reserved or requested. This is the worker's only
+   * stopped flag, and it is final.
+   */
+  stop(): void {
+    this._slots = markStopped(this._slots);
+  }
+
+  get stopped(): boolean {
+    return this._slots.stopped;
+  }
+
+  /** Stopped, and every activated job settled: a graceful stop may end. */
+  get drained(): boolean {
+    return isDrained(this._big ? { ...this._slots, inFlight: this._bigInFlight } : this._slots);
+  }
+
+  /**
+   * Whether an RPC may be sent now. Only `activate` is admitted against the AIMD limit, so a
+   * job command (complete, fail, throw) is always admitted, however loaded the broker is.
+   */
+  admits(rpc: RpcKind, outstanding = 0): boolean {
+    return admitsRpc(this._aimd, rpc, outstanding);
+  }
+
+  /** Enough slots are free to poll again (`max(1, capacity / 4)`), and the worker is running. */
+  private get _mayPoll(): boolean {
+    if (!this._big) return shouldRepoll(this._slots);
+    // Same rule at the configured capacity, which the kernel's slot range cannot hold.
+    return (
+      !this._slots.stopped &&
+      this._capacity - this._bigInFlight >= Math.max(1, Math.trunc(this._capacity / 4))
+    );
+  }
+
+  /**
+   * How many jobs the next activation may request: 0 means do not poll now (too few free
+   * slots, stopped, or not admitted). `outstanding` is the number of activation requests already in flight.
    */
   nextBatchSize(outstanding = 0): number {
-    if (!admitsRpc(this._aimd, 'activate', outstanding)) return 0;
+    if (!this.admits('activate', outstanding) || !this._mayPoll) return 0;
     if (this._big) {
-      if (this._slots.stopped) return 0;
       return Math.max(0, Math.min(this._capacity - this._bigInFlight, this.activationLimit));
     }
     return requestedBatchSize(this._slots, this._aimd.currentLimit);
@@ -137,17 +171,19 @@ export class WorkerActivation {
     return r.taken;
   }
 
-  /** Free slots for settled (or abandoned) jobs. True when the poller should wake now. */
+  /**
+   * Free slots for settled (or abandoned) jobs. True when the poller should wake now: this
+   * release freed enough slots to poll again.
+   */
   release(count = 1): boolean {
+    const couldPoll = this._mayPoll;
     if (this._big) {
       const c = Math.max(0, Math.trunc(count) || 0);
-      const wasFull = this._bigInFlight === this._capacity;
       this._bigInFlight = Math.max(0, this._bigInFlight - c);
-      return !this._slots.stopped && wasFull && this._bigInFlight < this._capacity;
+    } else {
+      this._slots = releaseSlots(this._slots, count).state;
     }
-    const r = releaseSlots(this._slots, count);
-    this._slots = r.state;
-    return r.wakePoller;
+    return !couldPoll && this._mayPoll;
   }
 
   /** An activation round trip succeeded (jobs or an empty long poll). */
@@ -157,8 +193,7 @@ export class WorkerActivation {
 
   /** An activation failed. Only a 429/503 backpressure signal feeds the AIMD. */
   onActivationError(err: unknown): void {
-    const status = statusOf(err);
-    if (status !== undefined && isBackpressureStatus(status)) {
+    if (isBackpressureStatus(backpressureStatusOf(err))) {
       this._aimd = onBackpressure(this._aimd);
     }
   }

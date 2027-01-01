@@ -4,11 +4,14 @@ import { type Clock, liveClock } from './clock';
 import {
   poolRejectionStep as contractPoolRejectionStep,
   step as contractStep,
+  initiationStep,
   MAX_ATTEMPTS,
   MAX_POSITIVE_MS,
   type RetryCommand,
+  type RetryDecision,
   type StepArgs,
 } from './contractKernel';
+import { normalizeError, toBackpressureSdkError, toOutcomeUnknownSdkError } from './errors';
 import type { Logger } from './logger';
 import { liveRandom, type RandomSource } from './random';
 import {
@@ -193,27 +196,9 @@ export function isInitiatingOperation(opId: string | undefined): boolean {
 
 /** True when an error is an HTTP 429 or 503 response (backpressure for initiating calls). */
 export function isInitiationBackpressureStatus(err: any): boolean {
+  if (wasPreSendError(err)) return false;
   const s = err?.status ?? err?.response?.status;
   return s === 429 || s === 503;
-}
-
-/**
- * Wrap a classifier for an initiating call: 429/503 is retryable only when the opt-in is on
- * (any 503 counts, as in the Ada contract); everything else keeps the base classification.
- */
-export function initiationClassifier(
-  base: (err: any) => RetryClassification,
-  retryBackpressure: boolean
-): (err: any) => RetryClassification {
-  return (err) => {
-    if (isInitiationBackpressureStatus(err)) {
-      const status = err?.status ?? err?.response?.status;
-      return retryBackpressure
-        ? { retryable: true, reason: status === 429 ? 'http-429' : 'backpressure-503' }
-        : { retryable: false, reason: 'initiation-fail-fast' };
-    }
-    return base(err);
-  };
 }
 
 /**
@@ -236,38 +221,159 @@ export function isCallerCancellation(err: any): boolean {
  */
 export function isCreateOutcomeUnknown(err: any): boolean {
   if (!err || isCallerCancellation(err)) return false;
-  const status = statusOf(err);
-  if (status === 500) {
-    const title = err.title ?? err.response?.data?.title;
-    const detail = err.detail ?? err.response?.data?.detail;
-    if (
-      (typeof title === 'string' && /RESOURCE_EXHAUSTED/.test(title)) ||
-      (typeof detail === 'string' && /RESOURCE_EXHAUSTED/.test(detail))
-    ) {
-      return false;
-    }
-  }
+  if (isResourceExhausted500(err)) return false;
   return isJobCommandOutcomeUnknown(err);
 }
 
+/** A 500 whose problem title/detail says RESOURCE_EXHAUSTED: a broker rejection (not applied). */
+function isResourceExhausted500(err: any): boolean {
+  if (statusOf(err) !== 500) return false;
+  const title = err.title ?? err.response?.data?.title;
+  const detail = err.detail ?? err.response?.data?.detail;
+  return (
+    (typeof title === 'string' && /RESOURCE_EXHAUSTED/.test(title)) ||
+    (typeof detail === 'string' && /RESOURCE_EXHAUSTED/.test(detail))
+  );
+}
+
 /**
- * Wrap a classifier for a non-idempotent create (Ada #87, `retry.json`): after an unknown
- * outcome it is not retried, unless the `retryUnknownOutcome` opt-in is on, which retries a
- * 502, a 504 or a transport error after send (the statuses the kernel retries). Everything
- * else keeps the base classification.
+ * The status a failed attempt reports to the backpressure gate: its HTTP status, with a
+ * RESOURCE_EXHAUSTED 500 presented as the 429 it stands for, or 0 when nothing was answered.
+ * A status on an error raised before the send (e.g. a 503 from the token endpoint) is not the
+ * broker's answer, so it reports 0 too.
  */
-export function unknownOutcomeClassifier(
-  base: (err: any) => RetryClassification,
-  retryUnknownOutcome: boolean
-): (err: any) => RetryClassification {
-  return (err) => {
-    if (!isCreateOutcomeUnknown(err)) return base(err);
-    const status = statusOf(err);
-    if (retryUnknownOutcome && (status === undefined || status === 502 || status === 504)) {
-      return { retryable: true, reason: 'outcome-unknown-opt-in' };
+export function backpressureStatusOf(err: any): number {
+  if (wasPreSendError(err)) return 0;
+  return isResourceExhausted500(err) ? 429 : (statusOf(err) ?? 0);
+}
+
+/** Mark an error's outcome as unknown (best effort: an error object may be frozen). */
+export function flagOutcomeUnknown(err: any): void {
+  if (!err || typeof err !== 'object') return;
+  try {
+    err.outcomeUnknown = true;
+  } catch {
+    /* frozen error object */
+  }
+}
+
+/**
+ * Run an initiating call. Every retry decision is the contract kernel's `initiationStep`; the
+ * adapter maps errors to its inputs, draws the jitter and raises the typed errors:
+ * `BackpressureSdkError` for a 429/503, `OutcomeUnknownSdkError` when any attempt may have
+ * been applied.
+ */
+export async function executeInitiationWithRetry<T>(
+  op: () => Promise<T>,
+  opts: {
+    opId: string;
+    policy: HttpRetryPolicy;
+    retryBackpressure: boolean;
+    retryUnknownOutcome: boolean;
+    /** Ends the backoff between attempts when the caller cancels. */
+    signal?: AbortSignal;
+    /** Called with the HTTP status of every attempt (0: no response). */
+    onOutcome?: (status: number) => void;
+    logger?: Logger;
+    clock?: Clock;
+    random?: RandomSource;
+    onRetry?: (info: { attempt: number; nextDelayMs: number; reason: string }) => void;
+  }
+): Promise<T> {
+  const { opId, policy } = opts;
+  const clock = opts.clock ?? liveClock;
+  let sawUnknown = false;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const result = await op();
+      opts.onOutcome?.(200);
+      return result;
+    } catch (e: any) {
+      opts.onOutcome?.(backpressureStatusOf(e));
+      const unknownNow = isCreateOutcomeUnknown(e);
+      const decision = initiationDecision(e, attempt, sawUnknown, opts);
+      if (unknownNow) sawUnknown = true;
+      if (decision?.action !== 'retry') {
+        if (sawUnknown && !isCallerCancellation(e)) {
+          throw toOutcomeUnknownSdkError(e, { opId, attempts: attempt });
+        }
+        if (!sawUnknown && isInitiationBackpressureStatus(e)) {
+          throw toBackpressureSdkError(e, {
+            opId,
+            attempts: attempt,
+            exhausted: decision?.reason === 'exhausted',
+          });
+        }
+        const normalized = normalizeError(e, { opId });
+        if (sawUnknown) flagOutcomeUnknown(normalized);
+        throw normalized;
+      }
+      // Full jitter under the kernel's deterministic exponential ceiling.
+      const ceiling = retryCeiling(decision.delayMs, attempt, policy);
+      const delay = Math.floor((opts.random ?? liveRandom).next() * ceiling);
+      const reason = unknownNow
+        ? 'outcome-unknown-opt-in'
+        : isInitiationBackpressureStatus(e)
+          ? statusOf(e) === 429
+            ? 'http-429'
+            : 'backpressure-503'
+          : defaultHttpClassifier(e).reason;
+      try {
+        opts.onRetry?.({ attempt, nextDelayMs: delay, reason });
+        opts.logger?.trace(() => [
+          'http.retry.scheduled',
+          { attempt: attempt + 1, max: policy.maxAttempts, delayMs: delay, reason },
+        ]);
+      } catch {
+        /* swallow logging errors */
+      }
+      await clock.sleep(delay, opts.signal);
     }
-    return { retryable: false, reason: 'outcome-unknown' };
-  };
+  }
+}
+
+/** The kernel's decision for a failed initiating attempt; undefined when it is no kernel event. */
+function initiationDecision(
+  e: any,
+  attempt: number,
+  sawUnknown: boolean,
+  opts: { policy: HttpRetryPolicy; retryBackpressure: boolean; retryUnknownOutcome: boolean }
+): RetryDecision | undefined {
+  const status = statusOf(e);
+  const unknownNow = isCreateOutcomeUnknown(e);
+  const rejected500 = isResourceExhausted500(e);
+  // Only HTTP answers and transport failures are kernel events. A cancellation, or a local
+  // failure that never reached the transport (validation, credentials, a full pool), is final.
+  if (isCallerCancellation(e) || wasPreSendError(e)) return undefined;
+  if (status === undefined && !unknownNow && !defaultHttpClassifier(e).retryable) return undefined;
+  const kAttempt = Math.min(attempt, MAX_ATTEMPTS - 1);
+  return initiationStep({
+    // As for job commands, the adapter owns a budget larger than the kernel's MAX_ATTEMPTS.
+    attempt: kAttempt,
+    // A RESOURCE_EXHAUSTED 500 is a proven rejection, which the kernel expresses as 503. It is
+    // not one of the statuses `initiate.fail-fast` covers, so it keeps its bounded retry.
+    status: rejected500 ? 503 : (status ?? 0),
+    requestSent: status !== undefined || unknownNow,
+    maxAttempts: attempt < opts.policy.maxAttempts ? MAX_ATTEMPTS : kAttempt,
+    baseMs: opts.policy.baseDelayMs,
+    maxDelayMs: opts.policy.maxDelayMs,
+    sawUnknown,
+    retryBackpressure: opts.retryBackpressure || rejected500,
+    retryUnknownOutcome: opts.retryUnknownOutcome,
+  });
+}
+
+/** The kernel's retry delay under the SDK's wider policy domain (zero or very long delays). */
+function retryCeiling(kernelDelayMs: number, attempt: number, policy: HttpRetryPolicy): number {
+  // The kernel floors base at 1 ms and raises the ceiling to at least base; the SDK's
+  // configured maximum (and a zero base delay) must still bound the wait.
+  if (policy.baseDelayMs <= 0 || policy.maxDelayMs <= 0) return 0;
+  // The kernel's delay domain stops at MAX_POSITIVE_MS; the SDK accepts more. Above that
+  // bound the adapter keeps the same exponential formula, unclamped.
+  if (policy.baseDelayMs > MAX_POSITIVE_MS || policy.maxDelayMs > MAX_POSITIVE_MS) {
+    return unboundedRetryDelayMs(attempt, policy.baseDelayMs, policy.maxDelayMs);
+  }
+  return Math.min(kernelDelayMs, policy.maxDelayMs);
 }
 
 /**
@@ -478,6 +584,8 @@ export function isJobCommandOutcomeUnknown(err: any): boolean {
   ) {
     return false;
   }
+  // Sent over another transport (Falcon) and never answered: no HTTP send was recorded.
+  if (err.outcomeUnknown === true) return true;
   // A failure before the request reached fetch (body serialization, request interceptors)
   // was certainly not applied; only failures after send may have been.
   if (!wasSendAttempted(err)) return false;
@@ -679,7 +787,6 @@ export async function executeJobCommandWithRetry<T>(
     logger?: Logger;
     clock?: Clock;
     random?: RandomSource;
-    onRetryable?: (reason: string) => void;
     /** Called once per scheduled retry, with the attempt that failed and the delay before the next. */
     onRetry?: (info: { attempt: number; nextDelayMs: number; reason: string }) => void;
     /** The caller disabled retries (`retry: false`): no retry of any kind, pool rejections included. */
@@ -954,19 +1061,8 @@ export async function executeJobCommandWithRetry<T>(
             retriesExhausted: exhausted ? true : undefined,
           });
         }
-        opts.onRetryable?.(jobCommandHttpClassifier(e).reason);
         // Full jitter under the kernel's deterministic exponential ceiling.
-        // The kernel floors base at 1 ms and raises the ceiling to at least base; the SDK's
-        // configured maximum (and a zero base delay) must still bound the wait.
-        const ceiling =
-          policy.baseDelayMs <= 0 || policy.maxDelayMs <= 0
-            ? 0
-            : policy.baseDelayMs > MAX_POSITIVE_MS || policy.maxDelayMs > MAX_POSITIVE_MS
-              ? // The kernel's delay domain stops at MAX_POSITIVE_MS; the SDK accepts more. Above
-                // that bound the adapter keeps the same exponential formula, unclamped.
-                unboundedRetryDelayMs(kAttempt, policy.baseDelayMs, policy.maxDelayMs)
-              : Math.min(decision.delayMs, policy.maxDelayMs);
-        let delay = Math.floor(rand() * ceiling);
+        let delay = Math.floor(rand() * retryCeiling(decision.delayMs, kAttempt, policy));
         // A within-lease retry must start before deadline - margin.
         if (unfencedUncertain && deadline !== undefined && marginValid) {
           delay = Math.max(0, Math.min(delay, deadline - margin - clock.now() - 1));

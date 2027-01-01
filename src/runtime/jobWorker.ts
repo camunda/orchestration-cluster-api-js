@@ -13,6 +13,7 @@ import {
   logAuthEdge,
   resolveAuthBackoffConfig,
 } from './authBackoff';
+import { decideHandler, mayReleaseSlot } from './contractKernel';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
   type FalconWorkerTransportSelection,
@@ -23,6 +24,9 @@ import {
 } from './falcon/selection';
 import type { FalconTransport, JobFrame, Subscription } from './falcon/transport';
 import {
+  autoFailBody,
+  bindCommandAdmission,
+  commandSettleOf,
   type EnrichedActivatedJob,
   enrichActivatedJob,
   finishCommandSettle,
@@ -34,13 +38,9 @@ import {
   terminalCommandSent,
   trackCommandSettle,
 } from './jobActions';
-import { autoFailBody, jobFailureOptionsOf } from './jobFailure';
+import { jobFailureOptionsOf } from './jobFailure';
 import type { JobLeaseRegistry } from './jobLeaseRegistry';
-import {
-  DEFAULT_POLL_BACKOFF_MAX_MS,
-  DEFAULT_POLL_BACKOFF_MIN_MS,
-  nextActivationRetryDelayMs,
-} from './pollBackoff';
+import { DEFAULT_POLL_BACKOFF_MAX_MS, DEFAULT_POLL_BACKOFF_MIN_MS, PollPacer } from './pollBackoff';
 import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { classifyDispatchError, projectValidationFailure } from './validationLogging';
 import { WorkerActivation, workerActivationObserveOnly } from './workerActivation';
@@ -245,11 +245,10 @@ export class JobWorker {
   private readonly _backgroundSettlements = new Set<Promise<unknown>>();
   /** Jobs whose terminal command the broker confirmed (kernel `countCompleted` outputs). */
   private _completedJobs = 0;
-  private _stopped = false;
   private _pollWait: AbortController | null = null;
   private _inFlightActivation: any = null; // CancelablePromise-like
-  /** Consecutive failed activation requests; drives the retry backoff, reset on success. */
-  private _consecutiveActivationErrors = 0;
+  /** Kernel-backed poll pacing: empty polls, error backoff and its reset (see pollBackoff.ts). */
+  private _pacer: PollPacer;
   /** Client-shared 401/403 state: one probe per window across all of the client's workers. */
   private _authGate: AuthBackoffGate;
   private _authCfg: AuthBackoffConfig;
@@ -275,7 +274,6 @@ export class JobWorker {
   /** Falcon jobs whose handler (or validation failure path) has ended. */
   private readonly _handlerEnded = new WeakSet<object>();
   /** Falcon jobs whose command reached a final settle phase while the handler still ran. */
-  private readonly _settledAwaitingHandler = new WeakSet<object>();
   /** Releases the hold each Falcon activation keeps on the socket it was delivered on. */
   private readonly _falconHolds = new WeakMap<object, () => void>();
 
@@ -307,6 +305,7 @@ export class JobWorker {
       capacity: this._maxParallelJobs,
       observeOnly: workerActivationObserveOnly(client),
     });
+    this._pacer = new PollPacer(this._cfg, () => this._client.random.next());
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
     this._name = cfg.workerName || `worker-${cfg.jobType}-${++_workerCounter}`;
     this._log = this._client.logger().scope(`worker:${this._name}`);
@@ -361,6 +360,10 @@ export class JobWorker {
   }
   get stopped() {
     return this._stopped;
+  }
+  /** The kernel slot machine holds the stopped flag; the worker keeps no copy. */
+  private get _stopped(): boolean {
+    return this._activation.stopped;
   }
   /**
    * The transport this worker uses to receive jobs: `'rest'` (activateJobs long
@@ -660,7 +663,7 @@ export class JobWorker {
         transport.unsubscribe(this._cfg.jobType, sub);
         return;
       }
-      this._consecutiveActivationErrors = 0;
+      this._pacer.onActivated(1); // connected: the next failure backs off from the base
     } catch (e) {
       if (this._falconSub === sub) this._falconSub = null;
       if (this._falconStream === stream) this._closeFalconStream();
@@ -668,16 +671,11 @@ export class JobWorker {
       if (workerTransportMode(this._client) === 'falcon') {
         // Explicit Falcon never falls back to REST. Retry the subscribe with the
         // activation backoff, so the worker is never left silently idle.
-        this._consecutiveActivationErrors += 1;
-        const delayMs = nextActivationRetryDelayMs(
-          this._consecutiveActivationErrors,
-          this._cfg,
-          () => this._client.random.next()
-        );
+        const delayMs = this._pacer.onError();
         this._log.error('worker.falcon.subscribeError', e);
         this._log.debug(() => [
           'worker.falcon.subscribeRetry',
-          { attempt: this._consecutiveActivationErrors, retryInMs: delayMs },
+          { attempt: this._pacer.streak, retryInMs: delayMs },
         ]);
         void this._beginFalcon(delayMs, true);
         return;
@@ -884,7 +882,7 @@ export class JobWorker {
   }
 
   stop() {
-    this._stopped = true;
+    this._activation.stop();
     this._stopFalcon();
     this._pollWait?.abort();
     this._pollWait = null;
@@ -907,12 +905,13 @@ export class JobWorker {
     return stopWorkerGracefully(
       {
         haltPolling: () => {
-          this._stopped = true;
+          this._activation.stop();
           this._stopFalcon();
           this._pollWait?.abort();
           this._pollWait = null;
         },
         activeJobs: () => this._activation.inFlight,
+        drained: () => this._activation.drained,
         backgroundSettlements: () => this._backgroundSettlements.size,
         inFlightActivation: () => this._inFlightActivation,
         log: this._log,
@@ -981,6 +980,7 @@ export class JobWorker {
     const isProbe = ticket.probe;
     this._log.debug(() => ['activation.request', { batchSize, authProbe: isProbe }]);
     let result: ActivatedJobResult[] = [];
+    let nextPollMs = 0;
     try {
       // A probe after a 401/403 first forces a credential refresh (OAuth re-fetches its
       // token; static strategies are a no-op), so a rotated credential is picked up.
@@ -992,9 +992,6 @@ export class JobWorker {
         : this._client.activateJobs(body);
       const activation = await this._inFlightActivation;
       this._inFlightActivation = null;
-      // A successful poll (jobs or an empty long-poll) proves connectivity —
-      // clear the failure streak so the next error starts backoff from the floor.
-      this._consecutiveActivationErrors = 0;
       logAuthEdge(
         this._log,
         this._authGate.onSuccess(this._client.clock.now(), this._authCfg, ticket),
@@ -1002,6 +999,7 @@ export class JobWorker {
       );
       this._activation.onActivationSuccess();
       result = activation?.jobs || [];
+      nextPollMs = this._pacer.onActivated(result.length);
       this._log.debug(() => ['activation.response', { jobs: result.length }]);
     } catch (e) {
       this._inFlightActivation = null;
@@ -1057,28 +1055,20 @@ export class JobWorker {
           'activation.auth.retry',
           { attempt: r.attempt, retryInMs: r.waitMs },
         ]);
-        this._scheduleNext(boundedAuthWait(r.waitMs));
+        this._scheduleNext(Math.max(this._pacer.onError(status), boundedAuthWait(r.waitMs)));
         return;
       }
-      this._consecutiveActivationErrors += 1;
       // A 429/503 that survived the HTTP retries feeds the activation AIMD (observe-only
       // under the LEGACY profile).
       this._activation.onActivationError(e);
-      // nextActivationRetryDelayMs is the single source of truth shared with
-      // ThreadedJobWorker so the two implementations cannot drift. When backoff
-      // is disabled (pollBackoffMinMs <= 0) it falls back to the normal poll
-      // interval rather than 0, which would spin an even tighter retry loop than
-      // the old behaviour — the opposite of what "disable" should mean.
-      const delayMs = nextActivationRetryDelayMs(this._consecutiveActivationErrors, this._cfg, () =>
-        this._client.random.next()
-      );
+      const delayMs = this._pacer.onError(status);
       // A probe that failed transiently sets a shared retry deadline before freeing
       // the slot, so other workers cannot probe at once and bypass this backoff.
       this._authGate.onOtherOutcome(ticket, { now: this._client.clock.now(), retryInMs: delayMs });
       this._log.error('activation.error', e);
       this._log.debug(() => [
         'activation.retry',
-        { attempt: this._consecutiveActivationErrors, retryInMs: delayMs },
+        { attempt: this._pacer.streak, retryInMs: delayMs },
       ]);
       this._scheduleNext(delayMs);
       return;
@@ -1086,13 +1076,19 @@ export class JobWorker {
     if (!result || result.length === 0) {
       this._startDeferredFalcon();
       // No jobs – simply schedule next poll
-      this._scheduleNext(this._cfg.pollIntervalMs);
+      this._scheduleNext(nextPollMs);
+      return;
+    }
+    if (this._stopped) {
+      // Stopped while the activation was in flight: the kernel reserves nothing, so these jobs
+      // hold no slot to release. They time out on the broker and are re-activated.
+      this._log.debug(() => ['activation.afterStop', { jobs: result.length }]);
       return;
     }
     this._activation.reserve(result.length);
     this._startDeferredFalcon();
-    // Immediately schedule next poll (long polling already provided delay)
-    this._scheduleNext(0);
+    // The kernel paces empty polls only: a batch with jobs is followed by a poll at once.
+    this._scheduleNext(nextPollMs);
     for (const raw of result) {
       this._handleJob(raw).catch((err) => {
         this._log.error('job.handler.unexpected', err);
@@ -1107,6 +1103,7 @@ export class JobWorker {
       return;
     }
     this._trackSettle(raw);
+    bindCommandAdmission(raw, (rpc) => this._activation.admits(rpc, this._activation.inFlight));
     // Validation of input/custom headers
     let job: Job<any, any>;
     // Preparing the job (schema validation, enrichment) must never strand its permit:
@@ -1169,8 +1166,8 @@ export class JobWorker {
       // the job no longer exists, or the command was rejected — see
       // classifyJobCommandFailure.
       const cmd = classifyJobCommandFailure(e, raw.jobKey);
-      if (cmd) {
-        logJobCommandFailure(this._log, raw.jobKey, cmd, e);
+      if (cmd) logJobCommandFailure(this._log, raw.jobKey, cmd, e);
+      if (decideHandler({ outcome: cmd ? 'commandError' : 'raised' }).command === 'none') {
         this._trackTerminalActions(job);
         return JobActionReceipt;
       }
@@ -1234,11 +1231,8 @@ export class JobWorker {
     trackCommandSettle(job, falcon ? 'falcon' : 'rest', (out) => {
       if (out.countCompleted) this._completedJobs++;
       if (out.releaseSlot && falcon) {
-        if (!this._handlerEnded.has(job)) {
-          // The handler is still running: hold the slot until it ends.
-          this._settledAwaitingHandler.add(job);
-          return;
-        }
+        // The handler is still running: _markHandlerEnded frees the slot (`mayReleaseSlot`).
+        if (!this._handlerEnded.has(job)) return;
         this._releaseFalconHold(job);
         this._decrementOnce();
       }
@@ -1339,9 +1333,10 @@ export class JobWorker {
    * while the handler still runs, exceeding maxParallelJobs.
    */
   private _markHandlerEnded(job: object): void {
+    if (this._handlerEnded.has(job)) return;
     this._handlerEnded.add(job);
-    if (this._settledAwaitingHandler.has(job)) {
-      this._settledAwaitingHandler.delete(job);
+    const cmd = commandSettleOf(job);
+    if (this._falconJobs.has(job) && cmd && mayReleaseSlot(cmd)) {
       this._releaseFalconHold(job);
       this._decrementOnce();
     }
@@ -1352,8 +1347,8 @@ export class JobWorker {
   }
 
   /**
-   * Free one activation slot through the kernel. When the worker was full and now has room
-   * (kernel `wakePoller`), cut the capacity wait short and poll now instead of waiting out
+   * Free one activation slot through the kernel. When enough slots are now free to
+   * poll again (kernel `shouldRepoll`), cut the capacity wait short and poll now instead of waiting out
    * `pollIntervalMs`.
    */
   private _releaseSlot() {

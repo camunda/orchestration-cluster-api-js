@@ -161,6 +161,7 @@ describe('stopWorkerGracefully: background settlements', () => {
       {
         haltPolling: noop,
         activeJobs: () => 0,
+        drained: () => true,
         backgroundSettlements: () => background,
         inFlightActivation: () => null as any,
         log: { debug: noop } as any,
@@ -178,6 +179,7 @@ describe('stopWorkerGracefully: background settlements', () => {
       {
         haltPolling: noop,
         activeJobs: () => 0,
+        drained: () => true,
         backgroundSettlements: () => 1,
         inFlightActivation: () => null as any,
         log: { debug: noop } as any,

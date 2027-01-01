@@ -610,6 +610,12 @@ async function select(
         tls,
         clock: client.clock,
         random: client.random,
+        // Pushed jobs count as activations on the client's gate, as over REST.
+        // A job from a previous endpoint says nothing about the current one: drop its outcome.
+        onOutcome: (cls, status) => {
+          if (endpointChanged()) return;
+          (client as any)._bp?.recordOutcome?.(cls, status);
+        },
       });
       // Recorded before the handshake so shutdown (closeEntry) can close a pending socket at once.
       entry.transport = transport;

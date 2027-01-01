@@ -1,8 +1,8 @@
 # Vendored Camunda contract traces
 
-Source: https://github.com/camunda/orchestration-cluster-api-ada/tree/791be38b34a4cd49fa6ef042d16aac0f08cd73a2/spec
+Source: https://github.com/camunda/orchestration-cluster-api-ada/tree/ff462c8e29d82caa2adb63f47a019b50fb284bf7/spec
 
-Pinned commit: `791be38b34a4cd49fa6ef042d16aac0f08cd73a2` (`main`). Adds the SDK defaults contract
+Pinned commit: `ff462c8e29d82caa2adb63f47a019b50fb284bf7` (`main`). Adds the SDK defaults contract
 (`spec/defaults.json` and its `defaults` trace) and the `falcon_link` and `transport_pool`
 machines to the earlier `auth`, `poll`, `initiation`, `slots`, `backpressure`, `rpc_gate`,
 `lease`, `retry`, `http_gate`, `handler` and `settle` machines.
@@ -34,5 +34,7 @@ Cases that fail for a tracked reason are on its reviewed `KNOWN_FAILURES` list a
 constructed job worker, the client's HTTP gate) through an adapter that maps each Ada key onto
 this SDK's config schema. Ada keys this SDK does not support, and single cases where it
 deliberately diverges, are reviewed exceptions in the adapter, each linked to its issue.
-Trace files with no adapter yet (`falcon_link.json`) are listed in `EXEMPT_FILES` with their
-tracking issues.
+Every trace file has an adapter: `EXEMPT_FILES` is empty.
+
+`tests/contract-kernel-call-sites.test.ts` checks that the runtime calls the kernel machines, so a
+green replay covers the decisions the SDK really makes.

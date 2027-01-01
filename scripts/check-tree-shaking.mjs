@@ -239,7 +239,9 @@ const FN = {
   // 240 KB: #1071 merged with #1123, #1098 and #1072 took it to ~238.5 KB (244,273 B).
   // 242 KB: the pool-rejected job-command retry (#1154), with its retry-disabled, onRetry and
   // abortable-backoff handling, took it to ~240.1 KB (245,859 B).
-  coreBudget: 242 * 1024,
+  // 244 KB: enforcing the initiation limiter and driving lease, settle and initiation retry
+  // from the kernel machines (#1183) took it to ~243.5 KB (249,365 B).
+  coreBudget: 244 * 1024,
   opBudget: 96 * 1024,
 };
 
@@ -344,7 +346,8 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
  * introduction; ~18 KB once the job-command frames carried the full JobResult /
  * retryBackOff / variables mapping, issue #1090). `jobCredits` is a Falcon frame type that only the transport sends.
  */
-const FALCON_BUDGET = 20 * 1024;
+// 22 KB: frame mapping and link-loss settlement from the kernel (#1183) took it to 21,616 B.
+const FALCON_BUDGET = 22 * 1024;
 const FALCON_MARKER = 'jobCredits';
 {
   const indexFile = join(root, runtimeOf(pkg.exports['.'].import));

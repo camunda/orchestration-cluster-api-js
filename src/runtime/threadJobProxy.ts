@@ -14,6 +14,7 @@
  * actions (modifyJobTimeout/modifyRetries) proxy straight through the client.
  */
 import type { JobResult as ApiJobResult } from '../gen/types.gen';
+import { withFailRetries } from './failRetries';
 
 // Inline the JobActionReceipt constant to avoid importing the full SDK dependency
 // chain (jobWorker.ts → ../gen/CamundaClient → entire SDK) into the worker thread.
@@ -92,6 +93,7 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
   const job: any = { ...jobData };
   // Snapshot the key and lease token at creation: every command targets this activation.
   const id = identityOf(jobData);
+  const activation = { retries: jobData.retries };
   Object.defineProperty(job, '_identity', { value: id, enumerable: false });
   job._terminalActions = [] as Array<{ method: string; args: unknown[] }>;
 
@@ -154,7 +156,9 @@ export function createJobProxy(jobData: Record<string, unknown>, client: any): a
       method: 'failJob',
       args: [
         {
-          ...reason,
+          // Here, not on the main thread: a queued fail reaches it by two paths (reported with
+          // the result, or flushed before a direct client call), and both must carry the count.
+          ...withFailRetries(reason, activation),
           jobKey: id.jobKey,
           ...(id.jobLeaseToken != null ? { jobLeaseToken: id.jobLeaseToken } : {}),
         },

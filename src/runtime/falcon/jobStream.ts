@@ -375,6 +375,12 @@ async function openJobStreamInner(
     tls,
     clock: client.clock,
     random: client.random,
+    // Pushed jobs count as activations on the client's gate, as over REST.
+    // A job from a previous endpoint says nothing about the current one: drop its outcome.
+    onOutcome: (cls, status) => {
+      if (configChanged()) return;
+      (client as any)._bp?.recordOutcome?.(cls, status);
+    },
   });
   const onAbort = () => transport.close();
   signal.addEventListener('abort', onAbort, { once: true });

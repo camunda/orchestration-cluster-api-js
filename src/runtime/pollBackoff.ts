@@ -1,5 +1,6 @@
 /**
- * Capped exponential backoff with equal jitter for job-worker activation retries.
+ * Activation pacing for job workers: the adapter over the contract kernel's poll machine
+ * (`pollStep`). The kernel decides every wait window; this module draws the jitter within it.
  *
  * Job workers long-poll the broker for work. When an activation request fails at
  * the transport level (connection refused, connect timeout, DNS/LAN blip, a
@@ -11,7 +12,15 @@
  * thundering herd). The backoff resets to zero the moment a poll succeeds.
  */
 
-import { DEFAULT_POLL_ERROR_BASE_MS, DEFAULT_POLL_ERROR_CAP_MS } from './contractKernel';
+import {
+  classifyActivateError,
+  DEFAULT_POLL_ERROR_BASE_MS,
+  DEFAULT_POLL_ERROR_CAP_MS,
+  makePoll,
+  type PollEvent,
+  type PollState,
+  pollStep,
+} from './contractKernel';
 import { liveRandom } from './random';
 
 /** Default floor of the backoff window (first retry ≈ 1–2s). Ada `activate.error-backoff`. */
@@ -19,119 +28,65 @@ export const DEFAULT_POLL_BACKOFF_MIN_MS = DEFAULT_POLL_ERROR_BASE_MS;
 /** Default ceiling of the backoff window. Ada `activate.error-backoff`. */
 export const DEFAULT_POLL_BACKOFF_MAX_MS = DEFAULT_POLL_ERROR_CAP_MS;
 
-/**
- * Largest delay a browser/Node `setTimeout` can hold without overflow: the
- * 32-bit signed millisecond ceiling (2^31 - 1 ≈ 24.8 days). A larger delay is
- * silently coerced to ~1ms by the runtime, so we clamp the backoff window to
- * this bound to keep the "delay never exceeds the cap" contract meaningful and
- * avoid reintroducing the tight retry loop this helper exists to prevent.
- */
-const MAX_SAFE_TIMEOUT_MS = 2_147_483_647;
+/** `setTimeout` runs a longer delay after 1 ms, which would turn it into a tight poll loop. */
+const MAX_TIMER_MS = 2_147_483_647;
 
-export interface PollBackoffOptions {
-  /** Base delay in ms; the first retry's cap. */
-  minMs: number;
-  /** Maximum delay in ms; the backoff never exceeds this. */
-  maxMs: number;
-  /**
-   * Injectable RNG for deterministic tests; defaults to the live random source (which
-   * yields `[0, 1)`). Any returned value is clamped to `[0, 1]`, so an injected
-   * `1` is accepted and maps to the inclusive upper bound of the jitter window.
-   */
-  rng?: () => number;
-}
-
-/**
- * Compute the delay (ms) before the next activation retry.
- *
- * Uses capped exponential growth with *equal jitter*: for a 1-based `attempt`,
- * the cap is `min(maxMs, minMs * 2^(attempt-1))` and the returned delay is a
- * uniformly random value in `[cap/2, cap]`. Equal jitter (rather than full
- * jitter from 0) guarantees a non-trivial floor so retries always slow down,
- * while still de-synchronising concurrent workers.
- *
- * @param attempt 1-based count of consecutive failures (1 = first failure).
- * @returns a non-negative integer delay in milliseconds.
- */
-export function computePollBackoffMs(attempt: number, opts: PollBackoffOptions): number {
-  const rng = opts.rng ?? (() => liveRandom.next());
-  // Defensively normalise every input. This helper is fed user-provided config
-  // (`pollBackoffMinMs`/`pollBackoffMaxMs`) and an injectable rng, any of which
-  // could be NaN, negative, fractional, or absurdly large. Normalise min/max to
-  // non-negative integers within the safe setTimeout range so the rounded delay
-  // can never overshoot the caller's ceiling and a huge maxMs can never overflow
-  // setTimeout into a ~1ms tight retry loop — the very thing this helper avoids.
-  const min = Number.isFinite(opts.minMs)
-    ? Math.min(MAX_SAFE_TIMEOUT_MS, Math.max(0, Math.floor(opts.minMs)))
-    : 0;
-  const max = Number.isFinite(opts.maxMs)
-    ? Math.min(MAX_SAFE_TIMEOUT_MS, Math.max(min, Math.floor(opts.maxMs)))
-    : min;
-  const safeAttempt = Number.isFinite(attempt) ? Math.max(1, Math.floor(attempt)) : 1;
-  // 2^(safeAttempt-1) can overflow to Infinity for absurd attempt counts; the
-  // Math.min against `max` still yields a finite cap, so no explicit guard is
-  // needed — but clamp the exponent anyway to avoid pointless huge intermediates.
-  const exponent = Math.min(safeAttempt - 1, 53);
-  const cap = Math.min(max, min * 2 ** exponent);
-  const half = cap / 2;
-  // An injected rng may return NaN or a value outside [0, 1]; clamp it to
-  // [0, 1] so the jitter can never push the delay negative or to NaN.
-  const r = rng();
-  const jitter = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
-  return Math.round(half + jitter * half);
-}
-
-/** Subset of worker config that governs activation-retry scheduling. */
-export interface ActivationRetryDelayConfig {
-  /** Normal poll cadence; also the fallback delay when backoff is disabled. */
+export interface PollPacerConfig {
+  /** Wait after an empty poll, and the lower limit of every error wait. */
   pollIntervalMs: number;
-  /** Backoff floor. `<= 0` disables backoff (fall back to `pollIntervalMs`). */
+  /** First error backoff. `<= 0` disables the backoff: errors wait `pollIntervalMs`. */
   pollBackoffMinMs: number;
-  /** Backoff ceiling. */
+  /** Error backoff ceiling (the kernel caps it at ten minutes). */
   pollBackoffMaxMs: number;
 }
 
-/**
- * Decide the delay (ms) before the next activation retry given a `attempt`-long
- * streak of consecutive failures.
- *
- * This is the single source of truth shared by {@link JobWorker} and
- * {@link ThreadedJobWorker} so their retry-scheduling behaviour cannot drift.
- * The result is never below `pollIntervalMs`: the poll interval floors the
- * error backoff. When backoff is disabled (`pollBackoffMinMs <= 0`) it falls back to the normal
- * poll interval rather than 0 — a 0ms reschedule would spin an even tighter
- * retry loop than the old behaviour, the opposite of what "disable" should mean.
- *
- * @param attempt 1-based count of consecutive failures (1 = first failure).
- * @param cfg worker retry-scheduling config.
- * @param rng optional injectable RNG forwarded to {@link computePollBackoffMs}.
- * @returns a non-negative integer delay in milliseconds.
- */
-export function nextActivationRetryDelayMs(
-  attempt: number,
-  cfg: ActivationRetryDelayConfig,
-  rng?: () => number
-): number {
-  // Defensively normalise the poll interval to a non-negative integer —
-  // `pollIntervalMs` is user-provided config that could be fractional/negative/NaN,
-  // any of which would violate this helper's documented contract and (for
-  // NaN/negative) be coerced by setTimeout to a 0ms delay.
-  const interval = Number.isFinite(cfg.pollIntervalMs)
-    ? Math.max(0, Math.round(cfg.pollIntervalMs))
-    : 0;
-  if (cfg.pollBackoffMinMs > 0) {
-    // The poll interval is the lower limit of the error backoff (contract: poll
-    // machine, `floor-above-backoff`): a failure never retries sooner than a
-    // normal empty poll would.
-    return Math.max(
-      interval,
-      computePollBackoffMs(attempt, {
-        minMs: cfg.pollBackoffMinMs,
-        maxMs: cfg.pollBackoffMaxMs,
-        rng,
-      })
-    );
+/** One worker's poll machine. Each method feeds one event and returns the wait in ms. */
+export class PollPacer {
+  private _state: PollState;
+  private readonly _intervalMs: number;
+
+  constructor(
+    cfg: PollPacerConfig,
+    private readonly _rng: () => number = () => liveRandom.next()
+  ) {
+    const interval = Number.isFinite(cfg.pollIntervalMs) ? Math.round(cfg.pollIntervalMs) : 0;
+    this._intervalMs = Math.min(MAX_TIMER_MS, Math.max(0, interval));
+    // Disabled backoff is the shortest window the kernel models, so the poll interval (the
+    // floor of every error wait) decides.
+    const enabled = cfg.pollBackoffMinMs > 0;
+    this._state = makePoll({
+      pollIntervalMs: this._intervalMs,
+      errorBaseMs: enabled ? cfg.pollBackoffMinMs : 1,
+      errorCapMs: enabled ? cfg.pollBackoffMaxMs : 1,
+    });
   }
-  // Backoff disabled: fall back to the normal poll cadence.
-  return interval;
+
+  /** Consecutive transient activation errors. */
+  get streak(): number {
+    return this._state.streak;
+  }
+
+  /** An activation succeeded. Jobs: poll again at once. Empty: wait the poll interval. */
+  onActivated(nJobs: number): number {
+    return this._feed({ type: 'activateOk', nJobs });
+  }
+
+  /**
+   * An activation failed. A 401/403 holds for the poll interval and leaves the error streak
+   * alone (the client's shared auth window paces it); anything else backs off.
+   */
+  onError(status?: number): number {
+    return this._feed({ type: 'activateError', class: classifyActivateError(status ?? 0) });
+  }
+
+  private _feed(event: PollEvent): number {
+    const { state, output } = pollStep(this._state, event);
+    this._state = state;
+    const width = output.maxMs - output.minMs;
+    const r = width > 0 ? this._rng() : 0;
+    const draw = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
+    const wait = output.minMs + Math.round(draw * width);
+    // An interval beyond the kernel's range is still honoured, never silently shortened.
+    return output.pacing === 'immediate' ? wait : Math.max(wait, this._intervalMs);
+  }
 }

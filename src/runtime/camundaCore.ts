@@ -24,8 +24,10 @@ import {
 import { BackpressureManager } from './backpressure';
 import { backgroundSleep, type Clock, createLiveClock } from './clock';
 import type { EnvOverrides } from './configSchema';
-import { normalizeError, toBackpressureSdkError, toOutcomeUnknownSdkError } from './errors';
+import { type RpcKind, routeOf, type SignalClass, usesBackpressureGate } from './contractKernel';
+import { normalizeError, toBackpressureSdkError } from './errors';
 import { setFalconAuthIdentity } from './falcon/selection';
+import { InitiationLimiter } from './initiationLimiter';
 import { installAuthInterceptor } from './installAuthInterceptor';
 import {
   type ActivationHandle,
@@ -41,25 +43,21 @@ import { ProviderRedaction } from './providerRedaction';
 import { liveRandom, type RandomSource } from './random';
 import { evaluateSdkResponse } from './responseEvaluation';
 import {
+  backpressureStatusOf,
   defaultHttpClassifier,
+  executeInitiationWithRetry,
   executeJobCommandWithRetry,
   executeWithHttpRetry,
+  flagOutcomeUnknown,
   type HttpRetryPolicy,
-  initiationClassifier,
-  isCallerCancellation,
-  isCreateOutcomeUnknown,
   isInitiatingOperation,
-  isInitiationBackpressureStatus,
   isJobCommandOperation,
-  isJobCommandOutcomeUnknown,
   isRequestNotSentError,
   JOB_COMMAND_NO_ACK_PROBE,
   JOB_COMMAND_PRIOR_ATTEMPT,
   type JobCommandLease,
   type JobCommandRetryConfig,
   type JobCommandRetryOptions,
-  jobCommandHttpClassifier,
-  unknownOutcomeClassifier,
 } from './retry';
 import { createRedactor, REDACTED, redactDeep } from './secretRedaction';
 import {
@@ -67,6 +65,7 @@ import {
   installSendTracking,
   isProvablyUnsent,
   markPreSend,
+  markUnsent,
   trackSend,
   wasPreSendError,
 } from './sendTracking';
@@ -83,6 +82,12 @@ import { ValidationManager } from './validationManager';
 const BATCH_POLL_INITIAL_MS = 1_000;
 const BATCH_POLL_MAX_MS = 30_000;
 const BATCH_POLL_MAX_TOTAL_MS = 60 * 60 * 1_000;
+
+const JOB_COMMAND_RPC: Partial<Record<string, RpcKind>> = {
+  completeJob: 'complete',
+  failJob: 'fail',
+  throwJobError: 'throw',
+};
 
 /** Rejects with a pre-send AbortError when the call was cancelled before its request was sent. */
 function throwIfAbortedPreSend(signal: AbortSignal | undefined): void {
@@ -340,6 +345,8 @@ export interface OperationRuntime {
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
       /** Lease-tracked operations: the operation input. */
       lease?: { input?: any; signal?: AbortSignal };
+      /** Initiating operations: the caller's cancellation, which ends a queued or backing-off call. */
+      signal?: AbortSignal;
     }
   ): Promise<T>;
 }
@@ -408,6 +415,7 @@ export class CamundaCore {
   protected _validation: ValidationManager = new ValidationManager({ req: 'none', res: 'none' });
   protected _log: Logger = createLogger();
   protected _bp: BackpressureManager;
+  private readonly _initiationLimiter: InitiationLimiter;
   /** User telemetry hooks (`CamundaOptions.telemetry.hooks`), for HTTP retry events. */
   protected _telemetryHooks?: import('./telemetry').TelemetryHooks;
   protected _clock: Clock;
@@ -676,6 +684,7 @@ export class CamundaCore {
         unlimitedAfterHealthyMs: this._config.backpressure.unlimitedAfterHealthyMs,
       },
     });
+    this._initiationLimiter = new InitiationLimiter(this._config.initiationLimiter, this._clock);
     // Debug-level emission of redacted effective configuration (lazy)
     this._log.debug(() => {
       try {
@@ -725,6 +734,8 @@ export class CamundaCore {
     this._telemetryLogAllowsAuto = CamundaCore._computeTelemetryLogAllowsAuto(next.env);
     const prevConfig = this._config;
     this._config = deepFreeze(config) as Readonly<CamundaConfig>;
+    // In place: calls in flight stay counted against the new limits.
+    this._initiationLimiter.configure(this._config.initiationLimiter);
     if (next.fetch) this._baseFetch = next.fetch;
     if (next.authProvider) this.#setProvider(next.authProvider);
     if (next.telemetry) this._telemetryHooks = next.telemetry.hooks;
@@ -1128,9 +1139,11 @@ export class CamundaCore {
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
       /** Lease-tracked operations: the operation input (see jobLeaseRegistry.ts). */
       lease?: { input?: any; signal?: AbortSignal };
+      /** Initiating operations: the caller's cancellation, which ends a queued or backing-off call. */
+      signal?: AbortSignal;
     }
   ): Promise<T> {
-    const { opId, exempt, classify, retryOverride } = opts;
+    const { opId, classify, retryOverride } = opts;
     const op = opts.lease
       ? this._leaseTrackedAttempt(opId, opts.lease.input, rawOp, opts.lease.signal)
       : rawOp;
@@ -1143,121 +1156,88 @@ export class CamundaCore {
         : retryOverride
           ? { ...this._config.httpRetry, ...retryOverride }
           : this._config.httpRetry;
-    const jobCommand = isJobCommandOperation(opId);
-    const initiating = isInitiatingOperation(opId);
-    const retryBackpressure = this._config.initiationRetryBackpressure === true;
-    const defaultClassify = jobCommand ? jobCommandHttpClassifier : defaultHttpClassifier;
-    const retryUnknownOutcome = this._config.retryUnknownOutcome === true;
-    // Initiating calls are the non-idempotent creates of the Ada retry machine (#87): no
-    // retry after an unknown outcome unless opted in.
-    const baseClassify =
-      classify ??
-      (initiating
-        ? unknownOutcomeClassifier(
-            initiationClassifier(defaultClassify, retryBackpressure),
-            retryUnknownOutcome
-          )
-        : defaultClassify);
-    let attempts = 0;
-    const signal: AbortSignal | undefined = undefined; // placeholder if we later pass through
-    // Initiating calls are admitted by the kernel transport pool only (issue #1071) and do
-    // not wait on the HTTP gate, as in Ada (#85: only activation takes the gate). Their
-    // 429/503 outcomes still feed the gate through the classifier.
-    const gated = !exempt && !initiating;
-    const permit = gated ? await this._bp.acquire(signal) : undefined;
+    if (isInitiatingOperation(opId)) {
+      return this._invokeInitiating(op, opId, policy, opts.signal);
+    }
+    // The kernel routes by call class: only calls whose outcomes reach the HTTP gate take a
+    // permit from it.
+    const signalClass: SignalClass = opts.exempt ? 'exempt' : 'activation';
+    const gated = routeOf(signalClass) === 'httpGate';
+    const permit = gated ? await this._bp.acquire() : undefined;
     // An attempt that failed without an HTTP response after it may have been sent leaves the
     // operation's outcome unknown, even if a later retry is answered (e.g. 400/503): the
     // generic retry executor surfaces only the last error, so record it here.
     let earlierAttemptMayHaveApplied = false;
-    // Error already fed to the backpressure gate by the classifier (avoid double counting).
-    let recordedErr: unknown;
     try {
       const result = await executeWithHttpRetry(
         async () => {
-          attempts++;
           try {
             return await op();
           } catch (attemptErr) {
-            // Default-classified creates use the create classifier, so a broker rejection
-            // (500 RESOURCE_EXHAUSTED) does not count as a possibly-applied attempt.
-            if (
-              initiating && !classify
-                ? isCreateOutcomeUnknown(attemptErr)
-                : attemptMayHaveApplied(attemptErr)
-            )
-              earlierAttemptMayHaveApplied = true;
+            this._bp.recordOutcome(signalClass, backpressureStatusOf(attemptErr));
+            if (attemptMayHaveApplied(attemptErr)) earlierAttemptMayHaveApplied = true;
             throw attemptErr;
           }
         },
         policy,
         this._log.scope(opId),
-        (err) => {
-          const decision = baseClassify(err) as any;
-          // Initiating 429/503 are overload signals whether or not they will be retried
-          // (fail-fast default), so feed them to the shared gate either way.
-          if (
-            (decision?.retryable && /backpressure|http-429/.test(decision.reason)) ||
-            (initiating && isInitiationBackpressureStatus(err))
-          ) {
-            this._bp.recordBackpressure();
-            recordedErr = err;
-          }
-          return decision;
-        },
+        classify ?? defaultHttpClassifier,
         (info) => this._emitHttpRetry(opId, info),
         this._clock,
         this._random
       );
-      this._bp.recordHealthyHint();
+      this._bp.recordOutcome(signalClass, 200);
       return result;
     } catch (e: any) {
-      // Non-retryable or exhausted
-      // The retry executor skips the classifier on the final (or only) attempt, so record
-      // overload signals it never saw: any 429, and initiating 503s.
-      if (
-        e &&
-        recordedErr !== e &&
-        ((e as any).status === 429 || (initiating && isInitiationBackpressureStatus(e)))
-      )
-        this._bp.recordBackpressure();
-      // Initiating call answered 429/503: typed backpressure error (fail fast by default, or
-      // the opt-in retry budget was spent). An earlier attempt that may have been applied
-      // makes the outcome unknown instead, which takes precedence.
-      // A create whose outcome is unknown (this attempt, or an earlier one that may have
-      // been applied): typed error, so callers can reconcile instead of resending (#1051).
-      if (
-        initiating &&
-        !classify &&
-        (isCreateOutcomeUnknown(e) || (earlierAttemptMayHaveApplied && !isCallerCancellation(e)))
-      ) {
-        throw toOutcomeUnknownSdkError(e, { opId, attempts });
-      }
-      if (initiating && !earlierAttemptMayHaveApplied && isInitiationBackpressureStatus(e)) {
-        throw toBackpressureSdkError(e, {
-          opId,
-          attempts,
-          exhausted: retryBackpressure && attempts >= policy.maxAttempts,
-        });
-      }
       const normalized = normalizeError(e, { opId });
-      if (jobCommand && normalized && typeof normalized === 'object') {
-        try {
-          (normalized as any).operationId ??= opId;
-          if (isJobCommandOutcomeUnknown(e)) (normalized as any).outcomeUnknown = true;
-        } catch {
-          /* frozen error object */
-        }
-      }
-      if (earlierAttemptMayHaveApplied && normalized && typeof normalized === 'object') {
-        try {
-          (normalized as any).outcomeUnknown = true;
-        } catch {
-          /* frozen error object */
-        }
-      }
+      if (earlierAttemptMayHaveApplied) flagOutcomeUnknown(normalized);
       throw normalized;
     } finally {
       if (gated) this._bp.release(permit);
+    }
+  }
+
+  /**
+   * Initiating calls (issue #1071, Ada #85): admitted by the kernel's initiation limiter (off by
+   * default), never by the HTTP gate, and retried only as the kernel's `Initiation_Step`
+   * decides. Their 429/503 go to the caller and never move the activation gate.
+   */
+  private async _invokeInitiating<T>(
+    op: () => Promise<T>,
+    opId: string,
+    policy: HttpRetryPolicy,
+    signal?: AbortSignal
+  ): Promise<T> {
+    const limiter = this._initiationLimiter;
+    if (!(await limiter.acquire(signal))) {
+      const { cap, overflow, maxWaitMs } = limiter.snapshot();
+      const waited = overflow === 'block' ? ` and no slot freed within ${maxWaitMs} ms` : '';
+      const err = new Error(
+        `${opId} not sent: ${cap} initiating calls in flight (CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT)${waited}`
+      );
+      const rejected = toBackpressureSdkError(Object.assign(err, { status: 429 }), {
+        opId,
+        attempts: 0,
+      });
+      markUnsent(rejected);
+      throw rejected;
+    }
+    try {
+      return await executeInitiationWithRetry(op, {
+        opId,
+        policy,
+        signal,
+        retryBackpressure: this._config.initiationRetryBackpressure === true,
+        retryUnknownOutcome: this._config.retryUnknownOutcome === true,
+        // Routed to the caller: the kernel leaves the gate unchanged for this class.
+        onOutcome: (status) => this._bp.recordOutcome('initiation', status),
+        logger: this._log.scope(opId),
+        clock: this._clock,
+        random: this._random,
+        onRetry: (info) => this._emitHttpRetry(opId, info),
+      });
+    } finally {
+      limiter.release();
     }
   }
   /**
@@ -1311,7 +1291,9 @@ export class CamundaCore {
       jobCommand?: { body?: any; signal?: AbortSignal; retry?: JobCommandRetryOptions };
     }
   ): Promise<T | undefined> {
-    const { opId, exempt, retryOverride, jobCommand } = opts;
+    const { opId, retryOverride, jobCommand } = opts;
+    // Settling RPCs never wait for the backpressure gate, and their outcomes never move it.
+    const gated = usesBackpressureGate(JOB_COMMAND_RPC[opId] ?? 'complete');
     const policy: HttpRetryPolicy =
       retryOverride === false
         ? { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0 }
@@ -1333,7 +1315,7 @@ export class CamundaCore {
       handle && typeof handle === 'object' && handle.registry instanceof JobLeaseRegistry
         ? handle.registry
         : this._leaseRegistry;
-    const permit = exempt ? undefined : await this._bp.acquire(undefined);
+    const permit = gated ? await this._bp.acquire() : undefined;
     try {
       const result = await executeJobCommandWithRetry(
         op,
@@ -1355,21 +1337,16 @@ export class CamundaCore {
           logger: this._log.scope(opId),
           clock: this._clock,
           random: this._random,
-          onRetryable: (reason) => {
-            if (/backpressure|http-429/.test(reason)) this._bp.recordBackpressure();
-          },
           onRetry: (info) => this._emitHttpRetry(opId, info),
           retryDisabled: retryOverride === false,
         }
       );
-      this._bp.recordHealthyHint();
       // The activation settled: a successful completeJob permanently removes the job.
       if (!settled && opId === 'completeJob')
         issuingRegistry.confirmRemoved(jobCommand?.body?.jobKey);
       lease.release();
       return result;
     } catch (e: any) {
-      if (e && (e as any).status === 429) this._bp.recordBackpressure();
       const normalized = normalizeError(e, { opId });
       if (normalized && typeof normalized === 'object' && normalized !== e) {
         for (const k of ['operationId', 'attempts', 'outcomeUnknown', 'retriesExhausted']) {
@@ -1389,7 +1366,7 @@ export class CamundaCore {
       }
       throw normalized;
     } finally {
-      if (!exempt) this._bp.release(permit);
+      if (gated) this._bp.release(permit);
     }
   }
   /**

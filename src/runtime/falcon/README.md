@@ -61,8 +61,12 @@ These are settled decisions, mostly from the Falcon review rounds (`tests/falcon
 
 - **Command outcomes.**
   - A 429 or 503 reply re-sends the command over REST, under the REST retry policy, with the same payload and lease token.
-  - Any other non-2xx rejects with that `status`.
+  - Any other 4xx rejects with that `status`. Anything else (3xx, 500, 502, 504, …) also sets `outcomeUnknown: true`.
   - A dropped link, or no reply within 30 s, rejects with `outcomeUnknown: true`. No automatic `failJob` follows (see #753 in the tests).
+  - With `CAMUNDA_SDK_RETRY_UNKNOWN_OUTCOME=true`, a `completeJob` or `failJob` in flight on a dropped link is re-sent over REST instead (`restResendSafe`), under the job-command retry and lease rules. It is never counted as a confirmed completion. If the resend fails or is refused (the client's endpoint changed), the error keeps `outcomeUnknown: true`. `throwJobError` is never re-sent, and nothing is re-sent after a reply timeout.
+  - The contract kernel makes these decisions (`mapFrame`, `settleStep`, `settleOnLinkLoss`, `restResendSafe`; Ada `falcon_link.json`). Don't add status checks to `transport.ts`.
+- **Protocol errors end the link.** A frame that can't be decoded, or that lacks a required field (`corr`, `status`, a job's or a completed instance's identity, a credit count), closes the socket and starts the reconnect loop; commands in flight on it have an unknown outcome. This also applies to a late frame nothing waits for any more; a complete late frame is ignored. A well-formed frame of an unknown type is ignored, so Nano can add advisory frames.
+- **Backpressure gate.** A pushed job counts as a healthy activation on the client's HTTP gate, as a REST activation does, unless `configure()` has since moved the client off the endpoint the socket was opened against. Job-command and create results never move the gate. Nano sends no activation-error frame.
 - **Leases (`withLease: true`).**
   - Any Nano that advertises `nano.falconPath` supports leased activation; there's no separate flag.
   - The subscription asks for leases, each pushed job carries its `jobLeaseToken`, and every command echoes it, so a superseded activation can't settle the job.

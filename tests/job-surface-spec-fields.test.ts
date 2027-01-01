@@ -193,12 +193,26 @@ describe('a thrown JobFailureError carries every spec failure property', () => {
   });
 
   it('a plain Error still fails with retries - 1', async () => {
-    const { autoFailBody } = await import('../src/runtime/jobFailure');
+    const { autoFailBody } = await import('../src/runtime/jobActions');
     expect(autoFailBody({ jobKey: '1', retries: 3 }, 'x')).toEqual({
       jobKey: '1',
       errorMessage: 'x',
       retries: 2,
     });
+  });
+
+  it.each([-1, 1.5, Number.NaN, 0, 7])(
+    'an explicit retries of %d is sent as given, like job.fail()',
+    async (retries) => {
+      const { autoFailBody } = await import('../src/runtime/jobActions');
+      expect(autoFailBody({ jobKey: '1', retries: 3 }, 'x', { retries }).retries).toBe(retries);
+    }
+  );
+
+  it('failure options without retries get the default', async () => {
+    const { autoFailBody } = await import('../src/runtime/jobActions');
+    for (const options of [{ retryBackOff: 5 }, { retries: undefined }])
+      expect(autoFailBody({ jobKey: '1', retries: 3 }, 'x', options).retries).toBe(2);
   });
 
   const threadedWorker = (dispatch: (cb: any) => void) => {

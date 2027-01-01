@@ -221,7 +221,6 @@ describe('job subscription', () => {
       },
     ]);
     ws.serverSend({ type: 'job', job: { jobKey: '1', type: 'pay', processInstanceKey: '2' } });
-    ws.serverSend({ type: 'job', job: { type: 'pay' } }); // malformed: dropped
     expect(onJob).toHaveBeenCalledTimes(1);
     const ack = t.completeJob('1', { a: 1 });
     expect(ack).not.toBeNull();

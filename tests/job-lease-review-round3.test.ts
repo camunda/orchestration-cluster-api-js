@@ -233,14 +233,14 @@ describe('overlap history survives header reclaim and the tombstone cap', () => 
 
   it('a late delivery from an overlapping request registers closed after reclaim (tombstone)', () => {
     const { reg, ha } = overlapAfterReclaim({});
-    expect(ha.closed).toBe(true);
+    expect(ha.lease).toBe('lost');
     expect(reg.isRetryFenced(ha)).toBe(true);
   });
 
   it('…and after the tombstone cap dropped the history', () => {
     const { reg, ha } = overlapAfterReclaim({ maxTombstones: 0 });
     expect(reg.stats().historyOverflow).toBe(true);
-    expect(ha.closed).toBe(true);
+    expect(ha.lease).toBe('lost');
   });
 
   it('…and after cap eviction of empty headers', () => {
@@ -255,7 +255,7 @@ describe('overlap history survives header reclaim and the tombstone cap', () => 
     reg.register({ jobKey: '2', type: 'other', deadline: 60_000 }, c);
     reg.endActivation(c, 'ok');
     const ha = reg.register({ jobKey: '1', type: T, deadline: 60_000 }, a)!;
-    expect(ha.closed).toBe(true);
+    expect(ha.lease).toBe('lost');
   });
 
   it('a non-overlapping later activation after reclaim stays open', () => {
@@ -268,7 +268,7 @@ describe('overlap history survives header reclaim and the tombstone cap', () => 
     const a = reg.beginActivation(T);
     const ha = reg.register({ jobKey: '1', type: T, deadline: 60_000 }, a)!;
     reg.endActivation(a, 'ok');
-    expect(ha.closed).toBe(false);
+    expect(ha.lease).toBe('held');
   });
 });
 

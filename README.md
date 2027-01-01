@@ -375,6 +375,20 @@ try {
 const retrying = createCamundaClient({ retryInitiationBackpressure: true });
 ```
 
+A `429` or `503` on an initiating call goes to your code only. It does not slow down job activation or any other call.
+
+### Limit concurrent initiating calls
+
+You can cap how many initiating calls the client has in flight. The limiter is off by default.
+
+| Environment variable                   | Default     | Meaning                                                                                       |
+| -------------------------------------- | ----------- | --------------------------------------------------------------------------------------------- |
+| `CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT` | `0`         | Maximum concurrent initiating calls. `0` disables the limiter.                                |
+| `CAMUNDA_SDK_INITIATION_OVERFLOW`      | `FAIL_FAST` | At the limit, `FAIL_FAST` rejects at once and `BLOCK` waits for a free slot.                    |
+| `CAMUNDA_SDK_INITIATION_MAX_WAIT_MS`   | `0`         | The longest a `BLOCK` call waits, in milliseconds, before it rejects.                         |
+
+A call the limiter rejects was never sent. It raises a `BackpressureSdkError` with `status: 429` and `attempts: 0`.
+
 Job commands and all other calls keep their own retry rules. This follows the Camunda SDK contract rows `initiate.fail-fast` and `initiate.retry-backpressure` (https://github.com/camunda/orchestration-cluster-api-ada/issues/99).
 
 ## Creates With an Unknown Outcome (504 / 502 / 500)
@@ -614,17 +628,17 @@ const policy = retry(classify, {
 
 ## Global Backpressure (Adaptive Concurrency)
 
-The client now includes an internal global backpressure manager that adaptively throttles the number of _initiating_ in‑flight operations when the cluster signals resource exhaustion. It complements (not replaces) per‑request HTTP retry.
+The client now includes an internal global backpressure manager that adaptively throttles the number of in‑flight operations (job activation, searches and other non-exempt calls) when the cluster signals resource exhaustion. It complements (not replaces) per‑request HTTP retry.
 
 ### Signals Considered
 
-An HTTP response is treated as a backpressure signal when it is classified retryable **and** matches one of:
+An HTTP response to a gated call is a backpressure signal when it is one of:
 
-- `429` (Too Many Requests) – always
-- `503` with `title === "RESOURCE_EXHAUSTED"`
-- `500` whose RFC 9457 / 7807 `detail` text contains `RESOURCE_EXHAUSTED`
+- `429` (Too Many Requests)
+- `503` (Service Unavailable)
+- `500` whose RFC 9457 / 7807 `title` or `detail` contains `RESOURCE_EXHAUSTED`
 
-All other 5xx / 503 variants are treated as non‑retryable (fail fast) and do **not** influence the adaptive gate.
+Other statuses do **not** influence the adaptive gate. Whether a call is retried is a separate decision: a `503` whose `title` is not `RESOURCE_EXHAUSTED` counts as a signal but is not retried.
 
 ### How It Works
 
@@ -638,7 +652,7 @@ The policy is intentionally conservative: it only engages after genuine pressure
 
 ### Exempt Operations
 
-Certain operations that help drain work or complete execution are _exempt_ from gating so they are never queued behind initiating calls:
+Certain operations that help drain work or complete execution are _exempt_ from gating so they are never queued behind other calls:
 
 - `completeJob`
 - `failJob`
@@ -647,7 +661,9 @@ Certain operations that help drain work or complete execution are _exempt_ from 
 - `activateProbes`
 - `answerProbe`
 
-These continue immediately even during severe backpressure to promote system recovery. The probe pair is exempt because `createProbe` holds its permit until a worker answers: if activating and answering queued behind it, a client at concurrency one could never complete its own probe.
+Initiating calls (`createProcessInstance`, `createDeployment`, `publishMessage`, `broadcastSignal`) do not use this gate either: their 429/503 goes to the caller, and the [initiation limiter](#limit-concurrent-initiating-calls) caps them. The results of exempt and initiating calls never change the gate.
+
+Exempt operations continue immediately even during severe backpressure to promote system recovery. The probe pair is exempt because `createProbe` holds its permit until a worker answers: if activating and answering queued behind it, a client at concurrency one could never complete its own probe.
 
 ### Interaction With HTTP Retry
 
@@ -655,10 +671,8 @@ Per‑request retry still performs exponential backoff + jitter for classified t
 
 1. A call acquires a permit (unless exempt) before its first attempt.
 2. Internal retry re‑attempts happen _within_ the held permit.
-3. On final success the permit is released and a healthy hint is recorded (possible gradual recovery).
-4. On final failure (non‑retryable or attempts exhausted) the permit is released; a 429 on the terminal attempt still records backpressure.
-
-This design prevents noisy churn (permits would not shrink/expand per retry attempt) and focuses on admission control of distinct logical operations.
+3. Each attempt answered with a backpressure signal is recorded, including the last one.
+4. When the call ends, the permit is released. A success records a healthy hint (possible gradual recovery).
 
 ### Observability
 

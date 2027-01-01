@@ -156,6 +156,19 @@ function jobCommandOpt(opId: string): string {
     : '';
 }
 
+// Mirrors INITIATING_OPERATIONS in src/runtime/retry.ts (tests/initiation-limiter.test.ts cancels
+// every one). They may queue in the initiation limiter, so they pass the caller's cancellation.
+const INITIATING_OPS = new Set([
+  'createProcessInstance',
+  'createDeployment',
+  'publishMessage',
+  'broadcastSignal',
+]);
+
+function initiatingOpt(opId: string): string {
+  return INITIATING_OPS.has(opId) ? ', signal' : '';
+}
+
 // Operations the job-lease registry hooks per HTTP attempt (activation registration,
 // timeout-change invalidation, batch barrier): see src/runtime/jobLeaseRegistry.ts.
 // Mirrors LEASE_TRACKED_OPERATIONS in src/runtime/jobLeaseRegistry.ts.
@@ -687,7 +700,7 @@ export type ${o.opId}Consistency = {
       } else {
         // Inject HTTP retry wrapper
         methods.push(
-          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)}${leaseOpt(o.originalOpId)} });`
+          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)}${leaseOpt(o.originalOpId)}${initiatingOpt(o.originalOpId)} });`
         );
       }
     } else {
@@ -756,7 +769,7 @@ export type ${o.opId}Consistency = {
         methods.push('      return invoke();');
       } else {
         methods.push(
-          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)}${leaseOpt(o.originalOpId)} });`
+          `      return this._invokeWithRetry(() => call(), { opId: '${o.originalOpId}', exempt: ${isExempt(o.opId)}, retryOverride: options?.retry${jobCommandOpt(o.originalOpId)}${leaseOpt(o.originalOpId)}${initiatingOpt(o.originalOpId)} });`
         );
       }
     }
