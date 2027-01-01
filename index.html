@@ -297,6 +297,36 @@
 <pre><code class="ts"><span class="hl-4">import</span><span class="hl-1"> { </span><span class="hl-5">createCamundaClient</span><span class="hl-1">, </span><span class="hl-5">isBackpressureSdkError</span><span class="hl-1"> } </span><span class="hl-4">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@camunda8/orchestration-cluster-api&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">client</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">(); </span><span class="hl-3">// default: fail fast on 429/503</span><br/><span class="hl-4">try</span><span class="hl-1"> {</span><br/><span class="hl-1">  </span><span class="hl-4">await</span><span class="hl-1"> </span><span class="hl-5">client</span><span class="hl-1">.</span><span class="hl-0">createProcessInstance</span><span class="hl-1">({ </span><span class="hl-5">processDefinitionId:</span><span class="hl-1"> </span><span class="hl-2">&#39;order&#39;</span><span class="hl-1"> </span><span class="hl-4">as</span><span class="hl-1"> </span><span class="hl-9">any</span><span class="hl-1"> });</span><br/><span class="hl-1">} </span><span class="hl-4">catch</span><span class="hl-1"> (</span><span class="hl-5">e</span><span class="hl-1">) {</span><br/><span class="hl-1">  </span><span class="hl-4">if</span><span class="hl-1"> (</span><span class="hl-0">isBackpressureSdkError</span><span class="hl-1">(</span><span class="hl-5">e</span><span class="hl-1">)) {</span><br/><span class="hl-1">    </span><span class="hl-3">// Not applied: back off and try again later, or shed load.</span><br/><span class="hl-1">  }</span><br/><span class="hl-1">}</span><br/><br/><span class="hl-3">// Opt in to SDK retries for initiating calls:</span><br/><span class="hl-6">const</span><span class="hl-1"> </span><span class="hl-7">retrying</span><span class="hl-1"> = </span><span class="hl-0">createCamundaClient</span><span class="hl-1">({ </span><span class="hl-5">retryInitiationBackpressure:</span><span class="hl-1"> </span><span class="hl-6">true</span><span class="hl-1"> });</span>
 </code><button type="button">Copy</button></pre>
 
+<p>A <code>429</code> or <code>503</code> on an initiating call goes to your code only. It does not slow down job activation or any other call.</p>
+<h3 id="limit-concurrent-initiating-calls" class="tsd-anchor-link">Limit concurrent initiating calls<a href="#limit-concurrent-initiating-calls" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>You can cap how many initiating calls the client has in flight. The limiter is off by default.</p>
+<table>
+<thead>
+<tr>
+<th>Environment variable</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CAMUNDA_SDK_INITIATION_MAX_IN_FLIGHT</code></td>
+<td><code>0</code></td>
+<td>Maximum concurrent initiating calls. <code>0</code> disables the limiter.</td>
+</tr>
+<tr>
+<td><code>CAMUNDA_SDK_INITIATION_OVERFLOW</code></td>
+<td><code>FAIL_FAST</code></td>
+<td>At the limit, <code>FAIL_FAST</code> rejects at once and <code>BLOCK</code> waits for a free slot.</td>
+</tr>
+<tr>
+<td><code>CAMUNDA_SDK_INITIATION_MAX_WAIT_MS</code></td>
+<td><code>0</code></td>
+<td>The longest a <code>BLOCK</code> call waits, in milliseconds, before it rejects.</td>
+</tr>
+</tbody>
+</table>
+<p>A call the limiter rejects was never sent. It raises a <code>BackpressureSdkError</code> with <code>status: 429</code> and <code>attempts: 0</code>.</p>
 <p>Job commands and all other calls keep their own retry rules. This follows the Camunda SDK contract rows <code>initiate.fail-fast</code> and <code>initiate.retry-backpressure</code> (<a href="https://github.com/camunda/orchestration-cluster-api-ada/issues/99">https://github.com/camunda/orchestration-cluster-api-ada/issues/99</a>).</p>
 <h2 id="creates-with-an-unknown-outcome-504-502--500" class="tsd-anchor-link">Creates With an Unknown Outcome (504 / 502 / 500)<a href="#creates-with-an-unknown-outcome-504-502--500" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>The same initiating calls are not idempotent. A <code>504</code> is the gateway's <code>DEADLINE_EXCEEDED</code>: the broker may already have applied the call, so resending <code>createProcessInstance</code> can start a second instance. When one of these calls ends with an <strong>unknown outcome</strong> (any 5xx other than <code>503</code>, or a connection reset / read timeout after the request was sent), the SDK <strong>does not retry it by default</strong> and rejects with a typed <code>OutcomeUnknownSdkError</code> (<code>outcomeUnknown: true</code>, plus <code>status</code>, <code>operationId</code> and <code>attempts</code>). Catch it to reconcile, for example by searching for the instance by business key. A transport error <em>before</em> the request was sent (connection refused, DNS failure) was not applied and is still retried. Searches and other idempotent reads are unaffected.</p>
@@ -458,15 +488,15 @@
 <p>Combine cockatiel retry with a circuit breaker, timeout, or bulkhead policy for more robust behavior in partial outages.</p>
 </blockquote>
 <h2 id="global-backpressure-adaptive-concurrency" class="tsd-anchor-link">Global Backpressure (Adaptive Concurrency)<a href="#global-backpressure-adaptive-concurrency" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
-<p>The client now includes an internal global backpressure manager that adaptively throttles the number of <em>initiating</em> in‑flight operations when the cluster signals resource exhaustion. It complements (not replaces) per‑request HTTP retry.</p>
+<p>The client now includes an internal global backpressure manager that adaptively throttles the number of in‑flight operations (job activation, searches and other non-exempt calls) when the cluster signals resource exhaustion. It complements (not replaces) per‑request HTTP retry.</p>
 <h3 id="signals-considered" class="tsd-anchor-link">Signals Considered<a href="#signals-considered" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
-<p>An HTTP response is treated as a backpressure signal when it is classified retryable <strong>and</strong> matches one of:</p>
+<p>An HTTP response to a gated call is a backpressure signal when it is one of:</p>
 <ul>
-<li><code>429</code> (Too Many Requests) – always</li>
-<li><code>503</code> with <code>title === &quot;RESOURCE_EXHAUSTED&quot;</code></li>
-<li><code>500</code> whose RFC 9457 / 7807 <code>detail</code> text contains <code>RESOURCE_EXHAUSTED</code></li>
+<li><code>429</code> (Too Many Requests)</li>
+<li><code>503</code> (Service Unavailable)</li>
+<li><code>500</code> whose RFC 9457 / 7807 <code>title</code> or <code>detail</code> contains <code>RESOURCE_EXHAUSTED</code></li>
 </ul>
-<p>All other 5xx / 503 variants are treated as non‑retryable (fail fast) and do <strong>not</strong> influence the adaptive gate.</p>
+<p>Other statuses do <strong>not</strong> influence the adaptive gate. Whether a call is retried is a separate decision: a <code>503</code> whose <code>title</code> is not <code>RESOURCE_EXHAUSTED</code> counts as a signal but is not retried.</p>
 <h3 id="how-it-works-1" class="tsd-anchor-link">How It Works<a href="#how-it-works-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ol>
 <li>Normal state starts with effectively unlimited concurrency (no global semaphore enforced) until the first backpressure event.</li>
@@ -477,7 +507,7 @@
 </ol>
 <p>The policy is intentionally conservative: it only engages after genuine pressure signals and recovers gradually to avoid oscillation.</p>
 <h3 id="exempt-operations" class="tsd-anchor-link">Exempt Operations<a href="#exempt-operations" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
-<p>Certain operations that help drain work or complete execution are <em>exempt</em> from gating so they are never queued behind initiating calls:</p>
+<p>Certain operations that help drain work or complete execution are <em>exempt</em> from gating so they are never queued behind other calls:</p>
 <ul>
 <li><code>completeJob</code></li>
 <li><code>failJob</code></li>
@@ -486,16 +516,16 @@
 <li><code>activateProbes</code></li>
 <li><code>answerProbe</code></li>
 </ul>
-<p>These continue immediately even during severe backpressure to promote system recovery. The probe pair is exempt because <code>createProbe</code> holds its permit until a worker answers: if activating and answering queued behind it, a client at concurrency one could never complete its own probe.</p>
+<p>Initiating calls (<code>createProcessInstance</code>, <code>createDeployment</code>, <code>publishMessage</code>, <code>broadcastSignal</code>) do not use this gate either: their 429/503 goes to the caller, and the <a href="#limit-concurrent-initiating-calls">initiation limiter</a> caps them. The results of exempt and initiating calls never change the gate.</p>
+<p>Exempt operations continue immediately even during severe backpressure to promote system recovery. The probe pair is exempt because <code>createProbe</code> holds its permit until a worker answers: if activating and answering queued behind it, a client at concurrency one could never complete its own probe.</p>
 <h3 id="interaction-with-http-retry" class="tsd-anchor-link">Interaction With HTTP Retry<a href="#interaction-with-http-retry" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <p>Per‑request retry still performs exponential backoff + jitter for classified transient errors. The adaptive concurrency layer sits <em>outside</em> retry:</p>
 <ol>
 <li>A call acquires a permit (unless exempt) before its first attempt.</li>
 <li>Internal retry re‑attempts happen <em>within</em> the held permit.</li>
-<li>On final success the permit is released and a healthy hint is recorded (possible gradual recovery).</li>
-<li>On final failure (non‑retryable or attempts exhausted) the permit is released; a 429 on the terminal attempt still records backpressure.</li>
+<li>Each attempt answered with a backpressure signal is recorded, including the last one.</li>
+<li>When the call ends, the permit is released. A success records a healthy hint (possible gradual recovery).</li>
 </ol>
-<p>This design prevents noisy churn (permits would not shrink/expand per retry attempt) and focuses on admission control of distinct logical operations.</p>
 <h3 id="observability" class="tsd-anchor-link">Observability<a href="#observability" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <p>Enable debug logging (<code>CAMUNDA_SDK_LOG_LEVEL=debug</code> or <code>trace</code>) to see events emitted under the scoped logger <code>bp</code> (e.g. <code>backpressure.permits.scale</code>, <code>backpressure.permits.recover</code>, <code>backpressure.severity</code>). These are trace‑level; use <code>trace</code> for the most granular insight.</p>
 <h3 id="configuration" class="tsd-anchor-link">Configuration<a href="#configuration" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
@@ -1691,6 +1721,9 @@ from the package entry point.</p>
 <li><a href="#override-specific-retry-settings"><span>Override <wbr/>Specific <wbr/>Retry <wbr/>Settings</span></a></li>
 <li><a href="#how-it-works"><span>How <wbr/>It <wbr/>Works</span></a></li></ul></li>
 <li><a href="#initiating-calls-under-backpressure-429-503"><span>Initiating <wbr/>Calls <wbr/>Under <wbr/>Backpressure (429 / 503)</span></a></li>
+<li>
+<ul>
+<li><a href="#limit-concurrent-initiating-calls"><span>Limit concurrent initiating calls</span></a></li></ul></li>
 <li><a href="#creates-with-an-unknown-outcome-504-502--500"><span>Creates <wbr/>With an <wbr/>Unknown <wbr/>Outcome (504 / 502 / 500)</span></a></li>
 <li><a href="#job-command-retries-complete-fail--error"><span>Job <wbr/>Command <wbr/>Retries (complete / fail / error)</span></a></li>
 <li><a href="#advanced-http-retry-cockatiel-adapter-optional"><span>Advanced <wbr/>HTTP <wbr/>Retry: <wbr/>Cockatiel <wbr/>Adapter (<wbr/>Optional)</span></a></li>
