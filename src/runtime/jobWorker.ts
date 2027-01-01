@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
-import type { ActivateJobsResponses } from '../gen/types.gen';
+import type { ActivateJobsResponses, TenantFilterEnum, TenantId } from '../gen/types.gen';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
   type EnrichedActivatedJob,
@@ -20,6 +20,7 @@ import { isJobCommandOperation, type JobCommandRetryConfig } from './retry';
 import { projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
+import { resolveWorkerTenantScope } from './workerTenants';
 
 type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 
@@ -104,6 +105,17 @@ export interface JobWorkerConfig<
   /** Optional list of variable names to fetch during activation */
   fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
   /**
+   * Tenants this worker activates jobs for. Precedence: this field (when non-empty) →
+   * `[CAMUNDA_DEFAULT_TENANT_ID]`.
+   */
+  tenantIds?: Array<TenantId | string>;
+  /**
+   * Tenant filtering strategy for activation. `PROVIDED` (server default) activates for
+   * `tenantIds`; `ASSIGNED` activates for the tenants assigned to the authenticated
+   * principal, and no `tenantIds` are sent.
+   */
+  tenantFilter?: TenantFilterEnum;
+  /**
    * Activate jobs with a lease — default `false`.
    *
    * When `true`, each activated job is assigned a distinct, opaque lease token
@@ -162,6 +174,8 @@ type ResolvedJobWorkerConfig = JobWorkerConfig & {
   maxParallelJobs: number;
   jobTimeoutMs: number;
   withLease: boolean;
+  /** Explicit tenants; empty means fall back to the client configuration at activation. */
+  tenantIds: Array<TenantId | string>;
 };
 
 type InferOrUnknown<T extends z.ZodTypeAny | undefined> = T extends z.ZodTypeAny
@@ -212,6 +226,7 @@ export class JobWorker {
       maxParallelJobs: cfg.maxParallelJobs ?? 10,
       jobTimeoutMs: cfg.jobTimeoutMs ?? 60_000,
       withLease: cfg.withLease ?? false,
+      tenantIds: cfg.tenantIds ? [...cfg.tenantIds] : [],
     };
     this._maxParallelJobs = this._cfg.maxParallelJobs;
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
@@ -356,6 +371,8 @@ export class JobWorker {
       // Request a lease only when explicitly enabled; omitting the field keeps
       // the activation identical to a non-leasing worker.
       ...(this._cfg.withLease ? { withLease: true } : {}),
+      // Tenant scope: explicit tenantIds → [CAMUNDA_DEFAULT_TENANT_ID].
+      ...resolveWorkerTenantScope(this._cfg, (this._client as any).getConfig?.()),
     };
     this._log.debug(() => ['activation.request', { batchSize }]);
     let result: ActivatedJobResult[] = [];

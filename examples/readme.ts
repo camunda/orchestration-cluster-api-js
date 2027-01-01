@@ -203,6 +203,18 @@ async function _readmeJobWorkerJitter() {
   //#endregion ReadmeJobWorkerJitter
 }
 
+async function _readmeJobWorkerTenants() {
+  const client = createCamundaClient();
+  //#region ReadmeJobWorkerTenants
+  client.createJobWorker({
+    jobType: 'process-order',
+    // Activate jobs for these tenants. Overrides CAMUNDA_DEFAULT_TENANT_ID.
+    tenantIds: ['tenant-a', 'tenant-b'],
+    jobHandler: async (job) => job.complete(),
+  });
+  //#endregion ReadmeJobWorkerTenants
+}
+
 // ---------------------------------------------------------------------------
 // Job Worker Graceful Shutdown
 // ---------------------------------------------------------------------------

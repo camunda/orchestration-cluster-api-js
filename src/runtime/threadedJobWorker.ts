@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { CamundaClient } from '../gen/CamundaClient';
-import type { ActivateJobsResponses } from '../gen/types.gen';
+import type { ActivateJobsResponses, TenantFilterEnum, TenantId } from '../gen/types.gen';
 import { TERMINAL_COMMAND } from './clientProxy';
 import { isPresentWhenUnsupportedError } from './errors';
 import {
@@ -24,6 +24,7 @@ import type { ThreadPool } from './threadPool';
 import { projectValidationFailure } from './validationLogging';
 import { stopWorkerGracefully } from './workerGracefulStop';
 import { WorkerStartGate } from './workerStartGate';
+import { resolveWorkerTenantScope } from './workerTenants';
 
 type ActivatedJobResult = ActivateJobsResponses[200]['jobs'][number];
 
@@ -106,6 +107,10 @@ export interface ThreadedJobWorkerConfig<
   jobType: string;
   /** Optional list of variable names to fetch during activation */
   fetchVariables?: In extends z.ZodTypeAny ? Array<Extract<keyof z.infer<In>, string>> : string[];
+  /** Tenants to activate jobs for. See {@link JobWorkerConfig.tenantIds}. */
+  tenantIds?: Array<TenantId | string>;
+  /** Tenant filtering strategy for activation. See {@link JobWorkerConfig.tenantFilter}. */
+  tenantFilter?: TenantFilterEnum;
   /**
    * Activate jobs with a lease — default `false`.
    *
@@ -160,6 +165,8 @@ type ResolvedThreadedJobWorkerConfig = ThreadedJobWorkerConfig & {
   maxParallelJobs: number;
   jobTimeoutMs: number;
   withLease: boolean;
+  /** Explicit tenants; empty means fall back to the client configuration at activation. */
+  tenantIds: Array<TenantId | string>;
 };
 
 let _workerCounter = 0;
@@ -228,6 +235,7 @@ export class ThreadedJobWorker {
       maxParallelJobs: cfg.maxParallelJobs ?? 10,
       jobTimeoutMs: cfg.jobTimeoutMs ?? 60_000,
       withLease: cfg.withLease ?? false,
+      tenantIds: cfg.tenantIds ? [...cfg.tenantIds] : [],
     };
     this._maxParallelJobs = this._cfg.maxParallelJobs;
     this._jobTimeoutMs = this._cfg.jobTimeoutMs;
@@ -659,6 +667,8 @@ export class ThreadedJobWorker {
         ? { fetchVariable: this._cfg.fetchVariables }
         : {}),
       ...(this._cfg.withLease ? { withLease: true } : {}),
+      // Tenant scope: explicit tenantIds → [CAMUNDA_DEFAULT_TENANT_ID].
+      ...resolveWorkerTenantScope(this._cfg, (this._client as any).getConfig?.()),
     };
     this._log.debug(() => ['activation.request', { batchSize }]);
     let result: ActivatedJobResult[] = [];
